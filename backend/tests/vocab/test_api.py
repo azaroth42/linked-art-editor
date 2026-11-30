@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.api.vocab import VOCAB_CODES
+from lae.validation.vocab_rules import VOCAB_RULE_CODES
 from lae.vocab.loader import ImportSummary, load_from_yaml
 from lae.vocab.membership import refresh_membership
 from lae.vocab.service import clear_bundle_cache
@@ -214,4 +215,5 @@ async def test_an_unknown_value_set_is_404(
 
 def test_every_vocab_code_has_an_english_message() -> None:
     messages = json.loads(ERRORS_JSON.read_text(encoding="utf-8"))
-    assert {key for key in messages if key.startswith("LAE-VOCAB-")} == set(VOCAB_CODES)
+    expected = set(VOCAB_CODES) | set(VOCAB_RULE_CODES)
+    assert {key for key in messages if key.startswith("LAE-VOCAB-")} == expected

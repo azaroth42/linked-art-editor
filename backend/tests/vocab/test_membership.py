@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from rdflib.plugins.sparql.parser import parseQuery
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -83,12 +84,17 @@ def test_the_membership_query() -> None:
     classes = concept_class_iris(1)
     assert classes["Type"] == f"{CRM}E55_Type" and classes["Material"] == f"{CRM}E57_Material"
     query = build_membership_query(rule([NATIONALITY], ["http://r.test/1"]), classes)
-    assert f"VALUES ?metatype {{ <{NATIONALITY}> }} ?concept crm:P2_has_type ?metatype" in query
-    assert "?concept (skos:broader|crm:P127_has_broader_term)+ ?root" in query
+    assert f"VALUES ?metatype {{<{NATIONALITY}>}}\n" in query
+    assert "?concept crm:P2_has_type ?metatype ." in query
+    assert "VALUES ?root {<http://r.test/1>}\n" in query
+    assert "?concept (skos:broader|crm:P127_has_broader_term)+ ?root ." in query
     assert "UNION" in query and query.count(f"<{CRM}E") == 5
+    assert query.startswith("PREFIX rdf:") and "SELECT DISTINCT ?concept\nWHERE {" in query
+    parseQuery(query)  # the builder's output is valid SPARQL
     only_classes = build_membership_query(rule(classes=["Material"]), classes)
     assert "UNION" not in only_classes and "?metatype" not in only_classes
-    assert f"VALUES ?class {{ <{CRM}E57_Material> }}" in only_classes
+    assert f"VALUES ?class {{<{CRM}E57_Material>}}" in only_classes
+    parseQuery(only_classes)
     with pytest.raises(ValueError, match="Not a valid IRI"):
         build_membership_query(rule(["http://x.test/> } DROP ALL { <a"]), classes)
 

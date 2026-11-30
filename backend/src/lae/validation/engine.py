@@ -1,24 +1,27 @@
-"""The validation pipeline: JSON Schema, then Python rules and SHACL (spec §5; ADR-0008).
+"""The validation pipeline: JSON Schema, then Python rules, Value Sets and SHACL (spec §5).
 
 ``validate`` is what the API, publish (Step 1.10) and agents (Phase 3) call:
 
 1. **JSON Schema** (``lae.validation.schema``). Any violation ends the run: SHACL and the rules
    assume the structure the schema guarantees.
-2. **Rules** (``lae.validation.rules``) and **SHACL** (``lae.validation.shacl``), on the document
-   with internal node IRIs. A document that arrives without them (a pasted or imported record)
-   gets temporary ones, which changes no path. A record that cannot be expanded to RDF is
-   reported with an ``LAE-RDF-*`` violation, and each ``id`` that expansion has to
-   percent-encode with the warning ``LAE-RDF-006`` (ADR-0028).
+2. **Rules** (``lae.validation.rules``), **Value Set rules** (``lae.validation.vocab_rules``,
+   compiled from the slot bindings) and **SHACL** (``lae.validation.shacl``), in that order, on
+   the document with internal node IRIs (ADR-0008). A document that arrives without them (a
+   pasted or imported record) gets temporary ones, which changes no path. A record that cannot
+   be expanded to RDF is reported with an ``LAE-RDF-*`` violation, and each ``id`` that
+   expansion has to percent-encode with the warning ``LAE-RDF-006`` (ADR-0028).
 
 The result is ``Diagnostics``: every finding, ordered, with ``ok`` true when none is a
 violation. Paths are JSON Pointers into the document that was passed in.
 
-Two facts come from the database and are looked up first, in two queries: the class of every
-referenced entity (``entity_labels.type``, for the SHACL data graph) and which referenced records
-are deleted (``LAE-RULE-004``). The rest is CPU work in ``validate_document``, a pure function:
-``validate`` runs it in a thread so the event loop stays free, and ``validate_many`` runs it in a
-process pool, because threads give no speed-up for this work (``docs/spikes/S4-shacl.md``,
-finding 7).
+Facts come from the database and are looked up first: the class and the metatypes of every
+referenced entity (``entity_labels.type``, for the SHACL data graph, and ``metatype_uris``, for
+Value Set claims), which referenced records are deleted (``LAE-RULE-004``), the Value Set rules of
+the current registry version (``current_rules``, recompiled when it changes) and, when a rule
+Value Set is bound, which references its ``vocabulary_membership`` lists. The rest is CPU work
+in ``validate_document``, a pure function: ``validate`` runs it in a thread so the event loop
+stays free, and ``validate_many`` runs it in a process pool, because threads give no speed-up for
+this work (``docs/spikes/S4-shacl.md``, finding 7).
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import multiprocessing
 import os
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -45,13 +48,15 @@ from lae.validation.rules import validate_rules
 from lae.validation.schema import schema_validator, validate_schema
 from lae.validation.schema_map import PROVENANCE_SCHEMA, SCHEMA_BY_TYPE
 from lae.validation.shacl import shapes_graph, validate_shacl
+from lae.validation.vocab_rules import Rule, current_rules, load_vocab_members, validate_vocab
+from lae.vocab.metatypes import inline_metatypes
 
 POOL_THRESHOLD: Final = 16
 """Batches smaller than this are validated in one thread: starting workers costs more."""
 
-_REFERENCED_TYPES: Final = select(EntityLabel.uri, EntityLabel.type).where(
-    EntityLabel.uri == any_(bindparam("uris", type_=ARRAY(Text)))
-)
+_REFERENCED_TYPES: Final = select(
+    EntityLabel.uri, EntityLabel.type, EntityLabel.metatype_uris
+).where(EntityLabel.uri == any_(bindparam("uris", type_=ARRAY(Text))))
 _DELETED_RECORDS: Final = select(Record.uri).where(
     Record.uri == any_(bindparam("uris", type_=ARRAY(Text))),
     Record.status == RecordStatus.DELETED,
@@ -66,16 +71,46 @@ class ReferenceFacts:
     """Referenced URI -> class name, from ``entity_labels.type``."""
     deleted: frozenset[str] = frozenset()
     """Referenced URIs of records whose ``status`` is ``deleted``."""
+    metatypes: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    """Referenced URI -> its ``entity_labels.metatype_uris`` (only non-empty ones)."""
+    vocab_members: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    """Referenced URI -> the bound rule Value Sets whose ``vocabulary_membership`` lists it."""
+    vocab_rules: tuple[Rule, ...] = ()
+    """The Value Set rules of the registry (``lae.validation.vocab_rules``); none without one."""
 
 
 async def load_reference_facts(session: AsyncSession, uris: Collection[str]) -> ReferenceFacts:
-    """Look up the class and the deleted status of ``uris`` (two queries; none if empty)."""
+    """Look up what validation needs from the database about ``uris`` (see the module docstring).
+
+    The Value Set rules are loaded even without references; the reference queries run only
+    with some.
+    """
+    rules = await current_rules(session)
     if not uris:
-        return ReferenceFacts()
+        return ReferenceFacts(vocab_rules=rules)
     parameters = {"uris": sorted(uris)}
-    types = {uri: name for uri, name in await session.execute(_REFERENCED_TYPES, parameters)}
+    types: dict[str, str] = {}
+    metatypes: dict[str, frozenset[str]] = {}
+    for uri, name, found in await session.execute(_REFERENCED_TYPES, parameters):
+        types[uri] = name
+        if found:
+            metatypes[uri] = frozenset(found)
     deleted = frozenset((await session.execute(_DELETED_RECORDS, parameters)).scalars())
-    return ReferenceFacts(types, deleted)
+    members = await load_vocab_members(session, rules, uris)
+    return ReferenceFacts(types, deleted, metatypes, members, rules)
+
+
+def with_inline_metatypes(
+    metatypes: Mapping[str, frozenset[str]], documents: Iterable[Any]
+) -> dict[str, frozenset[str]]:
+    """``metatypes`` plus the metatypes ``documents`` state inline on concepts (ADR-0032)."""
+    merged = {uri: frozenset(found) for uri, found in metatypes.items()}
+    for document in documents:
+        if not isinstance(document, Mapping):
+            continue
+        for uri, found in inline_metatypes(document).items():
+            merged[uri] = merged.get(uri, frozenset()) | found
+    return merged
 
 
 def _references(jsonld: Any) -> set[str]:
@@ -92,8 +127,9 @@ def validate_document(
     """Validate one document without touching the database (synchronous, CPU-bound).
 
     ``record_uri`` defaults to the root ``id``. ``facts`` is what ``load_reference_facts``
-    returned for the document's references; without it no reference is known to be deleted and
-    every reference has the class it declares itself.
+    returned for the document's references; without it no reference is known to be deleted,
+    every reference has the class it declares itself, and no Value Set is enforced. The
+    metatypes the document states inline on concepts count for Value Set claims.
     """
     facts = facts or ReferenceFacts()
     found: list[Diagnostic] = validate_schema(jsonld, record_uri, context_version=context_version)
@@ -104,6 +140,9 @@ def validate_document(
     document = assign_node_iris(jsonld, uri) if uri else jsonld
     found.extend(iri_repair_warnings(jsonld, uri))
     found.extend(validate_rules(document, facts.deleted))
+    if facts.vocab_rules:
+        metatypes = with_inline_metatypes(facts.metatypes, [jsonld])
+        found.extend(validate_vocab(jsonld, facts.vocab_rules, facts.vocab_members, metatypes))
     found.extend(validate_shacl(document, uri, facts.types, context_version=context_version))
     return Diagnostics(items=ordered(found))
 
@@ -115,12 +154,13 @@ async def validate(
     *,
     context_version: int | None = None,
 ) -> Diagnostics:
-    """Validate a record: schema, then (if the schema passes) rules and SHACL.
+    """Validate a record: schema, then (if the schema passes) rules, Value Sets and SHACL.
 
     ``jsonld`` is the projected draft or any Linked Art record, with or without internal node
     IRIs; ``record_uri`` defaults to its root ``id``. With a ``session`` the classes of
-    referenced entities and deleted targets come from the database; without one, references
-    are taken at their word. Never raises for an invalid document.
+    referenced entities, deleted targets and the Value Set rules come from the database; without
+    one, references are taken at their word and Value Sets are not enforced. Never raises for an
+    invalid document.
     """
     facts = None
     if session is not None:
@@ -148,7 +188,11 @@ def _job(jsonld: Any, record_uri: str | None, facts: ReferenceFacts, version: in
     """Pair a document with only the facts about its own references (jobs are pickled)."""
     uris = _references(jsonld)
     own = ReferenceFacts(
-        {uri: facts.types[uri] for uri in uris if uri in facts.types}, facts.deleted & uris
+        {uri: facts.types[uri] for uri in uris if uri in facts.types},
+        facts.deleted & uris,
+        {uri: facts.metatypes[uri] for uri in uris if uri in facts.metatypes},
+        {uri: facts.vocab_members[uri] for uri in uris if uri in facts.vocab_members},
+        facts.vocab_rules,
     )
     return jsonld, record_uri, own, version
 

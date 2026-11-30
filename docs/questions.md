@@ -1076,3 +1076,30 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    decided before Phase 3 Step 3.6.
 3. **Overlay and QLever disagree on word starts (minor).** The overlay finds a word only after a
    space; QLever's text index also finds it after punctuation (§4.1).
+
+## Step 2.2
+
+1. **A rule Value Set without metatypes never claims a value (please confirm).** The guide's
+   claim rule is by metatype only, so `vocab:material` (the rule "every concept of class
+   `Material`") claims nothing and `made_of` is never flagged, whatever its enforcement. The
+   editor (Step 1.18, item 2) does route class-only rules by the reference's class, so the card
+   and the validation disagree for such a set. Claiming by class would flag every concept that
+   the membership has not caught up with; ADR-0040 keeps the guide's rule. Change it with a rule
+   option if wanted.
+2. **The diagnostic is `LAE-VOCAB-002`, not the guide's `vocab.not_in_value_set`**, to follow
+   conventions §2 and decision C3 (codes are `LAE-<AREA>-<NNN>` and the `errors.json` keys).
+   Params as the guide says: `vocabulary_id`, `uri`, `path`. No decision needed.
+3. **A draft's own inline metatypes claim** (ADR-0040 item 3): a value typed inline as a Gender in
+   the validated draft is claimed by `vocab:gender` before the publish harvests that metatype; at
+   publish, every bundle member's inline metatypes count. No decision needed.
+4. **`profiles/shapes/_generated_vocab.ttl` is written only by `lae vocab import`.** It is not in
+   git (it depends on the installation's registry and memberships) and the validator does not
+   load it. Step 2.4's admin endpoints change the registry too and should regenerate it, as
+   should `refresh-membership` if consumers rely on rule-set member lists being current.
+5. **Not moved to the builder: autocomplete's SPARQL** (`lae.search.autocomplete`, Phase 1
+   Step 1.13) is still assembled from `iri()` / `string_literal()` pieces. This step moved the
+   membership and usage queries, as Step 2.1 item 5 asked; autocomplete can move when it is next
+   changed. Every value in it already goes through `iri()` or `string_literal()`.
+6. **Upstream.** LUX's `string_literal` still lets a backslash followed by `u` and four hex
+   digits change the literal (Step 1.3, item 4); lae's copy is fixed (`lae/sparql/README.md`).
+   The fix should be offered to `lux/qlever-middletier`; this repository does not modify it.

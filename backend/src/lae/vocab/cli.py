@@ -3,9 +3,11 @@
 Each command reads ``LAE_DATABASE_URL`` (and ``LAE_QLEVER_URL`` where QLever is used), runs in one
 transaction, and prints a JSON summary on stdout; problems go to stderr with exit code 1.
 
-``import [--dir DIR]``
+``import [--dir DIR] [--shapes FILE]``
     ``lae.vocab.loader.load_from_yaml`` on ``DIR`` (default: the repository's
-    ``profiles/vocab/``), then the membership of each enumerated Value Set in it.
+    ``profiles/vocab/``), then the membership of each enumerated Value Set in it; once that is
+    committed, the registry's Value Set policy as SHACL (``lae.vocab.shapes``) is written to
+    ``FILE`` (default: ``profiles/shapes/_generated_vocab.ttl``).
 ``export DIR``
     ``lae.vocab.loader.export_to_yaml``: one file per Value Set, plus ``_schema.json``.
 ``refresh-membership [ID ...]``
@@ -54,6 +56,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     imp.add_argument(
         "--dir", type=Path, default=VOCAB_DIR, help=f"Value Set files (default: {VOCAB_DIR})"
     )
+    imp.add_argument(
+        "--shapes",
+        type=Path,
+        default=None,
+        help="where to write the generated SHACL (default: profiles/shapes/_generated_vocab.ttl)",
+    )
     exp = sub.add_parser("export", help=SUBCOMMANDS["export"], description=SUBCOMMANDS["export"])
     exp.add_argument("dir", type=Path, help="output directory (created if missing)")
     refresh = sub.add_parser(
@@ -99,15 +107,28 @@ def _qlever(settings: Settings) -> Any:
     )
 
 
-async def run_import(settings: Settings, directory: Path) -> dict[str, Any]:
-    """``lae vocab import``."""
+async def run_import(
+    settings: Settings, directory: Path, shapes_path: Path | None = None
+) -> dict[str, Any]:
+    """``lae vocab import``: the registry, then its generated shapes file."""
     from lae.vocab.loader import load_from_yaml
+    from lae.vocab.service import build_bundle, registry_version
+    from lae.vocab.shapes import SHAPES_FILE, render_vocab_shapes, write_vocab_shapes
+
+    shapes: dict[str, Any] = {}
 
     async def work(session: AsyncSession) -> dict[str, Any]:
         summary = await load_from_yaml(session, directory)
+        bundle = await build_bundle(session, await registry_version(session), "en")
+        shapes["text"], shapes["count"] = await render_vocab_shapes(
+            session, bundle, settings.context_version
+        )
         return {"action": "import", "dir": str(directory), **summary.as_json()}
 
-    return await _in_session(settings, work)
+    result = await _in_session(settings, work)
+    target = shapes_path if shapes_path is not None else SHAPES_FILE
+    write_vocab_shapes(shapes["text"], target)
+    return {**result, "shapes": {"file": str(target), "count": shapes["count"]}}
 
 
 async def run_export(settings: Settings, directory: Path) -> dict[str, Any]:
@@ -181,7 +202,7 @@ async def run_harvest(settings: Settings) -> dict[str, Any]:
 def _dispatch(args: argparse.Namespace, settings: Settings) -> dict[str, Any]:
     action: str = args.action
     if action == "import":
-        return asyncio.run(run_import(settings, args.dir))
+        return asyncio.run(run_import(settings, args.dir, args.shapes))
     if action == "export":
         return asyncio.run(run_export(settings, args.dir))
     if action == "refresh-membership":

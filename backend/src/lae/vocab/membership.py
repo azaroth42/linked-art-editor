@@ -23,8 +23,7 @@ set's id to ``entity_labels.vocab_ids`` of every new member and removes it from 
 All writes happen in the caller's transaction, after the QLever query, with the Value Set's row
 locked so that two refreshes of one set do not interleave; commit afterwards.
 
-The SPARQL is built from ``lae.sparql.terms.iri`` (every IRI is checked); Step 2.2 moves it onto
-the vendored builder.
+The SPARQL is built with the vendored builder (``lae.sparql``); every IRI goes through ``iri``.
 """
 
 from __future__ import annotations
@@ -44,14 +43,14 @@ from lae.db.models import (
     VocabularyMode,
     VocabularyTerm,
 )
-from lae.sparql.terms import iri
+from lae.sparql import GraphPattern, Prefix, SelectQuery, Triple, Values, iri
 from lae.sync.qlever_client import QLeverClient
 from lae.vocab.metatypes import CONCEPT_CLASSES
 
 PREFIXES: Final = (
-    "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
-    "PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>\n"
-    "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n"
+    Prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    Prefix("crm", "http://www.cidoc-crm.org/cidoc-crm/"),
+    Prefix("skos", "http://www.w3.org/2004/02/skos/core#"),
 )
 BROADER_PATH: Final = "(skos:broader|crm:P127_has_broader_term)+"
 """Linked Art's ``broader`` is ``skos:broader``; sidecars may use the CRM property."""
@@ -111,8 +110,9 @@ def rule_classes(rule: Mapping[str, Sequence[str]]) -> list[str]:
     return sorted(rule.get("classes") or CONCEPT_CLASSES)
 
 
-def _values(variable: str, uris: Iterable[str]) -> str:
-    return f"VALUES ?{variable} {{ " + " ".join(iri(uri) for uri in sorted(set(uris))) + " }"
+def _values(variable: str, uris: Iterable[str]) -> Values:
+    """``VALUES ?variable { <uri> ... }``, every URI checked by ``iri``."""
+    return Values([iri(uri) for uri in sorted(set(uris))], f"?{variable}")
 
 
 def build_membership_query(rule: Mapping[str, Sequence[str]], class_iris: Mapping[str, str]) -> str:
@@ -125,20 +125,17 @@ def build_membership_query(rule: Mapping[str, Sequence[str]], class_iris: Mappin
         raise ValueError(f"no class IRI for the rule's classes {rule_classes(rule)}")
     branches = []
     if metatypes := list(rule.get("metatype_uris") or []):
-        branches.append(
-            f"{{ {_values('metatype', metatypes)} ?concept crm:P2_has_type ?metatype }}"
-        )
+        by_metatype = GraphPattern().add_value(_values("metatype", metatypes))
+        branches.append(by_metatype.add_triples(Triple("?concept", "crm:P2_has_type", "?metatype")))
     if roots := list(rule.get("broader_roots") or []):
-        branches.append(f"{{ {_values('root', roots)} ?concept {BROADER_PATH} ?root }}")
-    where = "  " + "\n  UNION\n  ".join(branches) + "\n" if branches else ""
-    return (
-        PREFIXES
-        + "SELECT DISTINCT ?concept WHERE {\n"
-        + where
-        + f"  {_values('class', classes)}\n"
-        + "  ?concept rdf:type ?class .\n"
-        + "}"
-    )
+        by_root = GraphPattern(union=bool(branches)).add_value(_values("root", roots))
+        branches.append(by_root.add_triples(Triple("?concept", BROADER_PATH, "?root")))
+    where = GraphPattern().add_value(_values("class", classes))
+    for branch in branches:
+        where.add_nested_graph_pattern(branch)
+    where.add_triples(Triple("?concept", "rdf:type", "?class"))
+    query = SelectQuery(distinct=True).add_prefixes(PREFIXES).add_variables("?concept")
+    return query.set_where_pattern(where).get_text()
 
 
 async def label_members(session: AsyncSession, rule: Mapping[str, Sequence[str]]) -> set[str]:

@@ -34,7 +34,7 @@ from sqlalchemy import CursorResult, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.db.models import EntityLabel
-from lae.sparql.terms import iri
+from lae.sparql import GraphPattern, GroupBy, SelectQuery, Triple, iri
 from lae.sync.qlever_client import QLeverClient
 
 if TYPE_CHECKING:
@@ -88,12 +88,11 @@ class UsageSummary:
 
 def build_usage_query(class_iri: str) -> str:
     """The count query for the entities of one class (see the module docstring)."""
-    return (
-        f"SELECT ?o (COUNT(?s) AS ?n) WHERE {{\n"
-        f"  ?o {iri(RDF_TYPE)} {iri(class_iri)} .\n"
-        f"  GRAPH {iri(DEFAULT_GRAPH)} {{ ?s ?p ?o }}\n"
-        f"}} GROUP BY ?o"
-    )
+    in_default_graph = GraphPattern(graph_name=iri(DEFAULT_GRAPH))
+    where = GraphPattern().add_triples(Triple("?o", iri(RDF_TYPE), iri(class_iri)))
+    where.add_nested_graph_pattern(in_default_graph.add_triples(Triple("?s", "?p", "?o")))
+    query = SelectQuery().add_variables(["?o", "(COUNT(?s) AS ?n)"]).set_where_pattern(where)
+    return query.add_group_by(GroupBy(["?o"])).get_text()
 
 
 def _chunks(items: list[tuple[str, int]], size: int) -> Iterable[list[tuple[str, int]]]:

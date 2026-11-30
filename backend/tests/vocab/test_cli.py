@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rdflib import RDF, Graph
 
 from lae.cli import main
 from lae.settings import get_settings
 from lae.vocab.loader import VOCAB_DIR
+from lae.vocab.shapes import SH
 from tests.vocab.test_loader import SEED_SETS, same_tree
 
 
@@ -36,8 +38,13 @@ def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, dict[str, 
 def test_import_export_round_trip(
     lae_env: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    code, summary, _ = run(capsys, "import")
+    shapes = tmp_path / "shapes" / "_generated_vocab.ttl"
+    code, summary, _ = run(capsys, "import", "--shapes", str(shapes))
     assert code == 0 and set(summary["created"]) == SEED_SETS
+    # One shape per binding that can claim a value: vocab:material (a class-only rule) and
+    # enumerated sets on paths shared with rule sets claim nothing (lae.vocab.shapes).
+    assert summary["shapes"] == {"file": str(shapes), "count": 17}
+    assert len(set(Graph().parse(shapes).subjects(RDF.type, SH.NodeShape))) == 17
     code, summary, _ = run(capsys, "export", str(tmp_path / "out"))
     assert code == 0 and summary["files"] == len(SEED_SETS)
     assert same_tree(VOCAB_DIR, tmp_path / "out")

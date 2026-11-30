@@ -1,0 +1,267 @@
+"""Value Set enforcement: the validation rules compiled from slot bindings (Phase 2 Step 2.2).
+
+``compile_bindings(bundle)`` turns the registry (the ``VocabBundle`` of ``lae.vocab.service``)
+into one ``Rule`` per ``(entity_class, property_path)``, covering every Value Set bound there.
+Several Value Sets may share a path: Gender, Occupation and Nationality all bind to ``Person``
+``classified_as`` (spec §7.2). For each value at the path (each object there with a string
+``id``) a rule decides:
+
+1. **Member.** If any Value Set bound on the path contains the URI, it is fine. An enumerated set
+   contains its terms; a rule set contains its ``vocabulary_membership`` rows (looked up for the
+   document's references by ``load_vocab_members``) and its pinned terms.
+2. **Claim.** Otherwise the bindings that *claim* the value are found. A ``rule`` Value Set claims
+   a value whose metatypes meet its ``rule.metatype_uris``: a concept typed as a Nationality is
+   claimed by ``vocab:nationality`` even when it is outside that set's ``broader_roots``. The
+   metatypes of a value are its ``entity_labels.metatype_uris`` (which hold the metatypes records
+   state inline, ADR-0032) together with those the validated document itself states inline on
+   the reference (``lae.vocab.metatypes.inline_metatypes``), so a draft's new inline typing
+   counts before it is published. When every binding on the path is ``enumerated`` (a
+   single-purpose path such as ``identified_by[Name].classified_as``), every binding claims it.
+3. **Unclaimed.** No claiming binding: no diagnostic. The editor shows the value under Other
+   Classifications (decision C5).
+4. **Claimed.** ``LAE-VOCAB-002`` at the value, its severity from the strictest claiming binding
+   (``strict`` → violation, ``extensible`` → warning, ``advisory`` → info), with params
+   ``vocabulary_id`` (that binding's Value Set), ``uri`` and ``path`` (the binding path).
+
+So a strict Gender binding never flags an Occupation on the same ``classified_as`` array, and a
+rule Value Set without metatypes (``vocab:material`` selects by class only) never claims anything.
+
+A binding's effective enforcement is its own, else its Value Set's (``BundleBinding``). Rules are
+recompiled when the registry version (``max(vocabularies.updated_at)`` with the number of Value
+Sets, the bundle's cache key) changes; ``current_rules`` keeps one compiled set per process.
+``validate_vocab`` is a pure function of the document, the rules and the looked-up facts, so it
+runs where the other rules run (``lae.validation.engine``, also in pool workers).
+
+The same policy is written as SHACL for RDF and MCP consumers by ``lae.vocab.shapes``
+(``profiles/shapes/_generated_vocab.ttl``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+from sqlalchemy import Text, any_, bindparam, select
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lae.db.models import VocabularyMembership
+from lae.profiles.paths import PathSegment, parse_path
+from lae.validation.diagnostics import Diagnostic, Severity, child, diagnostic
+
+if TYPE_CHECKING:
+    from lae.vocab.service import VocabBundle
+
+VOCAB_NOT_IN_VALUE_SET: Final = "LAE-VOCAB-002"
+"""A value at a bound path is in none of the path's Value Sets and a binding claims it."""
+
+VOCAB_RULE_CODES: Final = (VOCAB_NOT_IN_VALUE_SET,)
+"""Every code this module emits."""
+
+Enforcement = Literal["strict", "extensible", "advisory"]
+
+SEVERITY_BY_ENFORCEMENT: Final[Mapping[str, Severity]] = {
+    "strict": "violation",
+    "extensible": "warning",
+    "advisory": "info",
+}
+STRICTNESS: Final[Mapping[str, int]] = {"strict": 0, "extensible": 1, "advisory": 2}
+"""Lower is stricter."""
+
+
+@dataclass(frozen=True, slots=True)
+class BoundValueSet:
+    """One Value Set bound on a rule's path, with what the rule needs to know about it."""
+
+    vocabulary_id: str
+    mode: Literal["enumerated", "rule"]
+    enforcement: Enforcement
+    """The binding's effective enforcement."""
+    terms: frozenset[str]
+    """All terms of an enumerated set; the pinned terms of a rule set (always members)."""
+    metatypes: frozenset[str]
+    """``rule.metatype_uris`` of a rule set (empty for an enumerated one)."""
+
+    def contains(self, uri: str, members: Collection[str]) -> bool:
+        """Whether ``uri`` is in the set; ``members`` are the rule sets that list it."""
+        return uri in self.terms or (self.mode == "rule" and self.vocabulary_id in members)
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    """Value Set enforcement for one ``(entity_class, property_path)`` and all its bindings."""
+
+    entity_class: str
+    property_path: str
+    segments: tuple[PathSegment, ...]
+    value_sets: tuple[BoundValueSet, ...]
+    """Sorted by Value Set id."""
+
+    @property
+    def all_enumerated(self) -> bool:
+        """Every binding on the path is enumerated, so every binding claims every value."""
+        return all(value_set.mode == "enumerated" for value_set in self.value_sets)
+
+    def applies_to(self, document: Mapping[str, Any]) -> bool:
+        """Whether the document is a record of the rule's class."""
+        return document.get("type") == self.entity_class
+
+    def values(self, document: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+        """``(JSON Pointer, URI)`` of every value at the path that has a string ``id``."""
+        current: list[tuple[Any, str]] = [(document, "")]
+        for segment in self.segments:
+            following: list[tuple[Any, str]] = []
+            for value, pointer in current:
+                if not isinstance(value, Mapping) or segment.key not in value:
+                    continue
+                held, below = value[segment.key], child(pointer, segment.key)
+                items = (
+                    [(item, child(below, index)) for index, item in enumerate(held)]
+                    if isinstance(held, list)
+                    else [(held, below)]
+                )
+                following.extend(
+                    (item, where)
+                    for item, where in items
+                    if segment.type_filter is None
+                    or (isinstance(item, Mapping) and item.get("type") == segment.type_filter)
+                )
+            current = following
+        for value, pointer in current:
+            if isinstance(value, Mapping) and isinstance(value.get("id"), str):
+                yield pointer, value["id"]
+
+    def claiming(self, metatypes: Collection[str]) -> list[BoundValueSet]:
+        """The Value Sets that claim a value with ``metatypes`` (see the module docstring)."""
+        if self.all_enumerated:
+            return list(self.value_sets)
+        return [
+            value_set
+            for value_set in self.value_sets
+            if value_set.mode == "rule" and not value_set.metatypes.isdisjoint(metatypes)
+        ]
+
+    def check(
+        self,
+        document: Mapping[str, Any],
+        members: Mapping[str, Collection[str]],
+        metatypes: Mapping[str, Collection[str]],
+    ) -> Iterator[Diagnostic]:
+        """The diagnostics of this rule for ``document`` (nothing if it is another class)."""
+        if not self.applies_to(document):
+            return
+        for pointer, uri in self.values(document):
+            listed = members.get(uri, ())
+            if any(value_set.contains(uri, listed) for value_set in self.value_sets):
+                continue
+            claimed = self.claiming(metatypes.get(uri, ()))
+            if not claimed:
+                continue
+            strictest = min(claimed, key=lambda v: (STRICTNESS[v.enforcement], v.vocabulary_id))
+            params = {
+                "vocabulary_id": strictest.vocabulary_id,
+                "uri": uri,
+                "path": self.property_path,
+            }
+            severity = SEVERITY_BY_ENFORCEMENT[strictest.enforcement]
+            yield diagnostic(VOCAB_NOT_IN_VALUE_SET, pointer, severity, params)
+
+
+def compile_bindings(bundle: VocabBundle) -> list[Rule]:
+    """One ``Rule`` per bound ``(entity_class, property_path)`` of the registry, sorted."""
+    vocabularies = {vocabulary.id: vocabulary for vocabulary in bundle.vocabularies}
+    grouped: dict[tuple[str, str], list[BoundValueSet]] = {}
+    for binding in bundle.bindings:
+        vocabulary = vocabularies[binding.vocabulary_id]
+        grouped.setdefault((binding.entity_class, binding.property_path), []).append(
+            BoundValueSet(
+                vocabulary_id=vocabulary.id,
+                mode=vocabulary.mode,
+                enforcement=binding.effective_enforcement,
+                terms=frozenset(term.uri for term in vocabulary.terms),
+                metatypes=frozenset(vocabulary.rule.metatype_uris)
+                if vocabulary.mode == "rule" and vocabulary.rule is not None
+                else frozenset(),
+            )
+        )
+    return [
+        Rule(
+            entity_class=entity_class,
+            property_path=path,
+            segments=parse_path(path),
+            value_sets=tuple(sorted(value_sets, key=lambda v: v.vocabulary_id)),
+        )
+        for (entity_class, path), value_sets in sorted(grouped.items())
+    ]
+
+
+def rule_set_ids(rules: Collection[Rule]) -> list[str]:
+    """The ids of the rule Value Sets bound anywhere (their members come from the database)."""
+    return sorted(
+        {
+            value_set.vocabulary_id
+            for rule in rules
+            for value_set in rule.value_sets
+            if value_set.mode == "rule"
+        }
+    )
+
+
+def validate_vocab(
+    document: Mapping[str, Any],
+    rules: Collection[Rule],
+    members: Mapping[str, Collection[str]],
+    metatypes: Mapping[str, Collection[str]],
+) -> list[Diagnostic]:
+    """The Value Set diagnostics of a record, rule by rule.
+
+    ``members`` maps a URI to the rule Value Sets whose ``vocabulary_membership`` lists it, and
+    ``metatypes`` a URI to its metatypes (``entity_labels`` plus what documents state inline).
+    """
+    return [item for rule in rules for item in rule.check(document, members, metatypes)]
+
+
+# --- database side ------------------------------------------------------------------------------
+
+_MEMBERS: Final = select(VocabularyMembership.uri, VocabularyMembership.vocabulary_id).where(
+    VocabularyMembership.vocabulary_id == any_(bindparam("ids", type_=ARRAY(Text))),
+    VocabularyMembership.uri == any_(bindparam("uris", type_=ARRAY(Text))),
+)
+
+_compiled: tuple[str, tuple[Rule, ...]] | None = None
+
+
+def clear_rule_cache() -> None:
+    """Forget the compiled rules (tests; the version check makes this unnecessary otherwise)."""
+    global _compiled
+    _compiled = None
+
+
+async def current_rules(session: AsyncSession) -> tuple[Rule, ...]:
+    """The rules of the current registry version, compiled once per version per process."""
+    from lae.settings import get_settings
+    from lae.vocab.service import cached_bundle
+
+    global _compiled
+    # The bundle is cached under the same key; the API builds it under the same label language.
+    found = await cached_bundle(session, get_settings().label_language)
+    compiled = _compiled
+    if compiled is not None and compiled[0] == found.version:
+        return compiled[1]
+    rules = tuple(compile_bindings(found.bundle))
+    _compiled = (found.version, rules)
+    return rules
+
+
+async def load_vocab_members(
+    session: AsyncSession, rules: Collection[Rule], uris: Collection[str]
+) -> dict[str, frozenset[str]]:
+    """URI → the bound rule Value Sets whose ``vocabulary_membership`` lists it (one query)."""
+    ids = rule_set_ids(rules)
+    if not ids or not uris:
+        return {}
+    found: dict[str, set[str]] = {}
+    for uri, vocabulary_id in await session.execute(_MEMBERS, {"ids": ids, "uris": sorted(uris)}):
+        found.setdefault(uri, set()).add(vocabulary_id)
+    return {uri: frozenset(ids) for uri, ids in found.items()}

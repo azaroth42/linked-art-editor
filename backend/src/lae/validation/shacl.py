@@ -1,6 +1,7 @@
 """SHACL validation of one record, with results mapped back to JSON paths (spec §5; ADR-0008).
 
-``validate_shacl`` runs every shape in ``profiles/shapes/*.ttl`` (loaded once) with pyshacl over
+``validate_shacl`` runs every shape in ``profiles/shapes/*.ttl`` (loaded once; generated files,
+named ``_*.ttl``, excepted) with pyshacl over
 the record's data graph, as Spike S4 recommends (``docs/spikes/S4-shacl.md`` §7): an in-memory
 pyoxigraph store, ``advanced=False``, no inference.
 
@@ -133,10 +134,19 @@ def shape_codes(shapes: Graph) -> dict[URIRef, str]:
     return codes
 
 
+GENERATED_PREFIX: Final = "_"
+"""Shapes files whose name starts with this are generated (``_generated_vocab.ttl``, written by
+``lae vocab import``) and not loaded here: the policy they state is enforced in Python
+(``lae.validation.vocab_rules``); they are for RDF and MCP consumers."""
+
+
 def load_shapes(shapes_dir: Path = SHAPES_DIR) -> Graph:
-    """Parse every ``*.ttl`` in ``shapes_dir`` into one graph (``ShapesError`` if a rule fails)."""
+    """Parse every ``*.ttl`` in ``shapes_dir`` but the generated ones (``GENERATED_PREFIX``) into
+    one graph (``ShapesError`` if a rule fails)."""
     shapes = Graph()
     for path in sorted(shapes_dir.glob("*.ttl")):
+        if path.name.startswith(GENERATED_PREFIX):
+            continue
         shapes.parse(path, format="turtle")
     shape_codes(shapes)
     return shapes
