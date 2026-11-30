@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -91,10 +92,20 @@ class OutboxEventKind(StrEnum):
 
 
 class RevisionKind(StrEnum):
-    """``record_revisions.kind`` (migration ``0017``): what made the version (ADR-0044)."""
+    """``record_revisions.kind`` (migrations ``0017``, ``0011``): what made the version.
+
+    ``delete``: ADR-0044. The ``merge_*`` and ``unmerge_*`` kinds: ``lae.curation.merge``
+    (ADR-0045); every such revision carries its batch's ``merge_batch_id``.
+    """
 
     PUBLISH = "publish"
     DELETE = "delete"
+    MERGE_SOURCE = "merge_source"
+    MERGE_TARGET = "merge_target"
+    MERGE_REFERRER = "merge_referrer"
+    UNMERGE_SOURCE = "unmerge_source"
+    UNMERGE_TARGET = "unmerge_target"
+    UNMERGE_REFERRER = "unmerge_referrer"
 
 
 class OutboxEventStatus(StrEnum):
@@ -511,3 +522,28 @@ class VocabularyMembership(Base):
     )
     uri: Mapped[str] = mapped_column(Text, primary_key=True)
     refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class MergeBatch(Base):
+    """One merge of a record into another, with its manifest (migration ``0011``, ADR-0045).
+
+    ``manifest`` (format 1, ``lae.curation.merge``) is written once by the merge and never
+    changed; ``reverted_at``, ``reverted_by`` and ``unmerge_report`` are set together by the
+    unmerge.
+    """
+
+    __tablename__ = "merge_batches"
+    __table_args__ = (
+        CheckConstraint("source_record_id <> target_record_id", name="source_is_not_target"),
+        CheckConstraint("(reverted_at IS NULL) = (reverted_by IS NULL)", name="reverted_together"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    source_record_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("records.id"), index=True)
+    target_record_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("records.id"), index=True)
+    executed_by: Mapped[uuid.UUID] = mapped_column(Uuid)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    unmerge_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)

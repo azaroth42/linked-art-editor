@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from uuid_utils.compat import uuid7
 
 from lae.cli import main
-from lae.db.migrate import alembic_config, downgrade
+from lae.db.migrate import alembic_config, downgrade, upgrade
 from lae.db.models import Base
 from lae.settings import get_settings
 
@@ -106,7 +106,20 @@ async def _schema_objects(database_url: str) -> tuple[set[str], set[str]]:
     return {row[0] for row in tables}, {row[0] for row in enums}
 
 
+async def _drop_merge_history(database_url: str) -> None:
+    connection = await asyncpg.connect(asyncpg_dsn(database_url))
+    try:
+        await connection.execute(
+            "DELETE FROM record_revisions WHERE kind::text NOT IN ('publish', 'delete')"
+        )
+    finally:
+        await connection.close()
+
+
 def test_downgrade_base_then_lae_migrate(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Migration 0011 refuses to downgrade over merge history (test_migration_0011); merge tests
+    # that ran earlier on this database leave some.
+    asyncio.run(_drop_merge_history(db_url))
     downgrade("base", database_url=db_url)
     tables, enums = asyncio.run(_schema_objects(db_url))
     assert tables == {"alembic_version"}
@@ -164,3 +177,158 @@ async def test_qa_findings_are_keyed_by_code_record_and_node(db_session: AsyncSe
         text("SELECT (SELECT count(*) FROM qa_findings), (SELECT count(*) FROM record_aliases)")
     )
     assert tuple(counts.one()) == (0, 0)
+
+
+# -- Step 2.6: migration 0011 (contract 2.6 §2.8, test 38) --------------------------------------
+
+MERGE_KINDS = [
+    "merge_source",
+    "merge_target",
+    "merge_referrer",
+    "unmerge_source",
+    "unmerge_target",
+    "unmerge_referrer",
+]
+
+
+async def _kinds(connection: asyncpg.Connection) -> list[str]:
+    rows = await connection.fetch(
+        "SELECT unnest(enum_range(NULL::record_revisions_kind))::text AS kind"
+    )
+    return [row["kind"] for row in rows]
+
+
+async def _merge_batches_shape(connection: asyncpg.Connection) -> dict[str, object]:
+    columns = await connection.fetch(
+        "SELECT column_name, is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'merge_batches' ORDER BY ordinal_position"
+    )
+    checks = await connection.fetch(
+        "SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint "
+        "WHERE conrelid = 'merge_batches'::regclass AND contype IN ('c', 'f') ORDER BY conname"
+    )
+    indexes = await connection.fetch(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'merge_batches' ORDER BY indexname"
+    )
+    return {
+        "columns": [(row["column_name"], row["is_nullable"]) for row in columns],
+        "constraints": {row["conname"]: row["definition"] for row in checks},
+        "indexes": [row["indexname"] for row in indexes],
+    }
+
+
+def test_migration_0011(db_url: str) -> None:
+    """Upgrade and downgrade on an empty database; the downgrade refuses merge history."""
+    from tests.conftest import _create_database, _drop_database
+
+    url = make_url(db_url)
+    assert url.database is not None
+    empty = url.set(database=url.database.removesuffix("_test") + "_m0011_test")
+    empty_url = empty.render_as_string(hide_password=False)
+    asyncio.run(_drop_database(empty))
+    asyncio.run(_create_database(empty))
+    try:
+        upgrade("head", database_url=empty_url)
+
+        async def inspect_head() -> None:
+            connection = await asyncpg.connect(asyncpg_dsn(empty_url))
+            try:
+                assert await _kinds(connection) == ["publish", "delete", *MERGE_KINDS]
+                shape = await _merge_batches_shape(connection)
+                assert shape["columns"] == [
+                    ("id", "NO"),
+                    ("source_record_id", "NO"),
+                    ("target_record_id", "NO"),
+                    ("executed_by", "NO"),
+                    ("executed_at", "NO"),
+                    ("manifest", "NO"),
+                    ("reverted_at", "YES"),
+                    ("reverted_by", "YES"),
+                    ("unmerge_report", "YES"),
+                ]
+                constraints = shape["constraints"]
+                assert isinstance(constraints, dict)
+                assert constraints["ck_merge_batches_source_is_not_target"] == (
+                    "CHECK ((source_record_id <> target_record_id))"
+                )
+                assert constraints["ck_merge_batches_reverted_together"] == (
+                    "CHECK (((reverted_at IS NULL) = (reverted_by IS NULL)))"
+                )
+                assert {
+                    "fk_merge_batches_source_record_id_records",
+                    "fk_merge_batches_target_record_id_records",
+                } <= set(constraints)
+                assert shape["indexes"] == [
+                    "ix_merge_batches_source_record_id",
+                    "ix_merge_batches_target_record_id",
+                    "pk_merge_batches",
+                ]
+                # The checks hold.
+                record_id = uuid7()
+                await connection.execute(
+                    "INSERT INTO records (id, uri, type, etag, data, context_version) "
+                    "VALUES ($1, $2, 'Type', 'x', '{}', 1)",
+                    record_id,
+                    f"urn:test:{record_id}",
+                )
+                for values in (
+                    (record_id, record_id, None, None),
+                    (record_id, None, None, uuid7()),
+                ):
+                    target = values[1]
+                    with pytest.raises(asyncpg.CheckViolationError):
+                        await connection.execute(
+                            "INSERT INTO merge_batches (id, source_record_id, target_record_id, "
+                            "executed_by, manifest, reverted_at, reverted_by) "
+                            "VALUES ($1, $2, $3, $4, '{}', $5, $6)",
+                            uuid7(),
+                            values[0],
+                            target if target is not None else record_id,
+                            uuid7(),
+                            values[2],
+                            values[3],
+                        )
+                # A revision of a new kind makes the downgrade refuse.
+                await connection.execute(
+                    "INSERT INTO record_revisions (record_id, version, ntriples_zstd, "
+                    "jsonld_zstd, context_version, kind) "
+                    "VALUES ($1, 1, '', '', 1, 'merge_source')",
+                    record_id,
+                )
+            finally:
+                await connection.close()
+
+        asyncio.run(inspect_head())
+        with pytest.raises(RuntimeError, match="merge_source"):
+            downgrade("0017", database_url=empty_url)
+
+        async def forget_history() -> None:
+            connection = await asyncpg.connect(asyncpg_dsn(empty_url))
+            try:
+                assert await _kinds(connection) == ["publish", "delete", *MERGE_KINDS]
+                await connection.execute("DELETE FROM record_revisions")
+            finally:
+                await connection.close()
+
+        asyncio.run(forget_history())
+        downgrade("0017", database_url=empty_url)
+
+        async def inspect_0017() -> None:
+            connection = await asyncpg.connect(asyncpg_dsn(empty_url))
+            try:
+                assert await _kinds(connection) == ["publish", "delete"]
+                tables, _ = await _schema_objects(empty_url)
+                assert "merge_batches" not in tables
+                default = await connection.fetchval(
+                    "SELECT column_default FROM information_schema.columns "
+                    "WHERE table_name = 'record_revisions' AND column_name = 'kind'"
+                )
+                assert default == "'publish'::record_revisions_kind"
+            finally:
+                await connection.close()
+
+        asyncio.run(inspect_0017())
+        upgrade("head", database_url=empty_url)
+        asyncio.run(forget_history())
+    finally:
+        asyncio.run(_drop_database(empty))
