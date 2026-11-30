@@ -267,6 +267,34 @@ async def test_a_never_published_record_published_meanwhile_is_not_deleted(
     assert (after.record.status, after.record.version) == (RecordStatus.ACTIVE, 1)
 
 
+async def test_a_never_published_record_published_before_the_discard_keeps_its_new_draft(
+    curated: Curated, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Published, and edited again, between the delete's first read and the discard. Without an
+    epoch from the caller the delete names the draft it read (the one that was published), so
+    the draft opened since, which nobody named, is not thrown away."""
+    editor = await caller(db_engine)
+    record_id, _ = await new_draft(curated.served, editor, "Person", person())
+    discard_draft = delete_module._discard_draft
+
+    async def overtaken(*args: Any, **kwargs: Any) -> Any:
+        assert (await publish(curated.served, editor, record_id)).status_code == 200
+        await open_draft(network, record_id)
+        await edit(network, record_id, editor.id, add_name("Typed since"))
+        return await discard_draft(*args, **kwargs)
+
+    monkeypatch.setattr(delete_module, "_discard_draft", overtaken)
+    response = await delete(curated, editor.headers, record_id)
+
+    assert outcome(response) == (409, "LAE-CRDT-007")
+    after = await stored(db_engine, record_id)
+    assert after.record is not None and after.draft is not None
+    assert (after.record.status, after.record.version) == (RecordStatus.ACTIVE, 1)
+    assert after.draft.draft_epoch == after.record.draft_epoch
+    assert await updates_of(db_engine, record_id) == 1  # the edit made since is still there
+    assert await network.rooms.get(record_id) is not None  # nobody was disconnected
+
+
 async def test_a_never_published_record_reopened_meanwhile_is_not_deleted(
     curated: Curated, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

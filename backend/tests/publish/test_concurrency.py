@@ -563,6 +563,46 @@ async def test_a_publish_that_keeps_deadlocking_fails_and_writes_nothing(
     assert (await publish(served, editor, record_id)).status_code == 200
 
 
+async def test_a_publish_aborted_as_a_deadlock_by_postgresql_is_run_again_and_succeeds(
+    served: Served, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #178, kept after Step 2.5 took away the cycle the harvest test above used to make.
+
+    The first write transaction writes the whole bundle and is then aborted with SQLSTATE 40P01
+    raised by PostgreSQL itself, so the error has the shape the driver really gives it (the test
+    above builds one by hand). The publish must roll all of it back, run the write step again
+    and answer 200 with exactly one version, revision and event.
+    """
+    editor = await caller(db_engine)
+    record_id, _ = await new_draft(served, editor, "Person", person())
+    write = service._write_bundle
+    attempts = 0
+
+    async def aborted_once(session: AsyncSession, *args: Any, **kwargs: Any) -> Any:
+        nonlocal attempts
+        attempts += 1
+        records = await write(session, *args, **kwargs)
+        if attempts == 1:
+            await session.flush()  # everything of the bundle is written, then:
+            await session.execute(
+                text(
+                    "DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' "
+                    "USING ERRCODE = '40P01'; END $$"
+                )
+            )
+        return records
+
+    monkeypatch.setattr(service, "_write_bundle", aborted_once)
+    response = await publish(served, editor, record_id)
+
+    assert response.status_code == 200, response.text
+    assert attempts == 2
+    after = await stored(db_engine, record_id)
+    assert after.record is not None
+    assert (after.record.version, after.counts) == (1, (1, 1, 1, 0, 0))
+    assert response.json()["version"] == 1
+
+
 # -- Step 2.5: reference targets under the publish's locks (contract 2.5 §3.3, issue #181) -------
 
 
@@ -750,6 +790,40 @@ async def test_a_new_unpublished_target_after_validation_fails_the_publish(
     try:
         publishing = asyncio.create_task(publish(curated.served, editor, referrer_id, *accepted))
         await asyncio.wait_for(parked.wait(), 10)
+        created = await insert_record(
+            db_engine, titled_record(target, "New", "Nouveau", "https://vocab.test/t"), version=0
+        )
+        release.set()
+        response = await asyncio.wait_for(publishing, 20)
+
+        assert outcome(response) == (409, errors.TARGET_CHANGED)
+        assert response.json()["params"] == {
+            "id": str(created.id),
+            "status": "active",
+            "version": 0,
+        }
+        assert draft_fingerprint(await stored(db_engine, referrer_id)) == before
+    finally:
+        release.set()  # never leave it parked holding its locks
+
+
+async def test_an_unpublished_target_that_was_not_bundled_fails_the_publish(
+    curated: Curated, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 2.5 §3.3 item 10: the row appears after collect but before the write step reads
+    its targets, so it is locked like any target and refused for its ``version = 0`` (the test
+    above has it appear later still, where the re-read of item 9 finds it)."""
+    editor = await caller(db_engine)
+    target = new_uri()  # no row yet: an unresolved reference at collect
+    referrer_id, _ = await published_with_draft(
+        curated.served, network, editor, painting("Engine", target)
+    )
+    accepted = await accepted_warnings(curated.served, editor, referrer_id)
+    before = draft_fingerprint(await stored(db_engine, referrer_id))
+    parked, release = park_at(monkeypatch, "_write_bundle")
+    try:
+        publishing = asyncio.create_task(publish(curated.served, editor, referrer_id, *accepted))
+        await asyncio.wait_for(parked.wait(), 10)  # validated; its targets not read yet
         created = await insert_record(
             db_engine, titled_record(target, "New", "Nouveau", "https://vocab.test/t"), version=0
         )
