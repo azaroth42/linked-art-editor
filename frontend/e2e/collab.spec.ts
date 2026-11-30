@@ -64,8 +64,10 @@ async function openEditorPage(browser: Browser, id: string): Promise<Page> {
 
 const form = (page: Page) => page.getByTestId("profile-form");
 const title = (page: Page) => form(page).getByLabel("Title 1", { exact: true });
+const materials = (page: Page) => form(page).getByRole("group", { name: "Materials" });
+/** The chip of material `name` (vocab:material is a rule set: chips and a term search). */
 const material = (page: Page, name: string) =>
-  form(page).getByRole("group", { name: "Materials" }).getByRole("button", { name, exact: true });
+  materials(page).getByRole("button", { name: `Remove ${name}`, exact: true });
 const dimensionValue = (page: Page) =>
   form(page).getByLabel("Value of Dimensions 1", { exact: true });
 
@@ -79,11 +81,25 @@ async function until(deadline: number, step: (n: number) => Promise<void>): Prom
   return n;
 }
 
-/** Click a toggle pill and wait until this editor shows the new state. */
-async function toggle(pill: Locator): Promise<void> {
-  const pressed = (await pill.getAttribute("aria-pressed")) === "true";
-  await pill.click();
-  await expect(pill).toHaveAttribute("aria-pressed", String(!pressed));
+/** Wait until this editor shows material `name` on or off. */
+async function expectMaterial(page: Page, name: string, on: boolean): Promise<void> {
+  await expect(material(page, name)).toHaveCount(on ? 1 : 0);
+}
+
+/**
+ * Switch material `name`: remove its chip, or pick it in the term search; then wait until this
+ * editor shows the new state.
+ */
+async function toggle(page: Page, name: string): Promise<void> {
+  const chip: Locator = material(page, name);
+  const on = (await chip.count()) > 0;
+  if (on) {
+    await chip.click();
+  } else {
+    await materials(page).getByRole("combobox").fill(name);
+    await materials(page).getByRole("option", { name, exact: true }).click();
+  }
+  await expectMaterial(page, name, !on);
 }
 
 test("three editors co-edit one record for a minute and the publish keeps every edit", async ({
@@ -98,8 +114,8 @@ test("three editors co-edit one record for a minute and the publish keeps every 
   for (const page of pages) {
     await expect(title(page)).toHaveValue(TITLE);
     await expect(dimensionValue(page)).toHaveValue(String(FIRST_VALUE));
-    await expect(material(page, "canvas")).toHaveAttribute("aria-pressed", "false");
-    await expect(material(page, "oil paint")).toHaveAttribute("aria-pressed", "false");
+    await expectMaterial(page, "canvas", false);
+    await expectMaterial(page, "oil paint", false);
   }
 
   // The session: the three loops run at the same time until the deadline.
@@ -122,7 +138,7 @@ test("three editors co-edit one record for a minute and the publish keeps every 
     }),
     // B: switch canvas on and off.
     until(deadline, async () => {
-      await toggle(material(b, "canvas"));
+      await toggle(b, "canvas");
       await b.waitForTimeout(400);
     }),
     // C: type a new dimension value; every third time, also switch oil paint.
@@ -130,7 +146,7 @@ test("three editors co-edit one record for a minute and the publish keeps every 
       value = FIRST_VALUE + n;
       await dimensionValue(c).fill(String(value));
       if (n % 3 === 0) {
-        await toggle(material(c, "oil paint"));
+        await toggle(c, "oil paint");
         oilPaintToggles += 1;
       }
       await c.waitForTimeout(300);
@@ -150,8 +166,8 @@ test("three editors co-edit one record for a minute and the publish keeps every 
   for (const page of pages) {
     await expect(title(page)).toHaveValue(expectedTitle);
     await expect(dimensionValue(page)).toHaveValue(String(value));
-    await expect(material(page, "canvas")).toHaveAttribute("aria-pressed", String(canvasOn));
-    await expect(material(page, "oil paint")).toHaveAttribute("aria-pressed", String(oilPaintOn));
+    await expectMaterial(page, "canvas", canvasOn);
+    await expectMaterial(page, "oil paint", oilPaintOn);
   }
   await expectNoAxeViolations(a);
 

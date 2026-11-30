@@ -138,7 +138,7 @@ grid_columns:                 # optional; default is every non-advanced slot in 
 | `wkt` | one WKT string, e.g. `defined_by` | the string, as one last-writer-wins value | — |
 | `production` | `Production` nodes, e.g. `produced_by` or `produced_by.part[Production]` | `carried_out_by`, `timespan`, `took_place_at`, `technique`, `classified_as` | — |
 
-Several `classification` slots may share one path; they partition its values by Value Set (Type of Work, Style, and Shape all live in `classified_as`). Values that no slot's Value Set claims are shown in the Other Classifications bucket and are never dropped (decision C5). Sub-fields that need their own Value Set, such as a dimension's `unit`, find it through the binding for `<slot path>.unit`.
+Several `classification` slots may share one path; they partition its values by Value Set (Type of Work, Style, and Shape all live in `classified_as`). A value goes to the card of the first Value Set that has it as a member (`entity_labels.vocab_ids`), else as a listed term, else (rule sets) by one of the rule's metatypes (decision C11, ADR-0041). Values that no card takes are shown in the Other Classifications bucket and are never dropped (decision C5). Sub-fields that need their own Value Set, such as a dimension's `unit`, find it through the binding for `<slot path>.unit`.
 
 ## Value Sets and bindings
 

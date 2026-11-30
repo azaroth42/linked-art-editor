@@ -558,6 +558,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vocab/entity-labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vocab Entity Labels
+         * @description Class, label, Value Set memberships and metatypes of each known URI, in URI order.
+         */
+        get: operations["vocab_entity_labels_api_vocab_entity_labels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vocab/{vocabulary_id}/terms": {
         parameters: {
             query?: never;
@@ -964,6 +984,22 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /**
+         * EntityLabelFacts
+         * @description One answer of ``GET /api/vocab/entity-labels``: what routes a reference to a card.
+         */
+        EntityLabelFacts: {
+            /** Uri */
+            uri: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Vocab Ids */
+            vocab_ids: string[];
+            /** Metatype Uris */
+            metatype_uris: string[];
         };
         /**
          * GridColumn
@@ -2426,6 +2462,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    vocab_entity_labels_api_vocab_entity_labels_get: {
+        parameters: {
+            query: {
+                /** @description Entity URIs (repeat the parameter) */
+                uri: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityLabelFacts"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -5,7 +5,7 @@
 import type { ComponentType } from "react";
 
 import type { ProfileSlot } from "../../api/hooks/editing.ts";
-import { ClassificationWidget } from "../../widgets/ClassificationWidget.tsx";
+import { ClassificationCards } from "../ClassificationCards.tsx";
 import { DimensionWidget } from "../../widgets/DimensionWidget.tsx";
 import { EdtfWidget } from "../../widgets/EdtfWidget.tsx";
 import { EntityRefAutocomplete } from "../../widgets/EntityRefAutocomplete.tsx";
@@ -24,7 +24,7 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   langtext: LangTextWidget,
   edtf: EdtfWidget,
   entity_ref: EntityRefAutocomplete,
-  classification: ClassificationWidget,
+  classification: ClassificationCards,
   dimension: DimensionWidget,
   identifier: IdentifierWidget,
   statement: StatementWidget,

@@ -1,0 +1,166 @@
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+
+import { addReference } from "../crdt/paths.ts";
+import { useYPath } from "../crdt/useYPath.ts";
+import { useEntityLabels, useRememberMembership } from "../vocab/useEntityLabels.ts";
+import { type BundleVocabulary, vocabIndex } from "../vocab/useVocabBundle.ts";
+import { partitionClassifications } from "../widgets/classifications.ts";
+import { referencesAt, removeReference } from "../widgets/edits.ts";
+import {
+  useLanguage,
+  useSlotText,
+  useWidgetEnv,
+  type WidgetProps,
+} from "../widgets/environment.ts";
+import { bundleTerm, type PickerTerm, type PickerValue } from "../widgets/pickerTerms.ts";
+import { SlotFieldset } from "../widgets/SlotFieldset.tsx";
+import { ValueChips } from "../widgets/ValueChips.tsx";
+import { ValueSetPicker } from "../widgets/ValueSetPicker.tsx";
+import { localized, type Reference, referenceLabel, termLabel } from "../widgets/vocab.ts";
+
+/** A value at the path with its entry key (`null` for a single value). */
+type KeyedReference = Reference & { key: string | null };
+
+/** The class a new reference of `vocabulary` gets: the rule's one class, else `Type`. */
+function referenceClass(vocabulary: BundleVocabulary): string {
+  const classes = vocabulary.rule?.classes ?? [];
+  return classes.length === 1 && classes[0] !== undefined ? classes[0] : "Type";
+}
+
+/**
+ * The `classification` widget (Phase 2 Step 2.3): the values at the slot's path in the live
+ * draft (the `useRecordDoc` session's document, `WidgetEnv.doc`), split by card with
+ * `routeClassification` over their hydrated `entity_labels` facts (`useEntityLabels`) and the
+ * metatypes the draft states inline on them.
+ *
+ * Each `classification` slot renders the card of its own Value Set: a {@link ValueSetPicker}
+ * with the values routed to it. The path's owner slot (`classificationGroups`) also renders a
+ * card for each Value Set the bundle binds to the path without a slot, and an **Other
+ * Classifications** card with the values no card takes (decision C5): removable chips, never
+ * dropped on save. A value whose facts are still being fetched waits rather than flashing under
+ * Other Classifications.
+ */
+export function ClassificationCards({ slot, base }: WidgetProps) {
+  const { t } = useTranslation("editor");
+  const env = useWidgetEnv();
+  const language = useLanguage();
+  const { label, help } = useSlotText(slot);
+  const { json } = useYPath(env.doc, slot.path, { base });
+  // `json` changes whenever the values do.
+  const values = useMemo<KeyedReference[]>(
+    () =>
+      json.length === 0
+        ? []
+        : referencesAt(env.doc, slot.path, base).map(({ key, reference }) => ({
+            ...reference,
+            key,
+          })),
+    [env.doc, slot.path, base, json],
+  );
+  const index = useMemo(() => vocabIndex(env.bundle), [env.bundle]);
+  const labels = useEntityLabels(useMemo(() => values.map((value) => value.id), [values]));
+  const remember = useRememberMembership();
+  const vocabulary = index.getVocabulary(slot.value_set);
+  const group = env.classificationGroups.get(slot.path);
+  const cards = group?.vocabularies ?? (vocabulary === null ? [] : [vocabulary]);
+  const owner = group === undefined || group.ownerSlotId === slot.id;
+
+  const partition = partitionClassifications(
+    values,
+    cards.map((card) => card.id),
+    (value) => {
+      const facts = labels.facts.get(value.id);
+      return index.routeClassification(
+        env.recordClass,
+        value.id,
+        {
+          vocab_ids: facts?.vocab_ids ?? [],
+          metatype_uris: [...(facts?.metatype_uris ?? []), ...value.metatypes],
+        },
+        { path: slot.path, candidates: cards.map((card) => card.id) },
+      );
+    },
+    (value) => labels.isError || labels.known.has(value.id),
+  );
+
+  const nameOf = (value: KeyedReference): string => {
+    const name = referenceLabel(value, env.bundle, env.refLabels, language);
+    const fetched = labels.facts.get(value.id)?.label ?? "";
+    return name === value.id && fetched !== "" ? fetched : name;
+  };
+  const pickerValue = (value: KeyedReference, card: BundleVocabulary | null): PickerValue => {
+    const term = card === null ? null : bundleTerm(card, value.id);
+    return {
+      key: value.key,
+      id: value.id,
+      name: term !== null && value.label === null ? termLabel(term, language) : nameOf(value),
+      scopeNote: localized(term?.scope_note ?? null, language),
+      deprecated: term?.deprecated ?? false,
+    };
+  };
+  const add = (card: BundleVocabulary, term: PickerTerm) => {
+    remember(term.uri, card.id);
+    addReference(env.doc, slot.path, term.uri, {
+      base,
+      origin: env.origin,
+      type: referenceClass(card),
+    });
+  };
+  const remove = (removed: PickerValue[]) => {
+    env.doc.transact(() => {
+      for (const value of removed) {
+        removeReference(env.doc, slot.path, value.key, { base, origin: env.origin });
+      }
+    }, env.origin);
+  };
+  const card = (
+    vocabulary: BundleVocabulary,
+    cardLabel: string,
+    cardHelp: string,
+    required: boolean,
+  ) => (
+    <SlotFieldset key={vocabulary.id} label={cardLabel} help={cardHelp} required={required}>
+      <ValueSetPicker
+        label={cardLabel}
+        vocabulary={vocabulary}
+        values={(partition.claimed.get(vocabulary.id) ?? []).map((value) =>
+          pickerValue(value, vocabulary),
+        )}
+        disabled={env.disabled}
+        onAdd={(term) => add(vocabulary, term)}
+        onRemove={remove}
+      />
+    </SlotFieldset>
+  );
+  const otherLabel = t("widgets.classification.other");
+
+  return (
+    <>
+      {vocabulary !== null && card(vocabulary, label, help, slot.required)}
+      {owner &&
+        (group?.unslotted ?? []).map((extra) =>
+          card(
+            extra,
+            localized(extra.label, language),
+            localized(extra.scope_note ?? null, language),
+            false,
+          ),
+        )}
+      {owner && partition.other.length > 0 && (
+        <SlotFieldset
+          label={otherLabel}
+          help={t("widgets.classification.other_help")}
+          required={false}
+        >
+          <ValueChips
+            label={otherLabel}
+            values={partition.other.map((value) => pickerValue(value, null))}
+            disabled={env.disabled}
+            onRemove={(value) => remove([value])}
+          />
+        </SlotFieldset>
+      )}
+    </>
+  );
+}
