@@ -46,3 +46,17 @@ export const PILL =
 
 /** An inline error under a control. */
 export const ERROR = "text-sm text-red-800";
+
+/** A removable value chip (a button: click, `Delete` or `Backspace` removes it). */
+export const CHIP =
+  "inline-flex min-h-6 min-w-6 items-center gap-1 rounded-full border border-blue-800 bg-blue-50 px-3 py-1 text-sm text-slate-900 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60";
+
+/** A small status badge inside a pill or chip ("deprecated"). */
+export const BADGE = "rounded border border-current px-1 text-xs font-medium";
+
+/** A drop-down list of options under a combobox. */
+export const LISTBOX =
+  "absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-auto rounded border border-slate-400 bg-white shadow-lg";
+
+/** One option of a {@link LISTBOX}; `aria-selected` marks the active one. */
+export const OPTION = "min-h-6 cursor-pointer px-3 py-1 text-slate-900 aria-selected:bg-blue-100";

@@ -29,6 +29,12 @@ does, ignoring case) over ``vocabulary_membership`` joined to published ``entity
 ordered by ``usage_count`` (most used first), then default label, then URI. With an empty ``q`` it
 returns the pinned shortlist, then the most used members. For an enumerated Value Set it filters
 the bundle's terms, in their order.
+
+**Entity label facts.** ``entity_label_facts`` answers ``GET /api/vocab/entity-labels?uri=``: for
+each URI with an ``entity_labels`` row, its class, its label in the caller's locale chain, its
+``vocab_ids`` and its ``metatype_uris`` (Step 2.3, ADR-0041). The editor routes each
+``classified_as`` value to the card of the Value Set that contains it with these facts (spec
+§7.2, "Bidirectional Routing"), the same facts Step 2.2's validation claims values with.
 """
 
 from __future__ import annotations
@@ -135,6 +141,19 @@ class TermOption(BaseModel):
     usage_count: int
     source: str | None
     """``entity_labels.source`` (``local``, ``aat``, …), ``None`` without a row."""
+
+
+class EntityLabelFacts(BaseModel):
+    """One answer of ``GET /api/vocab/entity-labels``: what routes a reference to a card."""
+
+    uri: str
+    type: str
+    label: str
+    """In the caller's locale chain."""
+    vocab_ids: list[str]
+    """The Value Sets the entity is a member of (``entity_labels.vocab_ids``)."""
+    metatype_uris: list[str]
+    """Its metatypes (``entity_labels.metatype_uris``: harvested and inline, ADR-0032)."""
 
 
 # --- registry version and bundle ----------------------------------------------------------------
@@ -486,3 +505,37 @@ async def search_terms(
     if mode == VocabularyMode.ENUMERATED:
         return await _enumerated_terms(session, vocabulary_id, q, limit, chain, label_language)
     return await _rule_terms(session, vocabulary_id, q, limit, chain, label_language)
+
+
+# --- entity label facts -------------------------------------------------------------------------
+
+
+async def entity_label_facts(
+    session: AsyncSession, uris: Sequence[str], chain: Sequence[str]
+) -> list[EntityLabelFacts]:
+    """The facts of each of ``uris`` that has an ``entity_labels`` row, in URI order (one query)."""
+    wanted = sorted(set(uris))
+    if not wanted:
+        return []
+    rows = await session.execute(
+        select(
+            EntityLabel.uri,
+            EntityLabel.type,
+            EntityLabel.labels,
+            EntityLabel.default_label,
+            EntityLabel.vocab_ids,
+            EntityLabel.metatype_uris,
+        )
+        .where(EntityLabel.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))))
+        .order_by(EntityLabel.uri.collate("C"))
+    )
+    return [
+        EntityLabelFacts(
+            uri=row.uri,
+            type=row.type,
+            label=resolve_label(row.labels, row.default_label, chain),
+            vocab_ids=list(row.vocab_ids),
+            metatype_uris=list(row.metatype_uris),
+        )
+        for row in rows
+    ]

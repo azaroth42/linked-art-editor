@@ -1,0 +1,160 @@
+/**
+ * The Value Set bundle (`GET /api/vocab/bundle`) and how a classification is routed to the card
+ * of the Value Set that contains it (Phase 2 Step 2.3; spec §7.2; ADR-0040, ADR-0041).
+ *
+ * **Routing.** `routeClassification(cls, uri, entityLabel)` looks at the Value Sets bound to
+ * `(cls, path)` (`classified_as` unless told otherwise), in card order, and returns the id of
+ * the first one that contains `uri`, else `null` ("Other Classifications", decision C5). It
+ * asks, in this order, over all the candidates each time:
+ *
+ * 1. **Membership**: the set is one of the hydrated label's `vocab_ids` (`entity_labels`, which
+ *    `GET /api/vocab/entity-labels` serves): the materialized membership of enumerated and rule
+ *    sets alike.
+ * 2. **Term lists**: `uri` is one of the set's terms in the bundle (every term of an enumerated
+ *    set, the pinned shortlist of a rule set). This covers terms that have no `entity_labels`
+ *    row yet.
+ * 3. **Metatypes**: for a rule set, one of the label's `metatype_uris` (with the metatypes the
+ *    draft states inline on the reference) is one of the rule's, and `uri` is not excluded.
+ *    This is how Step 2.2's validation claims a value for a rule set (ADR-0040 items 3–4), so a
+ *    value the validation flags for a Value Set is shown on that set's card.
+ *
+ * A rule set with neither metatypes nor members (e.g. `vocab:material` before its membership is
+ * refreshed) therefore routes only its members and its pinned terms, as the validation claims
+ * nothing for it (ADR-0040 item 4): a reference merely of class `Material` is not routed by its
+ * class (ADR-0041).
+ *
+ * The "slot id" the guide names is the Value Set id: a slot binding is `(class, path, Value Set)`
+ * and binds each Value Set at most once per path, so the id names the card.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+
+import { api, type Schemas, unwrap } from "../api/client.ts";
+
+export type VocabBundle = Schemas["VocabBundle"];
+export type BundleVocabulary = Schemas["BundleVocabulary"];
+export type BundleBinding = Schemas["BundleBinding"];
+export type BundleTerm = Schemas["BundleTerm"];
+
+/** What routing reads from a reference's hydrated `entity_labels` row. */
+export interface EntityLabelRouting {
+  vocab_ids: readonly string[];
+  metatype_uris: readonly string[];
+}
+
+/** Options of {@link routeClassification}. */
+export interface RouteOptions {
+  /** The property path of the classification (default `classified_as`). */
+  path?: string;
+  /**
+   * The candidate Value Set ids in card order; default: the sets bound to `(cls, path)` in
+   * bundle order.
+   */
+  candidates?: readonly string[];
+}
+
+/** The default path of a classification. */
+export const CLASSIFIED_AS = "classified_as";
+
+/** The Value Set with `id`, or `null`. */
+export function getVocabulary(
+  bundle: VocabBundle | null,
+  id: string | null | undefined,
+): BundleVocabulary | null {
+  if (bundle === null || id === null || id === undefined) {
+    return null;
+  }
+  return bundle.vocabularies.find((vocabulary) => vocabulary.id === id) ?? null;
+}
+
+/** The bindings of `cls` (all paths, or only `path`), in bundle order. */
+export function getBindings(
+  bundle: VocabBundle | null,
+  cls: string,
+  path?: string,
+): BundleBinding[] {
+  return (bundle?.bindings ?? []).filter(
+    (binding) =>
+      binding.entity_class === cls && (path === undefined || binding.property_path === path),
+  );
+}
+
+/** Whether a rule Value Set claims `uri` through one of `metatypes` (ADR-0040). */
+function claimsByMetatype(
+  vocabulary: BundleVocabulary,
+  uri: string,
+  metatypes: readonly string[],
+): boolean {
+  const rule = vocabulary.rule ?? null;
+  if (vocabulary.mode !== "rule" || rule === null || rule.exclusions.includes(uri)) {
+    return false;
+  }
+  return metatypes.some((metatype) => rule.metatype_uris.includes(metatype));
+}
+
+/** The id of the Value Set (card) that `uri` is routed to, or `null` (see the module comment). */
+export function routeClassification(
+  bundle: VocabBundle | null,
+  cls: string,
+  uri: string,
+  entityLabel: EntityLabelRouting | null,
+  options: RouteOptions = {},
+): string | null {
+  const path = options.path ?? CLASSIFIED_AS;
+  const ids =
+    options.candidates ?? getBindings(bundle, cls, path).map((binding) => binding.vocabulary_id);
+  const vocabularies = ids
+    .map((id) => getVocabulary(bundle, id))
+    .filter((vocabulary): vocabulary is BundleVocabulary => vocabulary !== null);
+  const memberOf = entityLabel?.vocab_ids ?? [];
+  const found =
+    vocabularies.find((vocabulary) => memberOf.includes(vocabulary.id)) ??
+    vocabularies.find((vocabulary) => vocabulary.terms.some((term) => term.uri === uri)) ??
+    vocabularies.find((vocabulary) =>
+      claimsByMetatype(vocabulary, uri, entityLabel?.metatype_uris ?? []),
+    );
+  return found?.id ?? null;
+}
+
+/** The bundle's lookups bound to one bundle (what {@link useVocabBundle} returns). */
+export interface VocabIndex {
+  bundle: VocabBundle | null;
+  getVocabulary: (id: string | null | undefined) => BundleVocabulary | null;
+  getBindings: (cls: string, path?: string) => BundleBinding[];
+  routeClassification: (
+    cls: string,
+    uri: string,
+    entityLabel: EntityLabelRouting | null,
+    options?: RouteOptions,
+  ) => string | null;
+}
+
+/** {@link VocabIndex} over `bundle`. */
+export function vocabIndex(bundle: VocabBundle | null): VocabIndex {
+  return {
+    bundle,
+    getVocabulary: (id) => getVocabulary(bundle, id),
+    getBindings: (cls, path) => getBindings(bundle, cls, path),
+    routeClassification: (cls, uri, entityLabel, options) =>
+      routeClassification(bundle, cls, uri, entityLabel, options),
+  };
+}
+
+/** The query key of the bundle. */
+export const VOCAB_BUNDLE_KEY = ["vocab", "bundle"] as const;
+
+/**
+ * `GET /api/vocab/bundle` with its lookups. The server answers `Cache-Control: private,
+ * no-cache` with a weak `ETag`, so every refetch is a conditional request (`If-None-Match`) the
+ * browser's HTTP cache answers from a 304 without a body.
+ */
+export function useVocabBundle() {
+  const query = useQuery({
+    queryKey: VOCAB_BUNDLE_KEY,
+    queryFn: () => unwrap(api.GET("/api/vocab/bundle")),
+    staleTime: 5 * 60 * 1000,
+  });
+  const data = query.data ?? null;
+  const index = useMemo(() => vocabIndex(data), [data]);
+  return { ...index, isError: query.isError, isPending: query.isPending };
+}

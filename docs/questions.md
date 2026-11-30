@@ -1103,3 +1103,26 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
 6. **Upstream.** LUX's `string_literal` still lets a backslash followed by `u` and four hex
    digits change the literal (Step 1.3, item 4); lae's copy is fixed (`lae/sparql/README.md`).
    The fix should be offered to `lux/qlever-middletier`; this repository does not modify it.
+
+## Step 2.3
+
+1. **Cards and validation now agree on class-only rule sets; Step 2.2 item 1 is still open.**
+   The guide's routing (`vocab_ids`, then term lists) has no class step, so the cards no longer
+   route a reference by its class as Step 1.18 did. A `Material` that is neither a member of
+   `vocab:material` nor pinned now shows under Other Classifications on `made_of` (removable,
+   never dropped), and validation still never flags it. Until `refresh_membership` has run with
+   QLever (never in CI), e.g. the Mona Lisa's poplar sits there. If the owner wants class-only
+   rules to claim by class (Step 2.2 item 1), both the cards and `vocab_rules` should change
+   together. Routing also has a third step the guide does not list, by metatype (label or inline
+   in the draft), which is exactly ADR-0040's claim: a value validation flags for a Value Set is
+   on that set's card (ADR-0041).
+2. **Rule Value Sets are chips and a term search, not pills.** The guide gives pills only to
+   enumerated sets of at most 6 terms; every Value Set bound to a `classification` slot in the
+   seed registry is a rule set (Gender has 2 pinned terms, Materials 22), so all of them changed
+   from Step 1.18's pills to chips plus a combobox. `editor.spec.ts` and the Phase 1 exit test
+   `collab.spec.ts` were changed to pick materials through the search (the collab test passes
+   locally, 139 canvas and 62 oil-paint toggles). Please confirm the look is wanted for Gender.
+3. **New endpoint `GET /api/vocab/entity-labels`** (ADR-0041): the editor had no hydrated
+   `vocab_ids`. No decision needed.
+4. **The raw inspector can now edit** (top-level properties, one undo step; ADR-0041), which
+   the e2e test needs to add an unbound classification. Step 1.17 had built it read-only.

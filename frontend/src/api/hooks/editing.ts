@@ -1,6 +1,7 @@
 /**
  * TanStack Query hooks for what the editor loads besides the record (Step 1.18): the UI Profile
- * of the record's class, the Value Set bundle, autocomplete, and creating a stub record.
+ * of the record's class, autocomplete, and creating a stub record. The Value Set bundle is
+ * `vocab/useVocabBundle.ts` (Step 2.3).
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -30,18 +31,6 @@ export function useProfile(recordClass: string | null) {
       ),
     enabled: recordClass !== null,
     staleTime: Infinity,
-  });
-}
-
-/**
- * `GET /api/vocab/bundle`. The server answers `Cache-Control: no-cache` with an `ETag`, so the
- * browser revalidates with `If-None-Match` and a 304 costs no body.
- */
-export function useVocabBundle() {
-  return useQuery({
-    queryKey: ["vocab", "bundle"],
-    queryFn: () => unwrap(api.GET("/api/vocab/bundle")),
-    staleTime: 5 * 60 * 1000,
   });
 }
 

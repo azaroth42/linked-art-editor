@@ -10,6 +10,10 @@
   (``lae.vocab.service.search_terms``), labels in the caller's locale chain, default labels
   under ``Settings.label_language``. 404
   ``LAE-VOCAB-001`` for an unknown id.
+- ``GET /api/vocab/entity-labels?uri=&uri=``: the class, label, ``vocab_ids`` and
+  ``metatype_uris`` of each URI with an ``entity_labels`` row (``entity_label_facts``; Step 2.3,
+  ADR-0041), at most ``MAX_FACT_URIS`` URIs per request (422 beyond). The editor routes
+  ``classified_as`` values to Value Set cards with them.
 
 Both need a signed-in user (``current_user``); any role may read the vocabularies.
 """
@@ -30,7 +34,14 @@ from lae.db.session import get_session
 from lae.logging import bind_log_context
 from lae.settings import Settings
 from lae.vocab.membership import UnknownVocabularyError
-from lae.vocab.service import TermOption, VocabBundle, cached_bundle, search_terms
+from lae.vocab.service import (
+    EntityLabelFacts,
+    TermOption,
+    VocabBundle,
+    cached_bundle,
+    entity_label_facts,
+    search_terms,
+)
 
 UNKNOWN_VOCABULARY: Final = "LAE-VOCAB-001"
 """404: no Value Set has this id; params ``vocabulary_id``."""
@@ -41,6 +52,7 @@ VOCAB_CODES: Final = (UNKNOWN_VOCABULARY,)
 DEFAULT_LIMIT: Final = 20
 MAX_LIMIT: Final = 100
 MAX_QUERY_LENGTH: Final = 200
+MAX_FACT_URIS: Final = 200
 
 CACHE_CONTROL: Final = "private, no-cache"
 
@@ -65,6 +77,21 @@ async def vocab_bundle(
     if if_none_match(request.headers.get("if-none-match"), cached.etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(cached.body, media_type="application/json", headers=headers)
+
+
+@router.get("/entity-labels")
+async def vocab_entity_labels(
+    user: Annotated[CurrentUser, Depends(current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    chain: Annotated[list[str], Depends(locale_chain)],
+    uri: Annotated[
+        list[str],
+        Query(max_length=MAX_FACT_URIS, description="Entity URIs (repeat the parameter)"),
+    ],
+) -> list[EntityLabelFacts]:
+    """Class, label, Value Set memberships and metatypes of each known URI, in URI order."""
+    bind_log_context(user_id=user.id)
+    return await entity_label_facts(session, uri, chain)
 
 
 @router.get(

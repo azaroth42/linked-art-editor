@@ -1,23 +1,23 @@
 /**
- * Which `classification` card shows which value (decisions C4, C5; `profiles/README.md`).
+ * Which `classification` cards a path has (decisions C4, C5; `profiles/README.md`), and what
+ * `TermSelect` treats as the value of its Value Set.
  *
  * Several Value Sets may govern one path of a class (Type of Work and Style both live in a
  * `HumanMadeObject`'s `classified_as`; Occupation, Nationality and Gender in a `Person`'s). Each
  * is its own card: first the profile's `classification` slots on that path, in form order, then
- * the other Value Sets the bundle binds to `(class, path)`. A value is shown on the first card
- * whose Value Set **claims** it, and a value no card claims goes to "Other classifications",
- * where it can only be removed: nothing is ever dropped.
- *
- * A Value Set claims a reference when its URI is one of the set's terms, or, for a rule set, when
- * the reference carries one of the rule's metatypes inline (`classified_as`, ADR-0032) or, for a
- * rule with neither metatypes nor broader roots, when the reference's class is one of the rule's
- * `classes`. The rule's `exclusions` are never claimed. The full rule membership is resolved on
- * the server (`vocabulary_membership`); the bundle carries what the client can decide alone.
+ * the other Value Sets the bundle binds to `(class, path)`. Which card shows which value is
+ * `routeClassification` (`vocab/useVocabBundle.ts`, Step 2.3); a value no card takes goes to
+ * "Other Classifications", where it can only be removed: nothing is ever dropped.
  */
 import type { BundleVocabulary, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
 import { boundVocabularyIds, findVocabulary, type Reference } from "./vocab.ts";
 
-/** Whether `vocabulary` claims `reference` (see the module comment). */
+/**
+ * Whether `vocabulary` claims `reference` as `TermSelect`'s value: one of its terms, or for a
+ * rule set a reference with one of the rule's metatypes inline (`classified_as`, ADR-0032) or,
+ * for a rule with neither metatypes nor broader roots, of one of the rule's `classes`. The
+ * rule's `exclusions` are never claimed.
+ */
 export function claims(vocabulary: BundleVocabulary, reference: Reference): boolean {
   const rule = vocabulary.rule ?? null;
   if (rule?.exclusions.includes(reference.id)) {
@@ -41,29 +41,39 @@ export function claims(vocabulary: BundleVocabulary, reference: Reference): bool
 }
 
 /** The values of one path split by card. */
-export interface Partition<T extends Reference> {
+export interface Partition<T> {
   /** Values by the id of the Value Set whose card shows them. */
   claimed: Map<string, T[]>;
-  /** Values no card claims ("Other classifications"). */
+  /** Values no card takes ("Other Classifications"). */
   other: T[];
+  /** Values whose route is not settled yet (their `entity_labels` facts are being fetched). */
+  pending: T[];
 }
 
-/** Put each value on the first card (in `vocabularies` order) that claims it. */
-export function partitionClassifications<T extends Reference>(
+/**
+ * Split `values` by card: `route` names a value's card (or `null`), `settled` says whether a
+ * `null` route is final. Every card in `cardIds` has an entry, empty or not.
+ */
+export function partitionClassifications<T>(
   values: readonly T[],
-  vocabularies: readonly BundleVocabulary[],
+  cardIds: readonly string[],
+  route: (value: T) => string | null,
+  settled: (value: T) => boolean,
 ): Partition<T> {
-  const claimed = new Map<string, T[]>(vocabularies.map((vocabulary) => [vocabulary.id, []]));
+  const claimed = new Map<string, T[]>(cardIds.map((id) => [id, []]));
   const other: T[] = [];
+  const pending: T[] = [];
   for (const value of values) {
-    const owner = vocabularies.find((vocabulary) => claims(vocabulary, value));
-    if (owner === undefined) {
+    const card = route(value);
+    if (card !== null) {
+      claimed.get(card)?.push(value);
+    } else if (settled(value)) {
       other.push(value);
     } else {
-      claimed.get(owner.id)?.push(value);
+      pending.push(value);
     }
   }
-  return { claimed, other };
+  return { claimed, other, pending };
 }
 
 /** The cards of one path. */
@@ -72,7 +82,10 @@ export interface ClassificationGroup {
   vocabularies: BundleVocabulary[];
   /** Value Sets bound to the path without a slot of their own: the owner renders their cards. */
   unslotted: BundleVocabulary[];
-  /** The slot that renders the unslotted cards and "Other classifications": the path's last. */
+  /**
+   * The slot that renders the unslotted cards and "Other Classifications": the path's last slot
+   * that is not `advanced` (so that they are not hidden behind "Add details"), else its last.
+   */
   ownerSlotId: string;
 }
 
@@ -81,17 +94,21 @@ export function classificationGroups(
   profile: UiProfile,
   bundle: VocabBundle | null,
 ): Map<string, ClassificationGroup> {
-  const slotsByPath = new Map<string, { ids: string[]; owner: string }>();
+  const slotsByPath = new Map<string, { ids: string[]; owner: string; shown: boolean }>();
   for (const section of profile.sections) {
     for (const slot of section.slots) {
       if (slot.widget !== "classification" || slot.value_set === undefined) {
         continue;
       }
-      const entry = slotsByPath.get(slot.path) ?? { ids: [], owner: slot.id };
+      const entry = slotsByPath.get(slot.path) ?? { ids: [], owner: slot.id, shown: false };
       if (slot.value_set !== null && !entry.ids.includes(slot.value_set)) {
         entry.ids.push(slot.value_set);
       }
-      entry.owner = slot.id;
+      const shown = section.advanced !== true && !slot.advanced;
+      if (shown || !entry.shown) {
+        entry.owner = slot.id;
+        entry.shown = shown;
+      }
       slotsByPath.set(slot.path, entry);
     }
   }

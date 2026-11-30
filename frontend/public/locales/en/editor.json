@@ -113,6 +113,17 @@
       "other": "Other classifications",
       "other_help": "Classifications that none of the value lists above include. They are kept as they are; you can remove them."
     },
+    "value_set": {
+      "values": "{label} values",
+      "search": "Search terms for {label}",
+      "options": "Terms for {label}",
+      "searching": "Searching…",
+      "search_failed": "Term search is unavailable right now.",
+      "no_results": "No matching terms.",
+      "deprecated": "deprecated",
+      "remove_deprecated": "Remove {name} (deprecated)",
+      "remove_mark": "×"
+    },
     "production": {
       "carried_out_by": "Carried out by ({name})",
       "timespan": "Date ({name})",
@@ -148,7 +159,16 @@
     "show": "Show JSON-LD",
     "hide": "Hide JSON-LD",
     "title": "JSON-LD of the draft",
-    "error": "The draft cannot be shown as JSON-LD: {message}"
+    "error": "The draft cannot be shown as JSON-LD: {message}",
+    "edit": "Edit JSON-LD",
+    "apply": "Apply changes",
+    "cancel": "Cancel",
+    "editor_label": "Edit the JSON-LD of the draft",
+    "editor_help": "Changes to top-level properties are applied to the shared draft as one undoable step. A changed array entry is replaced; a changed single value is replaced as a whole.",
+    "invalid_json": "This is not valid JSON.",
+    "not_object": "The JSON-LD must be one object.",
+    "fixed_key": "“{key}” cannot be changed here.",
+    "rejected": "This change cannot be applied: {message}"
   },
   "stale_epoch": {
     "title": "This draft has been replaced",

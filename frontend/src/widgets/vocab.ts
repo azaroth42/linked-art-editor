@@ -7,6 +7,7 @@
  * label of a Value Set term with that URI, else the URI itself.
  */
 import type { BundleTerm, BundleVocabulary, VocabBundle } from "../api/hooks/editing.ts";
+import { getBindings, getVocabulary } from "../vocab/useVocabBundle.ts";
 
 export type LangMap = Record<string, string>;
 
@@ -20,15 +21,7 @@ export function localized(map: LangMap | null | undefined, language: string): st
 }
 
 /** The Value Set with `id`, or `null`. */
-export function findVocabulary(
-  bundle: VocabBundle | null,
-  id: string | null | undefined,
-): BundleVocabulary | null {
-  if (bundle === null || id === null || id === undefined) {
-    return null;
-  }
-  return bundle.vocabularies.find((vocabulary) => vocabulary.id === id) ?? null;
-}
+export const findVocabulary = getVocabulary;
 
 /** Ids of the Value Sets bound to `(recordClass, path)`, in bundle order. */
 export function boundVocabularyIds(
@@ -36,12 +29,7 @@ export function boundVocabularyIds(
   recordClass: string,
   path: string,
 ): string[] {
-  if (bundle === null) {
-    return [];
-  }
-  return bundle.bindings
-    .filter((binding) => binding.entity_class === recordClass && binding.property_path === path)
-    .map((binding) => binding.vocabulary_id);
+  return getBindings(bundle, recordClass, path).map((binding) => binding.vocabulary_id);
 }
 
 /**

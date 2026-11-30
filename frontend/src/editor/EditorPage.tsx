@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { useProfile, useVocabBundle } from "../api/hooks/editing.ts";
+import { useProfile } from "../api/hooks/editing.ts";
 import type { DiscardResult, PublishResult } from "../api/hooks/publishing.ts";
 import { useEditorRecord } from "../api/hooks/records.ts";
 import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
@@ -13,6 +13,7 @@ import { projectDraft } from "../crdt/derivedLabel.ts";
 import { RawInspector } from "../crdt/RawInspector.tsx";
 import type { JsonObject } from "../crdt/rules.ts";
 import { CLOSE_STALE_EPOCH, useRecordDoc } from "../crdt/useRecordDoc.ts";
+import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { DiscardButton } from "./DiscardButton.tsx";
 import { historyPath, publicRecordPath, revertedFrom } from "./links.ts";
@@ -224,7 +225,14 @@ export function EditorPage() {
               </>
             )}
           </div>
-          {inspecting && <RawInspector doc={doc} id={INSPECTOR_ID} labelLanguage={labelLanguage} />}
+          {inspecting && (
+            <RawInspector
+              doc={doc}
+              id={INSPECTOR_ID}
+              labelLanguage={labelLanguage}
+              origin={canEdit && live.synced ? live.session.localOrigin : null}
+            />
+          )}
           {mayEdit && (
             <ValidationDrawer
               recordId={id}
@@ -247,7 +255,7 @@ export function EditorPage() {
               doc={doc}
               origin={live.session.localOrigin}
               disabled={!canEdit || !live.synced}
-              bundle={bundle.data ?? null}
+              bundle={bundle.bundle}
               refLabels={refLabels}
               focus={focus}
             />

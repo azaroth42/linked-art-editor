@@ -1,4 +1,5 @@
-"""``GET /api/vocab/bundle`` (ETag, 304) and ``GET /api/vocab/{id}/terms`` (Step 2.1)."""
+"""``GET /api/vocab/bundle`` (ETag, 304) and ``GET /api/vocab/{id}/terms`` (Step 2.1);
+``GET /api/vocab/entity-labels`` (Step 2.3)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from lae.api.vocab import VOCAB_CODES
+from lae.api.vocab import MAX_FACT_URIS, VOCAB_CODES
 from lae.validation.vocab_rules import VOCAB_RULE_CODES
 from lae.vocab.loader import ImportSummary, load_from_yaml
 from lae.vocab.membership import refresh_membership
@@ -20,6 +21,7 @@ from tests.vocab.conftest import AAT, NATIONALITY, Labels, fresh_uri
 from tests.vocab.test_loader import copy_seeds
 
 BUNDLE = "/api/vocab/bundle"
+FACTS = "/api/vocab/entity-labels"
 ERRORS_JSON = Path(__file__).resolve().parents[3] / "frontend/public/locales/en/errors.json"
 
 
@@ -211,6 +213,58 @@ async def test_an_unknown_value_set_is_404(
         "path": "/api/vocab/vocab:nowhere/terms",
         "params": {"vocabulary_id": "vocab:nowhere"},
     }
+
+
+async def test_entity_label_facts_need_a_signed_in_user(served: Served) -> None:
+    response = await served.client.get(FACTS, params={"uri": fresh_uri()})
+    assert response.status_code == 401
+    assert response.json()["code"] == "LAE-AUTH-002"
+
+
+async def test_entity_label_facts_route_classifications(
+    served: Served,
+    registry: ImportSummary,
+    viewer: dict[str, str],
+    db_engine: AsyncEngine,
+    labels: Labels,
+) -> None:
+    member = await labels.put(
+        fresh_uri(),
+        "Swiss",
+        labels={"en": "Swiss", "fr": "suisse"},
+        metatypes=[NATIONALITY],
+    )
+    plain = await labels.put(fresh_uri(), "plain concept", type_name="Material")
+    async with AsyncSession(db_engine) as session:
+        await refresh_membership(session, "vocab:nationality")
+        await session.commit()
+    unknown = fresh_uri()
+
+    response = await served.client.get(
+        FACTS,
+        params=[("uri", plain), ("uri", member), ("uri", unknown), ("uri", member)],
+        headers={**viewer, "Accept-Language": "fr"},
+    )
+    assert response.status_code == 200, response.text
+    by_uri = {facts["uri"]: facts for facts in response.json()}
+    # Only URIs with an entity_labels row are answered, each once.
+    assert set(by_uri) == {member, plain}
+    assert by_uri[member] == {
+        "uri": member,
+        "type": "Type",
+        "label": "suisse",
+        "vocab_ids": ["vocab:nationality"],
+        "metatype_uris": [NATIONALITY],
+    }
+    assert by_uri[plain]["type"] == "Material" and by_uri[plain]["vocab_ids"] == []
+
+
+async def test_entity_label_facts_limit_the_uris(served: Served, viewer: dict[str, str]) -> None:
+    missing = await served.client.get(FACTS, headers=viewer)
+    assert missing.status_code == 422
+    too_many = [("uri", fresh_uri()) for _ in range(MAX_FACT_URIS + 1)]
+    response = await served.client.get(FACTS, params=too_many, headers=viewer)
+    assert response.status_code == 422
 
 
 def test_every_vocab_code_has_an_english_message() -> None:
