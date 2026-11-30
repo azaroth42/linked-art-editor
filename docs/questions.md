@@ -1265,7 +1265,14 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
     where the editor did not touch that reference; the result names it (`left`, `changed`).
 13. **Typing into the drafts of the records a merge rewrites waits for the merge** (an append
     locks its record `FOR KEY SHARE`, which waits for the merge's `FOR UPDATE`). Measured at the
-    limit: see the implementation note below.
+    limit on the development Mac (Postgres.app 18, `lae_i42`): 1000 `HumanMadeObject` records
+    from the local LUX dump (`export_full_0.jsonl.gz`, median 8.7 kB of JSON, each given a
+    reference to A, bulk-loaded, judged by the PostgreSQL part of the referrer check): plan
+    0.26 s, merge write transaction **23.5 s** (every referrer bulk-loaded, so each is also
+    back-filled: two expansions per referrer), unmerge 12.7 s. While it runs, typing into those
+    1000 records' drafts and publishes citing them wait. Rendering happens inside the
+    transaction; moving the referrer renders before the locks (re-checking the data under them)
+    would shorten it, and is a possible follow-up if the limit is raised.
 
 **Implementation notes** (no decision needed):
 
