@@ -31,11 +31,19 @@ inside the caller's transaction, which already holds ``U``'s row ``FOR UPDATE``
 
 Any doubt refuses with ``ReferrersUnavailable``; the check never answers "not referenced"
 without having looked. It writes nothing and locks nothing.
+
+**``list_referrers``** (Step 2.6, contract 2.6 §2.3) runs the same steps S1-S7 (shared code)
+for merge, which must rewrite every referrer: S4 runs only a listing query (``LIMIT limit + 1``,
+no count), and the URIs it gives are mapped to the ``records.id`` of active, published rows (a
+URI without one is dropped and logged ``referrer_without_active_row``). ``exceeded`` when the
+two parts together have more than ``limit`` records, or when the listing filled its ``LIMIT``
+(the index then has more than ``limit`` distinct referring URIs, so the set cannot be known
+complete). ``find_referrers`` keeps its count query and its answers.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal
@@ -109,6 +117,20 @@ class Referrers:
     def blocking(self) -> bool:
         """True when the record must not be deleted."""
         return self.total > 0 or bool(self.vocabularies)
+
+
+@dataclass(frozen=True, slots=True)
+class ReferrerSet:
+    """Every record that refers to a record, up to a limit (``list_referrers``)."""
+
+    records: frozenset[UUID]
+    """Referring records (active, ``version >= 1``), never the record itself."""
+    uris: tuple[str, ...]
+    """Their URIs, ascending."""
+    vocabularies: tuple[str, ...]
+    """Value Sets that list the record (S7), ascending."""
+    exceeded: bool
+    """More than ``limit`` referring records: ``records`` is incomplete."""
 
 
 class ReferrersUnavailable(Exception):  # noqa: N818  (the contract's name)
@@ -230,6 +252,25 @@ def _sparql_iris(targets: Iterable[str]) -> list[str]:
     return written
 
 
+def _where(targets: Iterable[str], excluded: Iterable[str]) -> str:
+    """The ``WHERE`` clause of step S4 (every value through ``iri`` or ``string_literal``)."""
+    values = " ".join(_sparql_iris(targets))
+    node = string_literal(NODE_PATH)
+    not_in = ", ".join(string_literal(uri) for uri in sorted(set(excluded)))
+    return (
+        "WHERE {\n"
+        f"  GRAPH {iri(DEFAULT_GRAPH)} {{ VALUES ?o {{ {values} }} ?s ?p ?o }}\n"
+        f"  BIND(IF(CONTAINS(STR(?s), {node}), STRBEFORE(STR(?s), {node}), STR(?s)) AS ?r)\n"
+        f"  FILTER(?r NOT IN ({not_in}))\n"
+        "}"
+    )
+
+
+def build_listing_query(targets: Iterable[str], excluded: Iterable[str], limit: int) -> str:
+    """The listing query of step S4: distinct referring record URIs, ascending, ``LIMIT limit``."""
+    return f"SELECT DISTINCT ?r {_where(targets, excluded)}\nORDER BY ?r\nLIMIT {int(limit)}"
+
+
 def build_referrer_queries(targets: Iterable[str], excluded: Iterable[str]) -> tuple[str, str]:
     """The count query and the listing query of step S4.
 
@@ -237,31 +278,29 @@ def build_referrer_queries(targets: Iterable[str], excluded: Iterable[str]) -> t
     count (the record itself and the records of ``S``). Every value goes through ``iri`` or
     ``string_literal``.
     """
-    values = " ".join(_sparql_iris(targets))
-    node = string_literal(NODE_PATH)
-    not_in = ", ".join(string_literal(uri) for uri in sorted(set(excluded)))
-    where = (
-        "WHERE {\n"
-        f"  GRAPH {iri(DEFAULT_GRAPH)} {{ VALUES ?o {{ {values} }} ?s ?p ?o }}\n"
-        f"  BIND(IF(CONTAINS(STR(?s), {node}), STRBEFORE(STR(?s), {node}), STR(?s)) AS ?r)\n"
-        f"  FILTER(?r NOT IN ({not_in}))\n"
-        "}"
-    )
-    count = f"SELECT (COUNT(DISTINCT ?r) AS ?n) {where}"
-    listing = f"SELECT DISTINCT ?r {where}\nORDER BY ?r\nLIMIT {REFERRERS_LISTED}"
-    return count, listing
+    count = f"SELECT (COUNT(DISTINCT ?r) AS ?n) {_where(targets, excluded)}"
+    return count, build_listing_query(targets, excluded, REFERRERS_LISTED)
+
+
+async def _query(qlever: QLeverClient, sparql: str) -> list[dict[str, Any]]:
+    """Run one query of step S4; a ``QLeverError`` is ``qlever_unavailable``."""
+    try:
+        return await qlever.query(sparql)
+    except QLeverError as error:
+        logger.warning("referrer_check_qlever_failed", error=str(error)[:500])
+        raise ReferrersUnavailable("qlever_unavailable") from error
+
+
+def _listed_uris(rows: Iterable[Mapping[str, Any]]) -> list[str]:
+    return sorted({row["r"] for row in rows if isinstance(row.get("r"), str)})
 
 
 async def _index_part(
     qlever: QLeverClient, targets: list[str], excluded: Collection[str]
 ) -> tuple[int, list[str]]:
     count_query, list_query = build_referrer_queries(targets, excluded)
-    try:
-        counted = await qlever.query(count_query)
-        listed = await qlever.query(list_query)
-    except QLeverError as error:
-        logger.warning("referrer_check_qlever_failed", error=str(error)[:500])
-        raise ReferrersUnavailable("qlever_unavailable") from error
+    counted = await _query(qlever, count_query)
+    listed = await _query(qlever, list_query)
     n = counted[0].get("n") if len(counted) == 1 else None
     if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         # A COUNT always answers one row with an integer. Anything else is not an answer to
@@ -269,8 +308,18 @@ async def _index_part(
         # refuses. It is never read as "no referrer".
         logger.warning("referrer_check_count_unreadable", rows=len(counted), value=repr(n)[:100])
         raise ReferrersUnavailable("qlever_unavailable")
-    uris = sorted({row["r"] for row in listed if isinstance(row.get("r"), str)})
-    return n, uris
+    return n, _listed_uris(listed)
+
+
+def _index_listing(limit: int) -> IndexQuery[list[str]]:
+    """S4 of ``list_referrers``: the listing query alone, ``LIMIT limit + 1``."""
+
+    async def listing(
+        qlever: QLeverClient, targets: list[str], excluded: Collection[str]
+    ) -> list[str]:
+        return _listed_uris(await _query(qlever, build_listing_query(targets, excluded, limit + 1)))
+
+    return listing
 
 
 async def _uris_of(session: AsyncSession, ids: Collection[UUID]) -> set[str]:
@@ -287,7 +336,7 @@ async def _uris_of(session: AsyncSession, ids: Collection[UUID]) -> set[str]:
 
 _UNSYNCED_REFERRERS: Final = text(
     """
-    SELECT uri, data FROM records
+    SELECT id, uri, data FROM records
     WHERE id = ANY(:ids) AND id <> :self AND status = 'active' AND version >= 1
       AND jsonb_path_exists(data, '$.**.id ? (@ == $t[*])', jsonb_build_object('t', :targets))
     """
@@ -299,9 +348,10 @@ _UNSYNCED_REFERRERS: Final = text(
 """Candidates of ``S``: any ``id`` member equal to a target (the root's too, so a superset)."""
 
 
-async def _postgres_part(
+async def _postgres_rows(
     session: AsyncSession, record: Record, unsynced: Collection[UUID], targets: list[str]
-) -> list[str]:
+) -> list[tuple[UUID, str]]:
+    """S6: ``(id, uri)`` of the records of ``S`` that refer to a target, ascending by URI."""
     candidates = sorted(set(unsynced) - {record.id})
     if not candidates:
         return []
@@ -310,7 +360,16 @@ async def _postgres_part(
     )
     wanted = set(targets)
     # The exact test: an object below the root, outside @context (lae.labels.refs).
-    return sorted(uri for uri, data in rows if reference_ids(data) & wanted)
+    return sorted(
+        ((row_id, uri) for row_id, uri, data in rows if reference_ids(data) & wanted),
+        key=lambda pair: pair[1],
+    )
+
+
+async def _postgres_part(
+    session: AsyncSession, record: Record, unsynced: Collection[UUID], targets: list[str]
+) -> list[str]:
+    return [uri for _, uri in await _postgres_rows(session, record, unsynced, targets)]
 
 
 # -- S7: Value Sets ----------------------------------------------------------------------------
@@ -343,15 +402,14 @@ async def _value_sets(session: AsyncSession, targets: list[str]) -> list[str]:
 
 # -- the check ---------------------------------------------------------------------------------
 
+type IndexQuery[T] = Callable[[QLeverClient, list[str], Collection[str]], Awaitable[T]]
+"""Step S4: ``(qlever, targets, excluded)`` → what the index says."""
 
-async def find_referrers(
-    session: AsyncSession, record: Record, qlever: QLeverClient | None
-) -> Referrers:
-    """Return what refers to ``record`` (steps S1-S7 of the module docstring).
 
-    Precondition: the caller's transaction holds ``record``'s row ``FOR UPDATE``. Nothing is
-    locked, written or committed here. Raises ``ReferrersUnavailable``.
-    """
+async def _indexed[T](
+    session: AsyncSession, record: Record, qlever: QLeverClient | None, index: IndexQuery[T]
+) -> tuple[T, frozenset[UUID], list[str]]:
+    """Steps S1-S5; return the index part, the unsynced set ``S`` and the targets."""
     if qlever is None:
         raise ReferrersUnavailable("qlever_not_configured")
     for _ in range(CHECK_ATTEMPTS):
@@ -361,16 +419,68 @@ async def find_referrers(
             raise ReferrersUnavailable("sync_backlog")
         targets = await _targets(session, record)  # S3
         excluded = {record.uri, *(await _uris_of(session, unsynced))}
-        indexed, listed = await _index_part(qlever, targets, excluded)  # S4
+        found = await index(qlever, targets, excluded)  # S4
         if not _swapped(mark, await _read_mark(session)):  # S5
-            break
+            return found, unsynced, targets
         logger.info("referrer_check_index_changed", watermark=mark.watermark)
-    else:
-        raise ReferrersUnavailable("index_changed")
+    raise ReferrersUnavailable("index_changed")
+
+
+async def find_referrers(
+    session: AsyncSession, record: Record, qlever: QLeverClient | None
+) -> Referrers:
+    """Return what refers to ``record`` (steps S1-S7 of the module docstring).
+
+    Precondition: the caller's transaction holds ``record``'s row ``FOR UPDATE``. Nothing is
+    locked, written or committed here. Raises ``ReferrersUnavailable``.
+    """
+    (indexed, listed), unsynced, targets = await _indexed(session, record, qlever, _index_part)
     pending = await _postgres_part(session, record, unsynced, targets)  # S6
     vocabularies = await _value_sets(session, targets)  # S7
     return Referrers(
         total=indexed + len(pending),
         records=tuple(sorted({*listed, *pending})[:REFERRERS_LISTED]),
         vocabularies=tuple(vocabularies),
+    )
+
+
+_ACTIVE_ROWS: Final = text(
+    """
+    SELECT id, uri FROM records
+    WHERE uri = ANY(:uris) AND status = 'active' AND version >= 1
+    """
+).bindparams(bindparam("uris", type_=ARRAY(Text)))
+
+
+async def _active_ids(session: AsyncSession, uris: Collection[str]) -> dict[str, UUID]:
+    """URI → ``records.id`` of the active, published rows among ``uris``."""
+    if not uris:
+        return {}
+    rows = await session.execute(_ACTIVE_ROWS, {"uris": sorted(uris)})
+    return {row[1]: row[0] for row in rows}
+
+
+async def list_referrers(
+    session: AsyncSession, record: Record, qlever: QLeverClient | None, *, limit: int
+) -> ReferrerSet:
+    """Return every record that refers to ``record``, up to ``limit`` (module docstring).
+
+    The steps and the definition are ``find_referrers``'. Precondition, when the answer decides
+    something: the caller's transaction holds ``record``'s row ``FOR UPDATE``. Without a lock
+    (a merge plan) the answer is advisory. Raises ``ReferrersUnavailable``.
+    """
+    listed, unsynced, targets = await _indexed(session, record, qlever, _index_listing(limit))
+    found = await _active_ids(session, listed)
+    for uri in sorted(set(listed) - set(found)):
+        logger.warning("referrer_without_active_row", uri=uri)
+    pending = await _postgres_rows(session, record, unsynced, targets)  # S6
+    vocabularies = await _value_sets(session, targets)  # S7
+    by_id = {record_id: uri for uri, record_id in found.items()}
+    by_id.update(pending)
+    by_id.pop(record.id, None)
+    return ReferrerSet(
+        records=frozenset(by_id),
+        uris=tuple(sorted(by_id.values())),
+        vocabularies=tuple(vocabularies),
+        exceeded=len(listed) > limit or len(by_id) > limit,
     )

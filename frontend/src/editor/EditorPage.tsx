@@ -21,6 +21,7 @@ import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { DeleteButton } from "./DeleteButton.tsx";
 import { DiscardButton } from "./DiscardButton.tsx";
+import { UnmergeButton } from "./UnmergeButton.tsx";
 import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./links.ts";
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
@@ -99,6 +100,7 @@ export function EditorPage() {
   const mayEdit = can("edit_draft");
   const mayPublish = can("publish");
   const mayDelete = can("delete");
+  const mayUnmerge = can("unmerge");
   const revisions = useRevisions(id);
   /** Published at least once: "Delete record"; a record that never was keeps "Discard draft". */
   const wasPublished = (revisions.data?.length ?? 0) > 0;
@@ -309,6 +311,18 @@ export function EditorPage() {
                 onDeleted={onDeleted}
                 onReferenced={onReferenced}
                 onSuperseded={() => setSuperseded(true)}
+                onFailed={() => setEndingEpoch(null)}
+              />
+            )}
+            {mayUnmerge && wasPublished && (
+              <UnmergeButton
+                recordId={id}
+                disabled={!usable || ending}
+                onStart={() => setEndingEpoch(epoch)}
+                onUnmerged={() => {
+                  void record.refetch(); // the unmerge ended the draft's epoch
+                  void revisions.refetch();
+                }}
                 onFailed={() => setEndingEpoch(null)}
               />
             )}

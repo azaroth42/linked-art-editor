@@ -710,3 +710,112 @@ async def test_a_deleted_record_is_gone_in_every_representation(
     )
     assert tombstone.status_code == 200
     assert tombstone.json() == published_copy.json()  # revision N's JSON-LD
+
+
+# --- a real merge (Step 2.6, contract 2.6 §3.8, test 36) ---------------------------------------
+
+
+async def test_a_merged_record_redirects_in_every_representation(
+    curated: Curated, db_engine: AsyncEngine
+) -> None:
+    from tests.merge.conftest import merged, unmerge
+    from tests.publish.conftest import caller, new_draft, publish
+    from tests.publish.conftest import person as person_template
+
+    editor = await caller(db_engine)
+    ids: dict[str, Any] = {}
+    for name in ("a", "b", "c"):
+        record_id, uri = await new_draft(curated.served, editor, "Person", person_template(name))
+        assert (await publish(curated.served, editor, record_id)).status_code == 200
+        ids[name] = (record_id, uri)
+    (a_id, a_uri), (b_id, b_uri), (c_id, c_uri) = ids["a"], ids["b"], ids["c"]
+    batch = (await merged(curated, editor, a_id, b_id))["merge_batch_id"]
+
+    accepts = [PROFILE_CONTENT_TYPE, "application/ld+json", "text/turtle", HTML_ACCEPT, "*/*", None]
+    for accept in accepts:
+        headers = {} if accept is None else {"Accept": accept}
+        for query in ({}, {"version": "1"}, {"version": "2"}, {"version": "99"}):
+            for method in ("GET", "HEAD"):
+                response = await curated.client.request(
+                    method, path_of(a_uri), params=query, headers=headers
+                )
+                assert response.status_code == 301, (accept, query, method)
+                assert response.headers["location"] == b_uri
+                assert response.headers["cache-control"] == "no-cache"
+                if method == "GET":
+                    assert response.json()["code"] == "LAE-REC-003"
+                    assert response.json()["params"] == {"merged_into": b_uri}
+    for fmt in ("jsonld", "ttl", "html"):
+        response = await curated.client.get(path_of(a_uri), params={"format": fmt})
+        assert response.status_code == 301
+        assert response.headers["location"] == f"{b_uri}?format={fmt}"
+        assert response.headers["cache-control"] == "no-cache"
+    node = await curated.client.get(f"{path_of(a_uri)}/node/{uuid7()}")
+    assert (node.status_code, node.headers["location"]) == (303, a_uri)
+
+    api = await curated.client.get(f"/api/records/{a_id}", headers=editor.headers)
+    assert api.status_code == 301
+    assert api.headers["location"] == f"/api/records/{b_id}"
+    assert api.headers["cache-control"] == "no-cache"
+    listed = await curated.client.get(f"/api/records/{a_id}/revisions", headers=editor.headers)
+    assert [(r["version"], r["kind"], r["summary"]) for r in listed.json()] == [
+        (1, "publish", "A summary"),
+        (2, "merge_source", "merge:source"),
+    ]
+    for version in (1, 2):
+        stored_version = await curated.client.get(
+            f"/api/records/{a_id}/revisions/{version}", headers=editor.headers
+        )
+        assert stored_version.status_code == 200
+    # Publish, delete, revert of a merged record.
+    assert (await publish(curated.served, editor, a_id)).json()["code"] == "LAE-PUB-005"
+    deleted = await curated.client.delete(f"/api/records/{a_id}", headers=editor.headers)
+    assert (deleted.status_code, deleted.json()["code"]) == (409, "LAE-REC-009")
+    reverted = await curated.client.post(
+        f"/api/records/{a_id}/revisions/1/revert", headers=editor.headers
+    )
+    assert reverted.json()["code"] == "LAE-CRDT-005"
+
+    # A chain answers one hop at a time; a deleted end is gone.
+    await merged(curated, editor, b_id, c_id)
+    one = await curated.client.get(path_of(a_uri))
+    assert (one.status_code, one.headers["location"]) == (301, b_uri)
+    two = await curated.client.get(path_of(b_uri))
+    assert (two.status_code, two.headers["location"]) == (301, c_uri)
+
+    # After the unmerge of B→C (last in) and of A→B, A answers 200 again.
+    (latest,) = [
+        item["id"]
+        for item in (
+            await curated.client.get(
+                "/api/merge-batches", params={"record_id": str(c_id)}, headers=editor.headers
+            )
+        ).json()
+    ]
+    assert (await unmerge(curated, editor, latest)).status_code == 200
+    assert (await unmerge(curated, editor, batch)).status_code == 200
+    assert (await curated.client.get(path_of(a_uri))).status_code == 200
+    assert (
+        await curated.client.get(f"/api/records/{a_id}", headers=editor.headers)
+    ).status_code == 200
+
+
+async def test_a_merge_into_a_deleted_target_answers_gone(
+    curated: Curated, db_engine: AsyncEngine
+) -> None:
+    from tests.merge.conftest import merged
+    from tests.publish.conftest import caller, new_draft, publish
+    from tests.publish.conftest import person as person_template
+
+    editor = await caller(db_engine)
+    a_id, a_uri = await new_draft(curated.served, editor, "Person", person_template("a"))
+    b_id, b_uri = await new_draft(curated.served, editor, "Person", person_template("b"))
+    for record_id in (a_id, b_id):
+        assert (await publish(curated.served, editor, record_id)).status_code == 200
+    await merged(curated, editor, a_id, b_id)
+    assert (
+        await curated.client.delete(f"/api/records/{b_id}", headers=editor.headers)
+    ).status_code == 200
+    one = await curated.client.get(path_of(a_uri))
+    assert (one.status_code, one.headers["location"]) == (301, b_uri)
+    assert (await curated.client.get(path_of(b_uri))).status_code == 410

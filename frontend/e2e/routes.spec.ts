@@ -18,6 +18,11 @@ const SIGNED_IN_ROUTES = [
     heading: "Vocabulary Manager",
     title: "Vocabulary Manager – Laertes",
   },
+  {
+    path: `/merge/${RECORD_ID}/0190a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6c`,
+    heading: "Merge records",
+    title: "Merge records – Laertes",
+  },
   { path: "/no/such/page", heading: "Page not found", title: "Page not found – Laertes" },
 ];
 

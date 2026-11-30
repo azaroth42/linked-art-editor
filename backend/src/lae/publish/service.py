@@ -9,10 +9,13 @@ What ``publish`` does, in order:
 
 1. **Collect** (``_collect``). The snapshot of the record's draft comes from ``crdt-ws``. Every
    reference in it whose ``id`` is a ``record_aliases.alias_uri`` is first rewritten to the URI
-   of that record (``_resolve_aliases``, ADR-0030); the result is the document that is
-   validated and stored. Every reference in it whose target is a ``records`` row at
-   ``version = 0`` names a dependent stub; its snapshot is fetched and resolved too, and so on
-   until no new one turns up. The set is the **bundle**.
+   of that record (``_resolve_aliases``, ADR-0030); then every reference to a merged record
+   is rewritten to its merge end, except one whose end is the record itself (its own
+   merged-in records, which its ``equivalent`` names: **kept**; ``lae.curation.resolve``,
+   Step 2.6). The result is the document that is validated and stored; nothing in it moved,
+   so diagnostic paths are the editor's. Every reference in it whose target is a ``records``
+   row at ``version = 0`` names a dependent stub; its snapshot is fetched and resolved too, and
+   so on until no new one turns up. The set is the **bundle**.
 2. **Validate** (``_validate``). Each resolved snapshot goes through the pipeline of
    ``lae.validation.validate`` (rewriting an ``id`` moves no diagnostic, so codes and paths
    agree with what ``POST /api/records/{id}/draft/validate`` showed the editor). A violation
@@ -23,7 +26,9 @@ What ``publish`` does, in order:
    (``lae.db.locks.lock_records``); then, in the same order, require of every draft that it is
    still the snapshot that was validated; then re-check the referenced records under their
    locks (contract 2.5 §3.3: a deleted one is ``LAE-RULE-004``, a merged, new or
-   never-published one ``LAE-PUB-007``); then write each record (``_write_record``): the
+   never-published one ``LAE-PUB-007``, except a merged one a document keeps whose merge end,
+   read again under the locks, is still that document); then write each record
+   (``_write_record``): the
    revision of a bulk-loaded previous version if it has none, ``records``, the new revision,
    the outbox event, ``entity_labels`` (with the metatype harvest of ADR-0032), the
    resolution of the record's open ``LAE-SCHEMA-*`` QA findings (ADR-0030), and the deletion
@@ -73,9 +78,11 @@ Invariants, and where each one is enforced:
   repeats every check, and therefore still publishes exactly the validated snapshot or
   refuses with the usual code.
 - **A draft is published onto the version it was hydrated from.** ``records.version`` must
-  equal the snapshot's ``base_version`` (409 ``LAE-PUB-006`` otherwise). Today nothing changes
-  a record under a live draft; the check is there for the day something does (a merge that
-  rewrites references, Phase 2).
+  equal the snapshot's ``base_version`` (409 ``LAE-PUB-006`` otherwise), with one exception: a
+  merge (Step 2.6) rewrites the references of a referrer whose draft has edits and keeps the
+  draft; versions made only by such rewrites (``kind = merge_referrer``, ``base_tolerated``)
+  are tolerated, because collect resolves the draft's references the same way. The draft's
+  epoch must always be the record's.
 - **``draft_epoch`` goes up by exactly one per published record** (decision B6): publish
   increments it and ``delete_draft`` then finds it already beyond the deleted draft's epoch.
 - **Every version from 1 to ``records.version`` has a ``record_revisions`` row once the record
@@ -134,6 +141,7 @@ from lae.crdt import errors as crdt_errors
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
 from lae.crdt.rooms import Snapshot
+from lae.curation.resolve import merge_ends, resolve_document
 from lae.db.locks import lock_records
 from lae.db.models import (
     OutboxEvent,
@@ -143,6 +151,7 @@ from lae.db.models import (
     Record,
     RecordRevision,
     RecordStatus,
+    RevisionKind,
     SyncState,
 )
 from lae.labels.normalize import known_reference_ids, normalize_refs
@@ -244,6 +253,9 @@ class _Document:
     snapshot: Snapshot
     jsonld: dict[str, Any]
     diagnostics: Diagnostics | None = None
+    kept: frozenset[str] = frozenset()
+    """References to merged records left as they are: their merge end is this record (its own
+    merged-in records, which its ``equivalent`` names; Step 2.6, ``lae.curation.resolve``)."""
 
     @property
     def warnings(self) -> list[Diagnostic]:
@@ -340,8 +352,11 @@ async def _collect(
     snapshot = await crdt.snapshot(record_id)
     if snapshot is None:
         raise errors.no_draft(record_id)
-    jsonld = await _resolve_aliases(session, snapshot.jsonld)
-    bundle = {record_id: _Document(record_id, uri, snapshot, jsonld)}
+    resolved = await resolve_document(
+        session, await _resolve_aliases(session, snapshot.jsonld), record_id
+    )
+    jsonld = resolved.document
+    bundle = {record_id: _Document(record_id, uri, snapshot, jsonld, kept=resolved.kept)}
     seen: set[str] = {uri}
     pending = [jsonld]
     while pending:
@@ -356,8 +371,13 @@ async def _collect(
             stub_snapshot = await crdt.snapshot(stub_id)
             if stub_snapshot is None:
                 raise errors.no_draft(stub_id)
-            stub_jsonld = await _resolve_aliases(session, stub_snapshot.jsonld)
-            bundle[stub_id] = _Document(stub_id, stub_uri, stub_snapshot, stub_jsonld)
+            stub_resolved = await resolve_document(
+                session, await _resolve_aliases(session, stub_snapshot.jsonld), stub_id
+            )
+            stub_jsonld = stub_resolved.document
+            bundle[stub_id] = _Document(
+                stub_id, stub_uri, stub_snapshot, stub_jsonld, kept=stub_resolved.kept
+            )
             pending.append(stub_jsonld)
     return bundle
 
@@ -682,7 +702,10 @@ async def _write_bundle(
         ):
             raise errors.draft_changed(record_id)
         record = records[record_id]
-        if record.version != snapshot.base_version or record.draft_epoch != snapshot.draft_epoch:
+        if record.draft_epoch != snapshot.draft_epoch or (
+            record.version != snapshot.base_version
+            and not await base_tolerated(session, record_id, snapshot.base_version, record.version)
+        ):
             raise errors.stale_base(record_id, snapshot.base_version, record.version)
     # A target row created after the first read is not locked; refuse rather than publish a
     # reference to a record whose state was never checked. One created after this statement
@@ -692,12 +715,26 @@ async def _write_bundle(
     ):
         if target_id not in target_ids:
             raise errors.target_changed(target_id, target_status.value, target_version)
+    # A merged target is accepted only where a document keeps it (its own merged-in record,
+    # Step 2.6) and its merge end, read again now that it is locked, is still that document.
+    keeping: dict[str, set[UUID]] = {}
+    for document in bundle.values():
+        for kept_uri in document.kept:
+            keeping.setdefault(kept_uri, set()).add(document.record_id)
+    merged_kept = {
+        row.uri
+        for row in shared.values()
+        if row.status is RecordStatus.MERGED and row.uri in keeping
+    }
+    ends = await merge_ends(session, merged_kept) if merged_kept else {}
     gone: set[str] = set()
     for target_id in sorted(shared):
         row = shared[target_id]
-        if row.status is RecordStatus.MERGED or (
-            row.status is RecordStatus.ACTIVE and row.version == 0
-        ):
+        if row.status is RecordStatus.MERGED:
+            end = ends.get(row.uri)
+            if end is None or end.id not in keeping.get(row.uri, ()):
+                raise errors.target_changed(target_id, row.status.value, row.version)
+        elif row.status is RecordStatus.ACTIVE and row.version == 0:
             raise errors.target_changed(target_id, row.status.value, row.version)
         if row.status is RecordStatus.DELETED:
             gone.add(row.uri)
@@ -715,6 +752,33 @@ async def _write_bundle(
             label_language=label_language,
         )
     return records
+
+
+async def base_tolerated(
+    session: AsyncSession, record_id: UUID, base_version: int, version: int
+) -> bool:
+    """True iff ``base_version < version`` and every revision ``base_version + 1 … version`` of
+    the record exists with ``kind = 'merge_referrer'``.
+
+    A merge rewrites the references of a referrer whose draft has edits and keeps that draft
+    (Step 2.6, contract 2.6 §3.4 item 23). Collect resolves the draft's references to the
+    merged record as the rewrite did, so publishing the draft over those versions loses no
+    change; no other kind of revision is tolerated.
+    """
+    if base_version >= version:
+        return False
+    kinds = (
+        await session.execute(
+            select(RecordRevision.version, RecordRevision.kind).where(
+                RecordRevision.record_id == record_id,
+                RecordRevision.version > base_version,
+                RecordRevision.version <= version,
+            )
+        )
+    ).all()
+    return len(kinds) == version - base_version and all(
+        kind is RevisionKind.MERGE_REFERRER for _, kind in kinds
+    )
 
 
 def _is_deadlock(error: DBAPIError) -> bool:

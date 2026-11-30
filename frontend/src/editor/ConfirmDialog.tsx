@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
 import { ERROR } from "../widgets/styles.ts";
@@ -11,6 +11,10 @@ interface ConfirmDialogProps {
   cancelLabel: string;
   /** The confirmed action is under way: both buttons and Escape are disabled. */
   pending: boolean;
+  /** More content between the description and the buttons (a summary, an option). */
+  children?: ReactNode;
+  /** The confirm button is disabled (nothing to confirm yet). */
+  confirmDisabled?: boolean;
   /** Why the action failed, if it did. */
   error: string | null;
   onConfirm: () => void;
@@ -29,6 +33,8 @@ export function ConfirmDialog({
   cancelLabel,
   pending,
   error,
+  children,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -76,9 +82,15 @@ export function ConfirmDialog({
       <p id={bodyId} className="mb-4 text-slate-700">
         {body}
       </p>
+      {children}
       {error !== null && <p className={`mb-4 ${ERROR}`}>{error}</p>}
       <div className="flex gap-2">
-        <button type="button" className={PRIMARY_BUTTON} disabled={pending} onClick={onConfirm}>
+        <button
+          type="button"
+          className={PRIMARY_BUTTON}
+          disabled={pending || confirmDisabled}
+          onClick={onConfirm}
+        >
           {confirmLabel}
         </button>
         <button

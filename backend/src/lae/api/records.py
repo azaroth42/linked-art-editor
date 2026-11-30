@@ -44,7 +44,7 @@ from lae.api.errors import ApiError
 from lae.app import get_app_settings
 from lae.auth import CurrentUser, current_user, require
 from lae.crdt.client import CrdtWsClient, crdt_client
-from lae.db.models import CrdtDraft, Record, RecordRevision, RecordStatus
+from lae.db.models import CrdtDraft, Record, RecordRevision, RecordStatus, RevisionKind
 from lae.db.session import get_session
 from lae.ids import new_uuid7, record_uri
 from lae.labels.derive import with_derived_label
@@ -147,6 +147,9 @@ The editor derives the root ``_label`` of the draft it shows with this language
 (``frontend/src/crdt/derivedLabel.ts``), the one ``crdt-ws`` derives snapshots with.
 """
 
+MERGED_CACHE_CONTROL: Final = "no-cache"
+"""``Cache-Control`` of the 301 of a merged record: an unmerge can take the redirect back."""
+
 RECORD_KEY_ORDER: Final = ("@context", "id", "type", "_label")
 """Keys put first in served JSON-LD (``jsonb`` does not keep key order)."""
 
@@ -182,6 +185,9 @@ class RevisionSummary(BaseModel):
     published_by: UUID | None
     """``None`` only for a bulk-loaded version, which no one published through the editor."""
     summary: str
+    kind: RevisionKind = RevisionKind.PUBLISH
+    """What made the version (``record_revisions.kind``): a publish, a delete, or a merge or
+    unmerge (Step 2.6)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,7 +268,9 @@ def not_found() -> ApiError:
 def check_status(record: Record, merged_location: str) -> None:
     """Raise 410 for a deleted record and 301 to ``merged_location`` for a merged one.
 
-    A merged record without a ``merged_into`` is answered like a deleted one.
+    A merged record without a ``merged_into`` is answered like a deleted one. The 301 carries
+    ``Cache-Control: no-cache`` (Step 2.6, ADR-0045): an unmerge removes the redirect, and
+    without the header browsers keep a 301 indefinitely.
     """
     if record.status == RecordStatus.DELETED or (
         record.status == RecordStatus.MERGED and record.merged_into is None
@@ -273,7 +281,7 @@ def check_status(record: Record, merged_location: str) -> None:
             status.HTTP_301_MOVED_PERMANENTLY,
             RECORD_MERGED,
             {"merged_into": merged_location},
-            headers={"Location": merged_location},
+            headers={"Location": merged_location, "Cache-Control": MERGED_CACHE_CONTROL},
         )
 
 
@@ -484,6 +492,7 @@ async def list_revisions(
             RecordRevision.authors,
             RecordRevision.published_by,
             RecordRevision.summary,
+            RecordRevision.kind,
         )
         .where(RecordRevision.record_id == record_id)
         .order_by(RecordRevision.version)
@@ -495,8 +504,9 @@ async def list_revisions(
             authors=authors,
             published_by=published_by,
             summary=summary,
+            kind=kind,
         )
-        for version, created_at, authors, published_by, summary in rows
+        for version, created_at, authors, published_by, summary, kind in rows
     ]
     if record.version >= 1 and all(r.version != record.version for r in revisions):
         revisions.append(

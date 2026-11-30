@@ -44,6 +44,30 @@ def iter_references(jsonld: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
             yield from _iter_below(value)
 
 
+def _pointer_token(key: str | int) -> str:
+    return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def _iter_below_with_pointer(value: Any, pointer: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    if isinstance(value, dict):
+        if is_labelled_reference(value):
+            yield pointer, value
+        for key, child in value.items():
+            if key != CONTEXT_KEY:
+                yield from _iter_below_with_pointer(child, f"{pointer}/{_pointer_token(key)}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _iter_below_with_pointer(item, f"{pointer}/{index}")
+
+
+def iter_reference_pointers(jsonld: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield ``(JSON Pointer, reference)`` for every reference of ``iter_references``, in the
+    same (document) order; pointers follow RFC 6901."""
+    for key, value in jsonld.items():
+        if key != CONTEXT_KEY:
+            yield from _iter_below_with_pointer(value, f"/{_pointer_token(key)}")
+
+
 def reference_ids(jsonld: Mapping[str, Any]) -> set[str]:
     """Return the target ``id`` of every reference below the root of ``jsonld``."""
     return {reference["id"] for reference in iter_references(jsonld)}

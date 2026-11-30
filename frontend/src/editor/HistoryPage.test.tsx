@@ -32,6 +32,7 @@ const REVISION_LIST: RevisionSummary[] = [
     authors: [OTHER_USER],
     published_by: null,
     summary: "",
+    kind: "publish",
   },
   {
     version: 2,
@@ -39,6 +40,7 @@ const REVISION_LIST: RevisionSummary[] = [
     authors: [OTHER_USER],
     published_by: OTHER_USER,
     summary: "Add a material",
+    kind: "publish",
   },
   {
     version: 3,
@@ -46,6 +48,7 @@ const REVISION_LIST: RevisionSummary[] = [
     authors: [EDITOR.id],
     published_by: EDITOR.id,
     summary: "Give the vase its title",
+    kind: "publish",
   },
 ];
 

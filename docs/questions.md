@@ -1222,3 +1222,81 @@ Contract `docs/contracts/2.5-delete-protection.md` (§4 known limits, §8 owner 
     referrers. It now refuses with 503 `LAE-REC-008` (`qlever_unavailable`), as contract §3.2
     property 5 requires ("never `blocking = False` without having looked").
 
+## Step 2.6
+
+Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner items), ADR-0045.
+
+**Owner to confirm** (the contract's defaults are implemented):
+
+1. **Drafts.** A merge discards drafts *without edits* of the records it writes (closing their
+   rooms) and refuses (409 `LAE-MERGE-001`) while the source or the target has a draft *with*
+   edits; a referrer's draft with edits is kept and can be published afterwards (its reference
+   to the source becomes a reference to the target, `base_tolerated`). An unmerge never deletes
+   a draft with edits: the target's refuses, a referrer's is left as it is (`edited_draft`).
+2. **Same class only.** Source and target must have the same `type` (409 `LAE-MERGE-003`);
+   LUX's Type ↔ Language/Material/Currency/MeasurementUnit merges are refused.
+3. **A source listed in a Value Set cannot be merged** (409 `LAE-MERGE-005`) until it is
+   replaced by the target in the Vocabulary Manager.
+4. **At most 1000 referrers per merge** (`LAE_MERGE_REFERRER_LIMIT`); larger merges are refused
+   (409 `LAE-MERGE-004`), not split.
+5. **Unmerge restores only what nobody changed since the merge**: referrers edited, published,
+   deleted or merged since stay pointing at the target and are listed in `left`; the target's
+   own edits since the merge are undone only when the user confirms (`discard_target_edits`,
+   after 409 `LAE-MERGE-014`) and stay in the history; merges into one target are undone last
+   in, first out (409 `LAE-MERGE-012`).
+6. **Deleting a merge target stays allowed**, which makes its merges impossible to undo (409
+   `LAE-MERGE-013`).
+7. **An unmerge restores references to records deleted while the source was merged** (and
+   reports them in `dangling`) rather than refusing; that record's next publish shows
+   `LAE-RULE-004`.
+
+**Known limits** (not solved here):
+
+8. **References to another record's embedded nodes** (`<A>/node/…`, contract 2.5 limit 8) are
+   not rewritten; after a merge they name subjects the index no longer has.
+9. **A list that cited both A and B cites B twice after the rewrite** (no deduplication, the
+   rewrite is an id substitution); harmless in RDF, visible in the editor until someone removes
+   one.
+10. **Records bulk-loaded after a merge that cite A** keep the reference until their first
+    publish (collect resolves it); `lae bootstrap rewrite-refs` does not know about merges.
+11. **Deleting a merge target** is allowed (delete is unchanged) and makes its batches
+    impossible to undo (`LAE-MERGE-013`).
+12. **A referrer that was edited after the merge stays pointing at B after an unmerge**, even
+    where the editor did not touch that reference; the result names it (`left`, `changed`).
+13. **Typing into the drafts of the records a merge rewrites waits for the merge** (an append
+    locks its record `FOR KEY SHARE`, which waits for the merge's `FOR UPDATE`). Measured at the
+    limit: see the implementation note below.
+
+**Implementation notes** (no decision needed):
+
+14. **HEAD on `/id/{uuid}`.** Contract §3.8 item 51 requires the merged 301 for `HEAD` too, and
+    says `lae.api.public` needs no change; the route answered `HEAD` with 405. The GET handler
+    is now also registered for `HEAD` (`include_in_schema=False`, same answers, no body sent by
+    the server). No other change to the module.
+15. **`list_referrers` and a listing that fills its `LIMIT`.** Contract §2.3 says `exceeded`
+    when the union has more than `limit` records. URIs the index lists without an active row are
+    dropped, so a listing that returned `limit + 1` URIs can map to `limit` records or fewer
+    while more exist past the `LIMIT`. `exceeded` is therefore also set whenever the listing
+    filled its `LIMIT`: the set cannot be known complete, and a refused merge is recoverable
+    while a missed referrer is not.
+16. **The merged document keeps the target's `_label` when no name gives one.** M3 copies
+    `@context`, `id` and `type` from the target and M8 derives the root `_label` as a room does;
+    `with_derived_label` leaves the document alone when it has no usable name, so without the
+    target's `_label` such a merged record (several corpus `LinguisticObject`s) had none and
+    failed `LAE-SCHEMA-required`. The target's `_label` is now part of the root before M8, which
+    is what a room holding the target would show.
+17. **The vendored LUX rules** (`lae.curation.merge_document`, header with the LUX commit) keep
+    `merge_common`'s per-property structure, its name and statement matching by content, the
+    narrower-timespan choice of `merge_activity` and the dimension identity of the per-class
+    functions; the LUX-specific name typing (primary / alternate / sort) and LC type handling
+    are left out, as the contract says. Embedded nodes are compared by content without their
+    node IRIs (two records' node IRIs always differ), references by `id`.
+18. **The revision list now carries `kind`** (`GET /api/records/{id}/revisions`, contract §3.8
+    item 52); two Step 1.6 tests that compare a whole list entry gained `"kind": "publish"`.
+19. **The draft diff resolves the draft as publish does** (aliases, then merged references) for
+    every draft, not only for a draft whose base is tolerated: the diff then shows what publish
+    would store (contract §2.5).
+20. **`test_downgrade_base_then_lae_migrate`** (Step 0.5) now deletes merge and unmerge revisions
+    before downgrading the shared test database: migration 0011 refuses to downgrade over them
+    (contract §2.8), and merge tests that ran earlier on the same database leave some.
+

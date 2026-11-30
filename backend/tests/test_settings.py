@@ -18,6 +18,7 @@ FIELDS = (
     "context_version",
     "label_language",
     "draft_ttl_days",
+    "merge_referrer_limit",
     "api_host",
     "api_port",
     "log_level",

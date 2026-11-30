@@ -408,6 +408,18 @@ async def dereference(
     return Response(page, media_type=HTML_MEDIA_TYPE, headers=headers)
 
 
+# HEAD answers as GET does (the server sends no body): a client checking where a merged record
+# went, or whether a record is gone, gets the same status and headers (Step 2.6, contract 2.6
+# §3.8 item 51). Not in the OpenAPI document: it is the GET operation.
+router.add_api_route(
+    "/{record_uuid}",
+    dereference,
+    methods=["HEAD"],
+    response_class=Response,
+    include_in_schema=False,
+)
+
+
 @router.get(
     "/{record_uuid}/node/{node_id}",
     response_class=Response,
