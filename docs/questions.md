@@ -1213,5 +1213,12 @@ Contract `docs/contracts/2.5-delete-protection.md` (§4 known limits, §8 owner 
     cannot form; the test now checks that they queue and that neither runs twice. The 40P01
     retry itself is unchanged and still covered by
     `test_a_publish_that_keeps_deadlocking_fails_and_writes_nothing` (and, for delete, by
-    `test_a_deadlock_in_the_delete_is_retried`).
+    `test_a_deadlock_in_the_delete_is_retried`). The review added
+    `test_a_publish_aborted_as_a_deadlock_by_postgresql_is_run_again_and_succeeds`, which keeps
+    what the old test alone proved: a write transaction that wrote its whole bundle and was then
+    aborted with a 40P01 raised by PostgreSQL is rolled back, run again, and makes one version.
+13. **Review (PR #190): an index answer that is not a count refuses the delete.** The referrer
+    check read a `COUNT` answer with no row, or with a value that is not an integer, as zero
+    referrers. It now refuses with 503 `LAE-REC-008` (`qlever_unavailable`), as contract §3.2
+    property 5 requires ("never `blocking = False` without having looked").
 

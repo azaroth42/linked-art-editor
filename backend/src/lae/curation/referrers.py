@@ -262,9 +262,15 @@ async def _index_part(
     except QLeverError as error:
         logger.warning("referrer_check_qlever_failed", error=str(error)[:500])
         raise ReferrersUnavailable("qlever_unavailable") from error
-    n = counted[0].get("n") if counted else 0
+    n = counted[0].get("n") if len(counted) == 1 else None
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        # A COUNT always answers one row with an integer. Anything else is not an answer to
+        # the question (another service at the URL, a cut-off body): a doubt, and a doubt
+        # refuses. It is never read as "no referrer".
+        logger.warning("referrer_check_count_unreadable", rows=len(counted), value=repr(n)[:100])
+        raise ReferrersUnavailable("qlever_unavailable")
     uris = sorted({row["r"] for row in listed if isinstance(row.get("r"), str)})
-    return (n if isinstance(n, int) else 0), uris
+    return n, uris
 
 
 async def _uris_of(session: AsyncSession, ids: Collection[UUID]) -> set[str]:

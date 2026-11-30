@@ -303,6 +303,77 @@ async def test_references_from_the_record_itself_do_not_block(
     assert (found.total, found.records, found.blocking) == (0, (), False)
 
 
+async def test_references_from_the_record_itself_in_the_index_do_not_block(
+    curated: Curated, editor: Caller, network: Any, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    """The record is synced (outside ``S``): only the index part's own exclusion of the record
+    keeps its self-references from counting (in the test above ``S`` excludes it as well)."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await publish_new(curated.served, editor, person("Workshop"), "Group")
+    data = await current_data(db_engine, target_id)
+    data["member_of"] = [{"id": target, "type": "Group"}]
+    await publish_content(curated.served, network, editor, target_id, data)
+    await sync(conn, index)
+    index.store.add(triple(f"{target}/node/{uuid7()}", CARRIED_OUT_BY, target))
+    assert len(list(index.store.quads_for_pattern(None, None, pyoxigraph.NamedNode(target)))) == 2
+    unsynced, _ = await unsynced_records_now(db_engine)
+    assert unsynced == frozenset()
+
+    found = await check(db_engine, target_id, index)
+
+    assert (found.total, found.records, found.blocking) == (0, (), False)
+
+
+@pytest.mark.parametrize("still_refers", [True, False], ids=["refers", "no-longer-refers"])
+async def test_a_done_event_above_the_watermark_is_judged_by_postgres(
+    curated: Curated,
+    editor: Caller,
+    network: Any,
+    db_engine: AsyncEngine,
+    conn: asyncpg.Connection,
+    still_refers: bool,
+) -> None:
+    """An index restored from an older snapshot, its watermark lowered with it: the events above
+    the watermark are ``done`` but this index does not hold them (the worker's catch-up has not
+    replayed them yet). Their records are in ``S`` by the ``id > W`` half of step S2 alone."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    if still_refers:
+        # The snapshot is older than the referrer: the index has nothing of it.
+        await sync(conn, index)
+        snapshot, mark = copy_store(index.store), await watermark_now(conn)
+        referrer_id, referrer = await published_referrer(curated, editor, target)
+    else:
+        # The snapshot has the referrer's version 1, which refers; version 2 does not.
+        referrer_id, referrer = await published_referrer(curated, editor, target)
+        await sync(conn, index)
+        snapshot, mark = copy_store(index.store), await watermark_now(conn)
+        data = await current_data(db_engine, referrer_id)
+        del data["produced_by"]
+        await publish_content(curated.served, network, editor, referrer_id, data)
+    await sync(conn, index)  # every event done
+    assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE status <> 'done'") == 0
+    index.answering = snapshot  # the restored index
+    await set_watermark(conn, mark)
+    in_snapshot = list(snapshot.quads_for_pattern(None, None, pyoxigraph.NamedNode(target)))
+    assert len(in_snapshot) == (0 if still_refers else 1)
+
+    unsynced, _ = await unsynced_records_now(db_engine)
+    assert unsynced == {referrer_id}
+    found = await check(db_engine, target_id, index)
+
+    assert (found.total, found.records) == ((1, (referrer,)) if still_refers else (0, ()))
+
+
+async def watermark_now(conn: asyncpg.Connection) -> int:
+    watermark: int = await conn.fetchval(
+        "SELECT value::text::bigint FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK
+    )
+    return watermark
+
+
 @pytest.mark.parametrize("status", [RecordStatus.DELETED, RecordStatus.MERGED])
 @pytest.mark.parametrize("applied", [False, True], ids=["pending", "done"])
 async def test_a_deleted_or_merged_referrer_does_not_block(
@@ -521,6 +592,50 @@ async def test_the_check_refuses_when_it_cannot_look(
     )
     assert tuple(after) == tuple(before) == ("active", 1, 1)
     assert await conn.fetchval("SELECT count(*) FROM outbox_events") == events
+
+
+class _OddCount(IndexClient):
+    """An endpoint that answers 200 but not with a count (another service, a cut-off body)."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.rows = rows
+
+    def answer(self, sparql: str) -> list[dict[str, Any]]:
+        return self.rows if "COUNT" in sparql else []
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[], [{}], [{"n": None}], [{"n": "1"}], [{"n": True}], [{"n": -1}], [{"n": 0}, {"n": 0}]],
+    ids=["no-row", "no-n", "unbound", "string", "boolean", "negative", "two-rows"],
+)
+async def test_a_count_that_is_not_one_integer_is_never_read_as_no_referrer(
+    curated: Curated,
+    editor: Caller,
+    db_engine: AsyncEngine,
+    conn: asyncpg.Connection,
+    rows: list[dict[str, Any]],
+) -> None:
+    """Contract §3.2 property 5: the check never answers "not referenced" without having looked.
+    The referrer is synced, so only the index knows it; an index answer that is not a count
+    refuses the delete instead of counting as zero."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    await published_referrer(curated, editor, target)
+    await sync(conn, index)
+
+    with pytest.raises(ReferrersUnavailable) as refused:
+        await check(db_engine, target_id, _OddCount(rows))
+    assert refused.value.reason == "qlever_unavailable"
+
+    curated.qlever = _OddCount(rows)
+    response = await delete(curated, editor.headers, target_id)
+    assert outcome(response) == (503, "LAE-REC-008")
+    assert await conn.fetchval("SELECT status::text FROM records WHERE id = $1", target_id) == (
+        "active"
+    )
 
 
 @pytest.mark.parametrize("swaps", ["once", "always"])
