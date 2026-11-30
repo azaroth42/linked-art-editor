@@ -100,7 +100,7 @@ session drops and recreates that database (its name must end in `_test`), applie
 the variable is unset (under CI they fail).
 
 End-to-end tests (Playwright + axe) run the production build in `vite preview` against a real
-`lae api`, which Playwright starts with `LAE_DEV_USER=e2e-editor@example.org:Editor` and
+`lae api`, which Playwright starts with `LAE_DEV_USER=e2e-editor@example.org:Editor,Vocabulary Admin` and
 `LAE_ENV=test` on a migrated database named by `LAE_DATABASE_URL`. Before the tests,
 `e2e/globalSetup.ts` stores the published records the Public Reader tests open
 (`scripts/seed_e2e_records.py`, same database). `LAE_E2E_PORT` (default 4173)

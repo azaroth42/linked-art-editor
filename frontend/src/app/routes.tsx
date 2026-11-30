@@ -5,6 +5,7 @@
  */
 import type { RouteObject } from "react-router";
 
+import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { HistoryPage } from "../editor/HistoryPage.tsx";
 import { AppShell } from "./AppShell.tsx";
@@ -13,6 +14,8 @@ import { LOGIN_PATH } from "./loginPaths.ts";
 import { LoginPage } from "./LoginPage.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
 import { RequireAuth } from "./RequireAuth.tsx";
+import { RequirePermission } from "./RequirePermission.tsx";
+import { ForbiddenPage } from "./ForbiddenPage.tsx";
 
 export const routes: RouteObject[] = [
   {
@@ -39,6 +42,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequireAuth>
             <HistoryPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/admin/vocab",
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_vocabularies" fallback={<ForbiddenPage />}>
+              <VocabManagerPage />
+            </RequirePermission>
           </RequireAuth>
         ),
       },

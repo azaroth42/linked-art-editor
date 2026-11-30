@@ -7,7 +7,7 @@ transaction, and prints a JSON summary on stdout; problems go to stderr with exi
     ``lae.vocab.loader.load_from_yaml`` on ``DIR`` (default: the repository's
     ``profiles/vocab/``), then the membership of each enumerated Value Set in it; once that is
     committed, the registry's Value Set policy as SHACL (``lae.vocab.shapes``) is written to
-    ``FILE`` (default: ``profiles/shapes/_generated_vocab.ttl``).
+    ``FILE`` (default: ``LAE_VOCAB_SHAPES_FILE``, else ``profiles/shapes/_generated_vocab.ttl``).
 ``export DIR``
     ``lae.vocab.loader.export_to_yaml``: one file per Value Set, plus ``_schema.json``.
 ``refresh-membership [ID ...]``
@@ -60,7 +60,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--shapes",
         type=Path,
         default=None,
-        help="where to write the generated SHACL (default: profiles/shapes/_generated_vocab.ttl)",
+        help="where to write the generated SHACL (default: LAE_VOCAB_SHAPES_FILE, else "
+        "profiles/shapes/_generated_vocab.ttl)",
     )
     exp = sub.add_parser("export", help=SUBCOMMANDS["export"], description=SUBCOMMANDS["export"])
     exp.add_argument("dir", type=Path, help="output directory (created if missing)")
@@ -126,7 +127,7 @@ async def run_import(
         return {"action": "import", "dir": str(directory), **summary.as_json()}
 
     result = await _in_session(settings, work)
-    target = shapes_path if shapes_path is not None else SHAPES_FILE
+    target = shapes_path or settings.vocab_shapes_file or SHAPES_FILE
     write_vocab_shapes(shapes["text"], target)
     return {**result, "shapes": {"file": str(target), "count": shapes["count"]}}
 

@@ -125,11 +125,15 @@ class Settings(BaseSettings):
     """Key that signs the session cookie (Step 1.7)."""
 
     dev_user: str | None = None
-    """Development login bypass, ``<email>:<Role>``; refused when ``env`` is ``production``."""
+    """Development login bypass, ``<email>:<Role>[,<Role>...]``; refused in ``production``."""
 
     reader_assets_dir: Path | None = None
     """Built Public Reader script (``corepack pnpm build:reader``); default
     ``frontend/dist-reader`` in the repository (``lae.reader.assets``, Step 1.21)."""
+
+    vocab_shapes_file: Path | None = None
+    """Where ``lae vocab import`` and the Vocabulary Manager's writes put the Value Set policy as
+    SHACL; default ``profiles/shapes/_generated_vocab.ttl`` (``lae.vocab.shapes``, Step 2.4)."""
 
     @field_validator(
         "github_allowed_orgs", "github_allowed_users", "allowed_origins", mode="before"

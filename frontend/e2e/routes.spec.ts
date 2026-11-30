@@ -13,6 +13,11 @@ const SIGNED_IN_ROUTES = [
     heading: "Revision history",
     title: "Revision history – Laertes",
   },
+  {
+    path: "/admin/vocab",
+    heading: "Vocabulary Manager",
+    title: "Vocabulary Manager – Laertes",
+  },
   { path: "/no/such/page", heading: "Page not found", title: "Page not found – Laertes" },
 ];
 

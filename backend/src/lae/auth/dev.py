@@ -1,9 +1,11 @@
-"""Development login bypass: ``LAE_DEV_USER=<email>:<Role>`` (decision E2).
+"""Development login bypass: ``LAE_DEV_USER=<email>:<Role>[,<Role>...]`` (decision E2).
 
-When set, every request without a bearer token runs as that user with exactly that role, so the
-editor can be used without an identity provider. The first request upserts a ``users`` row with
-``subject = "dev:<email>"`` and replaces its role memberships with the one role; permissions are
-then read from ``roles`` like anyone else's. ``lae.auth.setup.check_auth_settings`` refuses to
+When set, every request without a bearer token runs as that user with exactly those roles, so
+the editor can be used without an identity provider. Several roles are separated by commas
+(``e2e@example.org:Editor,Vocabulary Admin``: the e2e suite edits drafts and Value Sets as one
+user, Step 2.4). The first request upserts a ``users`` row with ``subject = "dev:<email>"`` and
+replaces its role memberships with those roles; permissions are then read from ``roles`` like
+anyone else's. ``lae.auth.setup.check_auth_settings`` refuses to
 start the ``api`` process when the value is malformed, names an unknown role, or ``LAE_ENV`` is
 ``production``.
 """
@@ -36,7 +38,7 @@ class DevUser:
     """A parsed ``LAE_DEV_USER`` value."""
 
     email: str
-    role: str
+    roles: tuple[str, ...]
 
     @property
     def subject(self) -> str:
@@ -45,20 +47,24 @@ class DevUser:
 
 
 def parse_dev_user(value: str) -> DevUser:
-    """Parse ``<email>:<Role>``; raise ``ValueError`` if malformed or the role is unknown."""
-    email, separator, role = value.partition(":")
-    email, role = email.strip(), role.strip()
-    if not separator or not email or not role:
+    """Parse ``<email>:<Role>[,<Role>...]``; raise ``ValueError`` if malformed or a role is
+    unknown."""
+    email, separator, listed = value.partition(":")
+    email = email.strip()
+    roles = tuple(dict.fromkeys(role.strip() for role in listed.split(",")))
+    if not separator or not email or "" in roles:
         raise ValueError(
-            f"LAE_DEV_USER={value!r} must be '<email>:<Role>', e.g. 'editor@example.org:Editor'"
+            f"LAE_DEV_USER={value!r} must be '<email>:<Role>[,<Role>...]', "
+            "e.g. 'editor@example.org:Editor'"
         )
-    if role not in ROLE_PERMISSIONS:
-        raise ValueError(f"LAE_DEV_USER role {role!r} is not one of {sorted(ROLE_PERMISSIONS)}")
-    return DevUser(email=email, role=role)
+    for role in roles:
+        if role not in ROLE_PERMISSIONS:
+            raise ValueError(f"LAE_DEV_USER role {role!r} is not one of {sorted(ROLE_PERMISSIONS)}")
+    return DevUser(email=email, roles=roles)
 
 
 async def ensure_dev_user(session: AsyncSession, dev: DevUser) -> UUID:
-    """Upsert the dev user, give it exactly ``dev.role``, commit, and return its id."""
+    """Upsert the dev user, give it exactly ``dev.roles``, commit, and return its id."""
     user_id: UUID | None = await session.scalar(
         insert(User)
         .values(subject=dev.subject, display_name=dev.email, email=dev.email, is_active=True)
@@ -69,17 +75,15 @@ async def ensure_dev_user(session: AsyncSession, dev: DevUser) -> UUID:
         .returning(User.id)
     )
     assert user_id is not None
-    role_id = select(Role.id).where(Role.name == dev.role).scalar_subquery()
+    role_ids = select(Role.id).where(Role.name.in_(dev.roles))
     await session.execute(
-        delete(UserRole).where(
-            UserRole.user_id == user_id, UserRole.role_id.is_distinct_from(role_id)
-        )
+        delete(UserRole).where(UserRole.user_id == user_id, UserRole.role_id.not_in(role_ids))
     )
     await session.execute(
         insert(UserRole)
         .from_select(
             ["user_id", "role_id"],
-            select(literal(user_id, Uuid), Role.id).where(Role.name == dev.role),
+            select(literal(user_id, Uuid), Role.id).where(Role.name.in_(dev.roles)),
         )
         .on_conflict_do_nothing()
     )

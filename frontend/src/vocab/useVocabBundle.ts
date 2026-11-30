@@ -146,13 +146,17 @@ export const VOCAB_BUNDLE_KEY = ["vocab", "bundle"] as const;
 /**
  * `GET /api/vocab/bundle` with its lookups. The server answers `Cache-Control: private,
  * no-cache` with a weak `ETag`, so every refetch is a conditional request (`If-None-Match`) the
- * browser's HTTP cache answers from a 304 without a body.
+ * browser's HTTP cache answers from a 304 without a body. That makes a refetch cheap, so the
+ * bundle is refetched whenever the window regains focus, however fresh it is: a change made in
+ * the Vocabulary Manager (Step 2.4) reaches an open editor's pickers when the cataloger comes
+ * back to it, without a reload. Writes made in this tab invalidate the query at once.
  */
 export function useVocabBundle() {
   const query = useQuery({
     queryKey: VOCAB_BUNDLE_KEY,
     queryFn: () => unwrap(api.GET("/api/vocab/bundle")),
     staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: "always",
   });
   const data = query.data ?? null;
   const index = useMemo(() => vocabIndex(data), [data]);

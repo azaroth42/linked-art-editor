@@ -15,8 +15,13 @@
   "error": {
     "unavailable": "The server cannot be reached right now."
   },
+  "forbidden": {
+    "title": "Not allowed",
+    "body": "Your role does not allow you to use this page."
+  },
   "home": {
-    "intro": "Catalog, edit, and publish Linked Art records together."
+    "intro": "Catalog, edit, and publish Linked Art records together.",
+    "vocab_manager": "Vocabulary Manager"
   },
   "login": {
     "title": "Sign in",
