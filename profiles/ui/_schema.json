@@ -120,7 +120,9 @@
         "identifier",
         "statement",
         "wkt",
-        "production"
+        "production",
+        "event",
+        "digital_object"
       ]
     },
     "LocalId": {

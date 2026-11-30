@@ -141,4 +141,93 @@ describe("EntityRefAutocomplete", () => {
       { id: DOURIS, type: "Person", _label: "Douris" },
     ]);
   });
+  it("offers Create new only for classes that have a UI Profile", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/search/autocomplete": () => Response.json([]) });
+    const members = slot({
+      id: "member_of",
+      label: { en: "Sets" },
+      path: "member_of",
+      widget: "entity_ref",
+      allowed_classes: ["Set", "Group"],
+    });
+    renderWidget(<EntityRefAutocomplete slot={members} base={null} />, draft());
+    await user.type(await screen.findByRole("combobox"), "Prints");
+    const listbox = await screen.findByRole("listbox", { name: "Suggestions for Sets" });
+    expect(await within(listbox).findByRole("option", { name: /^Create new Group/ })).toBeTruthy();
+    expect(within(listbox).queryByRole("option", { name: /^Create new Set/ })).toBeNull();
+  });
+
+  it("offers no Create new while the profiled classes are unknown", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/search/autocomplete": () => Response.json([]) });
+    renderWidget(<EntityRefAutocomplete slot={CREATOR} base={null} />, draft(), {
+      profileClasses: null,
+    });
+    await user.type(await screen.findByRole("combobox"), "Anon");
+    expect(await screen.findByText("No matching records.")).toBeTruthy();
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("links to a pasted URL without searching for it", async () => {
+    const user = userEvent.setup();
+    const requests = stubFetch({});
+    const doc = draft();
+    const same = slot({
+      id: "equivalent",
+      label: { en: "Same As" },
+      path: "equivalent",
+      widget: "entity_ref",
+      allowed_classes: ["HumanMadeObject"],
+    });
+    renderWidget(<EntityRefAutocomplete slot={same} base={null} />, doc);
+    const input = await screen.findByRole("combobox", { name: "Search to add to Same As" });
+    await user.type(input, "https://www.wikidata.org/entity/Q12418");
+    const option = await screen.findByRole("option", {
+      name: "Link to https://www.wikidata.org/entity/Q12418 as Object",
+    });
+    expect(option).toBeTruthy();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(projected(doc).equivalent).toEqual([
+      { id: "https://www.wikidata.org/entity/Q12418", type: "HumanMadeObject" },
+    ]);
+    expect(requests.filter((request) => request.url.includes("autocomplete"))).toEqual([]);
+  });
+
+  it("writes one reference object to an empty single-valued property", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      "GET /api/search/autocomplete": () =>
+        Response.json([
+          { id: DOURIS, type: "Place", label: "Gallery 3", context: null, source: "index" },
+        ]),
+    });
+    const doc = draft();
+    const location = slot({
+      id: "current_location",
+      label: { en: "Current Location" },
+      path: "current_location",
+      widget: "entity_ref",
+      allowed_classes: ["Place"],
+      multiple: false,
+    });
+    renderWidget(<EntityRefAutocomplete slot={location} base={null} />, doc);
+    await user.type(await screen.findByRole("combobox"), "Gal");
+    await user.click(await screen.findByRole("option", { name: /^Gallery 3/ }));
+    expect(projected(doc).current_location).toEqual({
+      id: DOURIS,
+      type: "Place",
+      _label: "Gallery 3",
+    });
+    // Picking another replaces it.
+    await user.type(screen.getByRole("combobox"), "Gal");
+    await user.click(await screen.findByRole("option", { name: /^Gallery 3/ }));
+    expect(projected(doc).current_location).toEqual({
+      id: DOURIS,
+      type: "Place",
+      _label: "Gallery 3",
+    });
+    await user.click(screen.getByRole("button", { name: "Remove Gallery 3" }));
+    expect(projected(doc).current_location).toBeUndefined();
+  });
 });

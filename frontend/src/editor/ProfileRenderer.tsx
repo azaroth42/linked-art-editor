@@ -18,6 +18,8 @@ interface ProfileRendererProps {
   refLabels: ReadonlyMap<string, string>;
   /** The slot a diagnostic asked to focus, if any (`slotFocus.ts`). */
   focus?: SlotFocus;
+  /** The record classes that have a UI Profile; `null` while unknown (no "Create new …"). */
+  profileClasses?: ReadonlySet<string> | null;
 }
 
 const NO_FOCUS: SlotFocus = { request: null, done: () => undefined };
@@ -35,6 +37,7 @@ export function ProfileRenderer({
   bundle,
   refLabels,
   focus = NO_FOCUS,
+  profileClasses = null,
 }: ProfileRendererProps) {
   const groups = useMemo(() => classificationGroups(profile, bundle), [profile, bundle]);
   const env = useMemo<WidgetEnv>(
@@ -46,8 +49,9 @@ export function ProfileRenderer({
       bundle,
       refLabels,
       classificationGroups: groups,
+      profileClasses,
     }),
-    [doc, origin, disabled, profile.class, bundle, refLabels, groups],
+    [doc, origin, disabled, profile.class, bundle, refLabels, groups, profileClasses],
   );
   return (
     <WidgetEnvContext.Provider value={env}>

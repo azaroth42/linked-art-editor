@@ -103,10 +103,12 @@
       "class": "({class})",
       "context": "{class}: {context}",
       "create": "Create new {class} “{name}”…",
+      "link": "Link to {uri} as {class}",
       "too_short": "Type at least {count, plural, one {# character} other {# characters}}.",
       "searching": "Searching…",
       "search_failed": "Search is unavailable right now.",
-      "no_results": "No matching records. You can create a new one."
+      "no_results": "No matching records. You can create a new one.",
+      "no_results_no_create": "No matching records."
     },
     "classification": {
       "terms": "{label} terms",
@@ -124,10 +126,26 @@
       "remove_deprecated": "Remove {name} (deprecated)",
       "remove_mark": "×"
     },
-    "production": {
+    "event": {
+      "classified_as": "Type ({name})",
+      "assigned": "Related to ({name})",
+      "assigned_property": "Relationship ({name})",
+      "transferred_title_from": "Ownership from ({name})",
+      "transferred_title_to": "Ownership to ({name})",
+      "diminished": "Removed from ({name})",
       "carried_out_by": "Carried out by ({name})",
       "timespan": "Date ({name})",
       "took_place_at": "Place ({name})"
+    },
+    "digital_object": {
+      "url": "Web address of {name}",
+      "title": "Title of {name}",
+      "format": "Media type of {name}",
+      "format_help": "For example image/jpeg, text/html or application/ld+json.",
+      "type": "Type of {name}",
+      "conforms_to": "Standard of {name}",
+      "conforms_to_help": "Optional: the web address of the standard the resource follows, for example http://iiif.io/api/presentation/3/context.json for a IIIF manifest.",
+      "invalid_url": "Enter a full web address that starts with http:// or https://."
     },
     "create_stub": {
       "title": "Create a new {class}",

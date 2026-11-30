@@ -26,6 +26,11 @@ export interface WidgetEnv {
   refLabels: ReadonlyMap<string, string>;
   /** The cards of each path that `classification` slots edit, by path. */
   classificationGroups: ReadonlyMap<string, ClassificationGroup>;
+  /**
+   * The record classes that have a UI Profile (`GET /api/profiles`), or `null` while unknown.
+   * A reference slot offers "Create new …" only for these.
+   */
+  profileClasses: ReadonlySet<string> | null;
 }
 
 export const WidgetEnvContext = createContext<WidgetEnv | null>(null);

@@ -34,6 +34,24 @@ export function useProfile(recordClass: string | null) {
   });
 }
 
+/**
+ * `GET /api/profiles`: the record classes that have a UI Profile, as a set. A reference slot
+ * offers "Create new …" only for these, so that the new record opens in a form (ADR-0043).
+ */
+export function useProfileClasses() {
+  return useQuery({
+    queryKey: ["profile-classes"],
+    queryFn: () => unwrap(api.GET("/api/profiles")),
+    select: classSet,
+    staleTime: Infinity,
+  });
+}
+
+/** A stable `select`, so that the set keeps its identity between renders (no widget re-renders). */
+function classSet(data: Schemas["ProfileClasses"]): ReadonlySet<string> {
+  return new Set(data.classes);
+}
+
 /** `GET /api/search/autocomplete`: published entities of `types` whose name starts with `q`. */
 export function fetchAutocomplete(
   q: string,

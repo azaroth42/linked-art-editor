@@ -1,0 +1,130 @@
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { stubLocaleFetch } from "../i18n/testing.ts";
+import { eventClass, eventFields } from "./events.ts";
+import { EventWidget } from "./EventWidget.tsx";
+import { ProductionWidget } from "./ProductionWidget.tsx";
+import { draft, projected, renderWidget, slot } from "./testing.tsx";
+
+const ACQUISITIONS = slot({
+  id: "acquisitions",
+  label: { en: "Changes of Ownership" },
+  path: "changed_ownership_through[Acquisition]",
+  widget: "event",
+});
+
+const DESTRUCTION = slot({
+  id: "destroyed_by",
+  label: { en: "Destruction" },
+  path: "destroyed_by",
+  widget: "event",
+  multiple: false,
+});
+
+const RELATIONSHIPS = slot({
+  id: "attributed_by",
+  label: { en: "Other Relationships" },
+  path: "attributed_by[AttributeAssignment]",
+  widget: "event",
+});
+
+const PRODUCTION = slot({
+  id: "production",
+  path: "produced_by",
+  widget: "production",
+  multiple: false,
+});
+
+beforeEach(stubLocaleFetch);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("event fields", () => {
+  it("takes the node class from the filter, else from the single-valued property", () => {
+    expect(eventClass("changed_ownership_through[Acquisition]")).toBe("Acquisition");
+    expect(eventClass("destroyed_by")).toBe("Destruction");
+    expect(eventClass("formed_by")).toBe("Formation");
+    expect(eventClass("used_for")).toBeNull();
+  });
+
+  it("follows the schema: no actors on a destruction or a dissolution", () => {
+    expect(eventFields("Destruction")).not.toContain("carried_out_by");
+    expect(eventFields("Dissolution")).not.toContain("carried_out_by");
+    expect(eventFields("Formation")).toContain("carried_out_by");
+    expect(eventFields("Acquisition")).toContain("transferred_title_to");
+    expect(eventFields(null)).toEqual([
+      "classified_as",
+      "carried_out_by",
+      "timespan",
+      "took_place_at",
+    ]);
+  });
+});
+
+describe("EventWidget", () => {
+  it("adds an acquisition with from, to, date and place", async () => {
+    const user = userEvent.setup();
+    const doc = draft();
+    renderWidget(<EventWidget slot={ACQUISITIONS} base={null} />, doc);
+    await user.click(await screen.findByRole("button", { name: "Add to Changes of Ownership" }));
+    expect(projected(doc).changed_ownership_through).toEqual([
+      { type: "Acquisition", id: "<node>" },
+    ]);
+    const name = "Changes of Ownership 1";
+    for (const field of [
+      `Type (${name})`,
+      `Ownership from (${name})`,
+      `Ownership to (${name})`,
+      `Carried out by (${name})`,
+      `Place (${name})`,
+    ]) {
+      expect(screen.getByRole("group", { name: field })).toBeTruthy();
+    }
+    expect(screen.getByLabelText(`Date (${name})`)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: `Remove ${name}` }));
+    expect(projected(doc).changed_ownership_through).toBeUndefined();
+  });
+
+  it("reaches through a single destruction, which has no actors", async () => {
+    const doc = draft();
+    renderWidget(<EventWidget slot={DESTRUCTION} base={null} />, doc);
+    const fieldset = await screen.findByRole("group", { name: "Destruction" });
+    expect(within(fieldset).queryByRole("group", { name: /Carried out by/ })).toBeNull();
+    expect(within(fieldset).getByRole("group", { name: "Place (Destruction)" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
+  });
+
+  it("edits what an attribute assignment relates and how", async () => {
+    const user = userEvent.setup();
+    const doc = draft({
+      attributed_by: [{ type: "AttributeAssignment", assigned_property: "member_of" }],
+    });
+    renderWidget(<EventWidget slot={RELATIONSHIPS} base={null} />, doc);
+    const property = await screen.findByRole("textbox", {
+      name: "Relationship (Other Relationships 1)",
+    });
+    expect(property).toHaveProperty("value", "member_of");
+    await user.clear(property);
+    await user.type(property, "shows");
+    expect(projected(doc).attributed_by).toEqual([
+      { type: "AttributeAssignment", id: "<node>", assigned_property: "shows" },
+    ]);
+    expect(
+      screen.getByRole("combobox", { name: "Search to add to Related to (Other Relationships 1)" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the production widget's three fields", async () => {
+    const doc = draft();
+    renderWidget(<ProductionWidget slot={PRODUCTION} base={null} />, doc);
+    const fieldset = await screen.findByRole("group", { name: "Production" });
+    expect(within(fieldset).queryByRole("group", { name: /^Type/ })).toBeNull();
+    expect(
+      within(fieldset).getByRole("group", { name: "Carried out by (Production)" }),
+    ).toBeTruthy();
+  });
+});

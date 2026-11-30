@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { useProfile } from "../api/hooks/editing.ts";
+import { useProfile, useProfileClasses } from "../api/hooks/editing.ts";
 import type { DiscardResult, PublishResult } from "../api/hooks/publishing.ts";
 import { useEditorRecord } from "../api/hooks/records.ts";
 import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
@@ -64,6 +64,7 @@ export function EditorPage() {
   const recordClass = typeof jsonld?.type === "string" ? jsonld.type : null;
   const recordUri = typeof jsonld?.id === "string" ? jsonld.id : "";
   const profile = useProfile(recordClass);
+  const profileClasses = useProfileClasses();
   const bundle = useVocabBundle();
   const refLabels = useMemo(() => collectReferenceLabels(jsonld ?? null), [jsonld]);
   const [inspecting, setInspecting] = useState(false);
@@ -258,6 +259,7 @@ export function EditorPage() {
               bundle={bundle.bundle}
               refLabels={refLabels}
               focus={focus}
+              profileClasses={profileClasses.data ?? null}
             />
           )}
           {publishing && (

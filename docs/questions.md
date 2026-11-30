@@ -1126,3 +1126,33 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    `vocab_ids`. No decision needed.
 4. **The raw inspector can now edit** (top-level properties, one undo step; ADR-0041), which
    the e2e test needs to add an unbound classification. Step 1.17 had built it read-only.
+
+## Issue #175 (a slot for every property of the model)
+
+1. **Please confirm the grouping and labels** of the new `advanced` sections (ADR-0043 item 2):
+   Images and Web Pages, Relationships, Ownership and Location, Events, Activities, Contact and
+   Residence, Classification. All new slots wait behind "Add details"; the core slots are
+   unchanged.
+2. **"Create new …" is now offered only for classes with a UI Profile** (`GET /api/profiles`).
+   New slots point at `Set` (`member_of`), `VisualItem` (`shows`), `LinguisticObject`
+   (`carries`) and, for attribute assignments, most classes; none of these has a profile, so
+   such records can be searched or linked by URL but not created from the slot. Profiles for
+   `VisualItem`, `LinguisticObject`, `Set`, `Activity`/`Event` are in implementation_phases for
+   Phase 2 without a step; should one be scheduled? `Group` got its profile here, since
+   "Create new Group" from Creator already produced records without a form.
+3. **No Value Set for digital object types.** The type of an image or web page (Digital Image
+   `aat:300215302`, Web Page `aat:300264578`, as the YCBA records use) is a concept search,
+   because no Value Set exists and none was to be invented. If one is wanted, binding it to
+   `HumanMadeObject` `representation[VisualItem].digitally_shown_by[DigitalObject].classified_as`
+   (and the `subject_of` path) makes the widget show it as a select. The same holds for Place,
+   Type and Group classifications and for event types.
+4. **Nested properties are reachable only through the raw inspector.** Coverage is enforced for
+   top-level properties. Event nodes edit type, date, place and actors (plus the
+   class-specific fields), not `technique`, `influenced_by`, `referred_to_by`, `part`; digital
+   objects edit address, title, format, type and standard, not their own `referred_to_by` or
+   `identified_by[Identifier]`. Say if any of these should get fields.
+5. **`assigned_property` is free text.** On "Other Relationships" (`attributed_by`) the
+   relationship is typed as text (e.g. `member_of`); the schema allows any string. A list of
+   allowed properties would need an owner decision.
+6. **No SHACL shape for `Group`.** `profiles/shapes/` has no `Group.ttl`; publish relies on the
+   JSON Schema and the Python rules for groups, as for any class without a shape.

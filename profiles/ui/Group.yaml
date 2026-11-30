@@ -1,0 +1,233 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for Group (an organization, workshop, family or other group of people). Path syntax
+# and the per-widget path contract are in profiles/README.md; property names follow the Linked Art
+# model (linked.art docs/model/actor/).
+class: Group
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: names
+        label:
+          en: Names
+        help_text:
+          en: Names of the group. Mark the main name in each language as the Primary Name.
+        path: identified_by[Name]
+        widget: langtext
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers assigned to the group, such as authority record numbers.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: group_type
+        label:
+          en: Type of Group
+        help_text:
+          en: What kind of group this is, for example museum, workshop or family.
+        path: classified_as
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+  - id: existence
+    label:
+      en: Formation and Dissolution
+    slots:
+      - id: formation_date
+        label:
+          en: Formation Date
+        help_text:
+          en: "When the group was formed, as an EDTF date such as 1753 or 1753-06-07."
+        path: formed_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: formation_place
+        label:
+          en: Formation Place
+        help_text:
+          en: Where the group was formed.
+        path: formed_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+      - id: founders
+        label:
+          en: Founded By
+        help_text:
+          en: The people or groups who formed the group.
+        path: formed_by.carried_out_by
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: true
+      - id: dissolution_date
+        label:
+          en: Dissolution Date
+        help_text:
+          en: "When the group was dissolved, as an EDTF date such as 1830 or 1830~."
+        path: dissolved_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: dissolution_place
+        label:
+          en: Dissolution Place
+        help_text:
+          en: Where the group was dissolved.
+        path: dissolved_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: true
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Histories and other statements about the group, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the group, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, IIIF manifests and other online documents about the group, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: member_of
+        label:
+          en: Member Of
+        help_text:
+          en: Larger groups this group is or was a member of.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same group. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: contact
+    label:
+      en: Contact and Residence
+    advanced: true
+    slots:
+      - id: residence
+        label:
+          en: Residence
+        help_text:
+          en: Places where the group was based or did business.
+        path: residence
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+      - id: contact_point
+        label:
+          en: Contact Points
+        help_text:
+          en: Addresses, e-mail addresses or telephone numbers of the group.
+        path: contact_point[Identifier]
+        widget: identifier
+        multiple: true
+        required: false
+        advanced: false
+  - id: activities
+    label:
+      en: Activities
+    advanced: true
+    slots:
+      - id: carried_out
+        label:
+          en: Activities Carried Out
+        help_text:
+          en: Activities the group carried out, for example an excavation or a publication programme.
+        path: carried_out[Activity]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: participated_in
+        label:
+          en: Activities Participated In
+        help_text:
+          en: Activities the group took part in without carrying them out, for example an exhibition.
+        path: participated_in[Activity]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: names
+  - slot: group_type
+  - slot: formation_date
+  - slot: dissolution_date

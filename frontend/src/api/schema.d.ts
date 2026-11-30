@@ -730,6 +730,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Profile Classes
+         * @description The record classes that have a UI Profile, sorted.
+         */
+        get: operations["list_profile_classes_api_profiles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles/schema/{record_class}": {
         parameters: {
             query?: never;
@@ -1300,6 +1320,14 @@ export interface components {
             permissions: string[];
         };
         /**
+         * ProfileClasses
+         * @description The record classes that have a UI Profile.
+         */
+        ProfileClasses: {
+            /** Classes */
+            classes: string[];
+        };
+        /**
          * ProfileSection
          * @description An ordered group of slots; ``advanced`` sections sit behind "Add details".
          */
@@ -1339,7 +1367,7 @@ export interface components {
              * Widget
              * @enum {string}
              */
-            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production";
+            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object";
             /** Value Set */
             value_set?: string | null;
             /** Allowed Classes */
@@ -3233,6 +3261,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_profile_classes_api_profiles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileClasses"];
+                };
             };
         };
     };

@@ -1,5 +1,8 @@
 """``/api/profiles``: the UI Profiles of ``profiles/ui/`` as JSON (Phase 1 Step 1.18; spec §6.1).
 
+- ``GET /api/profiles`` (issue #175): ``{classes}``, the record classes that have a UI Profile,
+  sorted. The editor offers "Create new …" in a reference slot only for these, so that a record
+  it creates can be opened in a form (ADR-0043).
 - ``GET /api/profiles/{class}``: the profile of one record class as its YAML says, with a
   section's optional ``advanced`` filled in (``false``); other optional keys the file leaves out
   are left out here too. 404 ``LAE-PROF-001`` for a class without a profile.
@@ -61,6 +64,8 @@ Widget = Literal[
     "statement",
     "wkt",
     "production",
+    "event",
+    "digital_object",
 ]
 
 
@@ -110,6 +115,12 @@ class UiProfile(BaseModel):
     version: int
     sections: list[ProfileSection]
     grid_columns: list[GridColumn] | None = None
+
+
+class ProfileClasses(BaseModel):
+    """The record classes that have a UI Profile."""
+
+    classes: list[str]
 
 
 class RecordSchema(BaseModel):
@@ -183,6 +194,15 @@ def warm_up() -> None:
 
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
+
+
+@router.get("")
+async def list_profile_classes(
+    user: Annotated[CurrentUser, Depends(current_user)],
+) -> ProfileClasses:
+    """The record classes that have a UI Profile, sorted."""
+    bind_log_context(user_id=user.id)
+    return ProfileClasses(classes=sorted(load_profiles()))
 
 
 @router.get(
