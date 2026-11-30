@@ -26,6 +26,15 @@ from lae.sync.errors import REVISION_MISSING, UNREADABLE, UNTRANSLATABLE, EventE
 from lae.sync.events import Event, Mode, build_event_update, subjects_of, translate_event
 from lae.sync.worker import process_batch
 from tests.api.conftest import AAT, insert_record, titled_record
+from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
+    Curated,
+    IndexClient,
+    curated_fixture,
+    delete,
+    fresh_index_fixture,
+    index_fixture,
+    sync,
+)
 from tests.publish.conftest import Caller, publish
 from tests.publish.test_publish import set_bootstrap_versions
 from tests.sync.conftest import (
@@ -33,6 +42,7 @@ from tests.sync.conftest import (
     RecordingClient,
     Served,
     all_events,
+    copy_store,
     current_data,
     event,
     expected_store,
@@ -49,6 +59,7 @@ from tests.sync.conftest import (
     rename,
     revision_jsonld,
     revision_lines,
+    set_watermark,
     triples_of,
 )
 
@@ -513,3 +524,145 @@ def test_build_event_update_orders_replace_and_omits_empty_parts() -> None:
         uri,
         f"{uri}/node/1",
     }
+
+
+# -- Step 2.5: the events of a real delete (contract 2.5 §3.6, tests 33, 35, 36) ------------------
+
+
+def _subjects_in(store: pyoxigraph.Store, uri: str) -> set[str]:
+    return {
+        quad.subject.value
+        for quad in store
+        if quad.subject.value == uri or quad.subject.value.startswith(uri + NODE_PATH)
+    }
+
+
+NAME_ID = "https://museum.example.org/name/"
+"""A foreign ``id`` for an embedded ``Name``: indexed under a derived node IRI (ADR-0021)."""
+
+
+async def _deletable(curated: Curated, who: Caller, name: str) -> tuple[UUID, str]:
+    """A published ``Person`` with an internal node and a derived node."""
+    template = {
+        "_label": name,
+        "identified_by": [
+            {"type": "Name", "content": name},
+            {"id": f"{NAME_ID}{uuid7()}", "type": "Name", "content": f"{name} (museum)"},
+        ],
+    }
+    return await publish_new(curated.served, who, template)
+
+
+async def test_a_delete_written_by_the_service_retracts_every_owned_subject(
+    curated: Curated, editor: Caller, conn: asyncpg.Connection
+) -> None:
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    record_id, uri = await _deletable(curated, editor, "Ada")
+    _, other = await _deletable(curated, editor, "Grace")
+    await sync(conn, index)
+    data = await current_data_of(conn, record_id)
+    foreign = data["identified_by"][1]["id"]
+    derived = derived_node_iri(uri, foreign)
+    held = _subjects_in(index.store, uri)
+    assert derived in held and uri in held and len(held) >= 3
+    others = {quad for quad in index.store if quad.subject.value.startswith(other)}
+
+    response = await delete(curated, editor.headers, record_id)
+    assert response.status_code == 200, response.text
+    (pending,) = await pending_events(conn)
+    assert (pending.kind, pending.from_version, pending.to_version) == (
+        OutboxEventKind.DELETE,
+        1,
+        2,
+    )
+    update = await translate_event(conn, pending)
+
+    parts = operations(update)
+    assert parts and all(part.startswith("DELETE WHERE") for part in parts)  # RETRACT only
+    retracted = {re.search(r"<([^>]+)> \?p \?o", part).group(1) for part in parts}  # type: ignore[union-attr]
+    assert {uri, derived} <= retracted and held <= retracted
+    await sync(conn, index)
+    assert _subjects_in(index.store, uri) == set()
+    assert {quad for quad in index.store if quad.subject.value.startswith(other)} == others
+
+
+async def current_data_of(conn: asyncpg.Connection, record_id: UUID) -> dict[str, Any]:
+    raw = await conn.fetchval("SELECT data::text FROM records WHERE id = $1", record_id)
+    data: dict[str, Any] = json.loads(raw)
+    return data
+
+
+async def test_a_rebuild_after_a_delete_does_not_bring_the_record_back(
+    curated: Curated, editor: Caller, conn: asyncpg.Connection, db_url: str, tmp_path: Any
+) -> None:
+    from lae.bootstrap.common import QLEVER_INDEX_WATERMARK
+    from lae.bootstrap.export import export_nt
+    from lae.settings import Settings
+    from lae.sync.worker import catch_up
+    from tests.api.conftest import BASE_URI
+
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    record_id, uri = await _deletable(curated, editor, "Ada")
+    _, kept = await _deletable(curated, editor, "Grace")
+    await sync(conn, index)
+    old_index = copy_store(index.store)  # an index built before the delete
+    assert (await delete(curated, editor.headers, record_id)).status_code == 200
+    (deleted_event,) = [event.id for event in await pending_events(conn)]
+    await sync(conn, index)
+
+    out = tmp_path / "export.nt"
+    settings = Settings(database_url=db_url, base_uri=BASE_URI, context_version=1)
+    summary = await export_nt(out, settings=settings, workers=1)
+    exported = out.read_text()
+    assert uri not in exported and kept in exported
+    assert summary["watermark"] >= deleted_event  # the delete is at or below the snapshot
+
+    # Catch-up from a watermark below the delete event, into an index that still holds it.
+    await set_watermark(conn, deleted_event - 1)
+    restored = RecordingClient(old_index)
+    assert _subjects_in(restored.store, uri)
+    assert await catch_up(conn, restored) >= 1
+    assert _subjects_in(restored.store, uri) == set()
+    assert _subjects_in(restored.store, kept)
+    assert (
+        await conn.fetchval(
+            "SELECT value::text::bigint FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK
+        )
+        >= deleted_event
+    )
+
+
+async def test_a_dead_lettered_delete_does_not_block_other_deletes(
+    curated: Curated, editor: Caller, conn: asyncpg.Connection
+) -> None:
+    """U's delete event failed: U's triples stay in the index, pointing at V; V can go."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    v_id, v_uri = await publish_new(curated.served, editor, person("Verity"))
+    u_id, u_uri = await publish_new(
+        curated.served,
+        editor,
+        {
+            "_label": "Engine",
+            "identified_by": [{"type": "Name", "content": "Engine"}],
+            "produced_by": {
+                "type": "Production",
+                "carried_out_by": [{"id": v_uri, "type": "Person"}],
+            },
+        },
+        "HumanMadeObject",
+    )
+    await sync(conn, index)
+    assert (await delete(curated, editor.headers, u_id)).status_code == 200
+    (dead,) = await pending_events(conn)
+    await conn.execute(
+        "UPDATE outbox_events SET status = 'failed', attempts = 5 WHERE id = $1", dead.id
+    )
+    assert _subjects_in(index.store, u_uri)  # the ghost is still in the index
+
+    response = await delete(curated, editor.headers, v_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["tombstone"] is True

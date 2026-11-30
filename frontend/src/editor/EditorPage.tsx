@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
+import { ApiError } from "../api/client.ts";
+import type { DeleteResult } from "../api/hooks/curation.ts";
 import { useProfile, useProfileClasses } from "../api/hooks/editing.ts";
 import type { DiscardResult, PublishResult } from "../api/hooks/publishing.ts";
 import { useEditorRecord } from "../api/hooks/records.ts";
+import { useRevisions } from "../api/hooks/revisions.ts";
 import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
@@ -15,13 +18,16 @@ import type { JsonObject } from "../crdt/rules.ts";
 import { CLOSE_STALE_EPOCH, useRecordDoc } from "../crdt/useRecordDoc.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
+import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import { DeleteButton } from "./DeleteButton.tsx";
 import { DiscardButton } from "./DiscardButton.tsx";
-import { historyPath, publicRecordPath, revertedFrom } from "./links.ts";
+import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./links.ts";
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
+import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
@@ -43,6 +49,13 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410]);
  * Opened by a revert (Step 1.20, navigation state `revertedFrom`), the page loads the new epoch
  * like any other and says, for as long as that draft lasts, that the draft holds the old version
  * and that nothing is published until it is.
+ *
+ * Step 2.5: the Backlinks panel (collapsed until opened) and, for users with `delete` on a record
+ * that has been published, "Delete record". A delete refused because other records refer to this
+ * one shows the reason with the panel expanded and reloaded. A deleted record (410, or deleted
+ * here) shows that it is deleted, with the link to its history; no draft is opened. `?focus=`
+ * names a field by JSON Pointer (the panel's "Unlink" in another record): once the form is ready
+ * the editor goes to that field, as for a diagnostic.
  */
 export function EditorPage() {
   const { t } = useTranslation(["editor", "errors"]);
@@ -53,9 +66,12 @@ export function EditorPage() {
   const { user, can } = useAuth();
   useDocumentTitle(t("page.title"));
   const record = useEditorRecord(id);
+  /** Deleted by this page, or found deleted (410): no draft is opened. */
+  const [deletedHere, setDeletedHere] = useState(false);
+  const deleted = deletedHere || (record.error instanceof ApiError && record.error.status === 410);
   const live = useRecordDoc({
     recordId: id,
-    epoch: record.data?.draftEpoch ?? null,
+    epoch: deleted ? null : (record.data?.draftEpoch ?? null),
     user: user === null ? null : { id: user.id, displayName: user.display_name },
   });
   const jsonld = record.data?.jsonld;
@@ -74,9 +90,18 @@ export function EditorPage() {
   /** The epoch this page ended itself (publish, discard): its 4409 is expected. */
   const [endingEpoch, setEndingEpoch] = useState<number | null>(null);
   const [focusRequest, setFocusRequest] = useState<SlotFocusRequest | null>(null);
+  const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const [backlinksReload, setBacklinksReload] = useState(0);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [superseded, setSuperseded] = useState(false);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
   const mayEdit = can("edit_draft");
   const mayPublish = can("publish");
+  const mayDelete = can("delete");
+  const revisions = useRevisions(id);
+  /** Published at least once: "Delete record"; a record that never was keeps "Discard draft". */
+  const wasPublished = (revisions.data?.length ?? 0) > 0;
   const canEdit = mayEdit && !live.readOnly && live.closeCode === null;
   const usable = live.session !== null && live.synced && live.closeCode === null;
   const epoch = record.data?.draftEpoch ?? null;
@@ -106,6 +131,32 @@ export function EditorPage() {
     }
   }, [doc, labelLanguage]);
 
+  // `?focus=<JSON Pointer>`: go to that field once the form can show it (once per pointer).
+  const focusPointer = new URLSearchParams(location.search).get(FOCUS_PARAM);
+  const focusedPointer = useRef<string | null>(null);
+  const profileData = profile.data;
+  useEffect(() => {
+    if (
+      focusPointer === null ||
+      focusedPointer.current === focusPointer ||
+      profileData === undefined ||
+      !live.synced
+    ) {
+      return;
+    }
+    focusedPointer.current = focusPointer;
+    const slot = slotForSteps(profileData, pointerSteps(snapshot(), focusPointer));
+    if (slot !== null) {
+      jump(slot.id);
+    }
+  }, [focusPointer, profileData, live.synced, snapshot, jump]);
+
+  useEffect(() => {
+    if (refusal !== null) {
+      refusalRef.current?.focus();
+    }
+  }, [refusal]);
+
   const closePublish = useCallback(() => {
     setPublishing(false);
     publishButton.current?.focus();
@@ -117,6 +168,19 @@ export function EditorPage() {
     setAnnouncement(t("publish.done", { version: result.version }));
     globalThis.open(publicRecordPath(id), "_blank", "noopener");
     void record.refetch();
+    void revisions.refetch(); // a first publish makes "Delete record" available
+  };
+  const onDeleted = (result: DeleteResult) => {
+    if (result.tombstone) {
+      setDeletedHere(true);
+    } else {
+      void navigate("/");
+    }
+  };
+  const onReferenced = (message: string) => {
+    setRefusal(message);
+    setBacklinksOpen(true);
+    setBacklinksReload((n) => n + 1);
   };
   const onDiscarded = (result: DiscardResult) => {
     if (result.deleted) {
@@ -168,10 +232,18 @@ export function EditorPage() {
           </a>
         </p>
       )}
-      {record.isError && (
+      {deleted && (
+        <p
+          className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900"
+          data-testid="deleted"
+        >
+          {t("deleted.notice")}
+        </p>
+      )}
+      {record.isError && !deleted && (
         <p className="text-red-800">{errorMessage(record.error) ?? t("page.load_error")}</p>
       )}
-      {live.session !== null && doc !== null && labelLanguage !== null && (
+      {!deleted && live.session !== null && doc !== null && labelLanguage !== null && (
         <>
           <p className="text-slate-700" data-testid="connection-status">
             {ending ? t("publish.reloading") : status}
@@ -225,7 +297,38 @@ export function EditorPage() {
                 />
               </>
             )}
+            {mayDelete && wasPublished && (
+              <DeleteButton
+                recordId={id}
+                draftEpoch={epoch}
+                disabled={!usable || ending}
+                onStart={() => {
+                  setRefusal(null);
+                  setEndingEpoch(epoch);
+                }}
+                onDeleted={onDeleted}
+                onReferenced={onReferenced}
+                onSuperseded={() => setSuperseded(true)}
+                onFailed={() => setEndingEpoch(null)}
+              />
+            )}
           </div>
+          {refusal !== null && (
+            <p
+              ref={refusalRef}
+              tabIndex={-1}
+              className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-900"
+              data-testid="delete-refused"
+            >
+              {refusal}
+            </p>
+          )}
+          <BacklinksPanel
+            recordId={id}
+            expanded={backlinksOpen}
+            onToggle={setBacklinksOpen}
+            reloadKey={backlinksReload}
+          />
           {inspecting && (
             <RawInspector
               doc={doc}
@@ -281,9 +384,8 @@ export function EditorPage() {
       <Link to={historyPath(id)} className={STANDALONE_LINK}>
         {t("page.history_link")}
       </Link>
-      {live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && (
-        <StaleEpochDialog onReload={() => globalThis.location.reload()} />
-      )}
+      {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
+        superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
     </div>
   );
 }

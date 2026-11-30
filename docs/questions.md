@@ -1156,3 +1156,69 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    allowed properties would need an owner decision.
 6. **No SHACL shape for `Group`.** `profiles/shapes/` has no `Group.ttl`; publish relies on the
    JSON Schema and the Python rules for groups, as for any class without a shape.
+
+## Step 2.5
+
+Contract `docs/contracts/2.5-delete-protection.md` (§4 known limits, §8 owner items), ADR-0044.
+
+**Owner to confirm** (the contract's defaults are implemented):
+
+1. **Drafts do not block a delete.** Only published records and Value Sets do. A draft that
+   refers to the deleted record gets `LAE-RULE-004` at its next validate, and its publish is
+   refused (422 `LAE-PUB-003`) until the reference is removed.
+2. **A Value Set that lists the record blocks its delete** (a `vocabulary_terms` row, or the URI
+   in any list of `vocabularies.rule`): remove it from the Value Set first, in the Vocabulary
+   Manager. The 409 `LAE-REC-007` names the Value Sets in `params.vocabularies`.
+3. **Deleting discards the record's open draft**, including unpublished edits by collaborators
+   in the shared room, instead of refusing while a draft exists (opening the editor creates a
+   draft, so refusing would make the editor's Delete button never work). The editor names the
+   draft it shows (`?draft_epoch=`); a draft replaced meanwhile is 409 `LAE-CRDT-007`.
+4. **No undelete in this step.** A deleted record answers 410 for good. What a later undelete
+   needs is kept: `records.data`, revision N's JSON-LD in the delete revision, and the empty
+   N-Triples of the delete revision (so its first event is a `REPLACE` for the worker).
+
+**Known limits** (not solved here):
+
+5. **`lae bootstrap build-index` serves the new index before it writes the watermark** (Phase
+   1). A delete whose whole referrer check falls inside that window can miss records published
+   after the export snapshot. The bootstrap sequence runs before editors are let in; Step 2.18
+   (blue/green) must not have the window (contract §7).
+6. **Installations that bulk-loaded before this step have no `bootstrap_loaded_at`.** If such
+   an installation never rebuilt its index after that load, the guard of the referrer check
+   (step S1) cannot see that the index lacks the loaded records. Such an installation should
+   rebuild its index once (`lae bootstrap export-nt`, then `build-index`) after upgrading.
+7. **A Value Set term added while a delete of that record is committing is not serialized with
+   it**: the Vocabulary Manager does not lock `records`. The term then names a deleted record
+   until it is removed.
+8. **References to another record's embedded nodes** (`<X>/node/…`) are not checked by
+   validation, publish or delete: they are not record references and are not locked.
+
+**Implementation notes** (no decision needed):
+
+9. **The editor route is `/edit/{id}`, so "Unlink" opens `/edit/{id}?focus=<pointer>`** in a new
+   tab; the contract's text says `/records/{id}/edit?focus=`, a route that does not exist (the
+   editor has been at `/edit/:id` since Step 1.17). No route was added.
+10. **The panel and the delete's 503 need QLever.** Without `LAE_QLEVER_URL` the backlinks panel
+    answers 503 `LAE-REC-008` (`qlever_not_configured`) and no published record can be deleted;
+    never-published records still can (they go through the discard path).
+11. **The audit entry of a never-published record** (`record.delete`, `after = null`) is written
+    in its own transaction right after the row is removed: the removal is the reaper's
+    single-row transaction (`delete_unpublished_record`), which takes no audit callback. Until
+    Step 2.17 adds `admin_audit_log` rows the entry is a log line either way.
+12. **A test from Step 1.10 was changed**:
+    `test_publishes_that_harvest_onto_each_others_label_rows_both_succeed` parked both publishes
+    at the metatype harvest, each holding its own `entity_labels` row, and expected PostgreSQL to
+    abort one (40P01) and the retry to win. With the record lock order of this step the two
+    publishes (each cites the other's record) now queue at the `records` rows, so that cycle
+    cannot form; the test now checks that they queue and that neither runs twice. The 40P01
+    retry itself is unchanged and still covered by
+    `test_a_publish_that_keeps_deadlocking_fails_and_writes_nothing` (and, for delete, by
+    `test_a_deadlock_in_the_delete_is_retried`). The review added
+    `test_a_publish_aborted_as_a_deadlock_by_postgresql_is_run_again_and_succeeds`, which keeps
+    what the old test alone proved: a write transaction that wrote its whole bundle and was then
+    aborted with a 40P01 raised by PostgreSQL is rolled back, run again, and makes one version.
+13. **Review (PR #190): an index answer that is not a count refuses the delete.** The referrer
+    check read a `COUNT` answer with no row, or with a value that is not an integer, as zero
+    referrers. It now refuses with 503 `LAE-REC-008` (`qlever_unavailable`), as contract §3.2
+    property 5 requires ("never `blocking = False` without having looked").
+

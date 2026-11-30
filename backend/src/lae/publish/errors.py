@@ -42,6 +42,11 @@ STALE_BASE: Final = "LAE-PUB-006"
 """409: the draft of record ``id`` was hydrated from version ``base_version`` but the record is
 now at ``version``. Publishing would overwrite a version the draft never saw."""
 
+TARGET_CHANGED: Final = "LAE-PUB-007"
+"""409: a record the bundle refers to (param ``id``) changed after validation: it was merged,
+or it is a record created since (``status``, ``version``; ``version = 0``: never published).
+Nothing was published; publishing again validates again (contract 2.5 §3.3)."""
+
 PUBLISH_CODES: Final = (
     NO_DRAFT,
     WARNINGS_NOT_ACCEPTED,
@@ -49,6 +54,7 @@ PUBLISH_CODES: Final = (
     DRAFT_CHANGED,
     NOT_PUBLISHABLE,
     STALE_BASE,
+    TARGET_CHANGED,
 )
 """Every code of this module."""
 
@@ -111,4 +117,13 @@ def stale_base(record_id: UUID, base_version: int, version: int) -> PublishError
         status.HTTP_409_CONFLICT,
         STALE_BASE,
         {"id": str(record_id), "base_version": base_version, "version": version},
+    )
+
+
+def target_changed(record_id: UUID, record_status: str, version: int) -> PublishError:
+    """409 ``LAE-PUB-007``."""
+    return PublishError(
+        status.HTTP_409_CONFLICT,
+        TARGET_CHANGED,
+        {"id": str(record_id), "status": record_status, "version": version},
     )

@@ -19,8 +19,11 @@ What ``publish`` does, in order:
    anywhere refuses the whole bundle; every warning must be among the request's accepted
    ``(record, code, path)`` triples.
 3. **Write** (``_write_bundle``), one transaction: lock every ``records`` row of the bundle
-   ``FOR UPDATE`` in UUID order; then, in the same order, require of every draft that it is
-   still the snapshot that was validated; then write each record (``_write_record``): the
+   ``FOR UPDATE`` and every row the bundle refers to ``FOR SHARE``, in one UUID order
+   (``lae.db.locks.lock_records``); then, in the same order, require of every draft that it is
+   still the snapshot that was validated; then re-check the referenced records under their
+   locks (contract 2.5 §3.3: a deleted one is ``LAE-RULE-004``, a merged, new or
+   never-published one ``LAE-PUB-007``); then write each record (``_write_record``): the
    revision of a bulk-loaded previous version if it has none, ``records``, the new revision,
    the outbox event, ``entity_labels`` (with the metatype harvest of ADR-0032), the
    resolution of the record's open ``LAE-SCHEMA-*`` QA findings (ADR-0030), and the deletion
@@ -52,8 +55,15 @@ Invariants, and where each one is enforced:
   finds the draft gone (or replaced by a draft of the next epoch) and gets ``LAE-PUB-004``.
 - **One lock order: ``records`` rows in UUID order, then ``crdt_drafts`` rows in UUID order.**
   ``crdt-ws`` takes the ``records`` row before the draft row too (``lae.crdt.store``), and
-  every transaction that locks several records must use UUID order (spec §3.4), so publish can
-  wait but cannot deadlock on those rows.
+  every transaction that locks several records uses ``lae.db.locks.lock_records`` (spec §3.4,
+  ADR-0044), so publish can wait but cannot deadlock on those rows. The referenced records are
+  locked ``FOR SHARE`` in the same order as the bundle, so two publishes that refer to each
+  other's records queue instead of deadlocking, and edits of a referenced record (``FOR KEY
+  SHARE``) are not blocked.
+- **No reference to a deleted record is published** (issue #181). A delete locks its record
+  ``FOR UPDATE`` while it decides (``lae.curation.delete``), so it commits before this
+  transaction's locks, and is then seen by the re-check, or waits until this one has ended,
+  and then sees the new referrer.
 - **A deadlock on other rows costs nobody a publish** (issue #178). The transaction also writes
   ``entity_labels``: the row of each record it publishes and, in the metatype harvest, rows of
   concepts those records cite, which other publishes (of those concepts) and other writers of
@@ -124,6 +134,7 @@ from lae.crdt import errors as crdt_errors
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
 from lae.crdt.rooms import Snapshot
+from lae.db.locks import lock_records
 from lae.db.models import (
     OutboxEvent,
     OutboxEventKind,
@@ -154,9 +165,12 @@ from lae.validation import (
     Diagnostics,
     load_reference_facts,
     validate_document,
+    validate_rules,
 )
+from lae.validation.diagnostics import ordered
 from lae.validation.engine import with_inline_metatypes
 from lae.validation.expansion import expansion_diagnostic
+from lae.validation.rules import RULE_DELETED_REFERENCE
 from lae.validation.schema import SCHEMA_CODE_PREFIX
 
 PUBLISH_PERMISSION: Final = "publish"
@@ -169,6 +183,10 @@ DEADLOCK_DETECTED: Final = "40P01"
 
 _UNPUBLISHED_TARGETS: Final = select(Record.id, Record.uri).where(
     Record.uri == any_(bindparam("uris", type_=ARRAY(Text))), Record.version == 0
+)
+
+_TARGET_ROWS: Final = select(Record.id, Record.status, Record.version).where(
+    Record.uri == any_(bindparam("uris", type_=ARRAY(Text)))
 )
 
 _RESOLVABLE_FINDINGS: Final = (QaFindingStatus.OPEN, QaFindingStatus.CLAIMED)
@@ -592,6 +610,38 @@ async def _write_record(
         )
 
 
+async def _target_rows(
+    session: AsyncSession, targets: Collection[str]
+) -> dict[UUID, tuple[RecordStatus, int]]:
+    """``records.id`` → ``(status, version)`` of the rows whose URI is in ``targets`` (no lock)."""
+    if not targets:
+        return {}
+    rows = await session.execute(_TARGET_ROWS, {"uris": sorted(targets)})
+    return {row[0]: (row[1], row[2]) for row in rows}
+
+
+def _deleted_target_diagnostics(
+    bundle: Mapping[UUID, _Document], gone: Collection[str]
+) -> dict[UUID, list[Diagnostic]]:
+    """Each document's diagnostics plus the ``LAE-RULE-004`` the deleted targets ``gone`` add.
+
+    Only documents that refer to one of ``gone`` are returned. The new diagnostics are the ones
+    validation would have given (same paths, same ``{uri}``) had it seen the deletion.
+    """
+    refused: dict[UUID, list[Diagnostic]] = {}
+    for record_id in sorted(bundle):
+        document = bundle[record_id]
+        new = [
+            item
+            for item in validate_rules(document.jsonld, gone)
+            if item.code == RULE_DELETED_REFERENCE
+        ]
+        if new:
+            assert document.diagnostics is not None
+            refused[record_id] = ordered([*document.diagnostics.items, *new])
+    return refused
+
+
 async def _write_bundle(
     session: AsyncSession,
     bundle: Mapping[UUID, _Document],
@@ -601,22 +651,30 @@ async def _write_bundle(
     context_version: int,
     label_language: str,
 ) -> dict[UUID, Record]:
-    """Lock, re-check and write the whole bundle; the caller's transaction makes it atomic."""
+    """Lock, re-check and write the whole bundle; the caller's transaction makes it atomic.
+
+    Lock order L1 (``lae.db.locks``): the bundle's rows ``FOR UPDATE`` and the rows of the
+    records it refers to ``FOR SHARE``, in one UUID order; then the drafts (L2). The reference
+    targets are re-checked under those locks (contract 2.5 §3.3, issue #181): a target created
+    since it was first read, merged, or never published is ``LAE-PUB-007``; a deleted one is
+    ``LAE-PUB-003`` with ``LAE-RULE-004``. A delete of a target therefore either commits before
+    these locks (and is seen here) or waits until this transaction ends.
+    """
     order = sorted(bundle)
-    records: dict[UUID, Record] = {}
-    for record_id in order:  # lock order: records, in UUID order
-        record = await session.scalar(
-            select(Record)
-            .where(Record.id == record_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+    bundle_uris = {document.uri for document in bundle.values()}
+    targets: set[str] = set()
+    for document in bundle.values():
+        targets |= reference_ids(document.jsonld)
+    targets -= bundle_uris
+    target_ids = set(await _target_rows(session, targets))
+    records, shared = await lock_records(session, update=order, share=target_ids)
+    for record_id in order:
+        record = records.get(record_id)
         if record is None:
             # A never-published record whose draft was discarded since the snapshot.
             raise errors.draft_changed(record_id)
         if record.status is not RecordStatus.ACTIVE:
             raise errors.not_publishable(record_id, record.status.value)
-        records[record_id] = record
     for record_id in order:  # then drafts, in the same order
         snapshot = bundle[record_id].snapshot
         if not await store.draft_unchanged(
@@ -626,7 +684,25 @@ async def _write_bundle(
         record = records[record_id]
         if record.version != snapshot.base_version or record.draft_epoch != snapshot.draft_epoch:
             raise errors.stale_base(record_id, snapshot.base_version, record.version)
-    bundle_uris = {record.uri for record in records.values()}
+    # A target row created after the first read is not locked; refuse rather than publish a
+    # reference to a record whose state was never checked. One created after this statement
+    # is equivalent to one created after the commit.
+    for target_id, (target_status, target_version) in sorted(
+        (await _target_rows(session, targets)).items()
+    ):
+        if target_id not in target_ids:
+            raise errors.target_changed(target_id, target_status.value, target_version)
+    gone: set[str] = set()
+    for target_id in sorted(shared):
+        row = shared[target_id]
+        if row.status is RecordStatus.MERGED or (
+            row.status is RecordStatus.ACTIVE and row.version == 0
+        ):
+            raise errors.target_changed(target_id, row.status.value, row.version)
+        if row.status is RecordStatus.DELETED:
+            gone.add(row.uri)
+    if gone:
+        raise errors.validation_failed(_deleted_target_diagnostics(bundle, gone))
     for record_id in order:
         await _write_record(
             session,
@@ -743,6 +819,20 @@ async def discard(
     """
     _require_publish(user)
     bind_log_context(user_id=user.id, record_id=record_id)
+    return await _discard_draft(record_id, sessions=sessions, crdt=crdt, draft_epoch=draft_epoch)
+
+
+async def _discard_draft(
+    record_id: UUID,
+    *,
+    sessions: async_sessionmaker[AsyncSession],
+    crdt: CrdtWsClient,
+    draft_epoch: int | None,
+) -> DiscardResult:
+    """The work of ``discard`` after its permission check (shared with ``lae.curation.delete``).
+
+    Raises 404 ``LAE-REC-001``, 409 ``LAE-CRDT-007`` and ``lae.crdt.client.CrdtWsError``.
+    """
     found = await _version_and_epoch(sessions, record_id)
     if found is None:
         raise _record_not_found()

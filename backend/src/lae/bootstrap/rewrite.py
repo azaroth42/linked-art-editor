@@ -64,6 +64,7 @@ import orjson
 
 from lae.api.records import record_etag
 from lae.bootstrap.common import (
+    BOOTSTRAP_LOADED_AT,
     BOOTSTRAP_REWRITE_SINCE,
     LOAD_LOCK,
     QLEVER_INDEX_WATERMARK,
@@ -303,8 +304,19 @@ async def index_is_stale(conn: asyncpg.Connection, *, changed: bool) -> bool:
 
 
 async def finish(conn: asyncpg.Connection, *, changed: bool) -> None:
-    """Clear the unfinished-load marker and refresh statistics (vacuum if rows were updated)."""
-    await conn.execute("DELETE FROM sync_state WHERE key = $1", BOOTSTRAP_REWRITE_SINCE)
+    """Clear the unfinished-load marker and refresh statistics (vacuum if rows were updated).
+
+    The transaction that deletes ``bootstrap_rewrite_since`` also records when the load was
+    complete (``bootstrap_loaded_at``): an index built from an older snapshot lacks the records
+    it loaded (contract 2.5 §2.8).
+    """
+    async with conn.transaction():
+        await conn.execute("DELETE FROM sync_state WHERE key = $1", BOOTSTRAP_REWRITE_SINCE)
+        await conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ($1, to_jsonb(clock_timestamp())) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            BOOTSTRAP_LOADED_AT,
+        )
     # Every updated row left a dead tuple behind; reclaim them before the table is read in bulk.
     await conn.execute("VACUUM (ANALYZE) records" if changed else "ANALYZE records")
     for table in ("entity_labels", "record_aliases", "qa_findings"):

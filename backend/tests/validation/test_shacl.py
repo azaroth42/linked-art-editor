@@ -511,6 +511,11 @@ def test_exceeding_the_budget_is_logged_and_validation_continues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(shacl, "SHACL_BUDGET_SECONDS", 0.0)
+    # A logger of its own: the module's may have been bound and cached by an earlier test of
+    # this process (a validation over the real budget, under ``configure_logging``), and a
+    # cached logger keeps the processors of the configuration it was bound under, which
+    # ``capture_logs`` does not reach once logging has been configured again.
+    monkeypatch.setattr(shacl, "logger", structlog.stdlib.get_logger(shacl.__name__))
     doc = base("HumanMadeObject", ["/identified_by", None])
     with structlog.testing.capture_logs() as logs:
         items = run(doc)

@@ -303,3 +303,89 @@ def test_replaying_around_dead_letters_ends_at_the_last_applied_version(
             store.update(update)
         floor = None
         assert triples_of(store) == expected_store(states[i]), i
+
+
+# -- a history that ends in a delete (contract 2.5 §3.6 item 35, test 34) -----------------------
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    specs=st.lists(version_strategy, min_size=1, max_size=4),
+    replace=st.lists(st.booleans(), min_size=4, max_size=4),
+    dead_letter=st.booleans(),
+    data=st.data(),
+)
+def test_a_history_ending_in_a_delete_replays_to_nothing(
+    specs: list[Any], replace: list[bool], dead_letter: bool, data: st.DataObject
+) -> None:
+    """Versions ``1 … N`` published, then a delete (``N → N + 1``). The delete revision stores the
+    JSON-LD of ``N`` and no triples; its event is a ``RETRACT`` over the owned subjects of the
+    revisions ``lo … N`` (``lo`` lowered by a run of dead letters directly before it, as
+    ``lae.sync.events`` translates it). From every applied prefix ``p`` (QLever holding ``v_p``),
+    replaying the events after it, the dead letters among them applying nothing or part of their
+    update, leaves nothing of the record: no subject that is the record or under its
+    ``/node/``, whichever derived node IRIs its versions had."""
+    uri = RECORDS[0]
+    docs = [document(uri, label, statements, names) for label, statements, names in specs]
+    lines = [frozenset[str]()]
+    lines += [frozenset(expand_to_ntriples(doc, 1, record_uri=uri)) for doc in docs]
+    count = len(docs)  # versions 1 … N; event i (1 … N) publishes version i; event N + 1 deletes
+    failed: set[int] = set()
+    if dead_letter:  # a run of dead letters directly before the delete
+        failed = set(range(data.draw(st.integers(1, count), label="run starts"), count + 1))
+
+    def subjects(low: int, high: int) -> set[str]:
+        found: set[str] = set()
+        for version in range(max(low, 1), high + 1):
+            found |= owned_subjects(docs[version - 1], uri) | subjects_of(lines[version])
+        return found
+
+    for prefix in range(0, count + 1):
+        store = pyoxigraph.Store()
+        if lines[prefix]:
+            store.update(
+                build_event_update(
+                    Mode.INSERT, old_lines=frozenset(), new_lines=lines[prefix], retract_subjects=()
+                )
+            )
+        floor: int | None = None
+        for i in range(prefix + 1, count + 1):
+            from_version = i - 1 if i > 1 else None
+            retract: set[str] = set()
+            if from_version is None:
+                mode = Mode.INSERT
+            elif floor is not None:
+                mode, retract = Mode.REPLACE, subjects(min(floor, from_version), from_version)
+            elif replace[i - 1]:
+                mode, retract = Mode.REPLACE, subjects(from_version, from_version)
+            else:
+                mode = Mode.DIFF
+            update = build_event_update(
+                mode, old_lines=lines[i - 1], new_lines=lines[i], retract_subjects=retract
+            )
+            if i in failed:
+                ops = operations(update)
+                cut = data.draw(st.integers(0, len(ops)), label=f"cut {prefix}/{i}")
+                if cut:
+                    store.update(" ;\n".join(ops[:cut]))
+                own = from_version if from_version is not None else i
+                floor = own if floor is None else min(floor, own)
+                continue
+            if update:
+                store.update(update)
+            floor = None
+        low = count if floor is None else min(floor, count)
+        delete = build_event_update(
+            Mode.RETRACT,
+            old_lines=lines[count],
+            new_lines=frozenset(),
+            retract_subjects=subjects(low, count),
+        )
+        store.update(delete)
+
+        left = {
+            quad.subject.value
+            for quad in store
+            if quad.subject.value == uri or quad.subject.value.startswith(f"{uri}/node/")
+        }
+        assert left == set(), (prefix, sorted(left))

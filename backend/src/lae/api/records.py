@@ -80,6 +80,20 @@ UNKNOWN_RECORD_TYPE: Final = "LAE-REC-005"
 INVALID_TEMPLATE: Final = "LAE-REC-006"
 """422: the ``template`` cannot be hydrated into a draft; param ``reason`` (a ``LAE-PROJ`` code)."""
 
+RECORD_REFERENCED: Final = "LAE-REC-007"
+"""409: ``DELETE /api/records/{id}`` of a record other published records or Value Sets refer to;
+params ``total`` (referring records), ``records`` (at most 25 of their URIs, ascending) and
+``vocabularies`` (ids of the Value Sets that list it). Nothing was deleted (``lae.curation``)."""
+
+REFERRERS_UNAVAILABLE: Final = "LAE-REC-008"
+"""503: what refers to the record cannot be checked now; param ``reason``
+(``qlever_not_configured``, ``qlever_unavailable``, ``index_behind_load``, ``sync_backlog``,
+``index_changed``). Nothing was deleted. Also the backlinks route's answer without QLever."""
+
+RECORD_MERGED_NOT_DELETABLE: Final = "LAE-REC-009"
+"""409: ``DELETE`` of a merged record; param ``merged_into`` (the target's URI). Never a 301: a
+client following it would repeat the ``DELETE`` on the target."""
+
 RECORD_CODES: Final = (
     RECORD_NOT_FOUND,
     RECORD_DELETED,
@@ -87,6 +101,9 @@ RECORD_CODES: Final = (
     VERSION_NOT_FOUND,
     UNKNOWN_RECORD_TYPE,
     INVALID_TEMPLATE,
+    RECORD_REFERENCED,
+    REFERRERS_UNAVAILABLE,
+    RECORD_MERGED_NOT_DELETABLE,
 )
 """Every code the records and public routes emit."""
 

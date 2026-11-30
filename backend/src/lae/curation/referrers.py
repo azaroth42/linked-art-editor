@@ -1,0 +1,376 @@
+"""Is this record referenced? The referrer check of delete (Step 2.5) and merge (Step 2.6).
+
+Contract ``docs/contracts/2.5-delete-protection.md`` §2.2 and §3.2; ADR-0044.
+
+**Definition.** A record ``U`` is referenced when (a) some *other* record ``R`` with
+``status = active`` and ``version >= 1`` has, in its current published data (``records.data``),
+an object below the root whose ``id`` is one of ``U``'s targets (its URI and its aliases), or
+(b) a Value Set lists one of the targets: a ``vocabulary_terms`` row, or a value in any list of
+``vocabularies.rule``. Drafts do not count; ``vocabulary_membership`` does not count.
+
+QLever lags PostgreSQL (decision A2). So ``find_referrers`` asks the index only about records
+whose index state is known to be current and asks PostgreSQL about the rest, in this order,
+inside the caller's transaction, which already holds ``U``'s row ``FOR UPDATE``
+(``lae.db.locks``):
+
+- **S1. Guard.** No QLever, an unfinished bulk load (``bootstrap_rewrite_since``), or a bulk
+  load completed after the snapshot the index was built from (``bootstrap_loaded_at`` later
+  than ``qlever_index_watermark_time``, or the latter absent) refuses.
+- **S2. Unsynced set ``S``**, from PostgreSQL *before* any QLever query: the records with an
+  outbox event above the watermark, or whose latest event is not ``done``. Every other record
+  is in the index exactly at its current version (or not at all, if deleted or merged). More
+  than ``UNSYNCED_LIMIT`` refuses.
+- **S3. Targets:** ``U.uri`` and every ``record_aliases.alias_uri`` of ``U``.
+- **S4. Index part** (QLever, default graph only): subjects of triples whose object is a
+  target, cut before ``/node/``, without ``U`` and without the records of ``S``.
+- **S5. Watermark re-read.** Lower than in S2, or another watermark time: the index was swapped
+  during the check; S1-S5 run again, at most ``CHECK_ATTEMPTS`` times.
+- **S6. PostgreSQL part:** the records of ``S`` other than ``U`` that are active, published and
+  refer to a target in ``records.data``.
+- **S7. Value Sets** that list a target.
+
+Any doubt refuses with ``ReferrersUnavailable``; the check never answers "not referenced"
+without having looked. It writes nothing and locks nothing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final, Literal
+from uuid import UUID
+
+from sqlalchemy import Text, Uuid, bindparam, select, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lae.bootstrap.common import (
+    BOOTSTRAP_LOADED_AT,
+    BOOTSTRAP_REWRITE_SINCE,
+    QLEVER_INDEX_WATERMARK,
+    QLEVER_INDEX_WATERMARK_TIME,
+)
+from lae.db.models import Record, RecordAlias, SyncState, Vocabulary, VocabularyTerm
+from lae.ids import NODE_PATH
+from lae.labels.refs import reference_ids
+from lae.logging import get_logger
+from lae.sparql import iri, string_literal
+from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.vocab.usage import DEFAULT_GRAPH
+
+REFERRERS_LISTED: Final = 25
+"""Referring record URIs named in a refusal."""
+
+UNSYNCED_LIMIT: Final = 5000
+"""More unsynced records than this: the check refuses (503 ``sync_backlog``)."""
+
+CHECK_ATTEMPTS: Final = 3
+"""Runs of S1-S5 when the index changed during the check."""
+
+QUERY_TIMEOUT_S: Final = 10.0
+"""Seconds each QLever query of the check may take (the client is built with it)."""
+
+Reason = Literal[
+    "qlever_not_configured",
+    "qlever_unavailable",
+    "index_behind_load",
+    "sync_backlog",
+    "index_changed",
+]
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class SyncMark:
+    """``(qlever_index_watermark, qlever_index_watermark_time)`` as read; ``None`` when absent.
+
+    ``watermark`` is ``None`` also when the stored value is not an integer; ``time`` is the
+    stored JSON value (an ISO 8601 string, or ``None``).
+    """
+
+    watermark: int | None
+    time: Any
+
+
+@dataclass(frozen=True, slots=True)
+class Referrers:
+    """What refers to a record."""
+
+    total: int
+    """Distinct referring records (index part plus PostgreSQL part)."""
+    records: tuple[str, ...]
+    """Their URIs, ascending, at most ``REFERRERS_LISTED``."""
+    vocabularies: tuple[str, ...]
+    """Ids of the Value Sets that list the record, ascending."""
+
+    @property
+    def blocking(self) -> bool:
+        """True when the record must not be deleted."""
+        return self.total > 0 or bool(self.vocabularies)
+
+
+class ReferrersUnavailable(Exception):  # noqa: N818  (the contract's name)
+    """What refers to the record cannot be determined now; ``reason`` says why."""
+
+    def __init__(self, reason: Reason) -> None:
+        super().__init__(reason)
+        self.reason: Reason = reason
+
+
+def record_of_subject(subject: str) -> str:
+    """The record URI a triple subject belongs to: ``subject`` cut before its first ``/node/``."""
+    record, separator, _ = subject.partition(NODE_PATH)
+    return record if separator else subject
+
+
+# -- sync_state --------------------------------------------------------------------------------
+
+
+async def _sync_state(session: AsyncSession, keys: Iterable[str]) -> dict[str, Any]:
+    rows = await session.execute(
+        select(SyncState.key, SyncState.value).where(SyncState.key.in_(list(keys)))
+    )
+    return {row[0]: row[1] for row in rows}
+
+
+def _mark(state: Mapping[str, Any]) -> SyncMark:
+    watermark = state.get(QLEVER_INDEX_WATERMARK)
+    if isinstance(watermark, bool) or not isinstance(watermark, int):
+        watermark = None
+    return SyncMark(watermark, state.get(QLEVER_INDEX_WATERMARK_TIME))
+
+
+async def _read_mark(session: AsyncSession) -> SyncMark:
+    return _mark(await _sync_state(session, (QLEVER_INDEX_WATERMARK, QLEVER_INDEX_WATERMARK_TIME)))
+
+
+def _instant(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+async def _guard(session: AsyncSession) -> None:
+    """S1 (after the QLever check): refuse while the index can lack bulk-loaded records."""
+    state = await _sync_state(
+        session, (BOOTSTRAP_REWRITE_SINCE, BOOTSTRAP_LOADED_AT, QLEVER_INDEX_WATERMARK_TIME)
+    )
+    if BOOTSTRAP_REWRITE_SINCE in state:
+        raise ReferrersUnavailable("index_behind_load")
+    if BOOTSTRAP_LOADED_AT in state:
+        loaded_at = _instant(state[BOOTSTRAP_LOADED_AT])
+        snapshot_at = _instant(state.get(QLEVER_INDEX_WATERMARK_TIME))
+        # An unreadable value is a doubt, and a doubt refuses.
+        if loaded_at is None or snapshot_at is None or snapshot_at < loaded_at:
+            raise ReferrersUnavailable("index_behind_load")
+
+
+# -- S2: the unsynced set ----------------------------------------------------------------------
+
+_UNSYNCED: Final = text(
+    """
+    SELECT record_id FROM outbox_events WHERE id > :watermark
+    UNION
+    SELECT e.record_id FROM outbox_events AS e
+    WHERE e.status <> 'done'
+      AND NOT EXISTS (
+        SELECT 1 FROM outbox_events AS later WHERE later.record_id = e.record_id AND later.id > e.id
+      )
+    LIMIT :limit
+    """
+)
+
+
+async def unsynced_records(session: AsyncSession) -> tuple[frozenset[UUID], SyncMark]:
+    """Return ``S`` (step S2) and the ``SyncMark`` it was read against.
+
+    ``S`` = every ``record_id`` with an outbox event whose id is above the watermark (absent: 0),
+    or whose event with the highest id is not ``done``. A dead letter followed by a ``done``
+    event leaves the record outside ``S``: that event replaced its triples. At most
+    ``UNSYNCED_LIMIT + 1`` ids are read: more than ``UNSYNCED_LIMIT`` means the check refuses.
+    """
+    mark = await _read_mark(session)
+    rows = await session.execute(
+        _UNSYNCED, {"watermark": mark.watermark or 0, "limit": UNSYNCED_LIMIT + 1}
+    )
+    return frozenset(row[0] for row in rows), mark
+
+
+def _swapped(before: SyncMark, after: SyncMark) -> bool:
+    """S5: the watermark went down or the watermark time changed (a higher watermark is fine)."""
+    return (after.watermark or 0) < (before.watermark or 0) or after.time != before.time
+
+
+# -- S3: targets -------------------------------------------------------------------------------
+
+
+async def _targets(session: AsyncSession, record: Record) -> list[str]:
+    aliases = await session.scalars(
+        select(RecordAlias.alias_uri).where(RecordAlias.record_id == record.id)
+    )
+    return [record.uri, *sorted(set(aliases) - {record.uri})]
+
+
+# -- S4: the index part ------------------------------------------------------------------------
+
+
+def _sparql_iris(targets: Iterable[str]) -> list[str]:
+    """The targets that can be written as IRIs (one that cannot is not in the index either)."""
+    written: list[str] = []
+    for target in targets:
+        try:
+            written.append(iri(target))
+        except ValueError:
+            logger.warning("referrer_target_not_an_iri", target=target)
+    return written
+
+
+def build_referrer_queries(targets: Iterable[str], excluded: Iterable[str]) -> tuple[str, str]:
+    """The count query and the listing query of step S4.
+
+    ``targets`` are the record's URI and aliases; ``excluded`` the record URIs that do not
+    count (the record itself and the records of ``S``). Every value goes through ``iri`` or
+    ``string_literal``.
+    """
+    values = " ".join(_sparql_iris(targets))
+    node = string_literal(NODE_PATH)
+    not_in = ", ".join(string_literal(uri) for uri in sorted(set(excluded)))
+    where = (
+        "WHERE {\n"
+        f"  GRAPH {iri(DEFAULT_GRAPH)} {{ VALUES ?o {{ {values} }} ?s ?p ?o }}\n"
+        f"  BIND(IF(CONTAINS(STR(?s), {node}), STRBEFORE(STR(?s), {node}), STR(?s)) AS ?r)\n"
+        f"  FILTER(?r NOT IN ({not_in}))\n"
+        "}"
+    )
+    count = f"SELECT (COUNT(DISTINCT ?r) AS ?n) {where}"
+    listing = f"SELECT DISTINCT ?r {where}\nORDER BY ?r\nLIMIT {REFERRERS_LISTED}"
+    return count, listing
+
+
+async def _index_part(
+    qlever: QLeverClient, targets: list[str], excluded: Collection[str]
+) -> tuple[int, list[str]]:
+    count_query, list_query = build_referrer_queries(targets, excluded)
+    try:
+        counted = await qlever.query(count_query)
+        listed = await qlever.query(list_query)
+    except QLeverError as error:
+        logger.warning("referrer_check_qlever_failed", error=str(error)[:500])
+        raise ReferrersUnavailable("qlever_unavailable") from error
+    n = counted[0].get("n") if len(counted) == 1 else None
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        # A COUNT always answers one row with an integer. Anything else is not an answer to
+        # the question (another service at the URL, a cut-off body): a doubt, and a doubt
+        # refuses. It is never read as "no referrer".
+        logger.warning("referrer_check_count_unreadable", rows=len(counted), value=repr(n)[:100])
+        raise ReferrersUnavailable("qlever_unavailable")
+    uris = sorted({row["r"] for row in listed if isinstance(row.get("r"), str)})
+    return n, uris
+
+
+async def _uris_of(session: AsyncSession, ids: Collection[UUID]) -> set[str]:
+    if not ids:
+        return set()
+    rows = await session.scalars(
+        select(Record.uri).where(Record.id == bindparam("ids", type_=ARRAY(Uuid)).any_()),
+        {"ids": sorted(ids)},
+    )
+    return set(rows)
+
+
+# -- S6: the PostgreSQL part -------------------------------------------------------------------
+
+_UNSYNCED_REFERRERS: Final = text(
+    """
+    SELECT uri, data FROM records
+    WHERE id = ANY(:ids) AND id <> :self AND status = 'active' AND version >= 1
+      AND jsonb_path_exists(data, '$.**.id ? (@ == $t[*])', jsonb_build_object('t', :targets))
+    """
+).bindparams(
+    bindparam("ids", type_=ARRAY(Uuid)),
+    bindparam("self", type_=Uuid),
+    bindparam("targets", type_=JSONB),
+)
+"""Candidates of ``S``: any ``id`` member equal to a target (the root's too, so a superset)."""
+
+
+async def _postgres_part(
+    session: AsyncSession, record: Record, unsynced: Collection[UUID], targets: list[str]
+) -> list[str]:
+    candidates = sorted(set(unsynced) - {record.id})
+    if not candidates:
+        return []
+    rows = await session.execute(
+        _UNSYNCED_REFERRERS, {"ids": candidates, "self": record.id, "targets": targets}
+    )
+    wanted = set(targets)
+    # The exact test: an object below the root, outside @context (lae.labels.refs).
+    return sorted(uri for uri, data in rows if reference_ids(data) & wanted)
+
+
+# -- S7: Value Sets ----------------------------------------------------------------------------
+
+
+async def _value_sets(session: AsyncSession, targets: list[str]) -> list[str]:
+    found = set(
+        await session.scalars(
+            select(VocabularyTerm.vocabulary_id).where(
+                VocabularyTerm.uri == bindparam("targets", type_=ARRAY(Text)).any_()
+            ),
+            {"targets": targets},
+        )
+    )
+    wanted = set(targets)
+    rules = await session.execute(
+        select(Vocabulary.id, Vocabulary.rule).where(Vocabulary.rule.is_not(None))
+    )
+    for vocabulary_id, rule in rules:
+        listed = (
+            value
+            for values in (rule.values() if isinstance(rule, Mapping) else ())
+            if isinstance(values, list)
+            for value in values
+        )
+        if any(isinstance(value, str) and value in wanted for value in listed):
+            found.add(vocabulary_id)
+    return sorted(found)
+
+
+# -- the check ---------------------------------------------------------------------------------
+
+
+async def find_referrers(
+    session: AsyncSession, record: Record, qlever: QLeverClient | None
+) -> Referrers:
+    """Return what refers to ``record`` (steps S1-S7 of the module docstring).
+
+    Precondition: the caller's transaction holds ``record``'s row ``FOR UPDATE``. Nothing is
+    locked, written or committed here. Raises ``ReferrersUnavailable``.
+    """
+    if qlever is None:
+        raise ReferrersUnavailable("qlever_not_configured")
+    for _ in range(CHECK_ATTEMPTS):
+        await _guard(session)  # S1
+        unsynced, mark = await unsynced_records(session)  # S2: before any QLever query
+        if len(unsynced) > UNSYNCED_LIMIT:
+            raise ReferrersUnavailable("sync_backlog")
+        targets = await _targets(session, record)  # S3
+        excluded = {record.uri, *(await _uris_of(session, unsynced))}
+        indexed, listed = await _index_part(qlever, targets, excluded)  # S4
+        if not _swapped(mark, await _read_mark(session)):  # S5
+            break
+        logger.info("referrer_check_index_changed", watermark=mark.watermark)
+    else:
+        raise ReferrersUnavailable("index_changed")
+    pending = await _postgres_part(session, record, unsynced, targets)  # S6
+    vocabularies = await _value_sets(session, targets)  # S7
+    return Referrers(
+        total=indexed + len(pending),
+        records=tuple(sorted({*listed, *pending})[:REFERRERS_LISTED]),
+        vocabularies=tuple(vocabularies),
+    )
