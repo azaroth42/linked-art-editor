@@ -43,6 +43,12 @@ from tests.auth.conftest import (
     serve_app,
     unique_subject,
 )
+from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
+    Curated,
+    curated_fixture,
+    fresh_index_fixture,
+    index_fixture,
+)
 
 HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 """What a browser sends."""
@@ -650,3 +656,57 @@ async def test_no_node_iri_in_any_public_body_of_the_corpus(
     # Most stored records have internal node IRIs to strip (193 of 244 when written); the others
     # have no embedded node without an id of its own.
     assert with_nodes > 0.75 * len(CORPUS)
+
+
+# --- a real delete (Step 2.5, contract 2.5 §3.6 item 36, test 37) ------------------------------
+
+
+async def test_a_deleted_record_is_gone_in_every_representation(
+    curated: Curated, db_engine: AsyncEngine
+) -> None:
+    from tests.publish.conftest import caller, new_draft, publish
+    from tests.publish.conftest import person as person_template
+
+    editor = await caller(db_engine)
+    record_id, uri = await new_draft(curated.served, editor, "Person", person_template("Ada"))
+    assert (await publish(curated.served, editor, record_id)).status_code == 200
+    published_copy = await curated.client.get(
+        f"/api/records/{record_id}/revisions/1", headers=editor.headers
+    )
+    assert (
+        await curated.client.delete(f"/api/records/{record_id}", headers=editor.headers)
+    ).json()["version"] == 2
+
+    accepts = [
+        PROFILE_CONTENT_TYPE,
+        "application/ld+json",
+        "text/turtle",
+        HTML_ACCEPT,
+        "*/*",
+        None,
+    ]
+    for accept in accepts:
+        headers = {} if accept is None else {"Accept": accept}
+        for query in ({}, {"version": "1"}, {"version": "2"}, {"version": "99"}):
+            response = await curated.client.get(path_of(uri), params=query, headers=headers)
+            assert response.status_code == 410, (accept, query)
+            assert response.json()["code"] == "LAE-REC-002"
+            assert not LOCAL_NODE_IRI.search(response.text)
+    for fmt in ("jsonld", "ttl", "html"):
+        response = await curated.client.get(path_of(uri), params={"format": fmt})
+        assert (response.status_code, response.json()["code"]) == (410, "LAE-REC-002")
+    node = await curated.client.get(f"{path_of(uri)}/node/{uuid7()}")
+    assert (node.status_code, node.headers["location"]) == (303, uri)
+
+    api = await curated.client.get(f"/api/records/{record_id}", headers=editor.headers)
+    assert (api.status_code, api.json()["code"]) == (410, "LAE-REC-002")
+    listed = await curated.client.get(f"/api/records/{record_id}/revisions", headers=editor.headers)
+    assert [(r["version"], r["summary"]) for r in listed.json()] == [
+        (1, "A summary"),
+        (2, "deleted"),
+    ]
+    tombstone = await curated.client.get(
+        f"/api/records/{record_id}/revisions/2", headers=editor.headers
+    )
+    assert tombstone.status_code == 200
+    assert tombstone.json() == published_copy.json()  # revision N's JSON-LD

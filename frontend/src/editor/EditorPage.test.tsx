@@ -145,3 +145,97 @@ describe("EditorPage", () => {
     expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
   });
 });
+
+// -- Step 2.5: delete, backlinks, the deleted state and `?focus=` -------------------------------
+
+function renderEditorAt(entry: string, routes_: Record<string, () => Response>) {
+  const doc = hydrate(RECORD);
+  mocked.live = liveDraft(doc);
+  stubFetch({
+    "GET /auth/me": () => Response.json(EDITOR),
+    [`GET /api/records/${ID}`]: () =>
+      Response.json(project(doc), {
+        headers: { "X-Draft-Epoch": "3", "X-Label-Language": "en" },
+      }),
+    [`GET /api/records/${ID}/revisions`]: () =>
+      Response.json([
+        {
+          version: 1,
+          created_at: "2026-11-30T10:00:00Z",
+          authors: [],
+          published_by: EDITOR.id,
+          summary: "",
+        },
+      ]),
+    "GET /api/profiles/HumanMadeObject": () => Response.json(PROFILE),
+    "GET /api/profiles/schema/HumanMadeObject": () =>
+      Response.json(servedSchema("HumanMadeObject")),
+    ...routes_,
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [entry] });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <I18nextProvider i18n={createI18n(DEFAULT_LANGUAGE)}>
+      <Suspense fallback={null}>
+        <App router={router} queryClient={queryClient} />
+      </Suspense>
+    </I18nextProvider>,
+  );
+  return doc;
+}
+
+describe("EditorPage: delete and backlinks (Step 2.5)", () => {
+  it("shows the deleted state on 410 and opens no draft", async () => {
+    renderEditorAt(`/edit/${ID}`, {
+      [`GET /api/records/${ID}`]: () =>
+        Response.json(
+          { code: "LAE-REC-002", path: `/api/records/${ID}`, params: {} },
+          { status: 410 },
+        ),
+    });
+    expect(await screen.findByTestId("deleted")).toBeTruthy();
+    expect(screen.getByText("This record has been deleted. Its history is kept.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Revision history" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete record" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show JSON-LD" })).toBeNull();
+  });
+
+  it("shows why a delete was refused, with the backlinks panel expanded", async () => {
+    const user = userEvent.setup();
+    let backlinkRequests = 0;
+    renderEditorAt(`/edit/${ID}`, {
+      [`DELETE /api/records/${ID}`]: () =>
+        Response.json(
+          {
+            code: "LAE-REC-007",
+            path: `/api/records/${ID}`,
+            params: { total: 1, records: ["https://data.test/id/x"], vocabularies: [] },
+          },
+          { status: 409 },
+        ),
+      [`GET /api/records/${ID}/backlinks`]: () => {
+        backlinkRequests += 1;
+        return Response.json({ total: 0, predicates: [] });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Delete record" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    const refused = await screen.findByTestId("delete-refused");
+    expect(refused.textContent).toContain("other records (1)");
+    expect(document.activeElement).toBe(refused);
+    const toggle = screen.getByRole("button", { name: /What refers to this record/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(backlinkRequests).toBeGreaterThan(0));
+  });
+
+  it("goes to the field named by ?focus=", async () => {
+    renderEditorAt(`/edit/${ID}?focus=${encodeURIComponent("/identified_by/1/content")}`, {});
+    const frame = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="title"]');
+      expect(found).not.toBeNull();
+      return found;
+    });
+    await waitFor(() => expect(frame?.contains(document.activeElement)).toBe(true));
+  });
+});

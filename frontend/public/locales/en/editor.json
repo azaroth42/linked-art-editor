@@ -243,6 +243,30 @@
     "view": "View version {version} (opens in a new tab)",
     "reloading": "Published. Opening the new draft…"
   },
+  "delete": {
+    "button": "Delete record",
+    "title": "Delete this record?",
+    "body": "The record is withdrawn: its public page answers that it is gone, it is no longer offered when linking records, and its draft, with every unpublished change, is lost for everyone editing it. A record that other published records or value sets refer to cannot be deleted.",
+    "confirm": "Delete",
+    "cancel": "Keep the record",
+    "failed": "The record could not be deleted. Please try again."
+  },
+  "deleted": {
+    "notice": "This record has been deleted. Its history is kept."
+  },
+  "backlinks": {
+    "title": "What refers to this record",
+    "count": "({count, plural, =0 {none} one {# record} other {# records}})",
+    "loading": "Looking up the records that refer to this one…",
+    "failed": "The records that refer to this one cannot be listed right now.",
+    "none": "No published record refers to this one.",
+    "lag": "Recently published changes can take a moment to appear here.",
+    "predicate": "{term} ({count, plural, one {# record} other {# records}})",
+    "more": "{count, plural, one {and # more record} other {and # more records}}",
+    "unlink": "Unlink in {label}",
+    "unlink_hint": "opens the record in a new tab at the field that refers to this one",
+    "reload": "Reload"
+  },
   "discard": {
     "button": "Discard draft",
     "title": "Discard this draft?",

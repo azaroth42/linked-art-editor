@@ -11,6 +11,17 @@ export function editorPath(id: string): string {
   return `/edit/${encodeURIComponent(id)}`;
 }
 
+/** The query parameter of the editor that names a field to open at (a JSON Pointer). */
+export const FOCUS_PARAM = "focus";
+
+/**
+ * The record editor opened at the field that holds `pointer` (a JSON Pointer into the record,
+ * `/produced_by/carried_out_by/0`): the Backlinks panel's "Unlink" (Step 2.5).
+ */
+export function editorFocusPath(id: string, pointer: string): string {
+  return `${editorPath(id)}?${new URLSearchParams({ [FOCUS_PARAM]: pointer }).toString()}`;
+}
+
 /** The Revision History Browser. */
 export function historyPath(id: string): string {
   return `/records/${encodeURIComponent(id)}/history`;

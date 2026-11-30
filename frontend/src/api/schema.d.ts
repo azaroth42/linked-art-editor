@@ -280,7 +280,15 @@ export interface paths {
         get: operations["get_record_api_records__record_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Record Route
+         * @description Delete the record: a tombstone if it was published, removed if it never was.
+         *
+         *     Refused while a published record or a Value Set refers to it (409 ``LAE-REC-007``; the
+         *     backlinks panel shows which), and while that cannot be checked (503 ``LAE-REC-008``). The
+         *     draft named by ``draft_epoch`` is discarded with it.
+         */
+        delete: operations["delete_record_route_api_records__record_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -833,6 +841,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/records/{record_id}/backlinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Record Backlinks
+         * @description The published records that refer to this one, grouped by predicate (from QLever).
+         */
+        get: operations["get_record_backlinks_api_records__record_id__backlinks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1006,6 +1034,46 @@ export interface components {
             source: string;
         };
         /**
+         * BacklinkItem
+         * @description One record that refers to the record.
+         */
+        BacklinkItem: {
+            /** Uri */
+            uri: string;
+            /** Id */
+            id: string | null;
+            /** Type */
+            type: string | null;
+            /** Label */
+            label: string | null;
+            /** Path */
+            path: string | null;
+        };
+        /**
+         * BacklinkPredicate
+         * @description The records that refer to the record through one predicate.
+         */
+        BacklinkPredicate: {
+            /** Predicate */
+            predicate: string;
+            /** Term */
+            term: string | null;
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["BacklinkItem"][];
+        };
+        /**
+         * BacklinkSummary
+         * @description What ``GET /api/records/{id}/backlinks`` answers.
+         */
+        BacklinkSummary: {
+            /** Predicates */
+            predicates: components["schemas"]["BacklinkPredicate"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * BindingBody
          * @description One binding of ``PUT /api/vocab/bindings`` (and of ``AdminValueSet``).
          */
@@ -1122,6 +1190,21 @@ export interface components {
             rule?: components["schemas"]["BundleRule"] | null;
             /** Terms */
             terms: components["schemas"]["BundleTerm"][];
+        };
+        /**
+         * DeleteResult
+         * @description What ``delete_record`` did.
+         */
+        DeleteResult: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tombstone */
+            tombstone: boolean;
+            /** Version */
+            version: number | null;
         };
         /**
          * Diagnostic
@@ -2343,6 +2426,67 @@ export interface operations {
             };
         };
     };
+    delete_record_route_api_records__record_id__delete: {
+        parameters: {
+            query?: {
+                draft_epoch?: number | null;
+            };
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteResult"];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-007, LAE-REC-009, LAE-CRDT-007 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-002 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-REC-008, LAE-CRDT-009 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_revisions_api_records__record_id__revisions_get: {
         parameters: {
             query?: never;
@@ -3455,6 +3599,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_record_backlinks_api_records__record_id__backlinks_get: {
+        parameters: {
+            query?: {
+                limit_per_predicate?: number;
+            };
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacklinkSummary"];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-REC-008 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

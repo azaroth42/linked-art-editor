@@ -90,6 +90,13 @@ class OutboxEventKind(StrEnum):
     SPLIT = "split"
 
 
+class RevisionKind(StrEnum):
+    """``record_revisions.kind`` (migration ``0017``): what made the version (ADR-0044)."""
+
+    PUBLISH = "publish"
+    DELETE = "delete"
+
+
 class OutboxEventStatus(StrEnum):
     """``outbox_events.status``; ``failed`` is the dead letter state (Phase 1 Step 1.11)."""
 
@@ -176,6 +183,11 @@ class RecordRevision(Base):
     merge_batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     split_batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    # Migration 0017: a delete writes a revision of its own (``lae.curation.delete``).
+    kind: Mapped[RevisionKind] = mapped_column(
+        _pg_enum(RevisionKind, "record_revisions_kind"),
+        server_default=RevisionKind.PUBLISH.value,
+    )
 
 
 class RecordAlias(Base):
@@ -319,6 +331,13 @@ class OutboxEvent(Base):
             "id",
             postgresql_where=text("status = 'pending'"),
         ),
+        # Migration 0017: the unsynced set of the referrer check (lae.curation.referrers).
+        Index(
+            "ix_outbox_events_unsynced",
+            "id",
+            postgresql_where=text("status <> 'done'"),
+        ),
+        Index("ix_outbox_events_record_id_id", "record_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

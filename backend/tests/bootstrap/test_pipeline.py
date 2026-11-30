@@ -19,6 +19,7 @@ import lae.bootstrap.rewrite
 from lae.api.records import record_etag
 from lae.bootstrap.aat import load_aat_labels
 from lae.bootstrap.common import (
+    BOOTSTRAP_LOADED_AT,
     CSV_ROW_INVALID,
     DUPLICATE_URI,
     EXPANSION_FAILED,
@@ -204,7 +205,12 @@ async def test_load_remints_flags_rejects_and_records_sync_state(
     assert params["diagnostics"][0]["path"] == "/used_for"
 
     state = await fetch(bootstrap_settings, "SELECT key, value::text FROM sync_state")
-    assert {row["key"]: json.loads(row["value"]) for row in state} == {
+    values = {row["key"]: json.loads(row["value"]) for row in state}
+    # When the load was complete (contract 2.5 §2.8): the referrer check of a delete refuses
+    # while the index is older than this.
+    loaded_at = datetime.fromisoformat(values.pop(BOOTSTRAP_LOADED_AT))
+    assert loaded_at.tzinfo is not None
+    assert values == {
         "bootstrap_context_version": 1,
         "bootstrap_expander_version": EXPANDER_VERSION,
     }
@@ -425,6 +431,10 @@ async def test_an_interrupted_load_is_completed_by_the_next_one(
         bootstrap_settings, "SELECT 1 FROM sync_state WHERE key = 'bootstrap_rewrite_since'"
     )
     assert len(marker) == 1
+    # An unfinished load is not a completed one.
+    assert not await fetch(
+        bootstrap_settings, "SELECT 1 FROM sync_state WHERE key = 'bootstrap_loaded_at'"
+    )
 
     other = write_jsonl(tmp_path / "other.jsonl", [corpus(BROWN_TEA_POT)])
     summary = await load(
@@ -436,6 +446,9 @@ async def test_an_interrupted_load_is_completed_by_the_next_one(
     assert records[set_source]["uri"] in references(data) and set_source not in references(data)
     assert not await fetch(
         bootstrap_settings, "SELECT 1 FROM sync_state WHERE key = 'bootstrap_rewrite_since'"
+    )
+    assert await fetch(
+        bootstrap_settings, "SELECT 1 FROM sync_state WHERE key = 'bootstrap_loaded_at'"
     )
 
 

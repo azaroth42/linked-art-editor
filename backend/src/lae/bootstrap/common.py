@@ -52,6 +52,12 @@ BOOTSTRAP_REWRITE_SINCE: Final = "bootstrap_rewrite_since"
 """``sync_state`` key, present while a load is unfinished: the time (ISO 8601) from which
 ``records.created_at`` marks rows whose references have not been rewritten yet (ADR-0030)."""
 
+BOOTSTRAP_LOADED_AT: Final = "bootstrap_loaded_at"
+"""``sync_state`` key: when the last bulk load was completed (ISO 8601, a JSON string), written by
+``lae bootstrap rewrite-refs`` in the transaction that deletes ``bootstrap_rewrite_since``. Records
+loaded then have no outbox events; an index whose snapshot is older than this lacks them, so the
+referrer check of a delete refuses (``lae.curation.referrers``, ADR-0044)."""
+
 LOAD_LOCK: Final = 0x1AE0_B007
 """Advisory lock key: one ``lae bootstrap load`` or ``rewrite-refs`` at a time per database."""
 
