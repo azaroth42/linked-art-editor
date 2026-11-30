@@ -103,7 +103,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
@@ -152,10 +152,10 @@ from lae.settings import Settings
 from lae.validation import (
     Diagnostic,
     Diagnostics,
-    ReferenceFacts,
     load_reference_facts,
     validate_document,
 )
+from lae.validation.engine import with_inline_metatypes
 from lae.validation.expansion import expansion_diagnostic
 from lae.validation.schema import SCHEMA_CODE_PREFIX
 
@@ -352,9 +352,11 @@ async def _validate(
 ) -> None:
     """Validate every document of the bundle and store its diagnostics on it.
 
-    The pipeline is ``lae.validation.validate``'s. One thing differs from validating a draft on
+    The pipeline is ``lae.validation.validate``'s. Two things differ from validating a draft on
     its own: the class of a bundle member is the ``type`` of its draft, not what a reference to
-    it claims, because that is what ``entity_labels`` will say once the bundle is published.
+    it claims, because that is what ``entity_labels`` will say once the bundle is published; and
+    the metatypes any bundle member states inline count for every member's Value Set claims
+    (``lae.validation.vocab_rules``), as they will once the publish harvests them.
     """
     targets: set[str] = set()
     for document in bundle.values():
@@ -365,7 +367,9 @@ async def _validate(
         declared = document.jsonld.get("type")
         if isinstance(declared, str):
             types[document.uri] = declared
-    facts = ReferenceFacts(types, known.deleted)
+    # Likewise a concept the bundle publishes has the metatypes its own draft states.
+    metatypes = with_inline_metatypes(known.metatypes, [doc.jsonld for doc in bundle.values()])
+    facts = replace(known, types=types, metatypes=metatypes)
     for document in bundle.values():
         document.diagnostics = await asyncio.to_thread(
             validate_document,

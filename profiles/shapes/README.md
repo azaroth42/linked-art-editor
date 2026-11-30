@@ -15,13 +15,21 @@ declares; rule 10).
 | `Place.ttl` | `Place` (`crm:E53_Place`) | Step 1.9 |
 | `Type.ttl` | `Type` (`crm:E55_Type`) | Step 1.9 |
 
-The files are small on purpose. Phase 2 Step 2.2 compiles Value Set bindings into further shapes.
+The files are small on purpose.
+
+**Generated files.** A file whose name starts with `_` is generated and is not in git.
+`_generated_vocab.ttl` is written by `lae vocab import` (Phase 2 Step 2.2, `lae.vocab.shapes`,
+ADR-0040): the Value Set bindings as shapes for RDF and MCP consumers, one `sh:NodeShape`
+`laes:vocab-<class>-<path>-<value set>` per binding that can claim a value, with
+`lae:code "LAE-VOCAB-002"`, `lae:valueSet` and `lae:propertyPath`. The validator does not load
+generated files (`lae.validation.shacl.GENERATED_PREFIX`): `lae.validation.vocab_rules` enforces
+the same policy in Python, so the authoring rules below do not apply to them.
 
 ## Namespaces
 
 | Prefix | IRI | Used for |
 | :-- | :-- | :-- |
-| `lae:` | `urn:lae:ns:` | The project's annotation vocabulary. Only `lae:code` so far. |
+| `lae:` | `urn:lae:ns:` | The project's annotation vocabulary: `lae:code`; in the generated Value Set shapes also `lae:valueSet` and `lae:propertyPath`. |
 | `laes:` | `urn:lae:shape:` | Shape IRIs, `laes:<Class>-<rule>` (e.g. `laes:HumanMadeObject-made_of`), and the resource that carries the SHACL-SPARQL prefix declarations (`laes:` itself, in `common.ttl`). |
 
 Both are URNs on purpose: the deployment `base_uri` differs between installations, the IRIs are

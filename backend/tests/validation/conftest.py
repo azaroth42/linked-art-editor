@@ -19,6 +19,11 @@ import pytest
 from lae.projection.hydrate import assign_node_iris
 from lae.validation import diagnostics
 
+# Fixtures for test_vocab_rules.py: the seeded Value Set registry, entity_labels rows, and the
+# api + crdt-ws applications that publish goes through.
+from tests.api.conftest import network, served  # noqa: F401
+from tests.vocab.conftest import labels, registry  # noqa: F401
+
 DATA_DIR = Path(__file__).parent / "data"
 SHAPE_CASES: dict[str, Any] = json.loads((DATA_DIR / "shape_cases.json").read_text())
 

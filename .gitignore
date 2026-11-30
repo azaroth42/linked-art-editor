@@ -259,3 +259,7 @@ deploy/data/
 
 # Default failure reports of `lae bootstrap` (written to the current directory)
 bootstrap-*-report.jsonl
+
+# Value Set SHACL written by `lae vocab import` (lae.vocab.shapes); depends on the installation
+/profiles/shapes/_generated_*.ttl
+/profiles/shapes/_generated_*.ttl.partial
