@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from rdflib.plugins.sparql.parser import parseQuery
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -17,9 +18,13 @@ CRM = "http://www.cidoc-crm.org/cidoc-crm/"
 
 def test_the_usage_query_counts_default_graph_triples_per_class() -> None:
     query = build_usage_query(f"{CRM}E55_Type")
-    assert f"?o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{CRM}E55_Type>" in query
-    assert f"GRAPH <{DEFAULT_GRAPH}> {{ ?s ?p ?o }}" in query
+    assert f"?o <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{CRM}E55_Type> ." in query
+    assert f"GRAPH <{DEFAULT_GRAPH}> {{\n      ?s ?p ?o . \n   }}" in query
+    assert "SELECT ?o (COUNT(?s) AS ?n)\nWHERE {" in query
     assert query.endswith("GROUP BY ?o")
+    parseQuery(query)  # the builder's output is valid SPARQL
+    with pytest.raises(ValueError, match="Not a valid IRI"):
+        build_usage_query("http://x.test/> } DROP ALL { <a")
 
 
 async def test_counts_are_written_and_the_rest_reset(
