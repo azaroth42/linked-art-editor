@@ -31,9 +31,13 @@ def dev_email() -> str:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("editor@example.org:Editor", DevUser("editor@example.org", "Editor")),
-        (" admin@example.org : System Admin ", DevUser("admin@example.org", "System Admin")),
-        ("bot@example.org:Tier 1 Agent", DevUser("bot@example.org", "Tier 1 Agent")),
+        ("editor@example.org:Editor", DevUser("editor@example.org", ("Editor",))),
+        (" admin@example.org : System Admin ", DevUser("admin@example.org", ("System Admin",))),
+        ("bot@example.org:Tier 1 Agent", DevUser("bot@example.org", ("Tier 1 Agent",))),
+        (
+            "e2e@example.org:Editor, Vocabulary Admin,Editor",
+            DevUser("e2e@example.org", ("Editor", "Vocabulary Admin")),
+        ),
     ],
 )
 def test_parse_dev_user(value: str, expected: DevUser) -> None:
@@ -42,7 +46,15 @@ def test_parse_dev_user(value: str, expected: DevUser) -> None:
 
 
 @pytest.mark.parametrize(
-    "value", ["editor@example.org", ":Editor", "editor@example.org:", "x@example.org:Superuser"]
+    "value",
+    [
+        "editor@example.org",
+        ":Editor",
+        "editor@example.org:",
+        "x@example.org:Superuser",
+        "x@example.org:Editor,",
+        "x@example.org:Editor,Superuser",
+    ],
 )
 def test_parse_dev_user_rejects_malformed_values(value: str) -> None:
     with pytest.raises(ValueError, match="LAE_DEV_USER"):
@@ -81,6 +93,22 @@ async def test_a_changed_dev_role_replaces_the_previous_one(db_url: str) -> None
     assert viewer["roles"] == ["Viewer"]
     assert viewer["permissions"] == []
     assert drafts.status_code == 403
+
+
+async def test_the_dev_user_may_hold_several_roles(db_url: str) -> None:
+    email = dev_email()
+    async with serve_app(db_url, dev_user=f"{email}:Editor") as served:
+        editor = (await served.client.get("/auth/me")).json()
+    async with serve_app(db_url, dev_user=f"{email}:Editor,Vocabulary Admin") as served:
+        both = (await served.client.get("/auth/me")).json()
+    async with serve_app(db_url, dev_user=f"{email}:Vocabulary Admin") as served:
+        admin = (await served.client.get("/auth/me")).json()
+    assert both["id"] == editor["id"] == admin["id"]
+    assert sorted(both["roles"]) == ["Editor", "Vocabulary Admin"]
+    assert both["permissions"] == sorted(
+        ROLE_PERMISSIONS["Editor"] | ROLE_PERMISSIONS["Vocabulary Admin"]
+    )
+    assert admin["roles"] == ["Vocabulary Admin"]
 
 
 async def test_a_bearer_token_takes_precedence_over_the_dev_user(

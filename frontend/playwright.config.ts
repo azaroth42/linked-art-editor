@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { E2E_DEV_USER } from "./e2e/devUser.ts";
+import { E2E_DEV_USER_SETTING } from "./e2e/devUser.ts";
 import { READER_BASE_URI } from "./e2e/readerRecords.ts";
 
 // The e2e suite runs the production build (`pnpm build` first) in `vite preview` against a real
@@ -23,7 +23,7 @@ const crdtWsURL = `http://127.0.0.1:${String(crdtWsPort)}`;
 const ci = Boolean(process.env.CI);
 /** Shared secret of the api → crdt-ws RPC (`POST /api/records` opens the draft through it). */
 const internalToken = "e2e-internal-token";
-const devUser = `${E2E_DEV_USER.email}:${E2E_DEV_USER.role}`;
+const devUser = E2E_DEV_USER_SETTING;
 
 export default defineConfig({
   testDir: "e2e",

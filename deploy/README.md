@@ -230,6 +230,10 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # language" below: restart api and crdt-ws together, then run `lae relabel` (ADR-0036,
    # ADR-0038). Open drafts follow at their next read.
    # LAE_LABEL_LANGUAGE=en
+   # Where `lae vocab import` and the Vocabulary Manager's writes (api) put the Value Set policy
+   # as SHACL (ADR-0040, ADR-0042); default profiles/shapes/_generated_vocab.ttl in the checkout.
+   # The api user must be able to write it.
+   # LAE_VOCAB_SHAPES_FILE=/var/lib/lae/_generated_vocab.ttl
    # Required in production: signs the session cookie (shared by api and crdt-ws).
    LAE_SESSION_SECRET=<output of: openssl rand -hex 32>
    # Required in production: shared secret of the internal RPC between api (and scheduler)

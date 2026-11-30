@@ -1,1 +1,147 @@
-{}
+{
+  "page": {
+    "title": "Vocabulary Manager",
+    "intro": "Value sets control the terms catalogers can pick and how strictly records are checked against them. Changes apply to every editor when they return to their window.",
+    "bundle_failed": "The value sets cannot be loaded right now.",
+    "choose": "Choose a value set from the list."
+  },
+  "nav": {
+    "label": "Bindings by class",
+    "unbound": "Not bound"
+  },
+  "import": {
+    "files": "Value set files",
+    "button": "Import YAML",
+    "help": "Import adds or replaces the value sets and bindings in the chosen .yaml files (or .zip archives of them). Value sets not in the files are kept. Export YAML downloads every value set as files.",
+    "done": "Imported: {created} created, {updated} updated, {unchanged} unchanged.",
+    "failed": "The files could not be imported."
+  },
+  "export": {
+    "button": "Export YAML",
+    "failed": "The value sets could not be exported."
+  },
+  "pane": {
+    "loading": "Loading the value set…",
+    "load_failed": "The value set cannot be loaded right now.",
+    "summary": "{id} · version {version} · {members, plural, one {# member} other {# members}}",
+    "refresh": "Refresh membership",
+    "refreshed": "Membership refreshed: {count, plural, one {# member} other {# members}}.",
+    "refresh_failed": "The membership could not be refreshed."
+  },
+  "bindings": {
+    "heading": "Bound to",
+    "none": "No binding uses this value set.",
+    "binding": "Enforcement for {cls} {path}",
+    "inherit": "As the value set ({level})",
+    "save_failed": "The binding could not be saved."
+  },
+  "definition": {
+    "heading": "Definition",
+    "label": "Label",
+    "scope_note": "Scope note",
+    "mode": "Mode",
+    "modes": {
+      "enumerated": "Curated list",
+      "rule": "Rule"
+    },
+    "mode_help": {
+      "enumerated": "Exactly the terms listed below.",
+      "rule": "Concepts selected by the rule below; the listed terms are a pinned shortlist. Refresh the membership after changing the rule."
+    },
+    "enforcement": "Enforcement",
+    "save": "Save definition",
+    "saved": "Definition saved.",
+    "save_failed": "The definition could not be saved."
+  },
+  "enforcement": {
+    "strict": "Strict",
+    "extensible": "Extensible",
+    "advisory": "Advisory"
+  },
+  "enforcement_help": {
+    "strict": "A value outside the set is an error and blocks publishing.",
+    "extensible": "A value outside the set is a warning.",
+    "advisory": "A value outside the set is a note."
+  },
+  "rule": {
+    "heading": "Rule",
+    "metatype_uris": "Metatypes",
+    "broader_roots": "Broader roots",
+    "exclusions": "Exclusions",
+    "uris_help": "One URI per line. Members are concepts with one of the metatypes, or narrower than one of the roots, except the exclusions.",
+    "classes": "Concept classes"
+  },
+  "problems": {
+    "item": "{path}: {rule}",
+    "keywords": {
+      "required": "a required value is missing",
+      "pattern": "the value has the wrong form",
+      "enum": "the value is not one of those allowed",
+      "type": "the value has the wrong type",
+      "minItems": "the list needs at least one entry",
+      "uniqueItems": "the list repeats an entry",
+      "additionalProperties": "the key is not allowed",
+      "const": "the value is not allowed here",
+      "not": "the value is not allowed for this mode",
+      "anyOf": "the rule needs metatypes, broader roots or classes",
+      "unique": "listed twice",
+      "unknown_value_set": "there is no such value set",
+      "context": "the path or class is not in the Linked Art model"
+    }
+  },
+  "langmap": {
+    "languages": "Languages of {label}",
+    "pill": "{tag} ({language})",
+    "add": "Add a language to {label}",
+    "add_placeholder": "Add language…",
+    "text": "{label} in {language}",
+    "remove": "Remove {language}"
+  },
+  "terms": {
+    "heading": "Terms",
+    "heading_pinned": "Pinned terms",
+    "help": "Drag a term by its handle, or focus the handle and press Space, the arrow keys, then Space. Move up and Move down move a term one place. Save the list when done.",
+    "list": "{count, plural, one {# term} other {# terms}}",
+    "sortable": "sortable term",
+    "drag": "Reorder {label}",
+    "deprecated_badge": "deprecated",
+    "default_badge": "default",
+    "move_up": "Move up",
+    "move_up_named": "Move up: {label}",
+    "move_down": "Move down",
+    "move_down_named": "Move down: {label}",
+    "deprecated": "Deprecated",
+    "deprecated_named": "Deprecated: {label}",
+    "usage": "{count, plural, =0 {Not used in published records} one {Used # time in published records} other {Used # times in published records}}",
+    "usage_unknown": "Usage not known yet",
+    "usage_failed": "Usage counts cannot be loaded right now.",
+    "replace": "Replace Across Records",
+    "replace_named": "Replace Across Records: {label}",
+    "replace_later": "Available once batch find-and-replace is installed.",
+    "edit": "Labels",
+    "edit_named": "Labels: {label}",
+    "remove": "Remove",
+    "remove_named": "Remove: {label}",
+    "label_override": "Curated label",
+    "scope_note": "Scope note",
+    "is_default": "Preselected for new entries",
+    "add_label": "Add a term by URI",
+    "add": "Add term",
+    "add_invalid": "Enter an http or https URI.",
+    "add_duplicate": "The term is already in the list.",
+    "save": "Save terms",
+    "discard": "Discard changes",
+    "unsaved": "Unsaved changes.",
+    "saved": "Terms saved.",
+    "save_failed": "The terms could not be saved."
+  },
+  "dnd": {
+    "instructions": "To pick up a term, press Space or Enter. Move it with the arrow keys. Press Space or Enter again to drop it, or Escape to cancel.",
+    "picked_up": "Picked up {label}, at position {position} of {count}.",
+    "moved": "{label} moved to position {position} of {count}.",
+    "not_over": "{label} is no longer over the list.",
+    "dropped": "{label} dropped at position {position} of {count}.",
+    "dropped_nowhere": "{label} dropped outside the list.",
+    "cancelled": "Moving {label} was cancelled."
+  }
+}

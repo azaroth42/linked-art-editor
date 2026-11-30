@@ -590,6 +590,138 @@ export interface paths {
          * @description Terms of a Value Set whose label starts with ``q``, most used first.
          */
         get: operations["vocab_terms_api_vocab__vocabulary_id__terms_get"];
+        /**
+         * Put Vocabulary Terms
+         * @description Replace the ordered term list of a Value Set.
+         */
+        put: operations["put_vocabulary_terms_api_vocab__vocabulary_id__terms_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Bindings
+         * @description Replace every binding of a Value Set to ``(entity_class, property_path)``.
+         */
+        put: operations["put_bindings_api_vocab_bindings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Vocabularies
+         * @description The registry as Value Set YAML files (``lae vocab export``) in a zip archive.
+         */
+        get: operations["export_vocabularies_api_vocab_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Vocabularies
+         * @description Upsert the Value Sets and bindings of the uploaded files (``lae vocab import``).
+         */
+        post: operations["import_vocabularies_api_vocab_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/{vocabulary_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vocabulary
+         * @description The stored definition of a Value Set, with its terms and bindings.
+         */
+        get: operations["get_vocabulary_api_vocab__vocabulary_id__get"];
+        /**
+         * Put Vocabulary
+         * @description Create a Value Set or replace its definition (and its terms when ``terms`` is given).
+         */
+        put: operations["put_vocabulary_api_vocab__vocabulary_id__put"];
+        post?: never;
+        /**
+         * Delete Vocabulary
+         * @description Delete a Value Set that no binding names.
+         */
+        delete: operations["delete_vocabulary_api_vocab__vocabulary_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/{vocabulary_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Vocabulary
+         * @description Recompute the Value Set's membership; return how many members it has.
+         */
+        post: operations["refresh_vocabulary_api_vocab__vocabulary_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/{vocabulary_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vocabulary Usage
+         * @description How often published records use each term of the Value Set, in term order.
+         */
+        get: operations["vocabulary_usage_api_vocab__vocabulary_id__usage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -766,6 +898,78 @@ export interface components {
             };
         };
         /**
+         * AdminTerm
+         * @description A term with the label the editors show for it.
+         */
+        AdminTerm: {
+            /** Uri */
+            uri: string;
+            /** Label */
+            label?: {
+                [key: string]: string;
+            } | null;
+            /** Scope Note */
+            scope_note?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /**
+             * Deprecated
+             * @default false
+             */
+            deprecated: boolean;
+            /** Flags */
+            flags?: {
+                [key: string]: unknown;
+            } | null;
+            /** Default Label */
+            default_label: string;
+        };
+        /**
+         * AdminValueSet
+         * @description Body of ``GET`` / ``PUT /api/vocab/{id}`` and ``PUT /api/vocab/{id}/terms``.
+         */
+        AdminValueSet: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /** Scope Note */
+            scope_note: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "enumerated" | "rule";
+            /**
+             * Enforcement
+             * @enum {string}
+             */
+            enforcement: "strict" | "extensible" | "advisory";
+            rule: components["schemas"]["RuleBody"] | null;
+            /** Terms */
+            terms: components["schemas"]["AdminTerm"][];
+            /** Bindings */
+            bindings: components["schemas"]["BindingBody"][];
+            /** Members */
+            members: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * AutocompleteResult
          * @description One entity in the answer of ``GET /api/search/autocomplete``.
          */
@@ -780,6 +984,28 @@ export interface components {
             context: string | null;
             /** Source */
             source: string;
+        };
+        /**
+         * BindingBody
+         * @description One binding of ``PUT /api/vocab/bindings`` (and of ``AdminValueSet``).
+         */
+        BindingBody: {
+            /** Entity Class */
+            entity_class: string;
+            /** Property Path */
+            property_path: string;
+            /** Vocabulary Id */
+            vocabulary_id: string;
+            /** Enforcement */
+            enforcement?: ("strict" | "extensible" | "advisory") | null;
+        };
+        /** Body_import_vocabularies_api_vocab_import_post */
+        Body_import_vocabularies_api_vocab_import_post: {
+            /**
+             * Files
+             * @description Value Set *.yaml files or zip files
+             */
+            files: string[];
         };
         /**
          * BundleBinding
@@ -1019,6 +1245,32 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * ImportResult
+         * @description Body of ``POST /api/vocab/import`` (``ImportSummary.as_json``).
+         */
+        ImportResult: {
+            /** Files */
+            files: number;
+            /** Value Sets */
+            value_sets: number;
+            /** Created */
+            created: string[];
+            /** Updated */
+            updated: string[];
+            /** Unchanged */
+            unchanged: number;
+            /** Bindings */
+            bindings: number;
+            /** Bindings Created */
+            bindings_created: number;
+            /** Bindings Updated */
+            bindings_updated: number;
+            /** Membership */
+            membership: {
+                [key: string]: number;
+            };
+        };
+        /**
          * LiveStatus
          * @description Body of ``GET /health/live``.
          */
@@ -1210,6 +1462,16 @@ export interface components {
             label: string | null;
         };
         /**
+         * RefreshResult
+         * @description Body of ``POST /api/vocab/{id}/refresh``.
+         */
+        RefreshResult: {
+            /** Vocabulary Id */
+            vocabulary_id: string;
+            /** Count */
+            count: number;
+        };
+        /**
          * RemoveNode
          * @description A node was removed from ``property``.
          */
@@ -1341,6 +1603,32 @@ export interface components {
             summary: string;
         };
         /**
+         * RuleBody
+         * @description The membership rule of a rule Value Set (all four keys; ``[]`` for none).
+         */
+        RuleBody: {
+            /**
+             * Metatype Uris
+             * @default []
+             */
+            metatype_uris: string[];
+            /**
+             * Broader Roots
+             * @default []
+             */
+            broader_roots: string[];
+            /**
+             * Exclusions
+             * @default []
+             */
+            exclusions: string[];
+            /**
+             * Classes
+             * @default []
+             */
+            classes: string[];
+        };
+        /**
          * SemanticDiff
          * @description The typed changes between two states of a record.
          */
@@ -1378,6 +1666,36 @@ export interface components {
             label: string | null;
         };
         /**
+         * TermBody
+         * @description One term of a Value Set as the Vocabulary Manager edits it.
+         */
+        TermBody: {
+            /** Uri */
+            uri: string;
+            /** Label */
+            label?: {
+                [key: string]: string;
+            } | null;
+            /** Scope Note */
+            scope_note?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /**
+             * Deprecated
+             * @default false
+             */
+            deprecated: boolean;
+            /** Flags */
+            flags?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * TermOption
          * @description One answer of ``GET /api/vocab/{id}/terms``.
          */
@@ -1396,6 +1714,16 @@ export interface components {
             usage_count: number;
             /** Source */
             source: string | null;
+        };
+        /**
+         * TermUsage
+         * @description One answer of ``GET /api/vocab/{id}/usage``.
+         */
+        TermUsage: {
+            /** Uri */
+            uri: string;
+            /** Count */
+            count: number;
         };
         /**
          * TextEdit
@@ -1546,6 +1874,33 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * ValueSetBody
+         * @description Body of ``PUT /api/vocab/{id}``.
+         */
+        ValueSetBody: {
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /** Scope Note */
+            scope_note?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "enumerated" | "rule";
+            /**
+             * Enforcement
+             * @enum {string}
+             */
+            enforcement: "strict" | "extensible" | "advisory";
+            rule?: components["schemas"]["RuleBody"] | null;
+            /** Terms */
+            terms?: components["schemas"]["TermBody"][] | null;
         };
         /**
          * VocabBundle
@@ -2537,6 +2892,347 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    put_vocabulary_terms_api_vocab__vocabulary_id__terms_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermBody"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminValueSet"];
+                };
+            };
+            /** @description LAE-VOCAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-VOCAB-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_bindings_api_vocab_bindings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingBody"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindingBody"][];
+                };
+            };
+            /** @description LAE-VOCAB-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_vocabularies_api_vocab_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+        };
+    };
+    import_vocabularies_api_vocab_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_vocabularies_api_vocab_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description LAE-VOCAB-006 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_vocabulary_api_vocab__vocabulary_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminValueSet"];
+                };
+            };
+            /** @description LAE-VOCAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_vocabulary_api_vocab__vocabulary_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValueSetBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminValueSet"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminValueSet"];
+                };
+            };
+            /** @description LAE-VOCAB-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_vocabulary_api_vocab__vocabulary_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-VOCAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-VOCAB-004 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_vocabulary_api_vocab__vocabulary_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
+                };
+            };
+            /** @description LAE-VOCAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-VOCAB-005 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    vocabulary_usage_api_vocab__vocabulary_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Value Set id, e.g. vocab:gender */
+                vocabulary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermUsage"][];
+                };
+            };
+            /** @description LAE-VOCAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-VOCAB-005 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

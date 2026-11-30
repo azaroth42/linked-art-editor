@@ -343,7 +343,7 @@ def _vocabulary_values(value_set: ValueSetDef, updated_by: UUID | None) -> dict[
     }
 
 
-async def _write_value_set(
+async def write_value_set(
     session: AsyncSession, value_set: ValueSetDef, updated_by: UUID | None
 ) -> None:
     """Insert or replace one Value Set and its whole term list."""
@@ -402,7 +402,7 @@ async def load_from_yaml(
         before = existing.get(value_set.id)
         if before == value_set:
             continue
-        await _write_value_set(session, value_set, updated_by)
+        await write_value_set(session, value_set, updated_by)
         (summary.updated if before is not None else summary.created).append(value_set.id)
 
     touched: set[str] = set()

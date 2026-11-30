@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.api.vocab import MAX_FACT_URIS, VOCAB_CODES
+from lae.api.vocab_admin import VOCAB_ADMIN_CODES
 from lae.validation.vocab_rules import VOCAB_RULE_CODES
 from lae.vocab.loader import ImportSummary, load_from_yaml
 from lae.vocab.membership import refresh_membership
@@ -269,5 +270,5 @@ async def test_entity_label_facts_limit_the_uris(served: Served, viewer: dict[st
 
 def test_every_vocab_code_has_an_english_message() -> None:
     messages = json.loads(ERRORS_JSON.read_text(encoding="utf-8"))
-    expected = set(VOCAB_CODES) | set(VOCAB_RULE_CODES)
+    expected = set(VOCAB_CODES) | set(VOCAB_RULE_CODES) | set(VOCAB_ADMIN_CODES)
     assert {key for key in messages if key.startswith("LAE-VOCAB-")} == expected

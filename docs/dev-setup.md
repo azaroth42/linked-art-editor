@@ -21,7 +21,9 @@ LAE_DEV_USER=editor@example.org:Editor
 
 Every request without a bearer token then runs as that user with exactly that role. The role is
 one of `Viewer`, `Collaborator`, `Editor`, `Vocabulary Admin`, `System Admin`, `Tier 1 Agent`,
-`Tier 2 Agent` (seeded by migration `0002`; run `lae migrate` first). `lae api` refuses to start
+`Tier 2 Agent` (seeded by migration `0002`; run `lae migrate` first). Several roles are separated
+by commas, e.g. `LAE_DEV_USER=editor@example.org:Editor,Vocabulary Admin` to edit records and use
+the Vocabulary Manager (`/admin/vocab`). `lae api` refuses to start
 when `LAE_ENV=production` and `LAE_DEV_USER` is set, or when the value is malformed.
 
 ```sh

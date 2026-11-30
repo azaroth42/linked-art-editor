@@ -35,6 +35,7 @@ from lae.projection import assign_node_iris
 from lae.rdf import expand_to_ntriples
 from lae.settings import Settings
 from lae.sync.qlever_client import QLeverClient
+from lae.vocab.admin import term_usage
 from lae.vocab.membership import refresh_membership
 from lae.vocab.usage import refresh_usage_counts
 from tests.vocab.conftest import NATIONALITY, OCCUPATION, Labels
@@ -262,3 +263,20 @@ async def test_usage_counts_come_from_the_default_graph(
         counts[uri] = row.usage_count
     # Two objects use the painting type; the sidecar's broader links do not count.
     assert counts == {C.painting: 2, C.dutch: 1, C.artist: 1, C.oil: 0, C.root: 0, C.french: 0}
+
+
+async def test_term_usage_counts_default_graph_triples_per_term(
+    db_engine: AsyncEngine, empty: None, qlever: QLeverClient, concept_rows: Labels
+) -> None:
+    # Step 2.4: GET /api/vocab/{id}/usage. The sidecar's broader link to the root does not count.
+    terms = (C.root, C.painting, C.dutch, C.oil, C.french)
+    await define(db_engine, "vocab:test_types", terms=terms)
+    async with AsyncSession(db_engine) as session:
+        usage = await term_usage(session, "vocab:test_types", qlever)
+    assert [(u.uri, u.count) for u in usage] == [
+        (C.root, 0),
+        (C.painting, 2),
+        (C.dutch, 1),
+        (C.oil, 0),
+        (C.french, 0),
+    ]

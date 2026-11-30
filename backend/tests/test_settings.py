@@ -37,6 +37,7 @@ FIELDS = (
     "session_secret",
     "dev_user",
     "reader_assets_dir",
+    "vocab_shapes_file",
 )
 
 SECRETS = (
@@ -84,6 +85,7 @@ def test_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert settings.allowed_origins == []
     assert settings.dev_user is None
     assert settings.reader_assets_dir is None
+    assert settings.vocab_shapes_file is None
     for secret in SECRETS:
         assert getattr(settings, secret) is None
 

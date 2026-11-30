@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.db.models import Enforcement, Vocabulary, VocabularyMembership, VocabularyMode
 from lae.sync.qlever_client import QLeverError
-from lae.vocab.loader import TermDef, ValueSetDef, _write_value_set
+from lae.vocab.loader import TermDef, ValueSetDef, write_value_set
 from lae.vocab.membership import (
     UnknownVocabularyError,
     build_membership_query,
@@ -58,7 +58,7 @@ async def define(
         terms=tuple(TermDef(uri=uri) for uri in terms),
     )
     async with AsyncSession(engine) as session:
-        await _write_value_set(session, value_set, None)
+        await write_value_set(session, value_set, None)
         await session.commit()
 
 
