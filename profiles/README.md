@@ -121,7 +121,11 @@ grid_columns:                 # optional; default is every non-advanced slot in 
     label: {en: Title}        # optional; defaults to the slot label
 ```
 
-`entity_ref` slots must list `allowed_classes` (record classes a reference may point at; autocomplete `types` and drag-and-drop targeting use it). No other widget takes `allowed_classes`.
+`entity_ref` slots must list `allowed_classes` (record classes a reference may point at; autocomplete `types` and drag-and-drop targeting use it). No other widget takes `allowed_classes`. "Create new …" is offered only for the allowed classes that have a UI Profile here (`GET /api/profiles`); a pasted `http(s)` URL is offered as "Link to … as <class>" for every allowed class (ADR-0043). For an `entity_ref` slot `multiple: false` means the property holds one reference object (`part_of` and `current_location` of an object), so it must match the model: `backend/tests/profiles/test_schema_coverage.py` checks it for top-level properties.
+
+### Every property of the model has a slot
+
+Every top-level property that the vendored JSON Schema (`schema/`, `lae.validation.schema_map`) allows on a profiled class is the first key of some slot path, except `@context`, `id`, `type` and `_label`, which the system writes (owner decision on issue #175, ADR-0043). `backend/tests/profiles/test_schema_coverage.py` fails when a schema property has no slot; its `NOT_SLOTS` is the documented allow-list. The core slots are in ordinary sections; the others are in `advanced` sections behind "Add details". A new profile must cover its class in the same way.
 
 ### What a slot path points at, per widget
 
@@ -136,7 +140,9 @@ grid_columns:                 # optional; default is every non-advanced slot in 
 | `identifier` | `Identifier` nodes, e.g. `identified_by[Identifier]` | `content`, `classified_as` | the nodes' `classified_as` |
 | `statement` | `LinguisticObject` nodes, e.g. `referred_to_by[LinguisticObject]` | `content`, `language`, `classified_as` | the nodes' `classified_as` |
 | `wkt` | one WKT string, e.g. `defined_by` | the string, as one last-writer-wins value | — |
-| `production` | `Production` nodes, e.g. `produced_by` or `produced_by.part[Production]` | `carried_out_by`, `timespan`, `took_place_at`, `technique`, `classified_as` | — |
+| `production` | `Production` nodes, e.g. `produced_by` or `produced_by.part[Production]` | `carried_out_by`, `timespan`, `took_place_at` | — |
+| `event` | embedded event nodes: one through a single-valued property (`destroyed_by`, `created_by`) or a list with a class filter (`changed_ownership_through[Acquisition]`, `used_for[Activity]`, `attributed_by[AttributeAssignment]`) | `classified_as` (concept references), `timespan`, `took_place_at`, and, where the schema allows them for the node's class, `carried_out_by`, `transferred_title_from`, `transferred_title_to` (`Acquisition`), `diminished` (`PartRemoval`), `assigned` and `assigned_property` (`AttributeAssignment`); the table is `frontend/src/widgets/events.ts` | — |
+| `digital_object` | `VisualItem` nodes (`representation[VisualItem]`) or `LinguisticObject` nodes (`subject_of[LinguisticObject]`) | of the `DigitalObject` under `digitally_shown_by` / `digitally_carried_by`: `access_point` (the web address, first reference), `identified_by[Name]` (first name, the title), `format`, `classified_as`, `conforms_to` (first reference) | the digital object's `classified_as`, through the slot's `value_set` or a binding of `<slot path>.<carrier>[DigitalObject].classified_as`; without one the type is a concept search |
 
 Several `classification` slots may share one path; they partition its values by Value Set (Type of Work, Style, and Shape all live in `classified_as`). A value goes to the card of the first Value Set that has it as a member (`entity_labels.vocab_ids`), else as a listed term, else (rule sets) by one of the rule's metatypes (decision C11, ADR-0041). Values that no card takes are shown in the Other Classifications bucket and are never dropped (decision C5). Sub-fields that need their own Value Set, such as a dimension's `unit`, find it through the binding for `<slot path>.unit`.
 

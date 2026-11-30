@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -181,9 +182,12 @@ def test_repository_profiles_are_valid() -> None:
 
 
 def test_human_made_object_has_the_core_slots() -> None:
+    """The Step 0.12 core slots; every other slot waits behind "Add details" (#175)."""
     data = hmo(PROFILES)
     assert data["class"] == "HumanMadeObject"
-    paths = {s["id"]: s["path"] for section in data["sections"] for s in section["slots"]}
+    core = [section for section in data["sections"] if not section.get("advanced", False)]
+    paths = {s["id"]: s["path"] for section in core for s in section["slots"]}
+    assert all(not s["advanced"] for section in core for s in section["slots"])
     assert paths == {
         "title": "identified_by[Name]",
         "identifiers": "identified_by[Identifier]",
@@ -271,7 +275,7 @@ def test_unquoted_norwegian_key_is_rejected(profiles: Path) -> None:
 def test_duplicate_yaml_key_is_rejected(profiles: Path) -> None:
     path = profiles / "ui" / "HumanMadeObject.yaml"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("version: 1\n", "version: 1\nversion: 2\n", 1))
+    path.write_text(re.sub(r"^(version: \d+)$", r"\1\nversion: 99", text, count=1, flags=re.M))
     assert_error(profiles, "invalid YAML", "duplicate mapping key 'version'")
 
 
@@ -562,7 +566,8 @@ def write_context(profiles: Path) -> None:
 
 
 def test_paths_use_context_terms(profiles: Path) -> None:
-    write_context(profiles)
+    """With the pinned Linked Art context, every path of the real profile is made of its terms."""
+    shutil.copy(PROFILES / "context" / "v1.json", profiles / "context" / "v1.json")
     report = validate_profiles_dir(profiles)
     assert report.errors == []
     assert not any("path term check" in note for note in report.notes)

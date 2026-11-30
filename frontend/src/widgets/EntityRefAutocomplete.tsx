@@ -6,19 +6,29 @@ import {
   type AutocompleteResult,
   useAutocomplete,
 } from "../api/hooks/editing.ts";
+import { listEntries } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { CreateStubDialog, type CreatedStub } from "./CreateStubDialog.tsx";
-import { type NewReference, referencesAt, removeReference, replaceReferences } from "./edits.ts";
+import {
+  type NewReference,
+  referencesAt,
+  removeReference,
+  replaceReferences,
+  setReference,
+} from "./edits.ts";
 import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { FIELD, HELP, INPUT, LABEL, SMALL_BUTTON } from "./styles.ts";
+import { httpUrl } from "./urls.ts";
 import { referenceLabel } from "./vocab.ts";
 
 /** Wait this long after the last keystroke before asking the server (milliseconds). */
 export const AUTOCOMPLETE_DEBOUNCE = 250;
 
 type Option =
-  { kind: "result"; result: AutocompleteResult } | { kind: "create"; recordClass: string };
+  | { kind: "result"; result: AutocompleteResult }
+  | { kind: "create"; recordClass: string }
+  | { kind: "link"; uri: string; recordClass: string };
 
 function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);
@@ -33,11 +43,14 @@ function useDebounced(value: string, delay: number): string {
  * `entity_ref`: references to records of the slot's `allowed_classes`. The current references
  * are listed with a remove button each; the combobox searches `/api/search/autocomplete` with
  * those classes as `types` and shows each hit's disambiguation context. "Create new …" (one per
- * allowed class) opens {@link CreateStubDialog}, which creates a stub record, and the reference
- * to it is inserted. A new reference keeps the picked label as `_label` (publish removes it
- * again once the target has a label of its own, spec §3.2). In a single-valued slot a new
- * reference replaces the old one. Keyboard: arrows move through the options, Enter picks one,
- * Escape closes the list.
+ * allowed class that has a UI Profile, `WidgetEnv.profileClasses`) opens {@link CreateStubDialog},
+ * which creates a stub record, and the reference to it is inserted. Typing an absolute `http(s)`
+ * URL offers "Link to … as <class>" instead (one per allowed class), for records elsewhere such
+ * as an `equivalent` authority record. A new reference keeps the picked label as `_label`
+ * (publish removes it again once the target has a label of its own, spec §3.2). In a
+ * single-valued slot a new reference replaces the old one, written as one reference object
+ * unless the property already holds a list. Keyboard: arrows move through the options, Enter
+ * picks one, Escape closes the list.
  */
 export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -59,29 +72,42 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
   const [active, setActive] = useState(-1);
   const [creating, setCreating] = useState<string | null>(null);
   const debounced = useDebounced(query, AUTOCOMPLETE_DEBOUNCE);
-  const search = useAutocomplete(debounced, classes);
-
   const typed = query.trim();
-  const options: Option[] = [
-    ...(typed.length >= AUTOCOMPLETE_MIN_LENGTH && debounced.trim() === typed
-      ? (search.data ?? []).map((result): Option => ({ kind: "result", result }))
-      : []),
-    ...(typed === ""
-      ? []
-      : classes.map((recordClass): Option => ({ kind: "create", recordClass }))),
-  ];
+  const link = httpUrl(typed);
+  // A typed URL is linked to, not searched for.
+  const search = useAutocomplete(link === null ? debounced : "", classes);
+  const creatable = classes.filter((recordClass) => env.profileClasses?.has(recordClass) === true);
+
+  let options: Option[];
+  if (link !== null) {
+    options = classes.map((recordClass): Option => ({ kind: "link", uri: link, recordClass }));
+  } else {
+    options = [
+      ...(typed.length >= AUTOCOMPLETE_MIN_LENGTH && debounced.trim() === typed
+        ? (search.data ?? []).map((result): Option => ({ kind: "result", result }))
+        : []),
+      ...(typed === ""
+        ? []
+        : creatable.map((recordClass): Option => ({ kind: "create", recordClass }))),
+    ];
+  }
   const expanded = open && options.length > 0;
   const optionId = (index: number) => `${listId}-${String(index)}`;
   const className = (recordClass: string) =>
     t(`classes.${recordClass}`, { defaultValue: recordClass });
 
   const insert = (reference: NewReference) => {
-    replaceReferences(env.doc, slot.path, {
-      base,
-      origin: env.origin,
-      remove: () => !slot.multiple,
-      add: reference,
-    });
+    if (!slot.multiple && listEntries(env.doc, slot.path, { base }).length === 0) {
+      // A single-valued property (`current_location`): one reference object, not a list.
+      setReference(env.doc, slot.path, reference, { base, origin: env.origin });
+    } else {
+      replaceReferences(env.doc, slot.path, {
+        base,
+        origin: env.origin,
+        remove: () => !slot.multiple,
+        add: reference,
+      });
+    }
     setQuery("");
     setOpen(false);
     setActive(-1);
@@ -90,6 +116,8 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
   const choose = (option: Option) => {
     if (option.kind === "result") {
       insert({ id: option.result.id, type: option.result.type, label: option.result.label });
+    } else if (option.kind === "link") {
+      insert({ id: option.uri, type: option.recordClass });
     } else {
       setOpen(false);
       setCreating(option.recordClass);
@@ -131,12 +159,18 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
   let status: string;
   if (typed.length > 0 && typed.length < AUTOCOMPLETE_MIN_LENGTH) {
     status = t("widgets.entity_ref.too_short", { count: AUTOCOMPLETE_MIN_LENGTH });
+  } else if (link !== null) {
+    status = "";
   } else if (typed.length > 0 && (search.isFetching || debounced.trim() !== typed)) {
     status = t("widgets.entity_ref.searching");
   } else if (search.isError) {
     status = t("widgets.entity_ref.search_failed");
   } else if (typed.length > 0 && search.data?.length === 0) {
-    status = t("widgets.entity_ref.no_results");
+    status = t(
+      creatable.length > 0
+        ? "widgets.entity_ref.no_results"
+        : "widgets.entity_ref.no_results_no_create",
+    );
   } else {
     status = "";
   }
@@ -211,7 +245,9 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
             // The input owns the keyboard (arrows, Enter, Escape through aria-activedescendant).
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
-              key={option.kind === "result" ? option.result.id : `create-${option.recordClass}`}
+              key={
+                option.kind === "result" ? option.result.id : `${option.kind}-${option.recordClass}`
+              }
               id={optionId(index)}
               role="option"
               aria-selected={index === active}
@@ -232,6 +268,11 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
                         })}
                   </span>
                 </span>
+              ) : option.kind === "link" ? (
+                t("widgets.entity_ref.link", {
+                  class: className(option.recordClass),
+                  uri: option.uri,
+                })
               ) : (
                 t("widgets.entity_ref.create", {
                   class: className(option.recordClass),

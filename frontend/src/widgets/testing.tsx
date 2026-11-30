@@ -116,6 +116,15 @@ export function slot(fields: Partial<ProfileSlot> & Pick<ProfileSlot, "id" | "pa
   } as ProfileSlot;
 }
 
+/** The record classes with a UI Profile, as `GET /api/profiles` answers. */
+export const PROFILE_CLASSES: ReadonlySet<string> = new Set([
+  "Group",
+  "HumanMadeObject",
+  "Person",
+  "Place",
+  "Type",
+]);
+
 /** The local origin the widgets write with in tests. */
 export const ORIGIN = { test: "local" };
 
@@ -130,6 +139,7 @@ export function renderWidget(ui: ReactNode, doc: Y.Doc, env: Partial<WidgetEnv> 
     bundle: BUNDLE,
     refLabels: new Map(),
     classificationGroups: new Map(),
+    profileClasses: PROFILE_CLASSES,
     ...env,
   };
   return render(

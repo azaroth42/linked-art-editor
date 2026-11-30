@@ -6,9 +6,11 @@ import type { ComponentType } from "react";
 
 import type { ProfileSlot } from "../../api/hooks/editing.ts";
 import { ClassificationCards } from "../ClassificationCards.tsx";
+import { DigitalObjectWidget } from "../../widgets/DigitalObjectWidget.tsx";
 import { DimensionWidget } from "../../widgets/DimensionWidget.tsx";
 import { EdtfWidget } from "../../widgets/EdtfWidget.tsx";
 import { EntityRefAutocomplete } from "../../widgets/EntityRefAutocomplete.tsx";
+import { EventWidget } from "../../widgets/EventWidget.tsx";
 import type { WidgetProps } from "../../widgets/environment.ts";
 import { IdentifierWidget } from "../../widgets/IdentifierWidget.tsx";
 import { LangTextWidget } from "../../widgets/LangTextWidget.tsx";
@@ -30,6 +32,8 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   statement: StatementWidget,
   wkt: TextWidget,
   production: ProductionWidget,
+  event: EventWidget,
+  digital_object: DigitalObjectWidget,
 };
 
 /** The component for a slot's widget. */

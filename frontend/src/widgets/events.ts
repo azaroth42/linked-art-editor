@@ -1,0 +1,141 @@
+/**
+ * What the `event` and `production` widgets edit on an embedded event node: which sub-fields a
+ * node of each class has, following the vendored Linked Art JSON Schema (`profiles/schema/`;
+ * `Destruction`, `Dissolution`, `Birth` and `Death` have no `carried_out_by`), and how each is
+ * edited. Other properties of the node stay in the record untouched.
+ */
+import type { ProfileSlot } from "../api/hooks/editing.ts";
+import { parsePath } from "../crdt/pathSyntax.ts";
+import { SINGLE_VALUED_CLASSES } from "../crdt/rules.ts";
+
+export type EventField =
+  | "classified_as"
+  | "assigned"
+  | "assigned_property"
+  | "transferred_title_from"
+  | "transferred_title_to"
+  | "diminished"
+  | "carried_out_by"
+  | "timespan"
+  | "took_place_at";
+
+/** The `production` widget's fields (Step 1.18): who, when, where. */
+export const PRODUCTION_FIELDS: readonly EventField[] = [
+  "carried_out_by",
+  "timespan",
+  "took_place_at",
+];
+
+const ACTIVITY_FIELDS: readonly EventField[] = [
+  "classified_as",
+  "carried_out_by",
+  "timespan",
+  "took_place_at",
+];
+
+const NO_ACTOR_FIELDS: readonly EventField[] = ["classified_as", "timespan", "took_place_at"];
+
+const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
+  ["Destruction", NO_ACTOR_FIELDS],
+  ["Dissolution", NO_ACTOR_FIELDS],
+  ["Birth", NO_ACTOR_FIELDS],
+  ["Death", NO_ACTOR_FIELDS],
+  [
+    "Acquisition",
+    [
+      "classified_as",
+      "transferred_title_from",
+      "transferred_title_to",
+      "carried_out_by",
+      "timespan",
+      "took_place_at",
+    ],
+  ],
+  ["PartRemoval", ["classified_as", "diminished", "carried_out_by", "timespan", "took_place_at"]],
+  [
+    "AttributeAssignment",
+    ["classified_as", "assigned", "assigned_property", "carried_out_by", "timespan"],
+  ],
+]);
+
+/** Record classes an `AttributeAssignment` may assign (search and "Link to …" targets). */
+export const ASSIGNABLE_CLASSES = [
+  "HumanMadeObject",
+  "Person",
+  "Group",
+  "Place",
+  "Type",
+  "Set",
+  "VisualItem",
+  "LinguisticObject",
+  "DigitalObject",
+  "Activity",
+  "Event",
+  "Period",
+] as const;
+
+/** How one sub-field is edited: the widget, and for references the classes and cardinality. */
+interface FieldSpec {
+  widget: "entity_ref" | "edtf" | "text";
+  allowed_classes?: string[];
+  multiple: boolean;
+}
+
+const ACTORS = ["Person", "Group"];
+
+const FIELD_SPECS: Record<EventField, FieldSpec> = {
+  classified_as: { widget: "entity_ref", allowed_classes: ["Type"], multiple: true },
+  assigned: { widget: "entity_ref", allowed_classes: [...ASSIGNABLE_CLASSES], multiple: true },
+  assigned_property: { widget: "text", multiple: false },
+  transferred_title_from: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  transferred_title_to: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  diminished: { widget: "entity_ref", allowed_classes: ["HumanMadeObject"], multiple: false },
+  carried_out_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  timespan: { widget: "edtf", multiple: false },
+  took_place_at: { widget: "entity_ref", allowed_classes: ["Place"], multiple: true },
+};
+
+/**
+ * The class of the event nodes a slot path addresses: the class filter of its last segment,
+ * else the class the model gives a single-valued event property (`destroyed_by` → `Destruction`).
+ */
+export function eventClass(path: string): string | null {
+  const last = parsePath(path).at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  return last.typeFilter ?? SINGLE_VALUED_CLASSES.get(last.key) ?? null;
+}
+
+/** The sub-fields of an event node of `nodeClass` (a plain activity's if it is not listed). */
+export function eventFields(nodeClass: string | null): readonly EventField[] {
+  return (nodeClass === null ? undefined : FIELDS_BY_CLASS.get(nodeClass)) ?? ACTIVITY_FIELDS;
+}
+
+/**
+ * The sub-slots of one event node for `fields`, with paths relative to `prefix` (`""` when the
+ * node itself is the base) and the given labels.
+ */
+export function eventSubSlots(
+  slot: ProfileSlot,
+  prefix: string,
+  fields: readonly EventField[],
+  label: (field: EventField) => string,
+): ProfileSlot[] {
+  return fields.map((field) => {
+    const spec = FIELD_SPECS[field];
+    const sub: ProfileSlot = {
+      id: `${slot.id}_${field}`,
+      label: { en: label(field) },
+      path: prefix === "" ? field : `${prefix}.${field}`,
+      widget: spec.widget,
+      multiple: spec.multiple,
+      required: false,
+      advanced: false,
+    };
+    if (spec.allowed_classes !== undefined) {
+      sub.allowed_classes = spec.allowed_classes;
+    }
+    return sub;
+  });
+}

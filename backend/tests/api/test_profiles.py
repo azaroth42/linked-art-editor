@@ -1,5 +1,5 @@
-"""``GET /api/profiles/{class}``, the startup check of ``profiles/`` (Phase 1 Step 1.18), and
-``GET /api/profiles/schema/{class}`` (Step 1.19)."""
+"""``GET /api/profiles/{class}``, the startup check of ``profiles/`` (Phase 1 Step 1.18),
+``GET /api/profiles/schema/{class}`` (Step 1.19), and ``GET /api/profiles`` (#175)."""
 
 from __future__ import annotations
 
@@ -49,7 +49,23 @@ async def test_a_profile_needs_a_signed_in_user(served: Served) -> None:
     assert response.json()["code"] == "LAE-AUTH-002"
 
 
-@pytest.mark.parametrize("record_class", ["HumanMadeObject", "Person", "Place", "Type"])
+async def test_the_profile_classes_need_a_signed_in_user(served: Served) -> None:
+    response = await served.client.get("/api/profiles")
+    assert response.status_code == 401
+    assert response.json()["code"] == "LAE-AUTH-002"
+
+
+async def test_the_profile_classes_are_the_yaml_files(
+    served: Served, viewer: dict[str, str]
+) -> None:
+    response = await served.client.get("/api/profiles", headers=viewer)
+    assert response.status_code == 200, response.text
+    expected = sorted(path.stem for path in (PROFILES_DIR / "ui").glob("*.yaml"))
+    assert response.json() == {"classes": expected}
+    assert {"Group", "HumanMadeObject", "Person", "Place", "Type"} <= set(expected)
+
+
+@pytest.mark.parametrize("record_class", ["HumanMadeObject", "Person", "Group", "Place", "Type"])
 async def test_a_profile_is_its_yaml_as_json(
     served: Served, viewer: dict[str, str], record_class: str
 ) -> None:

@@ -2,7 +2,7 @@
 # UI Profile for HumanMadeObject. Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/object/).
 class: HumanMadeObject
-version: 1
+version: 2
 sections:
   - id: identification
     label:
@@ -116,6 +116,237 @@ sections:
         widget: statement
         value_set: vocab:statement_types
         multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the object, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, IIIF manifests and other online documents about the object, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: part_of
+        label:
+          en: Part Of
+        help_text:
+          en: The larger object this object is a part of, for example the album a print was removed from.
+        path: part_of
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject]
+        multiple: false
+        required: false
+        advanced: false
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Collections, exhibitions and other sets the object belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: shows
+        label:
+          en: Shows Visual Work
+        help_text:
+          en: The visual content (image, composition) that the object shows, as its own record.
+        path: shows
+        widget: entity_ref
+        allowed_classes: [VisualItem]
+        multiple: true
+        required: false
+        advanced: false
+      - id: carries
+        label:
+          en: Carries Text
+        help_text:
+          en: The text (a work, an inscription) that the object carries, as its own record.
+        path: carries
+        widget: entity_ref
+        allowed_classes: [LinguisticObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: held_or_supported_by
+        label:
+          en: Held or Supported By
+        help_text:
+          en: The object that holds or supports this one, for example the frame of a painting.
+        path: held_or_supported_by
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject]
+        multiple: false
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same object. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: ownership
+    label:
+      en: Ownership and Location
+    advanced: true
+    slots:
+      - id: current_owner
+        label:
+          en: Current Owner
+        help_text:
+          en: The people or groups who own the object now.
+        path: current_owner
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: current_custodian
+        label:
+          en: Current Custodian
+        help_text:
+          en: The people or groups who look after the object now, for example a borrowing museum.
+        path: current_custodian
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: current_permanent_custodian
+        label:
+          en: Permanent Custodian
+        help_text:
+          en: The people or groups who normally look after the object, even while it is on loan.
+        path: current_permanent_custodian
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: current_location
+        label:
+          en: Current Location
+        help_text:
+          en: Where the object is now, for example a gallery or storage room.
+        path: current_location
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: false
+        required: false
+        advanced: false
+      - id: current_permanent_location
+        label:
+          en: Permanent Location
+        help_text:
+          en: Where the object is normally kept, even while it is elsewhere.
+        path: current_permanent_location
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: false
+        required: false
+        advanced: false
+      - id: acquisitions
+        label:
+          en: Changes of Ownership
+        help_text:
+          en: Acquisitions through which the object changed owner, with who it passed from and to, and when.
+        path: changed_ownership_through[Acquisition]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: history
+    label:
+      en: Events
+    advanced: true
+    slots:
+      - id: used_for
+        label:
+          en: Used For
+        help_text:
+          en: Activities the object was used in, for example a ceremony or a performance.
+        path: used_for[Activity]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: encountered_by
+        label:
+          en: Encounters
+        help_text:
+          en: Events in which the object was found or observed, for example an excavation.
+        path: encountered_by[Encounter]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: modified_by
+        label:
+          en: Modifications
+        help_text:
+          en: Later changes to the object, for example a restoration or an addition.
+        path: modified_by[Modification]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: removed_by
+        label:
+          en: Removal
+        help_text:
+          en: The events in which the object was removed from a larger object.
+        path: removed_by[PartRemoval]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: destroyed_by
+        label:
+          en: Destruction
+        help_text:
+          en: When and where the object was destroyed.
+        path: destroyed_by
+        widget: event
+        multiple: false
         required: false
         advanced: false
 grid_columns:
