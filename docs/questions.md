@@ -3,6 +3,53 @@
 Questions raised while implementing guide steps. Each section names the step; answer inline or in
 the step's follow-up issue.
 
+## Open for the owner (index, updated 2026-11-30)
+
+Every question still waiting for an owner decision, newest steps first. Each line points to the
+section with the detail; where a default is already implemented, it stays until you change it.
+
+- **Step 2.6 review (PR #192 — reviewed, NOT merged, waiting on these two)** — detail in the
+  Step 2.6 section items 21 and 23 once #192 merges, and in the review comment on #192:
+  - **Revert drafts count as "no edits" (item 21).** Merge and unmerge treat a draft with no
+    typed updates as pristine and discard it (on source/target instead of refusing; on a
+    referrer instead of keeping). A draft created by "revert to revision" has no typed updates,
+    so it is discarded too; what is lost is one click to redo, not typed text. Options: (a) add a
+    flag on `crdt_drafts` marking drafts opened from content, so merge treats them as edited (a
+    small `lae.crdt` change, as a follow-up before Phase 3 agents merge — reviewer recommends);
+    (b) accept and warn in the merge workbench. Merge #192 now with (a) as a follow-up issue?
+  - **Referrer limit default (item 23).** At 1000 referrers a merge holds locks ~23.5 s; calls
+    from the API to the editor service time out at 10 s, so opening, reverting or publishing
+    affected records errors meanwhile, and ~15 waiting requests could starve the connection pool
+    for unrelated records. Reviewer recommends a default of **250** (~6 s), raising
+    `LAE_MERGE_REFERRER_LIMIT` for planned large merges.
+- **Step 2.6 (merge and unmerge; PR #192)** — the seven "Owner to confirm" items in
+  the Step 2.6 section (appears when #192 merges; contract `docs/contracts/2.6-merge-unmerge.md`
+  §8): (1) drafts: pristine drafts are discarded, an edited draft on source or target refuses
+  the merge, edited drafts on referrers are kept; (2) source and target must be the same class
+  (LUX-style Type ↔ Material/Language/… merges refused); (3) a source listed in a Value Set
+  must be replaced there first; (4) at most 1000 referrers per merge (`LAE_MERGE_REFERRER_LIMIT`;
+  at the limit the write transaction took 23.5 s on LUX data and blocks typing in those records'
+  drafts meanwhile); (5) unmerge restores only what nobody changed since, reports the rest, and
+  undoes target edits only on explicit confirmation; (6) deleting a merge target stays allowed,
+  which makes its merges impossible to undo; (7) unmerge restores references to records deleted
+  meanwhile (and reports them) instead of refusing.
+- **Step 2.5 (delete protection)** — items 1–4 of the Step 2.5 section: drafts don't block a
+  delete; a Value Set listing the record does; delete discards the open draft (collaborators'
+  unpublished edits included); no undelete. Also item 10: without QLever configured, no published
+  record can be deleted.
+- **Issue #175 (a slot for every property)** — items 1–5 of its section: confirm the section
+  grouping and labels; schedule profiles for `VisualItem`, `LinguisticObject`, `Set`,
+  `Activity`/`Event`?; want Value Sets for digital-object, Place/Type/Group and event types?;
+  which nested properties (event `technique`, `referred_to_by`, …) should get fields?; should
+  `assigned_property` be a fixed list?
+- **Step 2.2 item 1 / Step 2.3 item 1 (Value Sets without metatypes, e.g. Material)** — options
+  A, B, A+B or leave as is; recommendation B. Detail under Step 2.2 item 1.
+- **Step 2.1** — review the seed enforcement choices (carried from the 2026-11-24 handover).
+
+**Answered 2026-11-30:** Step 2.3 item 2 (chips plus search for Gender: fine); Step 2.3 item 1's
+side effect (the Mona Lisa's poplar under Other Classifications until membership is refreshed:
+okay for now); issue #175 (ready-made slots for everything, no generic "Add property" control).
+
 ## Step 0.3
 
 1. **Not verified: Linux and systemd.** `deploy/systemd/*.service` and the Debian/Ubuntu install
@@ -1086,6 +1133,26 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    and the validation disagree for such a set. Claiming by class would flag every concept that
    the membership has not caught up with; ADR-0040 keeps the guide's rule. Change it with a rule
    option if wanted.
+
+   **Explained for the owner (2026-11-30).** A value at a path is checked only against a Value
+   Set that *claims* it; an unclaimed value is never flagged and shows under Other
+   Classifications (C5). This is what lets one `classified_as` hold a gender, an occupation and
+   a nationality at once. A rule set claims by metatype; `vocab:material` has none (its rule is
+   "any concept of class Material"), so it claims nothing. On `made_of` that means a Material
+   not yet in the membership (new, or not yet indexed by QLever) and a wrong-class value (a Type
+   on `made_of`) are never warned about, and in the editor sit under Other Classifications. Low
+   stakes today: Material is `extensible` (a warning at most) and it is the only seed rule set
+   without metatypes. Options (cards and `vocab_rules` change together):
+   - **A. Claim by class.** A rule set also claims values whose class is in its `classes`.
+     Poplar moves to the Material card; an unindexed Material gets a warning; a wrong-class value
+     is still not flagged.
+   - **B. A path with a single binding claims everything on it** (as an all-enumerated path
+     already does, e.g. `identified_by[Name].classified_as`). `made_of` has only
+     `vocab:material`, so every value there is checked. Catches both cases above; shared paths
+     such as `classified_as` are unchanged.
+   - **A + B**, or **leave as is**.
+
+   **Recommendation: B.**
 2. **The diagnostic is `LAE-VOCAB-002`, not the guide's `vocab.not_in_value_set`**, to follow
    conventions §2 and decision C3 (codes are `LAE-<AREA>-<NNN>` and the `errors.json` keys).
    Params as the guide says: `vocabulary_id`, `uri`, `path`. No decision needed.
