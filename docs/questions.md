@@ -3,35 +3,11 @@
 Questions raised while implementing guide steps. Each section names the step; answer inline or in
 the step's follow-up issue.
 
-## Open for the owner (index, updated 2026-12-01)
+## Open for the owner
 
-Every question still waiting for an owner decision, newest steps first. Each line points to the
-section with the detail; where a default is already implemented, it stays until you change it.
-
-- **Editor coverage of every schema construct (epic #197, per-class issues #198–#209)** — three
-  decisions in the epic: (1) nested coverage by curated fields everywhere, or pattern widgets
-  for the common cases plus a schema-driven structured editor for the long tail; (2) which
-  patterns get a widget first (candidates listed per class); (3) `assigned_property` free text
-  or a fixed list (was #175 item 5).
-- **Step 2.6 (merge and unmerge; #192, merged)** — items 1–3 and 5–7 of the Step 2.6 section
-  (contract `docs/contracts/2.6-merge-unmerge.md` §8): (1) drafts: pristine drafts are discarded,
-  an edited draft on source or target refuses the merge, edited drafts on referrers are kept; (2)
-  source and target must be the same class (LUX-style Type ↔ Material/Language/… merges refused);
-  (3) a source listed in a Value Set must be replaced there first; (4) answered: limit 250, see
-  below; (5) unmerge restores only what nobody changed since, reports the rest, and undoes target
-  edits only on explicit confirmation; (6) deleting a merge target stays allowed, which makes its
-  merges impossible to undo; (7) unmerge restores references to records deleted meanwhile (and
-  reports them) instead of refusing.
-- **Step 2.5 (delete protection)** — items 1–4 of the Step 2.5 section: drafts don't block a
-  delete; a Value Set listing the record does; delete discards the open draft (collaborators'
-  unpublished edits included); no undelete. Also item 10: without QLever configured, no published
-  record can be deleted.
-- **Issue #175 (a slot for every property)** — items 1, 3 and 6 of its section: confirm the
-  section grouping and labels; want Value Sets for digital-object, Place/Type/Group and event
-  types?; no SHACL shape for `Group`.
-- **Step 2.2 item 1 / Step 2.3 item 1 (Value Sets without metatypes, e.g. Material)** — options
-  A, B, A+B or leave as is; recommendation B. Detail under Step 2.2 item 1.
-- **Step 2.1** — review the seed enforcement choices (carried from the 2026-11-24 handover).
+The questions that still need an owner answer are listed, with options, in
+[`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
+and the record of the answers below.
 
 **Answered 2026-12-01:** issue #175 items 2 and 4 (everything the schema allows, every class
 and nested nodes, must be creatable; common linked.art patterns made easier; split per class
