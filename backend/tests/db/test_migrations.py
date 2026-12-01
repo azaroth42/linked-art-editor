@@ -1,6 +1,7 @@
 """Migration checks: single head, models match the migrations, lz4, NOTIFY, round trip."""
 
 import asyncio
+from datetime import UTC, datetime
 
 import asyncpg
 import pytest
@@ -271,23 +272,47 @@ def test_migration_0011(db_url: str) -> None:
                     record_id,
                     f"urn:test:{record_id}",
                 )
-                for values in (
-                    (record_id, record_id, None, None),
-                    (record_id, None, None, uuid7()),
+                other_id = uuid7()
+                await connection.execute(
+                    "INSERT INTO records (id, uri, type, etag, data, context_version) "
+                    "VALUES ($1, $2, 'Type', 'x', '{}', 1)",
+                    other_id,
+                    f"urn:test:{other_id}",
+                )
+                insert_batch = (
+                    "INSERT INTO merge_batches (id, source_record_id, target_record_id, "
+                    "executed_by, manifest, reverted_at, reverted_by) "
+                    "VALUES ($1, $2, $3, $4, '{}', $5, $6)"
+                )
+                now = datetime.now(UTC)
+                for constraint, target, reverted_at, reverted_by in (
+                    ("ck_merge_batches_source_is_not_target", record_id, None, None),
+                    ("ck_merge_batches_reverted_together", other_id, None, uuid7()),
+                    ("ck_merge_batches_reverted_together", other_id, now, None),
                 ):
-                    target = values[1]
-                    with pytest.raises(asyncpg.CheckViolationError):
+                    with pytest.raises(asyncpg.CheckViolationError) as violated:
                         await connection.execute(
-                            "INSERT INTO merge_batches (id, source_record_id, target_record_id, "
-                            "executed_by, manifest, reverted_at, reverted_by) "
-                            "VALUES ($1, $2, $3, $4, '{}', $5, $6)",
+                            insert_batch,
                             uuid7(),
-                            values[0],
-                            target if target is not None else record_id,
+                            record_id,
+                            target,
                             uuid7(),
-                            values[2],
-                            values[3],
+                            reverted_at,
+                            reverted_by,
                         )
+                    assert violated.value.constraint_name == constraint
+                # Two different records, reverted fields together: accepted.
+                for reverted_at, reverted_by in ((None, None), (now, uuid7())):
+                    await connection.execute(
+                        insert_batch,
+                        uuid7(),
+                        record_id,
+                        other_id,
+                        uuid7(),
+                        reverted_at,
+                        reverted_by,
+                    )
+                await connection.execute("DELETE FROM merge_batches")
                 # A revision of a new kind makes the downgrade refuse.
                 await connection.execute(
                     "INSERT INTO record_revisions (record_id, version, ntriples_zstd, "

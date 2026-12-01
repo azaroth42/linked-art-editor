@@ -847,6 +847,34 @@ async def test_list_referrers_is_complete(
     assert (await listed(db_engine, target_id, index, 30)).exceeded
 
 
+async def test_a_listing_that_fills_its_limit_is_exceeded_whatever_was_dropped(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    """Review of PR #192 (ADR-0045 point 8): the index lists ``limit + 1`` referring URIs, one
+    of them without an active row. The mapped set has only ``limit`` records, but more may lie
+    past the ``LIMIT``: the answer must be ``exceeded``, never "these are all"."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    await sync(conn, index)
+    loaded: list[UUID] = []
+    for _ in range(3):  # all three in the index, none unsynced
+        data = loaded_referrer(new_uri(), target)
+        loaded.append((await insert_record(db_engine, data)).id)
+        lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
+        await index.update(
+            build_event_update(
+                Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=()
+            )
+        )
+    await set_status(db_engine, loaded[0], RecordStatus.DELETED)
+
+    full = await listed(db_engine, target_id, index, 2)  # LIMIT 3 returns 3 URIs, 2 active
+    assert full.exceeded and len(full.records) <= 2
+    exact = await listed(db_engine, target_id, index, 3)  # LIMIT 4 returns 3: complete
+    assert (exact.records, exact.exceeded) == (frozenset(loaded[1:]), False)
+
+
 async def test_list_referrers_names_the_same_value_sets_and_refuses_alike(
     curated: Curated, editor: Caller, db_engine: AsyncEngine
 ) -> None:
