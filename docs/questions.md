@@ -8,7 +8,21 @@ the step's follow-up issue.
 Every question still waiting for an owner decision, newest steps first. Each line points to the
 section with the detail; where a default is already implemented, it stays until you change it.
 
-- **Step 2.6 (merge and unmerge; PR #192, in review)** — the seven "Owner to confirm" items in
+- **Step 2.6 review (PR #192 — reviewed, NOT merged, waiting on these two)** — detail in the
+  Step 2.6 section items 21 and 23 once #192 merges, and in the review comment on #192:
+  - **Revert drafts count as "no edits" (item 21).** Merge and unmerge treat a draft with no
+    typed updates as pristine and discard it (on source/target instead of refusing; on a
+    referrer instead of keeping). A draft created by "revert to revision" has no typed updates,
+    so it is discarded too; what is lost is one click to redo, not typed text. Options: (a) add a
+    flag on `crdt_drafts` marking drafts opened from content, so merge treats them as edited (a
+    small `lae.crdt` change, as a follow-up before Phase 3 agents merge — reviewer recommends);
+    (b) accept and warn in the merge workbench. Merge #192 now with (a) as a follow-up issue?
+  - **Referrer limit default (item 23).** At 1000 referrers a merge holds locks ~23.5 s; calls
+    from the API to the editor service time out at 10 s, so opening, reverting or publishing
+    affected records errors meanwhile, and ~15 waiting requests could starve the connection pool
+    for unrelated records. Reviewer recommends a default of **250** (~6 s), raising
+    `LAE_MERGE_REFERRER_LIMIT` for planned large merges.
+- **Step 2.6 (merge and unmerge; PR #192)** — the seven "Owner to confirm" items in
   the Step 2.6 section (appears when #192 merges; contract `docs/contracts/2.6-merge-unmerge.md`
   §8): (1) drafts: pristine drafts are discarded, an edited draft on source or target refuses
   the merge, edited drafts on referrers are kept; (2) source and target must be the same class
