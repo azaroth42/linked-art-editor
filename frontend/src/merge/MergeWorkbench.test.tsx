@@ -111,6 +111,9 @@ describe("MergeWorkbench", () => {
     const preview = await screen.findByTestId("merge-blocking");
     expect(preview.textContent).toContain("unpublished edits");
     expect(screen.getByTestId("merge-warnings").textContent).toContain("materials");
+    expect(screen.getByTestId("merge-drafts-note").textContent).toContain(
+      "revert to an earlier revision",
+    );
     expect(screen.getByRole("button", { name: "Merge" })).toHaveProperty("disabled", true);
     const sent = requests.find((request) => request.method === "POST");
     expect(new URL(sent?.url ?? "").searchParams.get("plan")).toBe("true");

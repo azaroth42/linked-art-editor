@@ -325,6 +325,7 @@
     "blocked": "This merge cannot be done:",
     "ready": "Nothing prevents this merge.",
     "referrers": "{count, plural, =0 {No published record refers to the source.} one {# published record refers to the source and will refer to the target.} other {# published records refer to the source and will refer to the target.}}",
+    "drafts_note": "Unpublished drafts without typed edits on these records are discarded, including a revert to an earlier revision that has not been published. Drafts with typed edits on the referring records are kept.",
     "warnings": "Warnings:",
     "value_sets": "The source is in value sets the target is not in ({sets}); records that rely on it may need attention at their next publish.",
     "self_references": "The merged record refers to itself at {paths}.",

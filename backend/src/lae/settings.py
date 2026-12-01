@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     draft_ttl_days: Annotated[int, Field(ge=1)] = 5
     """Days without activity after which a draft is discarded (decision B7; at least 1)."""
 
-    merge_referrer_limit: Annotated[int, Field(ge=1)] = 1000
+    merge_referrer_limit: Annotated[int, Field(ge=1)] = 250
     """Most records one merge may rewrite (``LAE_MERGE_REFERRER_LIMIT``; Step 2.6, ADR-0045).
 
     A merge whose source more records refer to is refused (409 ``LAE-MERGE-004``), never split:

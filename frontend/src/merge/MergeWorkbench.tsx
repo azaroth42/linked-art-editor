@@ -272,6 +272,9 @@ export function MergeWorkbench() {
             <p className="text-slate-700">{t("merge.ready")}</p>
           )}
           <p className="text-slate-700">{t("merge.referrers", { count: plan.referrers })}</p>
+          <p className="text-slate-700" data-testid="merge-drafts-note">
+            {t("merge.drafts_note")}
+          </p>
           {(warnings.length > 0 ||
             plan.value_set_warnings.length > 0 ||
             plan.self_references.length > 0) && (

@@ -3,31 +3,17 @@
 Questions raised while implementing guide steps. Each section names the step; answer inline or in
 the step's follow-up issue.
 
-## Open for the owner (index, updated 2026-11-30)
+## Open for the owner (index, updated 2026-12-01)
 
 Every question still waiting for an owner decision, newest steps first. Each line points to the
 section with the detail; where a default is already implemented, it stays until you change it.
 
-- **Step 2.6 review (PR #192 — reviewed, NOT merged, waiting on these two)** — detail in the
-  Step 2.6 section items 21 and 23 once #192 merges, and in the review comment on #192:
-  - **Revert drafts count as "no edits" (item 21).** Merge and unmerge treat a draft with no
-    typed updates as pristine and discard it (on source/target instead of refusing; on a
-    referrer instead of keeping). A draft created by "revert to revision" has no typed updates,
-    so it is discarded too; what is lost is one click to redo, not typed text. Options: (a) add a
-    flag on `crdt_drafts` marking drafts opened from content, so merge treats them as edited (a
-    small `lae.crdt` change, as a follow-up before Phase 3 agents merge — reviewer recommends);
-    (b) accept and warn in the merge workbench. Merge #192 now with (a) as a follow-up issue?
-  - **Referrer limit default (item 23).** At 1000 referrers a merge holds locks ~23.5 s; calls
-    from the API to the editor service time out at 10 s, so opening, reverting or publishing
-    affected records errors meanwhile, and ~15 waiting requests could starve the connection pool
-    for unrelated records. Reviewer recommends a default of **250** (~6 s), raising
-    `LAE_MERGE_REFERRER_LIMIT` for planned large merges.
 - **Step 2.6 (merge and unmerge; PR #192)** — the seven "Owner to confirm" items in
   the Step 2.6 section (appears when #192 merges; contract `docs/contracts/2.6-merge-unmerge.md`
   §8): (1) drafts: pristine drafts are discarded, an edited draft on source or target refuses
   the merge, edited drafts on referrers are kept; (2) source and target must be the same class
   (LUX-style Type ↔ Material/Language/… merges refused); (3) a source listed in a Value Set
-  must be replaced there first; (4) at most 1000 referrers per merge (`LAE_MERGE_REFERRER_LIMIT`;
+  must be replaced there first; (4) answered, see below (`LAE_MERGE_REFERRER_LIMIT`;
   at the limit the write transaction took 23.5 s on LUX data and blocks typing in those records'
   drafts meanwhile); (5) unmerge restores only what nobody changed since, reports the rest, and
   undoes target edits only on explicit confirmation; (6) deleting a merge target stays allowed,
@@ -45,6 +31,12 @@ section with the detail; where a default is already implemented, it stays until 
 - **Step 2.2 item 1 / Step 2.3 item 1 (Value Sets without metatypes, e.g. Material)** — options
   A, B, A+B or leave as is; recommendation B. Detail under Step 2.2 item 1.
 - **Step 2.1** — review the seed enforcement choices (carried from the 2026-11-24 handover).
+
+**Answered 2026-12-01:** Step 2.6 item 21 (a draft opened by revert counts as a draft without
+edits: accepted, and the merge workbench says so; option (b) kept as a note in #195, not
+scheduled); Step 2.6 items 4 and 23 (referrer limit default **250**; above it, merges wait for a
+batched bulk-merge step to be implemented later, #196; raising the setting stays an operator
+override).
 
 **Answered 2026-11-30:** Step 2.3 item 2 (chips plus search for Gender: fine); Step 2.3 item 1's
 side effect (the Mona Lisa's poplar under Other Classifications until membership is refreshed:
@@ -1304,8 +1296,10 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
    LUX's Type ↔ Language/Material/Currency/MeasurementUnit merges are refused.
 3. **A source listed in a Value Set cannot be merged** (409 `LAE-MERGE-005`) until it is
    replaced by the target in the Vocabulary Manager.
-4. **At most 1000 referrers per merge** (`LAE_MERGE_REFERRER_LIMIT`); larger merges are refused
-   (409 `LAE-MERGE-004`), not split.
+4. **At most 250 referrers per merge** (`LAE_MERGE_REFERRER_LIMIT`); larger merges are refused
+   (409 `LAE-MERGE-004`), not split. *Answered 2026-12-01: default 250 (item 23); larger merges
+   wait for a batched bulk-merge step (#196); an operator may raise the setting for a planned
+   merge.*
 5. **Unmerge restores only what nobody changed since the merge**: referrers edited, published,
    deleted or merged since stay pointing at the target and are listed in `left`; the target's
    own edits since the merge are undone only when the user confirms (`discard_target_edits`,
@@ -1391,7 +1385,9 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
     edited, which needs a change in `lae.crdt` (for example a `from_content` flag on
     `crdt_drafts`, a migration) and a line in the merge's draft test; (c) have revert append one
     update. The reviewer recommends (b) before Phase 3 agents start merging; nothing was changed
-    here because `lae.crdt` is outside this step's contract.
+    here because `lae.crdt` is outside this step's contract. *Answered 2026-12-01: (a), accept and
+    warn. The workbench shows, under the referrer count, that drafts without typed edits are
+    discarded, a revert not yet published included. (b) is kept as a note, not scheduled: #195.*
 22. **A record published between a merge and its unmerge whose draft cited A cites B
     afterwards.** Collect resolved the reference when it was published (§3.6 item 40); the
     record is not in the manifest, so the unmerge does not restore it (it never had a published
@@ -1409,7 +1405,9 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
     connections, and one transaction either commits or leaves nothing. The reviewer recommends a
     default of **250** (about 6 s in the measured worst case, below the 10 s RPC timeout), with
     the setting raised for a planned large merge in a quiet hour, or rendering the referrers
-    before the locks (item 13) if 1000 should stay the default.
+    before the locks (item 13) if 1000 should stay the default. *Answered 2026-12-01: default
+    250 (`Settings.merge_referrer_limit`). Above it, the default path is a batched bulk-merge
+    step to be implemented later (#196); raising the setting stays an operator override.*
 24. **`test_histories_with_merges_replay`** (test 33) replays the events of a *model* of merge
     and unmerge (it shares `rewrite_referrer`, `merge_documents` and
     `resolve_merged_references` with the service, not the transactions). The service's own
