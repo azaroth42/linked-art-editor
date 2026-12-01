@@ -861,6 +861,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/records/{record_id}/merge-into/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Into
+         * @description Merge the record into ``target_id`` (``?plan=1``: preview only, nothing written).
+         */
+        post: operations["merge_into_api_records__record_id__merge_into__target_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/merge-batches/{batch_id}/unmerge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unmerge Batch
+         * @description Undo the merge batch (``?plan=1``: a dry run, nothing written).
+         */
+        post: operations["unmerge_batch_api_merge_batches__batch_id__unmerge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/merge-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Merge Batches
+         * @description The merge batches whose source or target is ``record_id``, newest first.
+         */
+        get: operations["list_merge_batches_api_merge_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1191,6 +1251,16 @@ export interface components {
             /** Terms */
             terms: components["schemas"]["BundleTerm"][];
         };
+        /** DanglingReference */
+        DanglingReference: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Uri */
+            uri: string;
+        };
         /**
          * DeleteResult
          * @description What ``delete_record`` did.
@@ -1331,6 +1401,12 @@ export interface components {
             metatype_uris: string[];
         };
         /**
+         * FieldChoice
+         * @description Which side's value of one property the merged document takes.
+         * @enum {string}
+         */
+        FieldChoice: "source" | "target" | "both";
+        /**
          * GridColumn
          * @description A column of the grid view (Phase 2).
          */
@@ -1374,6 +1450,21 @@ export interface components {
             };
         };
         /**
+         * LeftReason
+         * @description Why an unmerge left a referrer pointing at the target.
+         * @enum {string}
+         */
+        LeftReason: "changed" | "edited_draft" | "not_active";
+        /** LeftReferrer */
+        LeftReferrer: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            reason: components["schemas"]["LeftReason"];
+        };
+        /**
          * LiveStatus
          * @description Body of ``GET /health/live``.
          */
@@ -1401,6 +1492,140 @@ export interface components {
             roles: string[];
             /** Permissions */
             permissions: string[];
+        };
+        /**
+         * MergeBatchSummary
+         * @description One entry of ``GET /api/merge-batches?record_id=``.
+         */
+        MergeBatchSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Source Record Id
+             * Format: uuid
+             */
+            source_record_id: string;
+            /** Source Uri */
+            source_uri: string;
+            /**
+             * Target Record Id
+             * Format: uuid
+             */
+            target_record_id: string;
+            /** Target Uri */
+            target_uri: string;
+            /**
+             * Executed By
+             * Format: uuid
+             */
+            executed_by: string;
+            /**
+             * Executed At
+             * Format: date-time
+             */
+            executed_at: string;
+            /** Reverted At */
+            reverted_at: string | null;
+            /** Reverted By */
+            reverted_by: string | null;
+            /** Referrers */
+            referrers: number;
+        };
+        /**
+         * MergePlan
+         * @description What merging the source into the target would do (nothing written).
+         */
+        MergePlan: {
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Source Uri */
+            source_uri: string;
+            /** Source Version */
+            source_version: number;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            /** Target Uri */
+            target_uri: string;
+            /** Target Version */
+            target_version: number;
+            /** Type */
+            type: string;
+            /** Field Plan */
+            field_plan: {
+                [key: string]: components["schemas"]["FieldChoice"];
+            };
+            /** Merged */
+            merged: {
+                [key: string]: unknown;
+            };
+            /** Diagnostics */
+            diagnostics: components["schemas"]["Diagnostic"][];
+            /** Referrers */
+            referrers: number;
+            /** Referrer Sample */
+            referrer_sample: string[];
+            /** Self References */
+            self_references: string[];
+            /** Value Set Warnings */
+            value_set_warnings: string[];
+            /** Blocking */
+            blocking: components["schemas"]["PlanProblem"][];
+        };
+        /**
+         * MergeRequest
+         * @description Body of ``POST /api/records/{id}/merge-into/{target_id}``.
+         */
+        MergeRequest: {
+            /** Field Plan */
+            field_plan?: {
+                [key: string]: components["schemas"]["FieldChoice"];
+            } | null;
+            /** Source Version */
+            source_version?: number | null;
+            /** Target Version */
+            target_version?: number | null;
+        };
+        /**
+         * MergeResult
+         * @description What ``execute_merge`` did.
+         */
+        MergeResult: {
+            /**
+             * Merge Batch Id
+             * Format: uuid
+             */
+            merge_batch_id: string;
+            /** Source Version */
+            source_version: number;
+            /** Target Version */
+            target_version: number;
+            /** Referrers */
+            referrers: string[];
+            /** Kept Drafts */
+            kept_drafts: string[];
+            /** Discarded Drafts */
+            discarded_drafts: string[];
+        };
+        /**
+         * PlanProblem
+         * @description One reason the plan cannot be executed.
+         */
+        PlanProblem: {
+            /** Code */
+            code: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ProfileClasses
@@ -1669,6 +1894,18 @@ export interface components {
          * @enum {string}
          */
         Representation: "html" | "jsonld" | "ttl";
+        /** ResolvedReference */
+        ResolvedReference: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Uri */
+            uri: string;
+            /** Now */
+            now: string;
+        };
         /**
          * RevertRequest
          * @description Optional body of ``POST /api/records/{id}/revisions/{n}/revert``.
@@ -1695,6 +1932,15 @@ export interface components {
             base_version: number;
         };
         /**
+         * RevisionKind
+         * @description ``record_revisions.kind`` (migrations ``0017``, ``0011``): what made the version.
+         *
+         *     ``delete``: ADR-0044. The ``merge_*`` and ``unmerge_*`` kinds: ``lae.curation.merge``
+         *     (ADR-0045); every such revision carries its batch's ``merge_batch_id``.
+         * @enum {string}
+         */
+        RevisionKind: "publish" | "delete" | "merge_source" | "merge_target" | "merge_referrer" | "unmerge_source" | "unmerge_target" | "unmerge_referrer";
+        /**
          * RevisionSummary
          * @description One entry of ``GET /api/records/{id}/revisions`` (Step 1.14's shape).
          */
@@ -1712,6 +1958,8 @@ export interface components {
             published_by: string | null;
             /** Summary */
             summary: string;
+            /** @default publish */
+            kind: components["schemas"]["RevisionKind"];
         };
         /**
          * RuleBody
@@ -1923,6 +2171,46 @@ export interface components {
             sections: components["schemas"]["ProfileSection"][];
             /** Grid Columns */
             grid_columns?: components["schemas"]["GridColumn"][] | null;
+        };
+        /**
+         * UnmergeRequest
+         * @description Body of ``POST /api/merge-batches/{id}/unmerge``.
+         */
+        UnmergeRequest: {
+            /**
+             * Discard Target Edits
+             * @default false
+             */
+            discard_target_edits: boolean;
+        };
+        /**
+         * UnmergeResult
+         * @description What ``unmerge`` did (or, for a dry run, would do now).
+         */
+        UnmergeResult: {
+            /**
+             * Merge Batch Id
+             * Format: uuid
+             */
+            merge_batch_id: string;
+            /** Reverted At */
+            reverted_at: string | null;
+            /** Source Version */
+            source_version: number;
+            /** Target Version */
+            target_version: number;
+            /** Restored */
+            restored: string[];
+            /** Left */
+            left: components["schemas"]["LeftReferrer"][];
+            /** Resolved */
+            resolved: components["schemas"]["ResolvedReference"][];
+            /** Dangling */
+            dangling: components["schemas"]["DanglingReference"][];
+            /** Discarded Drafts */
+            discarded_drafts: string[];
+            /** Target Edits Discarded */
+            target_edits_discarded: boolean;
         };
         /**
          * UpdateLiteral
@@ -3646,6 +3934,145 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    merge_into_api_records__record_id__merge_into__target_id__post: {
+        parameters: {
+            query?: {
+                plan?: boolean;
+            };
+            header?: never;
+            path: {
+                record_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MergeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeResult"] | components["schemas"]["MergePlan"];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-MERGE-001 to LAE-MERGE-007 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-MERGE-008, LAE-MERGE-009, LAE-MERGE-015 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-008 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unmerge_batch_api_merge_batches__batch_id__unmerge_post: {
+        parameters: {
+            query?: {
+                plan?: boolean;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UnmergeRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnmergeResult"];
+                };
+            };
+            /** @description LAE-MERGE-010 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-MERGE-001, LAE-MERGE-007, -011 to -014 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_merge_batches_api_merge_batches_get: {
+        parameters: {
+            query: {
+                record_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeBatchSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

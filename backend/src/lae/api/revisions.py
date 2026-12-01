@@ -30,10 +30,12 @@ draft is reported as added, and ``from_version`` is 0.
 row and the draft are read one after the other, so a publish between the two reads could pair
 the old ``records.data`` with the next version's draft (or the published draft with the new
 row) and report the published changes again. The pair is used only when the draft's
-``base_version`` equals ``records.version``; otherwise both are read again, ``DRAFT_DIFF_ATTEMPTS``
-times in all. A draft that is still based on another version then answers 409 ``LAE-PUB-006``
-(the code publish gives the same draft, with the same params): nothing changes a record under a
-live draft today, so in practice only publishes landing between every pair of reads get there.
+``base_version`` equals ``records.version``, or is behind it only by merge rewrites
+(``base_tolerated``, Step 2.6: publish accepts such a draft); otherwise both are read again,
+``DRAFT_DIFF_ATTEMPTS`` times in all. A draft that is still based on another version then
+answers 409 ``LAE-PUB-006`` (the code publish gives the same draft, with the same params). The
+new side of the diff is the draft resolved as publish resolves it (aliases, then references to
+merged records), so the diff shows what publishing would store.
 
 **Revert** (decision B9, ADR-0027). Only ``crdt-ws`` may delete a draft, so the endpoint calls
 ``close(discard=True)``, which also ends the draft's epoch, and then ``open(content=...)`` with
@@ -81,6 +83,7 @@ from lae.auth import CurrentUser, current_user, require
 from lae.crdt import errors as crdt_errors
 from lae.crdt.client import CrdtWsClient, CrdtWsError, crdt_client
 from lae.crdt.rooms import Snapshot
+from lae.curation.resolve import resolve_document
 from lae.db.models import Record, RecordStatus
 from lae.db.session import get_session
 from lae.diff.semantic import Change, semantic_diff
@@ -89,7 +92,7 @@ from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
 from lae.projection import ProjectionError, hydrate
 from lae.publish import errors as publish_errors
-from lae.publish.service import draft_superseded
+from lae.publish.service import _resolve_aliases, base_tolerated, draft_superseded
 
 DRAFT_DIFF_ATTEMPTS: Final = 3
 """How often the draft diff reads the record and the draft before it gives up with 409
@@ -204,7 +207,10 @@ async def _published_and_draft(
                 crdt_errors.DRAFT_NOT_FOUND,
                 {"record_id": str(record_id)},
             )
-        if snapshot.base_version == record.version:
+        if snapshot.base_version == record.version or await base_tolerated(
+            session, record_id, snapshot.base_version, record.version
+        ):
+            # Behind only by merge rewrites (Step 2.6): publish accepts it, so the diff does.
             return record, snapshot
         if attempt == DRAFT_DIFF_ATTEMPTS:
             raise publish_errors.stale_base(record_id, snapshot.base_version, record.version)
@@ -241,12 +247,17 @@ async def diff_draft(
     published: dict[str, Any] = record.data
     if record.version == 0:
         published = {key: published[key] for key in SKELETON_KEYS if key in published}
+    # The draft as publish would store it: aliases, then references to merged records,
+    # resolved (Step 2.6, contract 2.6 §2.5).
+    draft = (
+        await resolve_document(session, await _resolve_aliases(session, snapshot.jsonld), record_id)
+    ).document
     return SemanticDiff(
         record_id=record_id,
         from_version=record.version,
         to_version=None,
         draft_epoch=snapshot.draft_epoch,
-        changes=await labelled_diff(published, snapshot.jsonld, chain, session),
+        changes=await labelled_diff(published, draft, chain, session),
     )
 
 

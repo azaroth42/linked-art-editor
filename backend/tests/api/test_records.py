@@ -352,6 +352,7 @@ async def test_revisions_of_an_edited_record(served: Served, db_engine: AsyncEng
         "authors": [str(author), str(editor)],
         "published_by": str(editor),
         "summary": "third",
+        "kind": "publish",
     }
 
     second = await served.client.get(f"/api/records/{record_id}/revisions/2", headers=headers)
@@ -386,6 +387,7 @@ async def test_revisions_of_a_bulk_loaded_record(served: Served, db_engine: Asyn
             "authors": [],
             "published_by": None,
             "summary": "",
+            "kind": "publish",
         }
     ]
     first = await served.client.get(f"/api/records/{id_of(uri)}/revisions/1", headers=headers)

@@ -3,31 +3,17 @@
 Questions raised while implementing guide steps. Each section names the step; answer inline or in
 the step's follow-up issue.
 
-## Open for the owner (index, updated 2026-11-30)
+## Open for the owner (index, updated 2026-12-01)
 
 Every question still waiting for an owner decision, newest steps first. Each line points to the
 section with the detail; where a default is already implemented, it stays until you change it.
 
-- **Step 2.6 review (PR #192 — reviewed, NOT merged, waiting on these two)** — detail in the
-  Step 2.6 section items 21 and 23 once #192 merges, and in the review comment on #192:
-  - **Revert drafts count as "no edits" (item 21).** Merge and unmerge treat a draft with no
-    typed updates as pristine and discard it (on source/target instead of refusing; on a
-    referrer instead of keeping). A draft created by "revert to revision" has no typed updates,
-    so it is discarded too; what is lost is one click to redo, not typed text. Options: (a) add a
-    flag on `crdt_drafts` marking drafts opened from content, so merge treats them as edited (a
-    small `lae.crdt` change, as a follow-up before Phase 3 agents merge — reviewer recommends);
-    (b) accept and warn in the merge workbench. Merge #192 now with (a) as a follow-up issue?
-  - **Referrer limit default (item 23).** At 1000 referrers a merge holds locks ~23.5 s; calls
-    from the API to the editor service time out at 10 s, so opening, reverting or publishing
-    affected records errors meanwhile, and ~15 waiting requests could starve the connection pool
-    for unrelated records. Reviewer recommends a default of **250** (~6 s), raising
-    `LAE_MERGE_REFERRER_LIMIT` for planned large merges.
 - **Step 2.6 (merge and unmerge; PR #192)** — the seven "Owner to confirm" items in
   the Step 2.6 section (appears when #192 merges; contract `docs/contracts/2.6-merge-unmerge.md`
   §8): (1) drafts: pristine drafts are discarded, an edited draft on source or target refuses
   the merge, edited drafts on referrers are kept; (2) source and target must be the same class
   (LUX-style Type ↔ Material/Language/… merges refused); (3) a source listed in a Value Set
-  must be replaced there first; (4) at most 1000 referrers per merge (`LAE_MERGE_REFERRER_LIMIT`;
+  must be replaced there first; (4) answered, see below (`LAE_MERGE_REFERRER_LIMIT`;
   at the limit the write transaction took 23.5 s on LUX data and blocks typing in those records'
   drafts meanwhile); (5) unmerge restores only what nobody changed since, reports the rest, and
   undoes target edits only on explicit confirmation; (6) deleting a merge target stays allowed,
@@ -45,6 +31,12 @@ section with the detail; where a default is already implemented, it stays until 
 - **Step 2.2 item 1 / Step 2.3 item 1 (Value Sets without metatypes, e.g. Material)** — options
   A, B, A+B or leave as is; recommendation B. Detail under Step 2.2 item 1.
 - **Step 2.1** — review the seed enforcement choices (carried from the 2026-11-24 handover).
+
+**Answered 2026-12-01:** Step 2.6 item 21 (a draft opened by revert counts as a draft without
+edits: accepted, and the merge workbench says so; option (b) kept as a note in #195, not
+scheduled); Step 2.6 items 4 and 23 (referrer limit default **250**; above it, merges wait for a
+batched bulk-merge step to be implemented later, #196; raising the setting stays an operator
+override).
 
 **Answered 2026-11-30:** Step 2.3 item 2 (chips plus search for Gender: fine); Step 2.3 item 1's
 side effect (the Mona Lisa's poplar under Other Classifications until membership is refreshed:
@@ -1288,4 +1280,146 @@ Contract `docs/contracts/2.5-delete-protection.md` (§4 known limits, §8 owner 
     check read a `COUNT` answer with no row, or with a value that is not an integer, as zero
     referrers. It now refuses with 503 `LAE-REC-008` (`qlever_unavailable`), as contract §3.2
     property 5 requires ("never `blocking = False` without having looked").
+
+## Step 2.6
+
+Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner items), ADR-0045.
+
+**Owner to confirm** (the contract's defaults are implemented):
+
+1. **Drafts.** A merge discards drafts *without edits* of the records it writes (closing their
+   rooms) and refuses (409 `LAE-MERGE-001`) while the source or the target has a draft *with*
+   edits; a referrer's draft with edits is kept and can be published afterwards (its reference
+   to the source becomes a reference to the target, `base_tolerated`). An unmerge never deletes
+   a draft with edits: the target's refuses, a referrer's is left as it is (`edited_draft`).
+2. **Same class only.** Source and target must have the same `type` (409 `LAE-MERGE-003`);
+   LUX's Type ↔ Language/Material/Currency/MeasurementUnit merges are refused.
+3. **A source listed in a Value Set cannot be merged** (409 `LAE-MERGE-005`) until it is
+   replaced by the target in the Vocabulary Manager.
+4. **At most 250 referrers per merge** (`LAE_MERGE_REFERRER_LIMIT`); larger merges are refused
+   (409 `LAE-MERGE-004`), not split. *Answered 2026-12-01: default 250 (item 23); larger merges
+   wait for a batched bulk-merge step (#196); an operator may raise the setting for a planned
+   merge.*
+5. **Unmerge restores only what nobody changed since the merge**: referrers edited, published,
+   deleted or merged since stay pointing at the target and are listed in `left`; the target's
+   own edits since the merge are undone only when the user confirms (`discard_target_edits`,
+   after 409 `LAE-MERGE-014`) and stay in the history; merges into one target are undone last
+   in, first out (409 `LAE-MERGE-012`).
+6. **Deleting a merge target stays allowed**, which makes its merges impossible to undo (409
+   `LAE-MERGE-013`).
+7. **An unmerge restores references to records deleted while the source was merged** (and
+   reports them in `dangling`) rather than refusing; that record's next publish shows
+   `LAE-RULE-004`.
+
+**Known limits** (not solved here):
+
+8. **References to another record's embedded nodes** (`<A>/node/…`, contract 2.5 limit 8) are
+   not rewritten; after a merge they name subjects the index no longer has.
+9. **A list that cited both A and B cites B twice after the rewrite** (no deduplication, the
+   rewrite is an id substitution); harmless in RDF, visible in the editor until someone removes
+   one.
+10. **Records bulk-loaded after a merge that cite A** keep the reference until their first
+    publish (collect resolves it); `lae bootstrap rewrite-refs` does not know about merges.
+11. **Deleting a merge target** is allowed (delete is unchanged) and makes its batches
+    impossible to undo (`LAE-MERGE-013`).
+12. **A referrer that was edited after the merge stays pointing at B after an unmerge**, even
+    where the editor did not touch that reference; the result names it (`left`, `changed`).
+13. **Typing into the drafts of the records a merge rewrites waits for the merge** (an append
+    locks its record `FOR KEY SHARE`, which waits for the merge's `FOR UPDATE`). Measured at the
+    limit on the development Mac (Postgres.app 18, `lae_i42`): 1000 `HumanMadeObject` records
+    from the local LUX dump (`export_full_0.jsonl.gz`, median 8.7 kB of JSON, each given a
+    reference to A, bulk-loaded, judged by the PostgreSQL part of the referrer check): plan
+    0.26 s, merge write transaction **23.5 s** (every referrer bulk-loaded, so each is also
+    back-filled: two expansions per referrer), unmerge 12.7 s. While it runs, typing into those
+    1000 records' drafts and publishes citing them wait. Rendering happens inside the
+    transaction; moving the referrer renders before the locks (re-checking the data under them)
+    would shorten it, and is a possible follow-up if the limit is raised.
+
+**Implementation notes** (no decision needed):
+
+14. **HEAD on `/id/{uuid}`.** Contract §3.8 item 51 requires the merged 301 for `HEAD` too, and
+    says `lae.api.public` needs no change; the route answered `HEAD` with 405. The GET handler
+    is now also registered for `HEAD` (`include_in_schema=False`, same answers, no body sent by
+    the server). No other change to the module.
+15. **`list_referrers` and a listing that fills its `LIMIT`.** Contract §2.3 says `exceeded`
+    when the union has more than `limit` records. URIs the index lists without an active row are
+    dropped, so a listing that returned `limit + 1` URIs can map to `limit` records or fewer
+    while more exist past the `LIMIT`. `exceeded` is therefore also set whenever the listing
+    filled its `LIMIT`: the set cannot be known complete, and a refused merge is recoverable
+    while a missed referrer is not.
+16. **The merged document keeps the target's `_label` when no name gives one.** M3 copies
+    `@context`, `id` and `type` from the target and M8 derives the root `_label` as a room does;
+    `with_derived_label` leaves the document alone when it has no usable name, so without the
+    target's `_label` such a merged record (several corpus `LinguisticObject`s) had none and
+    failed `LAE-SCHEMA-required`. The target's `_label` is now part of the root before M8, which
+    is what a room holding the target would show.
+17. **The vendored LUX rules** (`lae.curation.merge_document`, header with the LUX commit) keep
+    `merge_common`'s per-property structure, its name and statement matching by content, the
+    narrower-timespan choice of `merge_activity` and the dimension identity of the per-class
+    functions; the LUX-specific name typing (primary / alternate / sort) and LC type handling
+    are left out, as the contract says. Embedded nodes are compared by content without their
+    node IRIs (two records' node IRIs always differ), references by `id`.
+18. **The revision list now carries `kind`** (`GET /api/records/{id}/revisions`, contract §3.8
+    item 52); two Step 1.6 tests that compare a whole list entry gained `"kind": "publish"`.
+19. **The draft diff resolves the draft as publish does** (aliases, then merged references) for
+    every draft, not only for a draft whose base is tolerated: the diff then shows what publish
+    would store (contract §2.5).
+20. **`test_downgrade_base_then_lae_migrate`** (Step 0.5) now deletes merge and unmerge revisions
+    before downgrading the shared test database: migration 0011 refuses to downgrade over them
+    (contract §2.8), and merge tests that ran earlier on the same database leave some.
+
+**Review notes** (independent review of PR #192; items 21 and 23 need the owner):
+
+21. **A draft made by "revert to this revision" counts as a draft without edits, so a merge or
+    an unmerge discards it. Owner to decide.** The contract (§3.2 item 8, §3.4 item 22) and the
+    implementation read "no edits" as `crdt_drafts.last_update_id = 0`. Revert
+    (`POST /api/records/{id}/revisions/{n}/revert`, Step 1.14) opens a draft whose *content* is
+    the old revision and writes no update row, so `last_update_id` is 0 although the draft
+    differs from the published record. Reproduced in review: with such a draft on the target the
+    merge is not refused (no `LAE-MERGE-001`) and the draft is discarded; on a referrer it is
+    discarded instead of kept; an unmerge does the same to the target's and to restored
+    referrers'. The sockets get 4409 and the record ids are in `discarded_drafts`, but nothing
+    tells the user that a revert in progress was dropped. The loss is one click to redo (revert
+    again), not typed text. Options: (a) accept and say so in the workbench ("drafts without
+    typed edits, including reverts in progress, are discarded"); (b) make such a draft count as
+    edited, which needs a change in `lae.crdt` (for example a `from_content` flag on
+    `crdt_drafts`, a migration) and a line in the merge's draft test; (c) have revert append one
+    update. The reviewer recommends (b) before Phase 3 agents start merging; nothing was changed
+    here because `lae.crdt` is outside this step's contract. *Answered 2026-12-01: (a), accept and
+    warn. The workbench shows, under the referrer count, that drafts without typed edits are
+    discarded, a revert not yet published included. (b) is kept as a note, not scheduled: #195.*
+22. **A record published between a merge and its unmerge whose draft cited A cites B
+    afterwards.** Collect resolved the reference when it was published (§3.6 item 40); the
+    record is not in the manifest, so the unmerge does not restore it (it never had a published
+    reference to A). Same family as known limit 12; the unmerge result cannot name these records.
+23. **The referrer limit and what a long merge blocks. Owner to decide the default.** At the
+    default limit of 1000 the write transaction was measured at 23.5 s (item 13). While it runs,
+    besides typing and publishes that wait: (i) every internal call from `api` to `crdt-ws` that
+    needs one of the locked rows (opening the editor on A, B or a referrer, discard, revert, the
+    snapshot of a publish when the room is not in memory) waits on the row lock and fails at the
+    10 s `RPC_TIMEOUT_SECONDS`, so those users see an error and must retry; (ii) every waiting
+    append and publish holds a pooled connection, so about fifteen of them at once would starve
+    the `crdt-ws` or `api` pool for unrelated records until the merge ends; (iii) a deadlock on
+    an L3 row (`entity_labels`) repeats the whole transaction, up to three times. Nothing aborts
+    the merge halfway: there is no statement, lock or idle-in-transaction timeout on the
+    connections, and one transaction either commits or leaves nothing. The reviewer recommends a
+    default of **250** (about 6 s in the measured worst case, below the 10 s RPC timeout), with
+    the setting raised for a planned large merge in a quiet hour, or rendering the referrers
+    before the locks (item 13) if 1000 should stay the default. *Answered 2026-12-01: default
+    250 (`Settings.merge_referrer_limit`). Above it, the default path is a batched bulk-merge
+    step to be implemented later (#196); raising the setting stays an operator override.*
+24. **`test_histories_with_merges_replay`** (test 33) replays the events of a *model* of merge
+    and unmerge (it shares `rewrite_referrer`, `merge_documents` and
+    `resolve_merged_references` with the service, not the transactions). The service's own
+    events are checked against the export by tests 1, 32, 34 and 35.
+25. **Tests added by the review** (`tests/merge/test_merge_review.py`, one in
+    `tests/curation/test_referrers.py`): each fails a mutant of the core that the contract's 38
+    tests let through: the target counted as its own referrer when it cites the source; a
+    referrer another merge rewrote judged "changed" at unmerge; the Value Set and the limit not
+    re-read under the locks; a cited record merged elsewhere or created since not refused; the
+    source's version and `merged_into` not checked at unmerge; the unmerge's lock-set closure;
+    pristine drafts of restored referrers not discarded by an unmerge; the record's epoch not
+    required with a tolerated base; the rewrite normalizing other labels; `exceeded` on a full
+    index listing. Plus chains (Z → A → B), a merge undone and made again the other way, and a
+    kept draft published after the unmerge.
 

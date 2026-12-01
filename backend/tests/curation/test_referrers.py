@@ -30,10 +30,13 @@ from lae.bootstrap.common import (
 from lae.curation.referrers import (
     CHECK_ATTEMPTS,
     UNSYNCED_LIMIT,
+    ReferrerSet,
     ReferrersUnavailable,
+    list_referrers,
     record_of_subject,
     unsynced_records,
 )
+from lae.db.locks import lock_records
 from lae.db.models import (
     Enforcement,
     Record,
@@ -43,7 +46,11 @@ from lae.db.models import (
     VocabularyTerm,
 )
 from lae.ids import derived_node_iri
+from lae.projection import assign_node_iris
 from lae.publish import errors as publish_errors
+from lae.rdf import expand_to_ntriples
+from lae.sync.events import Mode, build_event_update
+from tests.api.conftest import insert_record, new_uri
 from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
     Curated,
     IndexClient,
@@ -766,3 +773,134 @@ async def test_drafts_do_not_block_and_fail_with_rule_004_afterwards(
     assert outcome(refused) == (422, publish_errors.VALIDATION_FAILED)
     codes = [item["code"] for item in refused.json()["params"]["records"][str(draft_id)]]
     assert "LAE-RULE-004" in codes
+
+
+# -- Step 2.6: list_referrers (contract 2.6 §2.3, test 31) --------------------------------------
+
+
+async def listed(engine: AsyncEngine, record_id: UUID, client: Any, limit: int) -> ReferrerSet:
+    """``list_referrers`` in a transaction that holds the record ``FOR UPDATE`` (rolled back)."""
+    async with AsyncSession(engine) as session, session.begin():
+        records, _ = await lock_records(session, update={record_id})
+        return await list_referrers(session, records[record_id], client, limit=limit)
+
+
+def loaded_referrer(uri: str, target: str) -> dict[str, Any]:
+    return assign_node_iris(
+        {
+            "@context": "https://linked.art/ns/v1/linked-art.json",
+            "id": uri,
+            "type": "HumanMadeObject",
+            "_label": "Loaded",
+            "produced_by": {
+                "type": "Production",
+                "carried_out_by": [{"id": target, "type": "Person"}],
+            },
+        },
+        uri,
+    )
+
+
+async def test_list_referrers_is_complete(
+    curated: Curated,
+    editor: Caller,
+    db_engine: AsyncEngine,
+    conn: asyncpg.Connection,
+) -> None:
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    await sync(conn, index)
+    synced: set[UUID] = set()
+    unsynced: set[UUID] = set()
+    for half in (synced, unsynced):
+        for _ in range(30):
+            data = loaded_referrer(new_uri(), target)
+            record = await insert_record(db_engine, data)
+            half.add(record.id)
+            if half is synced:  # in the index, as a build would have put it
+                lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
+                await index.update(
+                    build_event_update(
+                        Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=()
+                    )
+                )
+            else:  # an event above the watermark: judged by PostgreSQL
+                await insert_event(conn, record.id, "publish", None, 1)
+    everyone = synced | unsynced
+
+    found = await listed(db_engine, target_id, index, 1000)
+    assert found.records == frozenset(everyone)
+    assert len(found.uris) == 60 and list(found.uris) == sorted(found.uris)
+    assert (found.vocabularies, found.exceeded) == ((), False)
+    assert not (await listed(db_engine, target_id, index, 60)).exceeded
+    assert (await listed(db_engine, target_id, index, 59)).exceeded
+    counted = await check(db_engine, target_id, index)
+    assert counted.total == 60 and counted.vocabularies == found.vocabularies
+
+    # A URI in the index without an active row is dropped (and logged).
+    gone = sorted(synced)[0]
+    await set_status(db_engine, gone, RecordStatus.DELETED)
+    found = await listed(db_engine, target_id, index, 1000)
+    assert found.records == frozenset(everyone - {gone})
+    # ...but a listing that fills its LIMIT is "exceeded", whatever was dropped.
+    assert (await listed(db_engine, target_id, index, 30)).exceeded
+
+
+async def test_a_listing_that_fills_its_limit_is_exceeded_whatever_was_dropped(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    """Review of PR #192 (ADR-0045 point 8): the index lists ``limit + 1`` referring URIs, one
+    of them without an active row. The mapped set has only ``limit`` records, but more may lie
+    past the ``LIMIT``: the answer must be ``exceeded``, never "these are all"."""
+    index = curated.qlever
+    assert isinstance(index, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    await sync(conn, index)
+    loaded: list[UUID] = []
+    for _ in range(3):  # all three in the index, none unsynced
+        data = loaded_referrer(new_uri(), target)
+        loaded.append((await insert_record(db_engine, data)).id)
+        lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
+        await index.update(
+            build_event_update(
+                Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=()
+            )
+        )
+    await set_status(db_engine, loaded[0], RecordStatus.DELETED)
+
+    full = await listed(db_engine, target_id, index, 2)  # LIMIT 3 returns 3 URIs, 2 active
+    assert full.exceeded and len(full.records) <= 2
+    exact = await listed(db_engine, target_id, index, 3)  # LIMIT 4 returns 3: complete
+    assert (exact.records, exact.exceeded) == (frozenset(loaded[1:]), False)
+
+
+async def test_list_referrers_names_the_same_value_sets_and_refuses_alike(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    target_id, target = await published_person(curated, editor)
+    vocabulary_id = f"test-{uuid7()}"
+    async with AsyncSession(db_engine) as session:
+        session.add(
+            Vocabulary(
+                id=vocabulary_id,
+                label={"en": "Test"},
+                mode=VocabularyMode.ENUMERATED,
+                enforcement=Enforcement.ADVISORY,
+            )
+        )
+        await session.flush()
+        session.add(VocabularyTerm(vocabulary_id=vocabulary_id, uri=target, position=0))
+        await session.commit()
+    try:
+        found = await listed(db_engine, target_id, curated.qlever, 10)
+        counted = await check(db_engine, target_id, curated.qlever)
+        assert found.vocabularies == counted.vocabularies
+        assert found.vocabularies == (vocabulary_id,)
+        with pytest.raises(ReferrersUnavailable) as refused:
+            await listed(db_engine, target_id, None, 10)
+        assert refused.value.reason == "qlever_not_configured"
+    finally:
+        async with AsyncSession(db_engine) as session:
+            await session.delete(await session.get(Vocabulary, vocabulary_id))
+            await session.commit()

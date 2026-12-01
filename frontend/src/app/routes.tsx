@@ -8,6 +8,7 @@ import type { RouteObject } from "react-router";
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { HistoryPage } from "../editor/HistoryPage.tsx";
+import { MergeWorkbench } from "../merge/MergeWorkbench.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { HomePage } from "./HomePage.tsx";
 import { LOGIN_PATH } from "./loginPaths.ts";
@@ -42,6 +43,16 @@ export const routes: RouteObject[] = [
         element: (
           <RequireAuth>
             <HistoryPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/merge/:sourceId/:targetId",
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="merge" fallback={<ForbiddenPage />}>
+              <MergeWorkbench />
+            </RequirePermission>
           </RequireAuth>
         ),
       },

@@ -15,6 +15,7 @@ def routers() -> list[APIRouter]:
     from lae.api import (
         curation,
         drafts,
+        merge,
         profiles,
         public,
         publish,
@@ -41,4 +42,6 @@ def routers() -> list[APIRouter]:
         profiles.router,
         publish.router,
         curation.router,
+        merge.records_router,
+        merge.batches_router,
     ]

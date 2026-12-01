@@ -14,16 +14,26 @@ events left behind.
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
 import pyoxigraph
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from lae.curation.merge import rewrite_referrer
+from lae.curation.merge_document import merge_documents
+from lae.curation.resolve import MergeEnd, resolve_merged_references
+from lae.db.models import RecordStatus
+from lae.ids import node_iri
+from lae.labels.refs import reference_ids
+from lae.projection import canonical_json
 from lae.rdf import expand_to_ntriples, owned_subjects
 from lae.sync.events import Mode, build_event_update, subjects_of
-from tests.sync.conftest import expected_store, operations, triples_of
+from tests.sync.conftest import copy_store, expected_store, operations, triples_of
 
 URI = "https://data.test/id/01900000-0000-7000-8000-000000000001"
 NODES = [f"{URI}/node/01900000-0000-7000-8000-00000000010{k}" for k in range(3)]
@@ -389,3 +399,237 @@ def test_a_history_ending_in_a_delete_replays_to_nothing(
             if quad.subject.value == uri or quad.subject.value.startswith(f"{uri}/node/")
         }
         assert left == set(), (prefix, sorted(left))
+
+
+# -- histories with merges and unmerges (contract 2.6 §3.7 item 50, test 33) --------------------
+
+GRAPH_RECORDS = [
+    f"https://data.test/id/01900000-0000-7000-8000-0000000003{k:02d}" for k in range(6)
+]
+
+
+def graph_document(uri: str, label: str, cites: list[str]) -> dict[str, Any]:
+    """A record with one internal name node and references to other records."""
+    data: dict[str, Any] = {
+        "@context": "https://linked.art/ns/v1/linked-art.json",
+        "id": uri,
+        "type": "HumanMadeObject",
+        "_label": label,
+        "identified_by": [{"id": node_iri(uri), "type": "Name", "content": label}],
+    }
+    if cites:
+        data["part_of"] = [{"id": other, "type": "HumanMadeObject"} for other in cites]
+    return data
+
+
+@dataclass
+class Version:
+    jsonld: dict[str, Any]
+    lines: frozenset[str]
+
+
+@dataclass
+class Model:
+    """What the merge service writes, record by record, with the events it emits."""
+
+    versions: dict[str, list[Version | None]]
+    status: dict[str, str]
+    merged_into: dict[str, str | None]
+    events: list[tuple[str, str, int | None, int]]
+    batches: list[dict[str, Any]]
+
+    def data(self, uri: str) -> dict[str, Any]:
+        last = self.versions[uri][-1]
+        assert last is not None
+        return last.jsonld
+
+    def version(self, uri: str) -> int:
+        return len(self.versions[uri]) - 1
+
+    def write(
+        self, uri: str, jsonld: dict[str, Any], *, kind: str = "publish", empty: bool = False
+    ) -> None:
+        previous = self.version(uri)
+        lines = frozenset() if empty else frozenset(expand_to_ntriples(jsonld, 1, record_uri=uri))
+        self.versions[uri].append(Version(jsonld, lines))
+        self.events.append((uri, kind, previous or None, previous + 1))
+
+    def ends(self, uris: Collection[str], active: Collection[str] = ()) -> dict[str, MergeEnd]:
+        found: dict[str, MergeEnd] = {}
+        for uri in uris:
+            if uri not in self.status or self.status[uri] != "merged" or uri in active:
+                continue
+            at, hops = uri, 0
+            while self.status[at] == "merged" and at not in active and hops < 32:
+                nxt = self.merged_into[at]
+                assert nxt is not None
+                at, hops = nxt, hops + 1
+            found[uri] = MergeEnd(UUID(at.rsplit("/", 1)[1]), at, RecordStatus.ACTIVE)
+        return found
+
+    def resolve(
+        self, uri: str, jsonld: dict[str, Any], active: Collection[str] = ()
+    ) -> dict[str, Any]:
+        own = UUID(uri.rsplit("/", 1)[1])
+        return resolve_merged_references(
+            jsonld, self.ends(reference_ids(jsonld), active), own
+        ).document
+
+    def publish(self, uri: str, label: str) -> None:
+        if self.status[uri] != "active":
+            return
+        data = copy.deepcopy(self.data(uri))
+        data["_label"] = label
+        data["identified_by"][0]["content"] = label
+        self.write(uri, self.resolve(uri, data))
+
+    def merge(self, a: str, b: str) -> None:
+        if a == b or self.status[a] != "active" or self.status[b] != "active":
+            return
+        referrers = sorted(
+            r
+            for r in self.versions
+            if r not in (a, b) and self.status[r] == "active" and a in reference_ids(self.data(r))
+        )
+        batch: dict[str, Any] = {
+            "a": a,
+            "b": b,
+            "source_record": self.data(a),
+            "target_before": self.data(b),
+            "referrers": [],
+            "reverted": False,
+        }
+        for r in referrers:
+            new, _ = rewrite_referrer(self.data(r), {a}, b)
+            batch["referrers"].append((r, self.version(r), self.version(r) + 1))
+            self.write(r, new)
+        merged = merge_documents(
+            self.data(a),
+            self.data(b),
+            None,
+            source_uri=a,
+            target_uri=b,
+            source_aliases=[],
+            source_label=self.data(a).get("_label"),
+            label_language="en",
+            mint=lambda: node_iri(b),
+        ).data
+        self.write(b, merged)
+        batch["b_after"] = self.version(b)
+        self.write(a, self.data(a), kind="delete", empty=True)
+        batch["a_after"] = self.version(a)
+        self.status[a], self.merged_into[a] = "merged", b
+        self.batches.append(batch)
+
+    def unmerge(self) -> None:
+        open_batches = [batch for batch in self.batches if not batch["reverted"]]
+        if not open_batches:
+            return
+        batch = open_batches[-1]  # last in, first out
+        a, b = batch["a"], batch["b"]
+        if not (
+            self.status[a] == "merged"
+            and self.merged_into[a] == b
+            and self.version(a) == batch["a_after"]
+            and self.status[b] == "active"
+        ):
+            return
+        for r, before, after in batch["referrers"]:
+            stored_after = self.versions[r][after]
+            assert stored_after is not None
+            if self.status[r] != "active" or canonical_json(self.data(r)) != canonical_json(
+                self.resolve(r, stored_after.jsonld)
+            ):
+                continue  # left pointing at B
+            stored_before = self.versions[r][before]
+            assert stored_before is not None
+            self.write(r, self.resolve(r, stored_before.jsonld, {a}))
+        self.write(b, self.resolve(b, batch["target_before"], {a}))
+        self.write(a, self.resolve(a, batch["source_record"], {a}))
+        self.status[a], self.merged_into[a] = "active", None
+        batch["reverted"] = True
+
+    def update(self, index: int) -> str:
+        """The update the worker builds for event ``index`` (no dead letters, no drift)."""
+        uri, kind, from_version, to_version = self.events[index]
+        new_version = self.versions[uri][to_version]
+        assert new_version is not None
+        if from_version is None:
+            return build_event_update(
+                Mode.INSERT, old_lines=frozenset(), new_lines=new_version.lines, retract_subjects=()
+            )
+        old_version = self.versions[uri][from_version]
+        assert old_version is not None
+        retract = owned_subjects(old_version.jsonld, uri) | subjects_of(old_version.lines)
+        if kind == "delete":
+            mode, new_lines = Mode.RETRACT, frozenset[str]()
+        elif not old_version.lines:  # from a merge_source version: its stored triples are empty
+            mode, new_lines = Mode.REPLACE, new_version.lines
+        else:
+            mode, new_lines = Mode.DIFF, new_version.lines
+        return build_event_update(
+            mode, old_lines=old_version.lines, new_lines=new_lines, retract_subjects=retract
+        )
+
+    def current_lines(self) -> set[str]:
+        found: set[str] = set()
+        for uri in self.versions:
+            last = self.versions[uri][-1]
+            if self.status[uri] == "active" and last is not None:
+                found |= last.lines
+        return found
+
+
+operation_strategy = st.one_of(
+    st.tuples(st.just("publish"), st.integers(0, 5), st.sampled_from(["One", "Two", "Three"])),
+    st.tuples(st.just("merge"), st.integers(0, 5), st.integers(0, 5)),
+    st.tuples(st.just("unmerge"), st.just(0), st.just(0)),
+)
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    size=st.integers(3, 6),
+    cites=st.lists(st.lists(st.integers(0, 5), max_size=3, unique=True), min_size=6, max_size=6),
+    operations_=st.lists(operation_strategy, min_size=1, max_size=8),
+    data=st.data(),
+)
+def test_histories_with_merges_replay(
+    size: int, cites: list[list[int]], operations_: list[Any], data: st.DataObject
+) -> None:
+    """Random publishes, merges and unmerges over a small graph of records: replayed from every
+    applied prefix, from the state at that prefix or from the final state, the index ends with
+    exactly the stored triples of every active record's current version (the export)."""
+    uris = GRAPH_RECORDS[:size]
+    model = Model(
+        {u: [None] for u in uris}, {u: "active" for u in uris}, {u: None for u in uris}, [], []
+    )
+    for index, uri in enumerate(uris):
+        targets = [uris[k] for k in cites[index] if k < size and uris[k] != uri]
+        model.write(uri, graph_document(uri, f"R{index}", targets))
+    for name, first, second in operations_:
+        if name == "publish" and first < size:
+            model.publish(uris[first], second)
+        elif name == "merge" and first < size and second < size:
+            model.merge(uris[first], uris[second])
+        elif name == "unmerge":
+            model.unmerge()
+    updates = [model.update(index) for index in range(len(model.events))]
+    expected = expected_store(model.current_lines())
+
+    final = pyoxigraph.Store()
+    for update in updates:
+        if update:
+            final.update(update)
+    assert triples_of(final) == expected
+
+    prefix = data.draw(st.integers(0, len(updates)), label="prefix")
+    fresh = pyoxigraph.Store()
+    for update in updates[:prefix]:
+        if update:
+            fresh.update(update)
+    for store in (fresh, copy_store(final)):
+        for update in updates[prefix:]:
+            if update:
+                store.update(update)
+        assert triples_of(store) == expected, prefix
