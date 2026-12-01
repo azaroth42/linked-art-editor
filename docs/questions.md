@@ -1307,3 +1307,54 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
     before downgrading the shared test database: migration 0011 refuses to downgrade over them
     (contract §2.8), and merge tests that ran earlier on the same database leave some.
 
+**Review notes** (independent review of PR #192; items 21 and 23 need the owner):
+
+21. **A draft made by "revert to this revision" counts as a draft without edits, so a merge or
+    an unmerge discards it. Owner to decide.** The contract (§3.2 item 8, §3.4 item 22) and the
+    implementation read "no edits" as `crdt_drafts.last_update_id = 0`. Revert
+    (`POST /api/records/{id}/revisions/{n}/revert`, Step 1.14) opens a draft whose *content* is
+    the old revision and writes no update row, so `last_update_id` is 0 although the draft
+    differs from the published record. Reproduced in review: with such a draft on the target the
+    merge is not refused (no `LAE-MERGE-001`) and the draft is discarded; on a referrer it is
+    discarded instead of kept; an unmerge does the same to the target's and to restored
+    referrers'. The sockets get 4409 and the record ids are in `discarded_drafts`, but nothing
+    tells the user that a revert in progress was dropped. The loss is one click to redo (revert
+    again), not typed text. Options: (a) accept and say so in the workbench ("drafts without
+    typed edits, including reverts in progress, are discarded"); (b) make such a draft count as
+    edited, which needs a change in `lae.crdt` (for example a `from_content` flag on
+    `crdt_drafts`, a migration) and a line in the merge's draft test; (c) have revert append one
+    update. The reviewer recommends (b) before Phase 3 agents start merging; nothing was changed
+    here because `lae.crdt` is outside this step's contract.
+22. **A record published between a merge and its unmerge whose draft cited A cites B
+    afterwards.** Collect resolved the reference when it was published (§3.6 item 40); the
+    record is not in the manifest, so the unmerge does not restore it (it never had a published
+    reference to A). Same family as known limit 12; the unmerge result cannot name these records.
+23. **The referrer limit and what a long merge blocks. Owner to decide the default.** At the
+    default limit of 1000 the write transaction was measured at 23.5 s (item 13). While it runs,
+    besides typing and publishes that wait: (i) every internal call from `api` to `crdt-ws` that
+    needs one of the locked rows (opening the editor on A, B or a referrer, discard, revert, the
+    snapshot of a publish when the room is not in memory) waits on the row lock and fails at the
+    10 s `RPC_TIMEOUT_SECONDS`, so those users see an error and must retry; (ii) every waiting
+    append and publish holds a pooled connection, so about fifteen of them at once would starve
+    the `crdt-ws` or `api` pool for unrelated records until the merge ends; (iii) a deadlock on
+    an L3 row (`entity_labels`) repeats the whole transaction, up to three times. Nothing aborts
+    the merge halfway: there is no statement, lock or idle-in-transaction timeout on the
+    connections, and one transaction either commits or leaves nothing. The reviewer recommends a
+    default of **250** (about 6 s in the measured worst case, below the 10 s RPC timeout), with
+    the setting raised for a planned large merge in a quiet hour, or rendering the referrers
+    before the locks (item 13) if 1000 should stay the default.
+24. **`test_histories_with_merges_replay`** (test 33) replays the events of a *model* of merge
+    and unmerge (it shares `rewrite_referrer`, `merge_documents` and
+    `resolve_merged_references` with the service, not the transactions). The service's own
+    events are checked against the export by tests 1, 32, 34 and 35.
+25. **Tests added by the review** (`tests/merge/test_merge_review.py`, one in
+    `tests/curation/test_referrers.py`): each fails a mutant of the core that the contract's 38
+    tests let through: the target counted as its own referrer when it cites the source; a
+    referrer another merge rewrote judged "changed" at unmerge; the Value Set and the limit not
+    re-read under the locks; a cited record merged elsewhere or created since not refused; the
+    source's version and `merged_into` not checked at unmerge; the unmerge's lock-set closure;
+    pristine drafts of restored referrers not discarded by an unmerge; the record's epoch not
+    required with a tolerated base; the rewrite normalizing other labels; `exceeded` on a full
+    index listing. Plus chains (Z → A → B), a merge undone and made again the other way, and a
+    kept draft published after the unmerge.
+
