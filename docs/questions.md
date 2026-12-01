@@ -8,31 +8,34 @@ the step's follow-up issue.
 Every question still waiting for an owner decision, newest steps first. Each line points to the
 section with the detail; where a default is already implemented, it stays until you change it.
 
-- **Step 2.6 (merge and unmerge; PR #192)** — the seven "Owner to confirm" items in
-  the Step 2.6 section (appears when #192 merges; contract `docs/contracts/2.6-merge-unmerge.md`
-  §8): (1) drafts: pristine drafts are discarded, an edited draft on source or target refuses
-  the merge, edited drafts on referrers are kept; (2) source and target must be the same class
-  (LUX-style Type ↔ Material/Language/… merges refused); (3) a source listed in a Value Set
-  must be replaced there first; (4) answered, see below (`LAE_MERGE_REFERRER_LIMIT`;
-  at the limit the write transaction took 23.5 s on LUX data and blocks typing in those records'
-  drafts meanwhile); (5) unmerge restores only what nobody changed since, reports the rest, and
-  undoes target edits only on explicit confirmation; (6) deleting a merge target stays allowed,
-  which makes its merges impossible to undo; (7) unmerge restores references to records deleted
-  meanwhile (and reports them) instead of refusing.
+- **Editor coverage of every schema construct (epic #197, per-class issues #198–#209)** — three
+  decisions in the epic: (1) nested coverage by curated fields everywhere, or pattern widgets
+  for the common cases plus a schema-driven structured editor for the long tail; (2) which
+  patterns get a widget first (candidates listed per class); (3) `assigned_property` free text
+  or a fixed list (was #175 item 5).
+- **Step 2.6 (merge and unmerge; #192, merged)** — items 1–3 and 5–7 of the Step 2.6 section
+  (contract `docs/contracts/2.6-merge-unmerge.md` §8): (1) drafts: pristine drafts are discarded,
+  an edited draft on source or target refuses the merge, edited drafts on referrers are kept; (2)
+  source and target must be the same class (LUX-style Type ↔ Material/Language/… merges refused);
+  (3) a source listed in a Value Set must be replaced there first; (4) answered: limit 250, see
+  below; (5) unmerge restores only what nobody changed since, reports the rest, and undoes target
+  edits only on explicit confirmation; (6) deleting a merge target stays allowed, which makes its
+  merges impossible to undo; (7) unmerge restores references to records deleted meanwhile (and
+  reports them) instead of refusing.
 - **Step 2.5 (delete protection)** — items 1–4 of the Step 2.5 section: drafts don't block a
   delete; a Value Set listing the record does; delete discards the open draft (collaborators'
   unpublished edits included); no undelete. Also item 10: without QLever configured, no published
   record can be deleted.
-- **Issue #175 (a slot for every property)** — items 1–5 of its section: confirm the section
-  grouping and labels; schedule profiles for `VisualItem`, `LinguisticObject`, `Set`,
-  `Activity`/`Event`?; want Value Sets for digital-object, Place/Type/Group and event types?;
-  which nested properties (event `technique`, `referred_to_by`, …) should get fields?; should
-  `assigned_property` be a fixed list?
+- **Issue #175 (a slot for every property)** — items 1, 3 and 6 of its section: confirm the
+  section grouping and labels; want Value Sets for digital-object, Place/Type/Group and event
+  types?; no SHACL shape for `Group`.
 - **Step 2.2 item 1 / Step 2.3 item 1 (Value Sets without metatypes, e.g. Material)** — options
   A, B, A+B or leave as is; recommendation B. Detail under Step 2.2 item 1.
 - **Step 2.1** — review the seed enforcement choices (carried from the 2026-11-24 handover).
 
-**Answered 2026-12-01:** Step 2.6 item 21 (a draft opened by revert counts as a draft without
+**Answered 2026-12-01:** issue #175 items 2 and 4 (everything the schema allows, every class
+and nested nodes, must be creatable; common linked.art patterns made easier; split per class
+under #197); Step 2.6 item 21 (a draft opened by revert counts as a draft without
 edits: accepted, and the merge workbench says so; option (b) kept as a note in #195, not
 scheduled); Step 2.6 items 4 and 23 (referrer limit default **250**; above it, merges wait for a
 batched bulk-merge step to be implemented later, #196; raising the setting stays an operator
@@ -1198,7 +1201,9 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    such records can be searched or linked by URL but not created from the slot. Profiles for
    `VisualItem`, `LinguisticObject`, `Set`, `Activity`/`Event` are in implementation_phases for
    Phase 2 without a step; should one be scheduled? `Group` got its profile here, since
-   "Create new Group" from Creator already produced records without a form.
+   "Create new Group" from Creator already produced records without a form. *Answered
+   2026-12-01: every class the schema allows gets a profile; per-class issues #198–#209 under
+   #197.*
 3. **No Value Set for digital object types.** The type of an image or web page (Digital Image
    `aat:300215302`, Web Page `aat:300264578`, as the YCBA records use) is a concept search,
    because no Value Set exists and none was to be invented. If one is wanted, binding it to
@@ -1209,10 +1214,13 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    top-level properties. Event nodes edit type, date, place and actors (plus the
    class-specific fields), not `technique`, `influenced_by`, `referred_to_by`, `part`; digital
    objects edit address, title, format, type and standard, not their own `referred_to_by` or
-   `identified_by[Identifier]`. Say if any of these should get fields.
+   `identified_by[Identifier]`. Say if any of these should get fields. *Answered 2026-12-01:
+   everything the schema allows must be creatable, nested nodes included, and common
+   linked.art patterns made easier than adding one property after another; how is decided in
+   #197.*
 5. **`assigned_property` is free text.** On "Other Relationships" (`attributed_by`) the
    relationship is typed as text (e.g. `member_of`); the schema allows any string. A list of
-   allowed properties would need an owner decision.
+   allowed properties would need an owner decision. *Moved to #197 (decision 3).*
 6. **No SHACL shape for `Group`.** `profiles/shapes/` has no `Group.ttl`; publish relies on the
    JSON Schema and the Python rules for groups, as for any class without a shape.
 
