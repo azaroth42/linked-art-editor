@@ -9,10 +9,11 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A2. Which patterns get a widget first** (epic #197). **Needs discussion** (owner,
-2026-12-02). Candidates are listed in each per-class issue (#198–#209): for example a production
-with artist, role, technique, date and place; dimensions with units; accession number with who
-assigned it; birth and death; an exhibition with venues; an acquisition with a payment.
+**A2. Which patterns get a widget first** (epic #197). A **draft ranking is in
+[`pattern-ranking.md`](pattern-ranking.md)**, built from the linked.art docs and a sample of
+146,716 LUX records. It ends with three questions: is the order right (and should provenance move
+up)? Should a single artist always be written as a `part`? Should identifiers get a default
+assigner from an installation setting?
 
 ## B. Implemented defaults to confirm or overturn
 
