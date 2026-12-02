@@ -9,6 +9,26 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-02** (owner-questions A1–A10, B1–B4):
+- **A1:** full coverage (#197) by curated pattern widgets first, then a schema-driven editor for
+  the long tail.
+- **A2:** pattern ranking needs discussion; it is still open.
+- **A3:** `assigned_property` is a fixed list, the properties in the schema (#175 item 5).
+- **A4 = B:** a path with a single binding claims every value on it (Step 2.2 item 1; #212).
+- **A5:** create Value Sets for digital-object, Place, Type, Group and event types (#175 item 3;
+  #213).
+- **A6:** validate checks what publish checks (Step 1.10 item 2; #214).
+- **A7:** project a copy on every update and refuse unprojectable updates (Step 1.8 item 8;
+  #215).
+- **A8:** fix the accepted-warning precondition now (Step 1.10 item 1; #214).
+- **A9:** name publishers (Step 1.20 item 1; #216).
+- **A10:** room throughput is left for now (Step 1.22 item 2; #179).
+- **B1:** the merge and unmerge defaults are confirmed (Step 2.6 items 1–3, 5–7).
+- **B2:** the delete protection defaults are confirmed (Step 2.5 items 1–4, 10).
+- **B3:** the `advanced` section groupings and labels are confirmed (#175 item 1).
+- **B4:** build SHACL shapes for every class from scratch, using the ontology and the JSON Schema
+  (#175 item 6; #217).
+
 **Answered 2026-12-01:** issue #175 items 2 and 4 (everything the schema allows, every class
 and nested nodes, must be creatable; common linked.art patterns made easier; split per class
 under #197); Step 2.6 item 21 (a draft opened by revert counts as a draft without
