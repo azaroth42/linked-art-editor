@@ -6,7 +6,7 @@ import { SUMMARY_MAX_LENGTH } from "../api/hooks/publishing.ts";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { FIELD, HELP, INPUT, LABEL } from "../widgets/styles.ts";
-import { isNoDraft, publishRow, type RowPublishOutcome } from "./batchPublish.ts";
+import { publishRow, type RowPublishOutcome } from "./batchPublish.ts";
 import { GridDialog } from "./GridDialog.tsx";
 
 interface BatchPublishDialogProps {
@@ -47,14 +47,14 @@ export function BatchPublishDialog({ rows, onClose }: BatchPublishDialogProps) {
         return t("publish.published", { version: outcome.version });
       case "unchanged":
         return t("publish.unchanged");
+      case "changed":
+        return t("publish.changed");
       case "violations":
         return t("publish.violations", { codes: outcome.codes.join(", ") });
       case "warnings":
         return t("publish.warnings", { codes: outcome.codes.join(", ") });
       case "failed":
-        return isNoDraft(outcome.error)
-          ? t("publish.unchanged")
-          : (errorMessage(outcome.error) ?? t("publish.failed"));
+        return errorMessage(outcome.error) ?? t("publish.failed");
     }
   };
 

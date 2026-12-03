@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, openEditor } from "./editing.ts";
+import { createRecord, expectSavedNames, openEditor } from "./editing.ts";
 
 // Step 1.19: the validation drawer and the Publish dialog against the real `lae api` and
 // `crdt-ws`: an edit produces a finding, the finding leads to its field, the fix clears it, the
@@ -20,6 +20,8 @@ test("an edit's finding leads to its field, and the fixed draft is published", a
 
   // Edit: an empty title. The server's rules find it; the finding names its field.
   await title.fill("");
+  // The check reads the server's draft: wait until the edit is saved there (issue #243).
+  await expectSavedNames(page, id, [""]);
   await drawer.getByRole("button", { name: "Validate" }).click();
   await expect(page.getByTestId("announcer")).toHaveText(
     "Validation finished: 1 error, 1 warning, no notes.",
@@ -35,6 +37,7 @@ test("an edit's finding leads to its field, and the fixed draft is published", a
   await expect(title).toBeFocused();
   await page.keyboard.type("A Fine Vase");
   await expect(drawer).toContainText("The draft has changed since it was last validated.");
+  await expectSavedNames(page, id, ["A Fine Vase"]);
   await drawer.getByRole("button", { name: "Validate" }).click();
   await expect(page.getByTestId("announcer")).toHaveText(
     "Validation finished: no errors, 1 warning, no notes.",

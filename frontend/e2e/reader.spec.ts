@@ -265,9 +265,14 @@ test("first contentful paint without JavaScript is under one second", async ({
   try {
     await page.goto(`/id/${KYLIX_ID}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    const paint = await page.evaluate(
-      () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1,
-    );
+    // The paint entry is queued after the frame is presented, which can be after the heading is
+    // visible to Playwright: wait for the entry itself (-1 until it exists).
+    const firstPaint = () =>
+      page.evaluate(
+        () => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1,
+      );
+    await expect.poll(firstPaint).toBeGreaterThan(0);
+    const paint = await firstPaint();
     testInfo.annotations.push({
       type: "first-contentful-paint",
       description: `${String(paint)} ms`,

@@ -95,6 +95,7 @@
     "waiting": "waiting…",
     "published": "published as version {version}",
     "unchanged": "no unpublished changes",
+    "changed": "not published: the draft changed after it was checked; open it to check and publish it again",
     "violations": "not published: the check found errors ({codes})",
     "warnings": "not published: the check found warnings ({codes})",
     "failed": "not published: the request failed"
