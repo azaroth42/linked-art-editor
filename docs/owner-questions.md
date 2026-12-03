@@ -92,6 +92,19 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
 `GET /api/users/names` (any signed-in user; display names only; at most 100 ids). History keeps
 "You" for your own versions; a deactivated user keeps their name; only History uses it so far.
 
+**B20. Grid and batch find-and-replace, Step 2.8** (detail: `questions.md` "Step 2.8", 18 items;
+ADR-0049). The ones most worth a look:
+- 2: a row that would gain a warning is refused, not written with the warning accepted.
+- 4/13: revert restores only records nobody changed since; the batch then ends as `reverted`
+  and the rest cannot be retried.
+- 10: batch publish's "accept warnings" accepts warnings nobody was shown.
+- 12/15: Replace Across Records needs `publish` only, not `manage_vocabularies`.
+- 16: a replaced reference keeps the old one's other keys, inline metatypes included, which
+  publish then harvests onto the new URI.
+- 14: no list of batches; a batch is reverted from its dialog or the API (list: separate issue).
+- 17/18: commit and revert are one request for up to 10,000 records; larger selections can't
+  open in the Grid.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
