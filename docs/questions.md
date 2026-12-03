@@ -2050,3 +2050,50 @@ contract specifies.
    for the Phase 4 directory (decision E14). *Default: `GET /api/mentions/users?q=` returning
    `{id, display_name}` of active human users holding `edit_draft`, at most 20.*
 10. **Notifications are kept indefinitely** in this step. *Default: a pruning job later.*
+
+## Issue #236
+
+The production / creation widget (pattern ranking Wave 1 item 1; ADR-0051). Every contributor
+is a `part` with a role; the old `produced_by.carried_out_by` shape is read and moved into parts
+at the first edit of the contributors, in one undo step.
+
+**The roles Value Set, `vocab:production_roles`** (22 AAT terms, enumerated, advisory). Sources:
+the linked.art docs and their recommended occupations (Artist, Author, Publisher, Printer,
+Composer, Architect), the linked.art examples in `tests/corpus/linkedart` (Director, Producer),
+the YUAG and YUL records in `tests/corpus/institutional` (Artist, Creator/Maker, Contributor),
+and the AAT equivalents of the role concepts LUX uses, from every 300th line of all 24 files of
+the LUX dump (146,740 records; 75,812 roles on the creation parts of LinguisticObjects, 1,067 on
+the production parts of objects, 493 on the creation parts of VisualItems). The terms: Artist, Maker, Manufacturer,
+Designer, Printmaker, Printer, Publisher, Etcher, Lithographer, Illustrator, Photographer,
+Architect, Author, Editor, Translator, Contributor, Composer, Director, Producer, After,
+Attributed to, Circle of.
+
+1. **Review the term list.** Left out: roles seen only in library and film data (performer,
+   actor, conductor, narrator, …), Engraver (no AAT id could be confirmed offline; YCBA's
+   "Engraved by" is a concept of its own), and the other AAT attribution qualifiers (workshop of
+   300404274, studio of, follower of, school of, style of, possibly 300435722), which LUX lists
+   as concepts but the sample never uses as roles. *Default: as built; a Vocabulary Admin can add
+   terms.*
+2. **Advisory, not extensible.** The set is the only binding on the part's `classified_as`, so it
+   claims every role (ADR-0048); advisory makes an off-list role `info`, never a warning. YCBA's
+   own role concepts (Print made by, after, Published by) and every LUX role concept are off the
+   list (B21.3: should a concept whose `equivalent` is in the set count as in it?). The whole
+   golden corpus gets no warning from the set (`test_issue_236_the_corpus_gets_no_warning_from_the_roles`).
+   *Default: advisory.*
+3. **"Workshop of" and "possibly".** The linked.art Production docs model "workshop of" as the
+   workshop's Group carrying out the production (the help text says so) and "possibly" only
+   through an AttributeAssignment, which is Wave 3 (item 10). The widget has no qualifier field
+   besides "After" (`influenced_by` on the part). *Default: as built.*
+4. **"After" is a field and a role.** YCBA and LUX record an "after" attribution as a part with
+   the role "after" and the artist under `influenced_by`; the docs put `influenced_by` on the
+   production. The widget offers the After field on each contributor and the After role in the
+   set, but does not set one from the other. *Default: as built.*
+5. **Date and place stay their own slots** (Production Date, Production Place), so the Grid keeps
+   its date column; Type gets Creation Date and Creation Place slots next to its Creation.
+   *Default: as built.*
+6. **Creator Description** (aat:300435446, YUAG's type for the statement on a part) was added to
+   `vocab:statement_types`; a new attribution statement on a contributor takes it, a new
+   statement on the production takes Production Statement. *Default: as built.*
+7. **The Grid's Makers column** shows one line per contributor, "Rembrandt (artist)": a role's
+   label is the first Value Set term with its URI, so Artist shows as vocab:occupation's
+   lower-case "artist". *Default: accept.*

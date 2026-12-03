@@ -2,7 +2,7 @@
 # UI Profile for Type (a concept). Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/concept/).
 class: Type
-version: 3
+version: 4
 sections:
   - id: identification
     label:
@@ -148,10 +148,32 @@ sections:
         label:
           en: Creation
         help_text:
-          en: Who created the concept, and when and where.
+          en: Who created the concept, each with a role, and statements about its creation.
         path: created_by
-        widget: event
+        widget: production
+        value_set: vocab:production_roles
         multiple: false
+        required: false
+        advanced: false
+      - id: creation_date
+        label:
+          en: Creation Date
+        help_text:
+          en: "When the concept was created, as an EDTF date such as 1642 or 1880~/1895?"
+        path: created_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_place
+        label:
+          en: Creation Place
+        help_text:
+          en: Where the concept was created.
+        path: created_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
         required: false
         advanced: false
 grid_columns:

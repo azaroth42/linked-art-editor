@@ -55,6 +55,26 @@ async function published(browser: Browser, title: string, types: string[] = []):
   return id;
 }
 
+/** Create and publish an object titled `title` that has `production`; its id. */
+async function publishedProduction(
+  browser: Browser,
+  title: string,
+  production: Record<string, unknown>,
+): Promise<string> {
+  const context = await browser.newContext();
+  const created = await context.request.post("/api/records", {
+    data: {
+      type: "HumanMadeObject",
+      template: { identified_by: [{ type: "Name", content: title }], produced_by: production },
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  await publishDraft(context.request, id);
+  await context.close();
+  return id;
+}
+
 /** Create and publish a Group named `name`, classified as `types`; its id. */
 async function publishedGroup(browser: Browser, name: string, types: string[]): Promise<string> {
   const context = await browser.newContext();
@@ -220,4 +240,57 @@ test("a Group's Type of Group column shows its type and picks one from the Value
     })
     .toBeGreaterThan(0);
   await api.close();
+});
+
+test("the Makers column lists the contributors of a production with their roles", async ({
+  browser,
+}) => {
+  // Issue #236: the HumanMadeObject's `production` slot is a Grid column. Its cell is read-only
+  // text, one line per contributor (parts first, then agents of the old shape); an opened row
+  // edits it with the production widget. It does not fill down.
+  const person = (name: string) => ({
+    id: `https://artists.example.org/${name.toLowerCase().replaceAll(" ", "-")}`,
+    type: "Person",
+    _label: name,
+  });
+  const ids = [
+    await publishedProduction(browser, "Grid production parts", {
+      type: "Production",
+      part: [
+        {
+          type: "Production",
+          classified_as: [{ id: "http://vocab.getty.edu/aat/300025103", type: "Type" }],
+          carried_out_by: [person("Grid Rembrandt")],
+        },
+        {
+          type: "Production",
+          classified_as: [{ id: "http://vocab.getty.edu/aat/300404286", type: "Type" }],
+          influenced_by: [person("Grid Homer")],
+        },
+      ],
+    }),
+    await publishedProduction(browser, "Grid production old shape", {
+      type: "Production",
+      carried_out_by: [person("Grid Leonardo")],
+    }),
+  ];
+  const page = await (await browser.newContext()).newPage();
+  await login(page, `/grid?ids=${ids.join(",")}`);
+  const row = (n: number) => page.locator(`tr[data-record="${ids[n] ?? ""}"]`);
+  await expect(page.getByRole("columnheader", { name: "Makers" })).toBeVisible();
+  const cell = row(0).locator('[data-column="production"]');
+  // The role's label is the first Value Set term with its URI (vocab:occupation's "artist").
+  await expect(cell.getByRole("listitem")).toHaveText([
+    /^Grid Rembrandt \(artist\)$/i,
+    "after Grid Homer (After)",
+  ]);
+  await expect(cell.getByRole("button", { name: /^Fill down/ })).toHaveCount(0);
+  await expect(row(1).locator('[data-column="production"]')).toHaveText("Grid Leonardo");
+  await expectNoAxeViolations(page);
+
+  await row(0).getByRole("button", { name: "Open Grid production parts for editing" }).click();
+  await expect(row(0).getByText("Editing the draft")).toBeVisible();
+  const open = row(0).locator('[data-slot="production"]');
+  await expect(open.getByTestId("contributor")).toHaveCount(2);
+  await expectNoAxeViolations(page);
 });

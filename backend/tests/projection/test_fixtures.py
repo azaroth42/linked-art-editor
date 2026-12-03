@@ -47,7 +47,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 12
+    assert len(FILES) == 13
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -363,3 +363,24 @@ def test_write_forbidden_keys() -> None:
     assert fixture["expected_state"] == fixture["initial_state"]
     paths = [step["args"]["path"] for step in fixture["steps"]]
     assert {"_label", "identified_by[Name]._label", "id", "produced_by.type"} <= set(paths)
+
+
+def test_production_contributors() -> None:
+    """Issue #236: the old-shape agents become Production parts, an agent added meanwhile by an
+    old-shape client is kept beside them, and the parts carry role, agent, "after" and statement."""
+    fixture = load("production-contributors")
+    production = fixture["expected"]["produced_by"]
+    assert [part["id"] for part in production["part"]] == [n(11), n(10)]  # moved up
+    assert all(part["type"] == "Production" for part in production["part"])
+    after, artist = production["part"]
+    assert artist["classified_as"] == [{"id": AAT + "300025103", "type": "Type"}]
+    assert [a["id"] for a in artist["carried_out_by"]] == ["https://example.org/id/person-1"]
+    assert [a["id"] for a in after["carried_out_by"]] == ["https://example.org/id/group-1"]
+    assert [a["id"] for a in after["influenced_by"]] == ["https://example.org/id/person-1"]
+    assert after["referred_to_by"][0]["classified_as"][0]["id"] == AAT + "300435446"
+    # The concurrent old-shape write survives; the two converted agents are gone from there.
+    assert production["carried_out_by"] == [
+        {"id": "https://example.org/id/person-3", "type": "Person"}
+    ]
+    assert production["timespan"] == fixture["initial"]["produced_by"]["timespan"]
+    assert errors(fixture) == []

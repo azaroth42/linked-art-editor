@@ -41,12 +41,12 @@ def test_import_export_round_trip(
     shapes = tmp_path / "shapes" / "_generated_vocab.ttl"
     code, summary, _ = run(capsys, "import", "--shapes", str(shapes))
     assert code == 0 and set(summary["created"]) == SEED_SETS
-    # One shape per binding that can claim a value (lae.vocab.shapes): 40 of the 47 seed
+    # One shape per binding that can claim a value (lae.vocab.shapes): 44 of the 51 seed
     # bindings. vocab:material claims as made_of's single binding (ADR-0048); the enumerated
     # sets on paths shared with a rule set that has metatypes (classified_as of HumanMadeObject,
     # LinguisticObject, VisualItem, Person, Group, Activity and the activity paths) claim nothing.
-    assert summary["shapes"] == {"file": str(shapes), "count": 40}
-    assert len(set(Graph().parse(shapes).subjects(RDF.type, SH.NodeShape))) == 40
+    assert summary["shapes"] == {"file": str(shapes), "count": 44}
+    assert len(set(Graph().parse(shapes).subjects(RDF.type, SH.NodeShape))) == 44
     code, summary, _ = run(capsys, "export", str(tmp_path / "out"))
     assert code == 0 and summary["files"] == len(SEED_SETS)
     assert same_tree(VOCAB_DIR, tmp_path / "out")

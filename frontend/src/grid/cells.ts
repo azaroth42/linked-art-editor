@@ -122,6 +122,52 @@ export function cellTexts(
     .filter((text): text is string => text !== null && text !== "");
 }
 
+/** One contributor of a `production` cell: the labels of its people or groups, "after" and roles. */
+export interface ContributorSummary {
+  agents: string[];
+  after: string[];
+  roles: string[];
+}
+
+function referenceLabels(
+  values: unknown,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): string[] {
+  return asArray(values)
+    .map(readReference)
+    .filter((reference): reference is Reference => reference !== null)
+    .map((reference) => referenceLabel(reference, bundle, labels, language));
+}
+
+/**
+ * The contributors of a `production` column's cell (issue #236), one per `part` of the
+ * activity, then one per agent directly on it (the old shape), as the widget lists them.
+ */
+export function contributorSummaries(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): ContributorSummary[] {
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  return valuesAt(record, slot.path)
+    .filter(isObject)
+    .flatMap((activity) => [
+      ...asArray(activity.part)
+        .filter(isObject)
+        .map((part) => ({
+          agents: read(part.carried_out_by),
+          after: read(part.influenced_by),
+          roles: read(part.classified_as),
+        })),
+      ...read(activity.carried_out_by).map((agent) => ({ agents: [agent], after: [], roles: [] })),
+    ])
+    .filter((summary) => summary.agents.length > 0 || summary.after.length > 0);
+}
+
 /** The record's own title: its first name's content, else its `_label`, else `null`. */
 export function recordTitle(record: Json): string | null {
   for (const name of asArray(record.identified_by)) {

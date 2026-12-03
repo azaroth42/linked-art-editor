@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import { gridColumnsFor, slotsFor } from "../editor/profileSlots.ts";
 import { PROFILE } from "../editor/validation/testing.ts";
 import { AAT, slot } from "../widgets/testing.tsx";
-import { cellReferences, cellTexts, dominantClass, isFillable, recordTitle } from "./cells.ts";
+import {
+  cellReferences,
+  cellTexts,
+  contributorSummaries,
+  dominantClass,
+  isFillable,
+  recordTitle,
+} from "./cells.ts";
 import { gridPathForSearch, gridSelector } from "./gridParams.ts";
 
 const PAINTING = `${AAT}300033618`;
@@ -57,6 +64,41 @@ describe("cells", () => {
       slot({ id: "a", path: "classified_as", widget: "classification" }),
     );
     expect(types.map((reference) => reference.id)).toEqual([PAINTING]);
+  });
+
+  it("lists a production column's contributors: parts first, then old-shape agents", () => {
+    // Issue #236: the production widget's column shows who made it, with roles and "after".
+    const HOMER = "https://data.test/id/homer";
+    const record = {
+      ...RECORD,
+      produced_by: {
+        type: "Production",
+        carried_out_by: [{ id: "https://data.test/id/old", type: "Person", _label: "Old shape" }],
+        part: [
+          {
+            type: "Production",
+            classified_as: [{ id: `${AAT}300025103`, type: "Type", _label: "Artist" }],
+            carried_out_by: [{ id: PERSON, type: "Person" }],
+          },
+          {
+            type: "Production",
+            classified_as: [{ id: `${AAT}300404286`, type: "Type", _label: "after" }],
+            influenced_by: [{ id: HOMER, type: "Person", _label: "Winslow Homer" }],
+          },
+          { type: "Production" }, // no one yet: not listed
+        ],
+      },
+    };
+    const production = slot({ id: "production", path: "produced_by", widget: "production" });
+    expect(contributorSummaries(record, production, null, LABELS, "en")).toEqual([
+      { agents: ["Rembrandt"], after: [], roles: ["Artist"] },
+      { agents: [], after: ["Winslow Homer"], roles: ["after"] },
+      { agents: ["Old shape"], after: [], roles: [] },
+    ]);
+    expect(isFillable(production)).toBe(false);
+    expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([
+      { agents: ["Rembrandt"], after: [], roles: [] },
+    ]);
   });
 
   it("titles a record by its name and finds the dominant class", () => {

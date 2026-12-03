@@ -98,5 +98,9 @@
     "violations": "not published: the check found errors ({codes})",
     "warnings": "not published: the check found warnings ({codes})",
     "failed": "not published: the request failed"
+  },
+  "cell": {
+    "after": "after {names}",
+    "contributor": "{names} ({roles})"
   }
 }

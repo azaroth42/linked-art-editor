@@ -154,6 +154,21 @@
       "create": "Create and add",
       "cancel": "Cancel",
       "failed": "The record could not be created. Please try again."
+    },
+    "production": {
+      "contributors": "Contributors ({name})",
+      "contributors_help": "Each person or group who made it, with their role. For a workshop, studio or circle, choose its group. For a work after another artist’s, add that artist under After.",
+      "contributor": "Contributor {number}",
+      "role": "Role ({name})",
+      "agent": "Person or group ({name})",
+      "influenced_by": "After ({name})",
+      "influenced_by_help": "The artist whose work this one follows or copies.",
+      "statement": "Attribution statement ({name})",
+      "technique": "Technique ({name})",
+      "during": "Period ({name})",
+      "statement_activity": "Statement ({name})",
+      "move_up": "Move {name} up",
+      "move_down": "Move {name} down"
     }
   },
   "classes": {
