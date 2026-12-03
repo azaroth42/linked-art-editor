@@ -7,6 +7,10 @@ and may be called by any other process that has a session factory and a ``CrdtWs
 
 What ``publish`` does, in order:
 
+0. **Require the validated state** (issue #214, ADR-0046). After the permission check, a call
+   without ``draft_states`` (the states of the drafts the caller validated, from
+   ``POST /api/records/{id}/draft/validate``) is refused with 428 ``LAE-PUB-008`` before
+   anything is read.
 1. **Collect** (``_collect``). The snapshot of the record's draft comes from ``crdt-ws``. Every
    reference in it whose ``id`` is a ``record_aliases.alias_uri`` is first rewritten to the URI
    of that record (``_resolve_aliases``, ADR-0030); then every reference to a merged record
@@ -18,9 +22,12 @@ What ``publish`` does, in order:
    so on until no new one turns up. The set is the **bundle**.
 2. **Validate** (``_validate``). Each resolved snapshot goes through the pipeline of
    ``lae.validation.validate`` (rewriting an ``id`` moves no diagnostic, so codes and paths
-   agree with what ``POST /api/records/{id}/draft/validate`` showed the editor). A violation
-   anywhere refuses the whole bundle; every warning must be among the request's accepted
-   ``(record, code, path)`` triples.
+   are the editor's). Steps 1 and 2 together are ``check_bundle``, which the draft validate
+   endpoint calls too: for one state of the drafts and the database, the editor is shown
+   exactly the members and diagnostics publish finds (ADR-0046). Publish then requires its
+   own snapshots to be the states the caller validated, exactly (else 409 ``LAE-PUB-004``,
+   before any answer about diagnostics). A violation anywhere refuses the whole bundle; every
+   warning must be among the request's accepted ``(record, code, path)`` triples.
 3. **Write** (``_write_bundle``), one transaction: lock every ``records`` row of the bundle
    ``FOR UPDATE`` and every row the bundle refers to ``FOR SHARE``, in one UUID order
    (``lae.db.locks.lock_records``); then, in the same order, require of every draft that it is
@@ -46,9 +53,11 @@ Invariants, and where each one is enforced:
 
 - **All or nothing.** Everything in step 3 is one transaction. Any exception rolls it back; the
   drafts, the records and every other table are then exactly as before.
-- **Nothing is published that was not validated.** ``lae.crdt.store.draft_unchanged`` compares
-  each draft with its snapshot (``draft_epoch`` and ``last_update_id``) *inside* the transaction
-  and keeps the draft row locked, so no update can be appended before the commit. If a draft
+- **Nothing is published that the caller did not see validated.** The caller's
+  ``draft_states`` must equal publish's own snapshots (step 2), and
+  ``lae.crdt.store.draft_unchanged`` compares each draft with its snapshot (``draft_epoch``
+  and ``last_update_id``) *inside* the transaction and keeps the draft row locked, so no
+  update can be appended before the commit. If a draft
   changed, was published or was discarded in between, the answer is 409 ``LAE-PUB-004`` and
   nothing is written; the edit that arrived is still in the draft. There is no automatic retry:
   a retry would publish content the caller has not seen diagnostics for.
@@ -119,10 +128,11 @@ Things this module deliberately does not do:
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Final
+from typing import Any, Final, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -240,6 +250,32 @@ class DiscardResult(BaseModel):
     """``records.draft_epoch`` afterwards; ``None`` when the record was deleted."""
 
 
+class DraftState(BaseModel):
+    """The state of one bundle member's draft that was validated (issue #214, ADR-0046).
+
+    ``(draft_epoch, last_update_id)`` names one content of a record's draft: every change
+    appends an update and advances ``last_update_id`` (ADR-0027 item 5), and a new draft always
+    has a new epoch. ``POST /api/records/{id}/draft/validate`` answers one per member; publish
+    requires them back, unchanged.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    record_id: UUID
+    draft_epoch: int
+    """``Snapshot.draft_epoch``."""
+    last_update_id: int
+    """``Snapshot.last_update_id`` (``crdt_drafts.last_update_id``)."""
+
+
+class SnapshotReader(Protocol):
+    """Where the live drafts of the bundle are read from (``CrdtWsClient`` fits)."""
+
+    async def snapshot(self, record_id: UUID) -> Snapshot | None:
+        """Return the draft of ``record_id``; ``None`` when it has none."""
+        ...
+
+
 @dataclass(slots=True)
 class _Document:
     """One record of the bundle: its snapshot, its resolved document and its diagnostics.
@@ -261,6 +297,33 @@ class _Document:
     def warnings(self) -> list[Diagnostic]:
         assert self.diagnostics is not None
         return [item for item in self.diagnostics.items if item.severity == "warning"]
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedBundle:
+    """What ``check_bundle`` found: the bundle of ``record_id``, every member validated."""
+
+    record_id: UUID
+    """The record asked for."""
+    documents: Mapping[UUID, _Document]
+    """Every member of the bundle (the record and its dependent stubs), diagnostics set."""
+
+    def draft_states(self) -> list[DraftState]:
+        """The state of every member's draft that was validated, ascending ``record_id``."""
+        return [
+            DraftState(
+                record_id=member,
+                draft_epoch=self.documents[member].snapshot.draft_epoch,
+                last_update_id=self.documents[member].snapshot.last_update_id,
+            )
+            for member in sorted(self.documents)
+        ]
+
+    def diagnostics(self, member: UUID) -> Diagnostics:
+        """The diagnostics of one member of the bundle."""
+        found = self.documents[member].diagnostics
+        assert found is not None
+        return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,7 +397,7 @@ async def _resolve_aliases(session: AsyncSession, jsonld: dict[str, Any]) -> dic
 
 
 async def _collect(
-    record_id: UUID, session: AsyncSession, crdt: CrdtWsClient
+    record_id: UUID, session: AsyncSession, crdt: SnapshotReader
 ) -> dict[UUID, _Document]:
     """Return the bundle: the record's draft and the drafts of its dependent stubs, transitively.
 
@@ -416,6 +479,55 @@ async def _validate(
             facts,
             context_version=context_version,
         )
+
+
+async def check_bundle(
+    record_id: UUID, *, session: AsyncSession, snapshots: SnapshotReader, context_version: int
+) -> CheckedBundle:
+    """Collect the bundle of ``record_id`` and validate every member (steps 1 and 2).
+
+    The one way both ``POST /api/records/{id}/draft/validate`` and ``publish`` obtain a bundle
+    and its diagnostics (ADR-0046), so that for one state of the drafts and the database they
+    report the same members and, per member, the same diagnostics in the same order. It writes
+    nothing and takes no lock.
+
+    Raises 404 ``LAE-REC-001``, 409 ``LAE-PUB-005``, 409 ``LAE-PUB-001`` (naming the record or a
+    stub) and ``lae.crdt.client.CrdtWsError``.
+    """
+    bundle = await _collect(record_id, session, snapshots)
+    await _validate(bundle, session, context_version)
+    return CheckedBundle(record_id, bundle)
+
+
+def _require_validated_state(checked: CheckedBundle, given: Collection[DraftState]) -> None:
+    """Raise 409 ``LAE-PUB-004`` unless ``given`` names exactly the drafts publish validated.
+
+    The match succeeds iff both name the same records, each once, with equal ``draft_epoch``
+    and ``last_update_id``. Otherwise the error names the smallest record that differs (in one
+    list and not the other, listed twice, or with other values); an empty list names the
+    record asked for.
+    """
+    found = {state.record_id: state for state in checked.draft_states()}
+    listed = Counter(state.record_id for state in given)
+    differ: set[UUID] = set(found) - set(listed)
+    for state in given:
+        mine = found.get(state.record_id)
+        if (
+            listed[state.record_id] > 1
+            or mine is None
+            or (mine.draft_epoch, mine.last_update_id) != (state.draft_epoch, state.last_update_id)
+        ):
+            differ.add(state.record_id)
+    if not differ:
+        return
+    named = checked.record_id if not given else min(differ)
+    logger.info(
+        "draft_state_mismatch",
+        given=[state.model_dump(mode="json") for state in given],
+        found=[state.model_dump(mode="json") for state in found.values()],
+        differ=str(named),
+    )
+    raise errors.draft_changed(named)
 
 
 def _check_diagnostics(
@@ -794,25 +906,39 @@ async def publish(
     summary: str,
     accepted_warnings: Collection[AcceptedWarning],
     *,
+    draft_states: Collection[DraftState] | None,
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     settings: Settings,
 ) -> PublishResult:
     """Publish the draft of ``record_id`` and its dependent stubs in one transaction.
 
-    ``accepted_warnings`` are the warnings the caller was shown and accepts; validation is run
-    again here and every warning it finds must be among them, by record, code and exact path.
+    ``draft_states`` are the states of the bundle's drafts the caller validated: the
+    ``draft_states`` of the ``POST /api/records/{id}/draft/validate`` answer whose diagnostics
+    it showed. ``None`` is refused (428 ``LAE-PUB-008``) before anything is read. Publish
+    collects and validates the bundle again (``check_bundle``) and requires its own snapshots
+    to be exactly those states (409 ``LAE-PUB-004`` otherwise), before it answers about
+    violations or warnings. ``accepted_warnings`` are the warnings the caller was shown and
+    accepts; every warning found must be among them, by record, code and exact path.
 
-    Raises ``lae.publish.errors.PublishError`` (``LAE-PUB-001`` to ``-006``), 403
+    Raises ``lae.publish.errors.PublishError`` (``LAE-PUB-001`` to ``-008``), 403
     ``LAE-AUTH-001`` without the ``publish`` permission, 404 ``LAE-REC-001``, and
     ``lae.crdt.client.CrdtWsError`` when the draft cannot be read. After any of them nothing
     has been written and the draft is unchanged.
     """
     _require_publish(user)
+    if draft_states is None:
+        raise errors.draft_state_missing()
     bind_log_context(user_id=user.id, record_id=record_id)
     async with sessions() as session:
-        bundle = await _collect(record_id, session, crdt)
-        await _validate(bundle, session, settings.context_version)
+        checked = await check_bundle(
+            record_id, session=session, snapshots=crdt, context_version=settings.context_version
+        )
+    # The diagnostics below belong to these snapshots; they are the ones the caller saw only if
+    # the states match (contract 1.10b item 7). draft_unchanged then ties the committed drafts
+    # to the same snapshots under the locks (item 9).
+    _require_validated_state(checked, draft_states)
+    bundle = checked.documents
     _check_diagnostics(record_id, bundle, accepted_warnings)
 
     for attempt in range(1, WRITE_ATTEMPTS + 1):

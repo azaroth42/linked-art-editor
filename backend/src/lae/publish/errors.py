@@ -32,8 +32,10 @@ VALIDATION_FAILED: Final = "LAE-PUB-003"
 record's diagnostics, for every record that has a violation."""
 
 DRAFT_CHANGED: Final = "LAE-PUB-004"
-"""409: the draft of the record named by param ``id`` was edited, published or discarded after
-the snapshot that was validated. Nothing was published and no edit is lost; publish again."""
+"""409: the draft of the record named by param ``id`` is not in the state the caller validated
+(the request's ``draft_states``), or was edited, published or discarded after publish's own
+snapshot; or the bundle has other members than ``draft_states`` names. Nothing was published
+and no edit is lost; validate again before publishing (issue #214)."""
 
 NOT_PUBLISHABLE: Final = "LAE-PUB-005"
 """409: the record named by param ``id`` is deleted or merged (param ``status``)."""
@@ -47,6 +49,10 @@ TARGET_CHANGED: Final = "LAE-PUB-007"
 or it is a record created since (``status``, ``version``; ``version = 0``: never published).
 Nothing was published; publishing again validates again (contract 2.5 §3.3)."""
 
+DRAFT_STATE_MISSING: Final = "LAE-PUB-008"
+"""428: the request does not say which state of the draft was validated (``draft_states``
+missing or null; issue #214, ADR-0046). No params."""
+
 PUBLISH_CODES: Final = (
     NO_DRAFT,
     WARNINGS_NOT_ACCEPTED,
@@ -55,6 +61,7 @@ PUBLISH_CODES: Final = (
     NOT_PUBLISHABLE,
     STALE_BASE,
     TARGET_CHANGED,
+    DRAFT_STATE_MISSING,
 )
 """Every code of this module."""
 
@@ -127,3 +134,8 @@ def target_changed(record_id: UUID, record_status: str, version: int) -> Publish
         TARGET_CHANGED,
         {"id": str(record_id), "status": record_status, "version": version},
     )
+
+
+def draft_state_missing() -> PublishError:
+    """428 ``LAE-PUB-008``."""
+    return PublishError(status.HTTP_428_PRECONDITION_REQUIRED, DRAFT_STATE_MISSING)

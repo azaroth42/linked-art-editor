@@ -1,9 +1,13 @@
 """Publish and discard endpoints (Phase 1 Step 1.10; spec §4.1; decisions B4, B8).
 
 - ``POST /api/records/{id}/publish`` (``publish``): body ``{summary, accepted_warnings:
-  [{code, path, record_id?}]}``; answers ``{version, published: [ids], draft_epoch}``. The work
-  is ``lae.publish.service.publish``: the draft and every never-published record it refers to
-  become published versions in one transaction.
+  [{code, path, record_id?}], draft_states: [{record_id, draft_epoch, last_update_id}]}``;
+  answers ``{version, published: [ids], draft_epoch}``. The work is
+  ``lae.publish.service.publish``: the draft and every never-published record it refers to
+  become published versions in one transaction. ``draft_states`` is required: the
+  ``draft_states`` of the ``POST /api/records/{id}/draft/validate`` answer whose diagnostics
+  the caller showed, unchanged (issue #214, ADR-0046); without it the answer is 428
+  ``LAE-PUB-008``.
 - ``POST /api/records/{id}/draft/discard`` (``publish``): throws the draft away; a record that
   was never published is deleted with it. Optional body ``{draft_epoch}``: the epoch of the
   draft the caller is looking at; 409 ``LAE-CRDT-007`` if the record has moved on from it
@@ -12,6 +16,9 @@
 Errors are structured (``lae.publish.errors``, ``LAE-PUB-NNN``). The two an editor meets in
 normal use:
 
+- 409 ``LAE-PUB-004``: a draft of the bundle is not in the state the caller validated (or
+  changed during the publish). Validate again, show the diagnostics again, publish with the new
+  ``draft_states``.
 - 422 ``LAE-PUB-003``: violations. ``params.records`` maps a record id to its diagnostics.
 - 409 ``LAE-PUB-002``: warnings that were not accepted. ``params.records`` maps a record id to
   that record's warnings; show them, and send them back as ``accepted_warnings`` (with
@@ -38,6 +45,7 @@ from lae.db.session import get_session
 from lae.publish.service import (
     AcceptedWarning,
     DiscardResult,
+    DraftState,
     PublishResult,
     discard,
     publish,
@@ -58,6 +66,11 @@ class PublishRequest(BaseModel):
 
     accepted_warnings: list[AcceptedWarning] = []
     """The warnings the editor was shown and accepts."""
+
+    draft_states: list[DraftState] | None = None
+    """The ``draft_states`` of the validate answer whose diagnostics the editor showed,
+    unchanged. Missing or ``null``: 428 ``LAE-PUB-008``; another state of the bundle's drafts:
+    409 ``LAE-PUB-004``."""
 
 
 class DiscardRequest(BaseModel):
@@ -89,9 +102,12 @@ async def session_factory(
     responses={
         status.HTTP_404_NOT_FOUND: {"description": "LAE-REC-001"},
         status.HTTP_409_CONFLICT: {
-            "description": "LAE-PUB-001, LAE-PUB-002, LAE-PUB-004, LAE-PUB-005, LAE-PUB-006"
+            "description": (
+                "LAE-PUB-001, LAE-PUB-002, LAE-PUB-004, LAE-PUB-005, LAE-PUB-006, LAE-PUB-007"
+            )
         },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "LAE-PUB-003"},
+        status.HTTP_428_PRECONDITION_REQUIRED: {"description": "LAE-PUB-008"},
     },
 )
 async def publish_record(
@@ -109,6 +125,7 @@ async def publish_record(
         user,
         body.summary,
         body.accepted_warnings,
+        draft_states=body.draft_states,
         sessions=sessions,
         crdt=crdt,
         settings=settings,

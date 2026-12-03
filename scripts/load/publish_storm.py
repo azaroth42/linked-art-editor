@@ -5,9 +5,11 @@ not the earlier ones have finished), for ``--duration`` seconds. Each publish do
 does: ``GET /api/records/{id}`` for the draft epoch, a y-sync WebSocket to ``crdt-ws``
 (``/ws/rooms/{id}?epoch=``), one edit of the draft (the first ``Name``'s ``content`` gets a
 suffix, through ``lae.projection.ops``, so the edit is a Yjs ``Text`` splice as in the browser),
-then ``POST /api/records/{id}/publish``. Warnings the API reports (409 ``LAE-PUB-002``) are
-accepted and the publish is sent once more, as the Publish dialog does after the editor ticks
-them.
+then ``POST /api/records/{id}/draft/validate`` and ``POST /api/records/{id}/publish`` with the
+``draft_states`` the check answered (publish requires them, issue #214; without them every
+publish would answer 428 ``LAE-PUB-008``). Warnings the API reports (409 ``LAE-PUB-002``) are
+accepted and the publish is sent once more with the same states, as the Publish dialog does
+after the editor ticks them.
 
 The records are bulk-loaded ``HumanMadeObject``, ``Person``, ``Place`` and ``Type`` records with
 no open QA finding, picked deterministically (``ORDER BY id``). Publish ``i`` edits record
@@ -91,6 +93,7 @@ class Row:
     version: int | None = None
     retried_for_warnings: bool = False
     edit: str = ""
+    validate_s: float = math.nan
     publish_s: float = math.nan
     total_s: float = math.nan
     visible_s: float | None = None
@@ -223,7 +226,20 @@ async def publish_one(
             await draft.sync()
             row.edit, content = await draft.edit(row.i)
             await draft.sync()
-            body: dict[str, Any] = {"summary": f"publish storm {row.i}", "accepted_warnings": []}
+            # Publish requires the state of the draft that was checked (issue #214).
+            checking = time.monotonic()
+            checked = await api.post(f"/api/records/{row.record_id}/draft/validate")
+            row.validate_s = round(time.monotonic() - checking, 4)
+            if checked.status_code != 200:
+                row.status = checked.status_code
+                row.code = checked.json().get("code")
+                await draft.close()
+                return
+            body: dict[str, Any] = {
+                "summary": f"publish storm {row.i}",
+                "accepted_warnings": [],
+                "draft_states": checked.json()["draft_states"],
+            }
             sent = time.monotonic()
             response = await api.post(f"/api/records/{row.record_id}/publish", json=body)
             answer = response.json()
@@ -401,6 +417,7 @@ async def run(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
         },
         "sync_lag_seconds_metric": {**stats(lag), "samples": len(lag)},
         "outbox_pending_max": max((s.get("outbox_pending", 0) for s in samples), default=None),
+        "validate_http_s": stats([row.validate_s for row in ok]),
         "publish_http_s": stats([row.publish_s for row in ok]),
         "publish_end_to_end_s": stats([row.total_s for row in ok]),
         "qlever_delta_before": delta_before,

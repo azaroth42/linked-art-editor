@@ -9,14 +9,21 @@ import { createRecord, openEditor } from "./editing.ts";
 // LAE-REC-008, which the first test shows. The plan that can be executed, the merge and the
 // unmerge are then given by the test (`page.route`); the backend's own tests cover what they do.
 
-/** Publish a new record's first version through the API, accepting its one warning. */
+/**
+ * Publish a new record's first version through the API, accepting its one warning. Publish
+ * needs the state of the draft that was checked, so the draft is validated first (issue #214).
+ */
 async function published(browser: Browser, title: string): Promise<string> {
   const id = await createRecord(browser, title);
   const context = await browser.newContext();
+  const validated = await context.request.post(`/api/records/${id}/draft/validate`);
+  expect(validated.status()).toBe(200);
+  const { draft_states } = (await validated.json()) as { draft_states: unknown[] };
   const response = await context.request.post(`/api/records/${id}/publish`, {
     data: {
       summary: "First version",
       accepted_warnings: [{ code: "LAE-SHACL-002", path: "/identified_by" }],
+      draft_states,
     },
   });
   expect(response.status()).toBe(200);

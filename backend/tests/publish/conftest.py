@@ -153,18 +153,53 @@ class BeforeClose(Network):
         return await super().handle_async_request(request)
 
 
+VALIDATE: Any = object()
+"""Default of ``publish``'s ``draft_states``: validate first and send the answer's states."""
+
+OMIT: Any = object()
+"""``publish(..., draft_states=OMIT)`` sends a body without the ``draft_states`` field."""
+
+
+async def validate(app: Served, who: Caller, record_id: UUID) -> Any:
+    """``POST /api/records/{id}/draft/validate``; return the response."""
+    return await app.client.post(f"/api/records/{record_id}/draft/validate", headers=who.headers)
+
+
+async def validated_states(app: Served, who: Caller, record_id: UUID) -> list[dict[str, Any]]:
+    """The ``draft_states`` of a validate answer; ``[]`` when validate refuses.
+
+    A refusal at validate (no record, no draft, a deleted record, a stub without a draft) is a
+    refusal at publish too, and ``check_bundle`` raises it before the states are compared, so
+    publishing with ``[]`` gets publish's own answer for it.
+    """
+    response = await validate(app, who, record_id)
+    if response.status_code != 200:
+        return []
+    states: list[dict[str, Any]] = response.json()["draft_states"]
+    return states
+
+
 async def publish(
     app: Served,
     who: Caller,
     record_id: UUID,
     *accepted: dict[str, Any],
     summary: str = "A summary",
+    draft_states: Any = VALIDATE,
 ) -> Any:
-    """``POST /api/records/{id}/publish``; return the response."""
+    """``POST /api/records/{id}/publish``; return the response.
+
+    By default the draft is validated first (``POST /api/records/{id}/draft/validate``) and its
+    ``draft_states`` are sent, as the editor does (issue #214). Pass ``draft_states=`` to send
+    a given value (``None`` sends ``null``) or ``OMIT`` to leave the field out.
+    """
+    body: dict[str, Any] = {"summary": summary, "accepted_warnings": list(accepted)}
+    if draft_states is VALIDATE:
+        body["draft_states"] = await validated_states(app, who, record_id)
+    elif draft_states is not OMIT:
+        body["draft_states"] = draft_states
     return await app.client.post(
-        f"/api/records/{record_id}/publish",
-        json={"summary": summary, "accepted_warnings": list(accepted)},
-        headers=who.headers,
+        f"/api/records/{record_id}/publish", json=body, headers=who.headers
     )
 
 

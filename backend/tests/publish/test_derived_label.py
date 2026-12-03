@@ -18,7 +18,6 @@ import pytest
 from pycrdt import Doc
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-import lae.api.validation
 from lae.api.records import LABEL_LANGUAGE_HEADER
 from lae.crdt.server import create_crdt_app
 from lae.labels.derive import with_derived_label
@@ -175,25 +174,23 @@ async def test_publish_stores_the_label_of_the_edited_name(
     assert (await stored(db_engine, record_id)).record.data["_label"] == "The Night Watch"  # type: ignore[union-attr]
     assert (await publish_accepting(served, editor, record_id)).status_code == 200
 
+    # Validate and publish both validate through check_bundle (issue #214).
     seen: list[tuple[str, Any]] = []
-    validate, validate_document = lae.api.validation.validate, service.validate_document
+    stage = ["validate"]
+    validate_document = service.validate_document
 
-    async def seen_by_validate(jsonld: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
-        seen.append(("validate", jsonld.get("_label")))
-        return await validate(jsonld, *args, **kwargs)
-
-    def seen_by_publish(jsonld: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
-        seen.append(("publish", jsonld.get("_label")))
+    def seen_by_check(jsonld: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        seen.append((stage[0], jsonld.get("_label")))
         return validate_document(jsonld, *args, **kwargs)
 
-    monkeypatch.setattr(lae.api.validation, "validate", seen_by_validate)
-    monkeypatch.setattr(service, "validate_document", seen_by_publish)
+    monkeypatch.setattr(service, "validate_document", seen_by_check)
     await open_draft(network, record_id)
     await edit(network, record_id, editor.id, retitle("The  Night Watch, 1642"))
     validated = await served.client.post(
         f"/api/records/{record_id}/draft/validate", headers=editor.headers
     )
     assert validated.status_code == 200
+    stage[0] = "publish"
     response = await publish_accepting(served, editor, record_id)
 
     assert response.status_code == 200, response.text

@@ -2,7 +2,13 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Change, SemanticDiff } from "../api/hooks/publishing.ts";
+import type {
+  Change,
+  Diagnostic,
+  DraftState,
+  DraftValidation,
+  SemanticDiff,
+} from "../api/hooks/publishing.ts";
 import { errorResponse, type Handler, stubFetch } from "../api/testing.ts";
 import { draft, RECORD_URI, renderWidget } from "../widgets/testing.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
@@ -97,6 +103,31 @@ const SNAPSHOT = {
 
 const PUBLISHED = { version: 2, published: [ID], draft_epoch: 4 };
 
+/** The state of the draft a check saw (validate's `draft_states`). */
+function states(lastUpdateId = 81234, stub: string | null = null): DraftState[] {
+  const own = { record_id: ID, draft_epoch: 3, last_update_id: lastUpdateId };
+  return stub === null ? [own] : [own, { record_id: stub, draft_epoch: 0, last_update_id: 17 }];
+}
+
+/** A validate answer (`DraftValidation`). */
+function validation(
+  items: Diagnostic[] = [],
+  {
+    stubs = {},
+    draftStates = states(),
+  }: { stubs?: Record<string, Diagnostic[]>; draftStates?: DraftState[] } = {},
+): DraftValidation {
+  const ok = (found: Diagnostic[]) => found.every((item) => item.severity !== "violation");
+  return {
+    items,
+    ok: ok(items),
+    stubs: Object.fromEntries(
+      Object.entries(stubs).map(([id, found]) => [id, { items: found, ok: ok(found) }]),
+    ),
+    draft_states: draftStates,
+  };
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -135,7 +166,7 @@ describe("PublishDialog", () => {
     const user = userEvent.setup();
     const { requests, onPublished } = renderDialog({
       [VALIDATE]: () =>
-        Response.json({ ok: true, items: [finding("LAE-SHACL-002", "/identified_by", "warning")] }),
+        Response.json(validation([finding("LAE-SHACL-002", "/identified_by", "warning")])),
       [PUBLISH]: () => Response.json(PUBLISHED),
     });
     const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
@@ -170,15 +201,89 @@ describe("PublishDialog", () => {
       {
         summary: "Retitled",
         accepted_warnings: [{ code: "LAE-SHACL-002", path: "/identified_by" }],
+        draft_states: states(),
       },
     ]);
+  });
+
+  it("publishes with the draft states of the review it shows", async () => {
+    const user = userEvent.setup();
+    const shown = states(4242, STUB);
+    const { requests, onPublished } = renderDialog({
+      [VALIDATE]: () => Response.json(validation([], { draftStates: shown })),
+      [PUBLISH]: () => Response.json(PUBLISHED),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByTestId("change-list");
+    await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(PUBLISHED));
+    expect(await bodyOf(requests, PUBLISH)).toEqual([
+      { summary: "", accepted_warnings: [], draft_states: shown },
+    ]);
+  });
+
+  it("shows the warnings and violations of new records the draft refers to before publishing", async () => {
+    const user = userEvent.setup();
+    const stubWarning = finding("LAE-SHACL-020", "/identified_by", "warning");
+    const { requests, onPublished } = renderDialog({
+      [VALIDATE]: () =>
+        Response.json(
+          validation([], { stubs: { [STUB]: [stubWarning] }, draftStates: states(1, STUB) }),
+        ),
+      [PUBLISH]: () => Response.json(PUBLISHED),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByTestId("change-list");
+    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: `Publish anyway (new record ${STUB}): A concept should have at least one Name in identified_by.`,
+      }),
+    );
+    await user.click(publish);
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(PUBLISHED));
+    expect(await bodyOf(requests, PUBLISH)).toEqual([
+      {
+        summary: "",
+        accepted_warnings: [{ code: "LAE-SHACL-020", path: "/identified_by", record_id: STUB }],
+        draft_states: states(1, STUB),
+      },
+    ]);
+    cleanup();
+    vi.unstubAllGlobals();
+
+    // A violation in a new record keeps Publish disabled; it names that record, with no way to
+    // a field of this form.
+    const blocked = renderDialog({
+      [VALIDATE]: () =>
+        Response.json(
+          validation([], {
+            stubs: { [STUB]: [finding("LAE-RULE-003", "/identified_by/0/content")] },
+            draftStates: states(1, STUB),
+          }),
+        ),
+    });
+    const again = await screen.findByRole("dialog", { name: "Publish this record" });
+    const errors = await within(again).findByRole("region", { name: "Errors to fix" });
+    expect(
+      within(errors).getByText("Error: This text is empty. Enter a value or remove the entry."),
+    ).toBeTruthy();
+    expect(
+      within(errors).getByText(`In the new record ${STUB}, which this record refers to.`),
+    ).toBeTruthy();
+    expect(within(errors).queryByRole("button", { name: /^Go to/ })).toBeNull();
+    expect(
+      (within(again).getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(await bodyOf(blocked.requests, PUBLISH)).toEqual([]);
   });
 
   it("blocks on violations and leads to their fields", async () => {
     const user = userEvent.setup();
     const { onJump, requests } = renderDialog({
       [VALIDATE]: () =>
-        Response.json({ ok: false, items: [finding("LAE-RULE-003", "/identified_by/0/content")] }),
+        Response.json(validation([finding("LAE-RULE-003", "/identified_by/0/content")])),
     });
     const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
     const errors = await within(dialog).findByRole("region", { name: "Errors to fix" });
@@ -198,7 +303,7 @@ describe("PublishDialog", () => {
     let calls = 0;
     const stubWarning = finding("LAE-SHACL-020", "/identified_by", "warning");
     const { requests, onPublished } = renderDialog({
-      [VALIDATE]: () => Response.json({ ok: true, items: [] }),
+      [VALIDATE]: () => Response.json(validation()),
       [PUBLISH]: () => {
         calls += 1;
         return calls === 1
@@ -230,36 +335,123 @@ describe("PublishDialog", () => {
     expect(bodies[1]).toEqual({
       summary: "",
       accepted_warnings: [{ code: "LAE-SHACL-020", path: "/identified_by", record_id: STUB }],
+      draft_states: states(),
     });
   });
 
-  it("offers to check again when the draft changed during the publish (conflict)", async () => {
+  it("checks again by itself when the draft changed, and asks for every warning again", async () => {
     const user = userEvent.setup();
-    const { requests } = renderDialog({
-      [VALIDATE]: () => Response.json({ ok: true, items: [] }),
-      [PUBLISH]: () => errorResponse(409, "LAE-PUB-004", `/api/records/${ID}/publish`, { id: ID }),
+    const warning = finding("LAE-SHACL-002", "/identified_by", "warning");
+    const stateA = states(100);
+    const stateB = states(101);
+    let checks = 0;
+    let publishes = 0;
+    const { requests, onPublished } = renderDialog({
+      [VALIDATE]: () => {
+        checks += 1;
+        return Response.json(
+          validation([warning], { draftStates: checks === 1 ? stateA : stateB }),
+        );
+      },
+      [PUBLISH]: () => {
+        publishes += 1;
+        return publishes === 1
+          ? errorResponse(409, "LAE-PUB-004", `/api/records/${ID}/publish`, { id: ID })
+          : Response.json(PUBLISHED);
+      },
     });
     const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
     await within(dialog).findByTestId("change-list");
-    await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+    const name = "Publish anyway: One of the object's Names should be classified as Primary Name.";
+    await user.click(within(dialog).getByRole("checkbox", { name }));
+    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(false);
+    await user.click(publish);
+
+    // No click: the draft is checked again, the notice says so, the tick is gone.
     expect(
       await within(dialog).findByText(
-        "The draft changed while it was being published. Nothing was published; check the draft and publish again.",
+        "The draft changed after it was checked, so nothing was published. It has been checked again: review the findings, confirm each warning again, and publish.",
       ),
     ).toBeTruthy();
-    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    await waitFor(() => expect(checks).toBe(2));
+    const paths = () =>
+      requests.map((request) => `${request.method} ${new URL(request.url).pathname}`);
+    await waitFor(() => expect(paths().filter((path) => path === DIFF)).toHaveLength(2));
+    const ticked = (await within(dialog).findByRole("checkbox", { name })) as HTMLInputElement;
+    await waitFor(() => expect(ticked.checked).toBe(false));
     expect(publish.disabled).toBe(true);
+    expect(publishes).toBe(1);
+
+    await user.click(ticked);
+    expect(publish.disabled).toBe(false);
+    await user.click(publish);
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(PUBLISHED));
+    const bodies = await bodyOf(requests, PUBLISH);
+    expect(bodies.map((body) => (body as { draft_states: DraftState[] }).draft_states)).toEqual([
+      stateA,
+      stateB,
+    ]);
+  });
+
+  it("does not claim a new check, or keep the old one, when the check after a change fails", async () => {
+    const user = userEvent.setup();
+    const warning = finding("LAE-SHACL-002", "/identified_by", "warning");
+    let checks = 0;
+    let publishes = 0;
+    const { requests, onPublished } = renderDialog({
+      [VALIDATE]: () => {
+        checks += 1;
+        return checks === 2
+          ? errorResponse(503, "LAE-CRDT-009", `/api/records/${ID}/draft/validate`, {})
+          : Response.json(validation([warning], { draftStates: states(99 + checks) }));
+      },
+      [PUBLISH]: () => {
+        publishes += 1;
+        return publishes === 1
+          ? errorResponse(409, "LAE-PUB-004", `/api/records/${ID}/publish`, { id: ID })
+          : Response.json(PUBLISHED);
+      },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByTestId("change-list");
+    const name = "Publish anyway: One of the object's Names should be classified as Primary Name.";
+    await user.click(within(dialog).getByRole("checkbox", { name }));
+    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    await user.click(publish);
+    await waitFor(() => expect(checks).toBe(2));
+    await waitFor(() => expect(within(dialog).queryByText("Checking the draft…")).toBeNull());
+
+    // The draft was not checked again: the dialog must not say it was, nor show the findings
+    // and ticks of the check that was refused as if they were current.
+    expect(within(dialog).queryByText(/It has been checked again/)).toBeNull();
+    expect(within(dialog).queryByRole("checkbox", { name })).toBeNull();
+    expect(within(dialog).getByText(/The draft changed after it was checked/)).toBeTruthy();
+    expect(within(dialog).getByText(/Live editing is unavailable right now/)).toBeTruthy();
+    expect(publish.disabled).toBe(true);
+    expect(publishes).toBe(1);
+
+    // Checking again is offered; the check that then loads is a new one, with no tick.
     await user.click(within(dialog).getByRole("button", { name: "Check the draft again" }));
-    await waitFor(() => expect(publish.disabled).toBe(false));
-    const paths = requests.map((request) => `${request.method} ${new URL(request.url).pathname}`);
-    expect(paths.filter((path) => path === VALIDATE)).toHaveLength(2);
-    expect(paths.filter((path) => path === DIFF)).toHaveLength(2);
+    const ticked = (await within(dialog).findByRole("checkbox", { name })) as HTMLInputElement;
+    expect(checks).toBe(3);
+    expect(ticked.checked).toBe(false);
+    expect(within(dialog).getByText(/It has been checked again/)).toBeTruthy();
+    expect(publish.disabled).toBe(true);
+    await user.click(ticked);
+    await user.click(publish);
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(PUBLISHED));
+    const bodies = await bodyOf(requests, PUBLISH);
+    expect(bodies.map((body) => (body as { draft_states: DraftState[] }).draft_states)).toEqual([
+      states(100),
+      states(102),
+    ]);
   });
 
   it("explains a draft based on an older version (stale) and other refusals", async () => {
     const user = userEvent.setup();
     renderDialog({
-      [VALIDATE]: () => Response.json({ ok: true, items: [] }),
+      [VALIDATE]: () => Response.json(validation()),
       [PUBLISH]: () =>
         errorResponse(409, "LAE-PUB-006", `/api/records/${ID}/publish`, {
           id: ID,
@@ -292,7 +484,7 @@ describe("PublishDialog", () => {
   it("says when nothing has changed", async () => {
     stubFetch({});
     renderDialog({
-      [VALIDATE]: () => Response.json({ ok: true, items: [] }),
+      [VALIDATE]: () => Response.json(validation()),
       [DIFF]: () => Response.json(diff([])),
     });
     const dialog = await screen.findByRole("dialog", { name: "Publish this record" });

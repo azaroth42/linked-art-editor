@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from lae.api.validation import SNAPSHOT_SOURCE_STATE
 from lae.auth import ROLE_PERMISSIONS
 from lae.crdt.client import CrdtWsClient
+from lae.crdt.rooms import Snapshot
 from lae.db.models import CrdtDraft, EntityLabel, Record, RecordStatus
 from lae.ids import new_uuid7, record_uri
 from lae.projection import ops
@@ -27,26 +28,59 @@ BASE_URI = "https://lae.test/id/"
 
 
 @dataclass
-class Snapshot:
-    """The part of Step 1.8's snapshot that validation reads."""
-
-    jsonld: dict[str, Any]
-
-
-@dataclass
 class FakeDrafts:
-    """A ``DraftSnapshotSource``: drafts by record id; ``LookupError`` for ids in ``missing``."""
+    """A ``SnapshotReader``: the drafts of records by id, as full ``Snapshot``s.
+
+    Draft validate reads the ``records`` row first (``check_bundle``), so every record a test
+    gives a draft must exist (``add_records``); a record without an entry has no draft.
+    """
 
     drafts: dict[UUID, dict[str, Any]] = field(default_factory=dict)
-    missing: set[UUID] = field(default_factory=set)
     calls: list[UUID] = field(default_factory=list)
 
     async def snapshot(self, record_id: UUID) -> Snapshot | None:
         self.calls.append(record_id)
-        if record_id in self.missing:
-            raise LookupError(record_id)
         jsonld = self.drafts.get(record_id)
-        return None if jsonld is None else Snapshot(jsonld)
+        if jsonld is None:
+            return None
+        return Snapshot(
+            record_id=record_id,
+            jsonld=jsonld,
+            contributors=[],
+            draft_epoch=DRAFT_EPOCH,
+            base_version=0,
+            last_update_id=LAST_UPDATE_ID,
+        )
+
+
+DRAFT_EPOCH = 2
+LAST_UPDATE_ID = 41
+
+
+async def add_records(engine: AsyncEngine, *record_ids: UUID) -> None:
+    """Insert never-published ``HumanMadeObject`` rows at their local URIs."""
+    async with AsyncSession(engine) as session:
+        for record_id in record_ids:
+            session.add(
+                Record(
+                    id=record_id,
+                    uri=record_uri(record_id, base_uri=BASE_URI),
+                    type="HumanMadeObject",
+                    etag="e",
+                    data={},
+                    context_version=1,
+                )
+            )
+        await session.commit()
+
+
+def state(record_id: UUID) -> dict[str, Any]:
+    """The ``draft_states`` entry ``FakeDrafts`` gives a record."""
+    return {
+        "record_id": str(record_id),
+        "draft_epoch": DRAFT_EPOCH,
+        "last_update_id": LAST_UPDATE_ID,
+    }
 
 
 async def token_for(engine: AsyncEngine, role: str) -> dict[str, str]:
@@ -212,6 +246,7 @@ async def test_draft_validate_validates_the_snapshot(db_url: str, db_engine: Asy
             ),
         }
     )
+    await add_records(db_engine, valid_id, broken_id)
     headers = await token_for(db_engine, "Collaborator")
     async with serve_app(db_url, base_uri=BASE_URI) as served:
         setattr(served.app.state, SNAPSHOT_SOURCE_STATE, drafts)
@@ -220,13 +255,20 @@ async def test_draft_validate_validates_the_snapshot(db_url: str, db_engine: Asy
             f"/api/records/{broken_id}/draft/validate", headers=headers
         )
     assert valid.status_code == 200
-    assert valid.json() == {"items": [], "ok": True}
+    assert valid.json() == {
+        "items": [],
+        "ok": True,
+        "stubs": {},
+        "draft_states": [state(valid_id)],
+    }
     assert broken.status_code == 200
     assert summary(broken.json()) == [
         ("LAE-RULE-003", "violation", "/identified_by/1/content"),
         ("LAE-SHACL-014", "warning", "/produced_by/timespan"),
     ]
     assert broken.json()["ok"] is False
+    assert broken.json()["stubs"] == {}
+    assert broken.json()["draft_states"] == [state(broken_id)]
     assert drafts.calls == [valid_id, broken_id]
     # Internal node IRIs are in the draft; diagnostics address nodes by JSON Pointer only.
     assert "/node/" not in broken.text
@@ -238,6 +280,7 @@ async def test_draft_validate_checks_the_draft_against_its_record_uri(
     """A snapshot whose root id is another record's must not validate as this record."""
     record_id, other_id = new_uuid7(), new_uuid7()
     drafts = FakeDrafts({record_id: draft(other_id)})
+    await add_records(db_engine, record_id)
     headers = await token_for(db_engine, "Collaborator")
     async with serve_app(db_url, base_uri=BASE_URI) as served:
         setattr(served.app.state, SNAPSHOT_SOURCE_STATE, drafts)
@@ -249,8 +292,9 @@ async def test_draft_validate_checks_the_draft_against_its_record_uri(
 
 
 async def test_draft_validate_without_a_draft_is_404(db_url: str, db_engine: AsyncEngine) -> None:
-    no_draft, lookup_error = new_uuid7(), new_uuid7()
-    drafts = FakeDrafts(missing={lookup_error})
+    no_draft, unknown = new_uuid7(), new_uuid7()  # a record without a draft; no record at all
+    drafts = FakeDrafts()
+    await add_records(db_engine, no_draft)
     headers = await token_for(db_engine, "Collaborator")
     async with serve_app(db_url, base_uri=BASE_URI) as served:
         setattr(served.app.state, SNAPSHOT_SOURCE_STATE, drafts)
@@ -258,7 +302,7 @@ async def test_draft_validate_without_a_draft_is_404(db_url: str, db_engine: Asy
             record_id: await served.client.post(
                 f"/api/records/{record_id}/draft/validate", headers=headers
             )
-            for record_id in (no_draft, lookup_error)
+            for record_id in (no_draft, unknown)
         }
         malformed = await served.client.post(
             "/api/records/not-a-uuid/draft/validate", headers=headers

@@ -43,6 +43,7 @@ from tests.publish.conftest import (
     open_draft,
     publish,
     stored,
+    validated_states,
 )
 
 
@@ -274,8 +275,9 @@ async def test_the_merge_target_publishes_with_its_equivalent(
             await session.commit()
         return result
 
+    states = await validated_states(curated.served, editor, b_id)  # before the hook is armed
     monkeypatch.setattr(service, "_validate", moved)
-    refused = await publish(curated.served, editor, b_id)
+    refused = await publish(curated.served, editor, b_id, draft_states=states)
     assert outcome(refused) == (409, "LAE-PUB-007")
     assert refused.json()["params"] == {"id": str(a_id), "status": "merged", "version": 2}
     assert (await stored(db_engine, b_id)).record.version == 3  # type: ignore[union-attr]

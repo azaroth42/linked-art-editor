@@ -9,6 +9,8 @@ import { api, type Schemas, unwrap } from "../client.ts";
 
 export type Diagnostic = Schemas["Diagnostic"];
 export type Diagnostics = Schemas["Diagnostics"];
+export type DraftValidation = Schemas["DraftValidation"];
+export type DraftState = Schemas["DraftState"];
 export type RecordSchema = Schemas["RecordSchema"];
 export type SemanticDiff = Schemas["SemanticDiff"];
 export type Change = SemanticDiff["changes"][number];
@@ -38,8 +40,12 @@ export function useRecordSchema(recordClass: string | null) {
   });
 }
 
-/** `POST /api/records/{id}/draft/validate`: every diagnostic of the live draft. */
-export function validateDraft(id: string): Promise<Diagnostics> {
+/**
+ * `POST /api/records/{id}/draft/validate`: every diagnostic of the live draft, checked as publish
+ * checks it (issue #214): the record's own `items`, those of the new records it refers to
+ * (`stubs`), and the `draft_states` a publish of this check must send back.
+ */
+export function validateDraft(id: string): Promise<DraftValidation> {
   return unwrap(
     api.POST("/api/records/{record_id}/draft/validate", {
       params: { path: { record_id: id } },
@@ -54,32 +60,55 @@ export function fetchDraftDiff(id: string): Promise<SemanticDiff> {
   );
 }
 
-/** What the Publish dialog shows: the draft's diagnostics and its changes, read together. */
+/** What the Publish dialog shows: the draft's check and its changes, read together. */
 export interface DraftReview {
+  /** The record's own diagnostics. */
   diagnostics: Diagnostic[];
+  /** The diagnostics of every new record the draft refers to, by record id. */
+  stubs: Record<string, Diagnostics>;
+  /** The state of every checked draft: what the publish of this review must send. */
+  draftStates: DraftState[];
   diff: SemanticDiff;
 }
 
-/** Server validation and the semantic diff of the live draft, fetched while `enabled`. */
+/**
+ * Server validation and the semantic diff of the live draft, fetched while `enabled`. Every
+ * fetch gives a new `data` object (no structural sharing), so a dialog can tell one check from
+ * the next even when their answers are equal.
+ */
 export function useDraftReview(id: string, enabled: boolean) {
   return useQuery({
     queryKey: ["records", id, "draft", "review"],
     queryFn: async (): Promise<DraftReview> => {
-      const [diagnostics, diff] = await Promise.all([validateDraft(id), fetchDraftDiff(id)]);
-      return { diagnostics: diagnostics.items, diff };
+      const [validation, diff] = await Promise.all([validateDraft(id), fetchDraftDiff(id)]);
+      return {
+        diagnostics: validation.items,
+        stubs: validation.stubs,
+        draftStates: validation.draft_states,
+        diff,
+      };
     },
     enabled,
     staleTime: 0,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
+    structuralSharing: false,
   });
+}
+
+/** The body of `POST /api/records/{id}/publish`. */
+export interface PublishBody {
+  summary: string;
+  accepted_warnings: AcceptedWarning[];
+  /** The `draft_states` of the validate answer whose findings were shown, unchanged. */
+  draft_states: DraftState[];
 }
 
 /** `POST /api/records/{id}/publish`. */
 export function usePublish(id: string) {
   return useMutation({
-    mutationFn: (body: { summary: string; accepted_warnings: AcceptedWarning[] }) =>
+    mutationFn: (body: PublishBody) =>
       unwrap(
         api.POST("/api/records/{record_id}/publish", {
           params: { path: { record_id: id } },
