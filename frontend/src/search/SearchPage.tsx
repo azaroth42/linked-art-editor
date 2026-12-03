@@ -1,11 +1,12 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { searchQuery, useSearch } from "../api/hooks/search.ts";
 import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
+import { gridPathForSearch } from "../grid/gridParams.ts";
 import { ERROR, HELP, INPUT, LABEL, SMALL_BUTTON } from "../widgets/styles.ts";
 import { DateRangeFilter } from "./DateRangeFilter.tsx";
 import { FacetGroup } from "./FacetGroup.tsx";
@@ -31,7 +32,7 @@ import { SearchResultList } from "./SearchResultList.tsx";
  * values (`class`, `facet.<name>`; values of one facet are alternatives, facets combine), the
  * date range sets two years, and the pager sets `page`. Each facet's counts leave out its own
  * filter, so the other values of a ticked group keep their counts. Results link to the editor.
- * "Open in Grid" belongs to the Grid view of Step 2.8 and is disabled until it exists.
+ * "Open in Grid" opens the Grid view (Step 2.8) on the same search (`gridParams.ts`).
  */
 export function SearchPage() {
   const { t } = useTranslation("search");
@@ -41,7 +42,6 @@ export function SearchPage() {
   const query = searchQuery(params);
   const search = useSearch(query);
   const inputId = useId();
-  const gridNoteId = useId();
   const [text, setText] = useState(params.get(Q_PARAM) ?? "");
   const [shownQuery, setShownQuery] = useState(params.get(Q_PARAM) ?? "");
   const urlQuery = params.get(Q_PARAM) ?? "";
@@ -119,19 +119,9 @@ export function SearchPage() {
             <h2 id={`${inputId}-results`} className="text-lg font-semibold text-slate-900">
               {result === undefined ? t("results_heading") : t("results", { total: result.total })}
             </h2>
-            <div className="flex flex-col items-end gap-1">
-              <button
-                type="button"
-                className={SECONDARY_BUTTON}
-                disabled
-                aria-describedby={gridNoteId}
-              >
-                {t("open_in_grid")}
-              </button>
-              <p id={gridNoteId} className={HELP}>
-                {t("open_in_grid_later")}
-              </p>
-            </div>
+            <Link to={gridPathForSearch(params)} className={SECONDARY_BUTTON}>
+              {t("open_in_grid")}
+            </Link>
           </div>
           {statusFiltered && <p className={HELP}>{t("status_note")}</p>}
           {search.isPending && <p className="text-slate-700">{t("loading")}</p>}

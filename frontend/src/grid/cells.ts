@@ -1,0 +1,152 @@
+/**
+ * What a Grid cell shows of a published record (Step 2.8), and which cells fill down.
+ *
+ * A column is a UI Profile slot; its cell is what the slot's `path` addresses in the record's
+ * JSON-LD (`parsePath`: keys, each with an optional `[Type]` filter). A cell is read-only text:
+ * the labels of references, the `content` of names and statements, a time-span's label or dates,
+ * a dimension's value. Only a column whose path is one top-level property of references
+ * (`classification`, `entity_ref`) fills down: that is what `POST /api/batches/fill-down` edits.
+ */
+import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
+import { parsePath, PathSyntaxError } from "../crdt/pathSyntax.ts";
+import { type Reference, readReference, referenceLabel } from "../widgets/vocab.ts";
+
+type Json = Record<string, unknown>;
+
+function asArray(value: unknown): unknown[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  return Array.isArray(value) ? value : [value];
+}
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The values `path` addresses in `record` (empty when the path is malformed). */
+export function valuesAt(record: Json, path: string): unknown[] {
+  let segments;
+  try {
+    segments = parsePath(path);
+  } catch (error) {
+    if (error instanceof PathSyntaxError) {
+      return [];
+    }
+    throw error;
+  }
+  let current: unknown[] = [record];
+  for (const { key, typeFilter } of segments) {
+    current = current
+      .filter(isObject)
+      .flatMap((node) => asArray(node[key]))
+      .filter((value) => typeFilter === null || (isObject(value) && value.type === typeFilter));
+  }
+  return current;
+}
+
+/** The slot widgets whose values are references to other entities or terms. */
+const REFERENCE_WIDGETS = new Set<ProfileSlot["widget"]>(["classification", "entity_ref"]);
+
+/** A column that fills down: references at one top-level property, no type filter. */
+export function isFillable(slot: ProfileSlot): boolean {
+  return REFERENCE_WIDGETS.has(slot.widget) && /^[a-z][a-z0-9_]*$/.test(slot.path);
+}
+
+/** The references of a reference column's cell (none for other columns). */
+export function cellReferences(record: Json, slot: ProfileSlot): Reference[] {
+  if (!REFERENCE_WIDGETS.has(slot.widget)) {
+    return [];
+  }
+  return valuesAt(record, slot.path)
+    .map(readReference)
+    .filter((reference): reference is Reference => reference !== null);
+}
+
+function firstContent(node: Json): string | null {
+  if (typeof node.content === "string") {
+    return node.content;
+  }
+  for (const name of asArray(node.identified_by)) {
+    if (isObject(name) && typeof name.content === "string") {
+      return name.content;
+    }
+  }
+  return null;
+}
+
+function nodeText(
+  value: unknown,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): string | null {
+  if (typeof value === "string" || typeof value === "number") {
+    return String(value);
+  }
+  if (!isObject(value)) {
+    return null;
+  }
+  const content = firstContent(value);
+  if (content !== null) {
+    return content;
+  }
+  if (typeof value.value === "number") {
+    const unit = readReference(value.unit);
+    return unit === null
+      ? String(value.value)
+      : `${String(value.value)} ${referenceLabel(unit, bundle, labels, language)}`;
+  }
+  const begin = value.begin_of_the_begin;
+  const end = value.end_of_the_end;
+  if (typeof begin === "string" || typeof end === "string") {
+    return [begin, end].filter((part) => typeof part === "string").join(" – ");
+  }
+  if (typeof value._label === "string" && value._label !== "") {
+    return value._label;
+  }
+  const reference = readReference(value);
+  return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+}
+
+/** The texts a cell shows, one per value (empty when the record has none). */
+export function cellTexts(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): string[] {
+  return valuesAt(record, slot.path)
+    .map((value) => nodeText(value, bundle, labels, language))
+    .filter((text): text is string => text !== null && text !== "");
+}
+
+/** The record's own title: its first name's content, else its `_label`, else `null`. */
+export function recordTitle(record: Json): string | null {
+  for (const name of asArray(record.identified_by)) {
+    if (isObject(name) && name.type === "Name" && typeof name.content === "string") {
+      return name.content;
+    }
+  }
+  return typeof record._label === "string" && record._label !== "" ? record._label : null;
+}
+
+/** The class most of `records` have (the first in case of a tie); `null` for none. */
+export function dominantClass(records: readonly Json[]): string | null {
+  const counts = new Map<string, number>();
+  for (const record of records) {
+    if (typeof record.type === "string") {
+      counts.set(record.type, (counts.get(record.type) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  let most = 0;
+  for (const [cls, count] of counts) {
+    if (count > most) {
+      best = cls;
+      most = count;
+    }
+  }
+  return best;
+}

@@ -964,6 +964,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batches/find-replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage Find Replace Batch
+         * @description Stage a find-and-replace; nothing is written to any record until it is committed.
+         */
+        post: operations["stage_find_replace_batch_api_batches_find_replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/fill-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage Fill Down Batch
+         * @description Stage the Grid's fill-down of one reference into the selected rows.
+         */
+        post: operations["stage_fill_down_batch_api_batches_fill_down_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Selected Records
+         * @description The records a selector names, ascending (nothing written).
+         */
+        post: operations["selected_records_api_batches_selection_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Batch
+         * @description The batch, its records and what its commit and revert did.
+         */
+        get: operations["read_batch_api_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit Batch
+         * @description Write the staged batch, 200 records per transaction; refused records are listed.
+         */
+        post: operations["commit_batch_api_batches__batch_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revert Batch
+         * @description Restore every record the commit wrote that nobody changed since; list the others.
+         */
+        post: operations["revert_batch_api_batches__batch_id__revert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1179,6 +1299,75 @@ export interface components {
             total: number;
         };
         /**
+         * BatchRecord
+         * @description One record of a staged batch (an entry of the manifest).
+         */
+        BatchRecord: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Version Before */
+            version_before: number;
+            /** Paths */
+            paths: string[];
+        };
+        /**
+         * BatchSelector
+         * @description The records a batch is about: exactly one of ``set``, ``search``, ``ids``, ``uses``.
+         */
+        BatchSelector: {
+            /** Set */
+            set?: string | null;
+            search?: components["schemas"]["SearchSelector"] | null;
+            /** Ids */
+            ids?: string[] | null;
+            /**
+             * Uses
+             * @default false
+             */
+            uses: boolean;
+        };
+        /**
+         * BatchView
+         * @description ``GET /api/batches/{id}``: the batch, its records, and what was done with it.
+         */
+        BatchView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EditBatchKind"];
+            status: components["schemas"]["EditBatchStatus"];
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Committed At */
+            committed_at: string | null;
+            /** Reverted At */
+            reverted_at: string | null;
+            operation: components["schemas"]["Operation"];
+            /** Records */
+            records: components["schemas"]["BatchRecord"][];
+            /** Selected */
+            selected: number;
+            /** Active Drafts */
+            active_drafts: string[];
+            /** Committed */
+            committed: components["schemas"]["RowOutcome"][];
+            /** Reverted */
+            reverted: components["schemas"]["RowOutcome"][];
+        };
+        /**
          * BindingBody
          * @description One binding of ``PUT /api/vocab/bindings`` (and of ``AdminValueSet``).
          */
@@ -1295,6 +1484,26 @@ export interface components {
             rule?: components["schemas"]["BundleRule"] | null;
             /** Terms */
             terms: components["schemas"]["BundleTerm"][];
+        };
+        /**
+         * CommitResult
+         * @description What ``commit`` did.
+         */
+        CommitResult: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            status: components["schemas"]["EditBatchStatus"];
+            /** Committed At */
+            committed_at: string | null;
+            /** Written */
+            written: string[];
+            /** Refused */
+            refused: components["schemas"]["RowOutcome"][];
+            /** Chunks */
+            chunks: number;
         };
         /** DanglingReference */
         DanglingReference: {
@@ -1472,6 +1681,18 @@ export interface components {
             readonly ok: boolean;
         };
         /**
+         * EditBatchKind
+         * @description ``edit_batches.kind`` (migration ``0012``): what staged the batch (Step 2.8).
+         * @enum {string}
+         */
+        EditBatchKind: "find_replace" | "import" | "vocab_migrate";
+        /**
+         * EditBatchStatus
+         * @description ``edit_batches.status``: ``staged`` → ``committed`` → ``reverted``.
+         * @enum {string}
+         */
+        EditBatchStatus: "staged" | "committed" | "reverted";
+        /**
          * EntityLabelFacts
          * @description One answer of ``GET /api/vocab/entity-labels``: what routes a reference to a card.
          */
@@ -1522,6 +1743,41 @@ export interface components {
          * @enum {string}
          */
         FieldChoice: "source" | "target" | "both";
+        /**
+         * FillDownRequest
+         * @description Body of ``POST /api/batches/fill-down``.
+         */
+        FillDownRequest: {
+            /** Record Ids */
+            record_ids: string[];
+            /** Path */
+            path: string;
+            value: components["schemas"]["NewReference"];
+            /**
+             * Replace
+             * @default []
+             */
+            replace: string[];
+        };
+        /**
+         * FindReplaceRequest
+         * @description Body of ``POST /api/batches/find-replace``.
+         */
+        FindReplaceRequest: {
+            selector: components["schemas"]["BatchSelector"];
+            /** Path */
+            path?: string | null;
+            /** Old Uri */
+            old_uri: string;
+            /** New Uri */
+            new_uri: string;
+            /** New Type */
+            new_type?: string | null;
+            /** New Label */
+            new_label?: string | null;
+            /** @default find_replace */
+            kind: components["schemas"]["EditBatchKind"];
+        };
         /**
          * GridColumn
          * @description A column of the grid view (Phase 2).
@@ -1730,6 +1986,34 @@ export interface components {
             kept_drafts: string[];
             /** Discarded Drafts */
             discarded_drafts: string[];
+        };
+        /**
+         * NewReference
+         * @description The reference a batch puts in place: its URI and, optionally, its class and label.
+         */
+        NewReference: {
+            /** Id */
+            id: string;
+            /** Type */
+            type?: string | null;
+            /** Label */
+            label?: string | null;
+        };
+        /**
+         * Operation
+         * @description A find-and-replace of references (module docstring).
+         */
+        Operation: {
+            /** Path */
+            path: string | null;
+            /** Old Uris */
+            old_uris: string[];
+            new: components["schemas"]["NewReference"];
+            /**
+             * Add Missing
+             * @default false
+             */
+            add_missing: boolean;
         };
         /**
          * PlanProblem
@@ -2033,6 +2317,26 @@ export interface components {
             draft_epoch?: number | null;
         };
         /**
+         * RevertResult
+         * @description What ``revert`` did.
+         */
+        RevertResult: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            status: components["schemas"]["EditBatchStatus"];
+            /** Reverted At */
+            reverted_at: string | null;
+            /** Restored */
+            restored: string[];
+            /** Left */
+            left: components["schemas"]["RowOutcome"][];
+            /** Chunks */
+            chunks: number;
+        };
+        /**
          * Reverted
          * @description Answer of ``POST /api/records/{id}/revisions/{n}/revert``.
          */
@@ -2078,6 +2382,30 @@ export interface components {
             summary: string;
             /** @default publish */
             kind: components["schemas"]["RevisionKind"];
+        };
+        /**
+         * RowOutcome
+         * @description What a commit or a revert did with one record.
+         */
+        RowOutcome: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Version Before */
+            version_before: number;
+            /** Version After */
+            version_after?: number | null;
+            /** Code */
+            code?: string | null;
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * RuleBody
@@ -2140,6 +2468,53 @@ export interface components {
             results: components["schemas"]["SearchHit"][];
             /** Facets */
             facets: components["schemas"]["Facet"][];
+        };
+        /**
+         * SearchSelector
+         * @description A search of the workbench, with the names of ``GET /api/search``'s parameters.
+         */
+        SearchSelector: {
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+            /** Class */
+            class?: string[];
+            /** Facet.Classified As */
+            "facet.classified_as"?: string[];
+            /** Facet.Made Of */
+            "facet.made_of"?: string[];
+            /** Facet.Carried Out By */
+            "facet.carried_out_by"?: string[];
+            /** Facet.Language */
+            "facet.language"?: string[];
+            /**
+             * Facet.Has Iiif
+             * @default false
+             */
+            "facet.has_iiif": boolean;
+            /** Facet.Date From */
+            "facet.date_from"?: number | null;
+            /** Facet.Date To */
+            "facet.date_to"?: number | null;
+        };
+        /**
+         * SelectionRequest
+         * @description Body of ``POST /api/batches/selection``.
+         */
+        SelectionRequest: {
+            selector: components["schemas"]["BatchSelector"];
+            /**
+             * Old Uris
+             * @default []
+             */
+            old_uris: string[];
+        };
+        /** SelectionResult */
+        SelectionResult: {
+            /** Record Ids */
+            record_ids: string[];
         };
         /**
          * SemanticDiff
@@ -4350,6 +4725,269 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    stage_find_replace_batch_api_batches_find_replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchView"];
+                };
+            };
+            /** @description LAE-BATCH-003 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004, LAE-SEARCH-* */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-005 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stage_fill_down_batch_api_batches_fill_down_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FillDownRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchView"];
+                };
+            };
+            /** @description LAE-BATCH-003 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004, LAE-SEARCH-* */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-005 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    selected_records_api_batches_selection_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionResult"];
+                };
+            };
+            /** @description LAE-BATCH-003 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004, LAE-SEARCH-* */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-005 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_batch_api_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchView"];
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_batch_api_batches__batch_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitResult"];
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-002 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revert_batch_api_batches__batch_id__revert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResult"];
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-002 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

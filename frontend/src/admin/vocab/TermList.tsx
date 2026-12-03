@@ -14,12 +14,16 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client.ts";
+import type { BatchView } from "../../api/hooks/batches.ts";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../../app/styles.ts";
+import { useAuth } from "../../app/useAuth.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
+import { BatchReviewDialog } from "../../grid/BatchReviewDialog.tsx";
 import { useLanguage } from "../../widgets/environment.ts";
 import { ERROR, FIELD, HELP, INPUT, LABEL } from "../../widgets/styles.ts";
 import {
@@ -31,8 +35,9 @@ import {
   termTitle,
 } from "./editing.ts";
 import { ProblemList } from "./ProblemList.tsx";
+import { ReplaceTermDialog } from "./ReplaceTermDialog.tsx";
 import { SortableTermRow } from "./SortableTermRow.tsx";
-import { useSaveTerms, useTermUsage } from "./useVocabAdmin.ts";
+import { termUsageKey, useSaveTerms, useTermUsage } from "./useVocabAdmin.ts";
 
 const URI = /^https?:\/\/\S+$/;
 
@@ -40,7 +45,8 @@ const URI = /^https?:\/\/\S+$/;
  * The ordered terms of a Value Set (every term of an enumerated set, the pinned shortlist of a
  * rule set), edited locally and saved as a whole with `PUT /api/vocab/{id}/terms`: reorder (drag,
  * keyboard drag, Move up / Move down), deprecate, curate labels and scope notes, add by URI,
- * remove. Usage counts come from `GET /api/vocab/{id}/usage`.
+ * remove. Usage counts come from `GET /api/vocab/{id}/usage`. **Replace Across Records** (with
+ * `publish`) stages a `vocab_migrate` batch edit for a saved term and reviews it (Step 2.8).
  */
 export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
   const { t } = useTranslation("vocab_admin");
@@ -53,6 +59,10 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
   const [addError, setAddError] = useState<string | null>(null);
   const save = useSaveTerms(valueSet.id);
   const usage = useTermUsage(valueSet.id);
+  const queryClient = useQueryClient();
+  const mayReplace = useAuth().can("publish");
+  const [replacing, setReplacing] = useState<EditedTerm | null>(null);
+  const [review, setReview] = useState<BatchView | null>(null);
   const counts = useMemo(
     () => new Map((usage.data ?? []).map((entry) => [entry.uri, entry.count])),
     [usage.data],
@@ -164,6 +174,11 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
                   update(terms.map((item) => (item.uri === changed.uri ? changed : item)))
                 }
                 onRemove={() => update(terms.filter((item) => item.uri !== term.uri))}
+                onReplace={
+                  mayReplace && stored.some((item) => item.uri === term.uri)
+                    ? () => setReplacing(term)
+                    : undefined
+                }
               />
             ))}
           </ol>
@@ -219,6 +234,30 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
         {dirty && <p className={HELP}>{t("terms.unsaved")}</p>}
         {!dirty && save.isSuccess && <p className={HELP}>{t("terms.saved")}</p>}
       </div>
+      {replacing !== null && (
+        <ReplaceTermDialog
+          term={{ uri: replacing.uri, title: termTitle(replacing, language) }}
+          others={stored
+            .filter((item) => item.uri !== replacing.uri)
+            .map((item) => ({ uri: item.uri, title: termTitle(item, language) }))}
+          onStaged={(batch) => {
+            setReplacing(null);
+            setReview(batch);
+          }}
+          onClose={() => setReplacing(null)}
+        />
+      )}
+      {review !== null && (
+        <BatchReviewDialog
+          batch={review}
+          onClose={(changed) => {
+            setReview(null);
+            if (changed) {
+              void queryClient.invalidateQueries({ queryKey: termUsageKey(valueSet.id) });
+            }
+          }}
+        />
+      )}
     </section>
   );
 }

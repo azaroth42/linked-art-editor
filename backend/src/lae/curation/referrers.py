@@ -257,11 +257,13 @@ def _where(targets: Iterable[str], excluded: Iterable[str]) -> str:
     values = " ".join(_sparql_iris(targets))
     node = string_literal(NODE_PATH)
     not_in = ", ".join(string_literal(uri) for uri in sorted(set(excluded)))
+    # Nothing excluded (``list_uri_referrers`` with an empty unsynced set): no filter.
+    keep = f"  FILTER(?r NOT IN ({not_in}))\n" if not_in else ""
     return (
         "WHERE {\n"
         f"  GRAPH {iri(DEFAULT_GRAPH)} {{ VALUES ?o {{ {values} }} ?s ?p ?o }}\n"
         f"  BIND(IF(CONTAINS(STR(?s), {node}), STRBEFORE(STR(?s), {node}), STR(?s)) AS ?r)\n"
-        f"  FILTER(?r NOT IN ({not_in}))\n"
+        f"{keep}"
         "}"
     )
 
@@ -352,11 +354,19 @@ async def _postgres_rows(
     session: AsyncSession, record: Record, unsynced: Collection[UUID], targets: list[str]
 ) -> list[tuple[UUID, str]]:
     """S6: ``(id, uri)`` of the records of ``S`` that refer to a target, ascending by URI."""
-    candidates = sorted(set(unsynced) - {record.id})
+    return await _postgres_rows_except(session, record.id, unsynced, targets)
+
+
+async def _postgres_rows_except(
+    session: AsyncSession, self_id: UUID | None, unsynced: Collection[UUID], targets: list[str]
+) -> list[tuple[UUID, str]]:
+    """S6 without the record ``self_id`` (``None``: every record of ``S`` is a candidate)."""
+    candidates = sorted(set(unsynced) - ({self_id} if self_id is not None else set()))
     if not candidates:
         return []
     rows = await session.execute(
-        _UNSYNCED_REFERRERS, {"ids": candidates, "self": record.id, "targets": targets}
+        _UNSYNCED_REFERRERS,
+        {"ids": candidates, "self": self_id or _NO_RECORD, "targets": targets},
     )
     wanted = set(targets)
     # The exact test: an object below the root, outside @context (lae.labels.refs).
@@ -410,6 +420,21 @@ async def _indexed[T](
     session: AsyncSession, record: Record, qlever: QLeverClient | None, index: IndexQuery[T]
 ) -> tuple[T, frozenset[UUID], list[str]]:
     """Steps S1-S5; return the index part, the unsynced set ``S`` and the targets."""
+
+    async def targets_of() -> list[str]:
+        return await _targets(session, record)
+
+    return await _indexed_for(session, record.uri, targets_of, qlever, index)
+
+
+async def _indexed_for[T](
+    session: AsyncSession,
+    self_uri: str | None,
+    targets_of: Callable[[], Awaitable[list[str]]],
+    qlever: QLeverClient | None,
+    index: IndexQuery[T],
+) -> tuple[T, frozenset[UUID], list[str]]:
+    """Steps S1-S5 for the targets ``targets_of()`` gives (S3), without ``self_uri``."""
     if qlever is None:
         raise ReferrersUnavailable("qlever_not_configured")
     for _ in range(CHECK_ATTEMPTS):
@@ -417,8 +442,10 @@ async def _indexed[T](
         unsynced, mark = await unsynced_records(session)  # S2: before any QLever query
         if len(unsynced) > UNSYNCED_LIMIT:
             raise ReferrersUnavailable("sync_backlog")
-        targets = await _targets(session, record)  # S3
-        excluded = {record.uri, *(await _uris_of(session, unsynced))}
+        targets = await targets_of()  # S3
+        excluded = {*(await _uris_of(session, unsynced))}
+        if self_uri is not None:
+            excluded.add(self_uri)
         found = await index(qlever, targets, excluded)  # S4
         if not _swapped(mark, await _read_mark(session)):  # S5
             return found, unsynced, targets
@@ -443,6 +470,9 @@ async def find_referrers(
         vocabularies=tuple(vocabularies),
     )
 
+
+_NO_RECORD: Final = UUID(int=0)
+"""Stands for "no record to leave out" in ``_UNSYNCED_REFERRERS`` (no row has this id)."""
 
 _ACTIVE_ROWS: Final = text(
     """
@@ -478,6 +508,40 @@ async def list_referrers(
     by_id = {record_id: uri for uri, record_id in found.items()}
     by_id.update(pending)
     by_id.pop(record.id, None)
+    return ReferrerSet(
+        records=frozenset(by_id),
+        uris=tuple(sorted(by_id.values())),
+        vocabularies=tuple(vocabularies),
+        exceeded=len(listed) > limit or len(by_id) > limit,
+    )
+
+
+async def list_uri_referrers(
+    session: AsyncSession, targets: Collection[str], qlever: QLeverClient | None, *, limit: int
+) -> ReferrerSet:
+    """Return every record that refers to one of ``targets`` (any URIs), up to ``limit``.
+
+    ``list_referrers``' steps S1-S7 with the targets given instead of a record's URI and
+    aliases, and no record left out: the batch find-and-replace (Step 2.8) uses it to find
+    every record that cites a term, or a Set, whether or not the target is a record. Without a
+    lock the answer is a selection, not a guarantee (the caller reads each record again).
+    Raises ``ReferrersUnavailable``.
+    """
+    wanted = sorted(set(targets))
+
+    async def targets_of() -> list[str]:
+        return wanted
+
+    listed, unsynced, _ = await _indexed_for(
+        session, None, targets_of, qlever, _index_listing(limit)
+    )
+    found = await _active_ids(session, listed)
+    for uri in sorted(set(listed) - set(found)):
+        logger.warning("referrer_without_active_row", uri=uri)
+    pending = await _postgres_rows_except(session, None, unsynced, wanted)  # S6
+    vocabularies = await _value_sets(session, wanted)  # S7
+    by_id = {record_id: uri for uri, record_id in found.items()}
+    by_id.update(pending)
     return ReferrerSet(
         records=frozenset(by_id),
         uris=tuple(sorted(by_id.values())),

@@ -1,9 +1,8 @@
-import { useMemo } from "react";
 import type * as Y from "yjs";
 
 import type { UiProfile, VocabBundle } from "../api/hooks/editing.ts";
-import { classificationGroups } from "../widgets/classifications.ts";
-import { type WidgetEnv, WidgetEnvContext } from "../widgets/environment.ts";
+import { WidgetEnvContext } from "../widgets/environment.ts";
+import { useProfileWidgetEnv } from "./profileSlots.ts";
 import { ProfileSectionView } from "./ProfileSectionView.tsx";
 import { type SlotFocus, SlotFocusContext } from "./slotFocus.ts";
 
@@ -27,7 +26,9 @@ const NO_FOCUS: SlotFocus = { request: null, done: () => undefined };
 /**
  * The editing form of a UI Profile (spec §6.1): its `sections` in order, each with its `slots`,
  * every slot drawn by the component the widget registry names for its `widget`. The widgets
- * share the document, the local origin and the Value Set bundle through `WidgetEnvContext`.
+ * share the document, the local origin and the Value Set bundle through `WidgetEnvContext`
+ * (`useProfileWidgetEnv`; the Grid view draws single slots in the same environment, and lists
+ * the profile's slots with `slotsFor` of `profileSlots.ts`).
  */
 export function ProfileRenderer({
   profile,
@@ -39,20 +40,15 @@ export function ProfileRenderer({
   focus = NO_FOCUS,
   profileClasses = null,
 }: ProfileRendererProps) {
-  const groups = useMemo(() => classificationGroups(profile, bundle), [profile, bundle]);
-  const env = useMemo<WidgetEnv>(
-    () => ({
-      doc,
-      origin,
-      disabled,
-      recordClass: profile.class,
-      bundle,
-      refLabels,
-      classificationGroups: groups,
-      profileClasses,
-    }),
-    [doc, origin, disabled, profile.class, bundle, refLabels, groups, profileClasses],
-  );
+  const env = useProfileWidgetEnv({
+    profile,
+    doc,
+    origin,
+    disabled,
+    bundle,
+    refLabels,
+    profileClasses,
+  });
   return (
     <WidgetEnvContext.Provider value={env}>
       <SlotFocusContext.Provider value={focus}>

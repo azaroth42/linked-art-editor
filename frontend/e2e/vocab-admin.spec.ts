@@ -163,9 +163,17 @@ test("Move up and Move down reorder with a single pointer; deprecation shows usa
   await expect(deprecated).toHaveAccessibleDescription(/published records|Usage/);
   await deprecated.check();
   await expect(page.getByText("Unsaved changes.")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Replace Across Records: Drawing" }),
-  ).toBeDisabled();
   await page.getByRole("button", { name: "Discard changes" }).click();
   await expect(deprecated).not.toBeChecked();
+
+  // Replace Across Records (Step 2.8) stages a batch over the records that use the term; the e2e
+  // stack has no QLever to find them, so staging is refused and says why.
+  await page.getByRole("button", { name: "Replace Across Records: Drawing" }).click();
+  const replace = page.getByRole("dialog", { name: "Replace Drawing across records" });
+  await expect(replace.getByLabel("Replacement")).toHaveValue(/aat/);
+  await expectNoAxeViolations(page);
+  await replace.getByRole("button", { name: "Review" }).click();
+  await expect(replace.getByText(/cannot be selected right now/)).toBeVisible();
+  await replace.getByRole("button", { name: "Cancel" }).click();
+  await expect(replace).toBeHidden();
 });

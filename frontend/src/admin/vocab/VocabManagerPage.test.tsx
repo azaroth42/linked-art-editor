@@ -141,7 +141,89 @@ describe("VocabManagerPage", () => {
       ]),
     );
     const replace = screen.getByRole("button", { name: "Replace Across Records: Given Name" });
+    expect((replace as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("needs publish for Replace Across Records", async () => {
+    renderManager({}, { ...ADMIN, permissions: ["edit_draft", "manage_vocabularies"] });
+    const replace = await screen.findByRole("button", {
+      name: "Replace Across Records: Given Name",
+    });
     expect((replace as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("stages Replace Across Records as a vocab_migrate batch and commits it", async () => {
+    const user = userEvent.setup();
+    const BATCH = "0190a3b2-0000-7000-8000-000000000001";
+    const RECORD = "0190a3b2-0000-7000-8000-0000000000aa";
+    const staged: unknown[] = [];
+    const operation = {
+      path: null,
+      old_uris: [GIVEN],
+      new: { id: FAMILY, type: null, label: "Family Name" },
+      add_missing: false,
+    };
+    const { requests } = renderManager({
+      "POST /api/batches/find-replace": async (request) => {
+        staged.push(await request.json());
+        return Response.json(
+          {
+            id: BATCH,
+            kind: "vocab_migrate",
+            status: "staged",
+            created_by: ADMIN.id,
+            created_at: "2026-12-03T10:00:00Z",
+            committed_at: null,
+            reverted_at: null,
+            operation,
+            records: [
+              {
+                record_id: RECORD,
+                version_before: 2,
+                paths: ["/identified_by/0/part/0/classified_as/0"],
+              },
+            ],
+            selected: 1,
+            active_drafts: [],
+            committed: [],
+            reverted: [],
+          },
+          { status: 201 },
+        );
+      },
+      [`POST /api/batches/${BATCH}/commit`]: () =>
+        Response.json({
+          batch_id: BATCH,
+          status: "committed",
+          committed_at: "2026-12-03T10:01:00Z",
+          written: [RECORD],
+          refused: [],
+          chunks: 1,
+        }),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Replace Across Records: Given Name" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Replace Given Name across records" });
+    await user.selectOptions(within(dialog).getByLabelText("Replacement"), FAMILY);
+    await user.click(within(dialog).getByRole("button", { name: "Review" }));
+    const review = await screen.findByRole("dialog", { name: "Review the batch edit" });
+    expect(staged).toEqual([
+      {
+        selector: { uses: true },
+        path: null,
+        old_uri: GIVEN,
+        new_uri: FAMILY,
+        new_label: "Family Name",
+        kind: "vocab_migrate",
+      },
+    ]);
+    expect(within(review).getByTestId("batch-operation").textContent).toContain("in 1 record");
+    await user.click(within(review).getByRole("button", { name: "Commit" }));
+    expect((await within(review).findByTestId("batch-written")).textContent).toBe(
+      "1 record was written (1 transaction).",
+    );
+    expect(requests.some((r) => r.url.endsWith(`/api/batches/${BATCH}/commit`))).toBe(true);
   });
 
   it("moves terms with Move up / Move down and saves the list", async () => {
