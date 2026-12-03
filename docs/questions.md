@@ -1510,3 +1510,14 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    browser, the reloaded tab (or the other tab, which reads the shared storage now and then) may
    pick up the refused update and be refused too, until the storage is gone. *Default: accept;
    it needs a refusal and a second tab on the same draft, and each refusal only costs a reload.*
+7. **The ceiling threshold depends on how busy the machine is** (found by the implementation).
+   The contract's second threshold compares a room's updates per second with and without the
+   check, measured in the same run. On the development machine as it was (load average 5 to 9,
+   about 19 ms per write) the largest LUX record kept 51 to 59 % of today's rate in five runs,
+   just above the 50 % threshold, and the check alone took 9 to 10 ms (threshold 12 ms). On an
+   idle machine a write takes about 6 ms (#178) while the check stays about 9 ms, so the same
+   record would keep only about 40 % of a much higher rate (roughly 65 against 170 updates per
+   second): above three fast typists (about 30 per second), but under the 50 % line. Small
+   records are unaffected either way (97 to 100 %). *Default: the threshold as measured passes
+   and the full check ships; if you want a margin on an idle machine too, the cheaper check of
+   contract §5.3 or the batching of #179 is the way, not a change to this check.*

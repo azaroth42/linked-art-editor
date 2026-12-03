@@ -26,10 +26,12 @@ from lae.crdt.server import (
     redact_tokens_in_server_logs,
 )
 from lae.projection import ops, project
+from lae.projection.project import record_map
 from tests.auth.conftest import create_token, create_user, set_active
 from tests.crdt.helpers import (
     INTERNAL_TOKEN,
     YClient,
+    bad_update,
     bilingual_record,
     change,
     crdt_settings,
@@ -634,3 +636,81 @@ async def test_the_label_language_setting_reaches_the_snapshot(
         snapshot = await rpc(server, http).snapshot(record_id)
         assert snapshot is not None
         assert snapshot.jsonld["_label"] == "The Night Watch"
+
+
+# -- issue #215: an update that would leave the draft unprojectable -----------------------------
+
+
+async def test_an_unprojectable_update_closes_only_its_socket_with_4422(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    _, alice_token = await user_with_token(db_engine, "Editor", "Alice")
+    _, bob_token = await user_with_token(db_engine, "Collaborator", "Bob")
+    async with running_server(crdt_settings(db_url)) as server:
+        async with (
+            YClient(server.ws_url(record_id, token=alice_token, epoch=0)) as alice,
+            YClient(server.ws_url(record_id, token=bob_token, epoch=0)) as bob,
+        ):
+            await alice.wait_synced()
+            await bob.wait_synced()
+            await bob.set_presence({"cursor": "bob"})
+            await eventually(lambda: bob.doc.client_id in alice.presence, what="bob at alice")
+
+            record_map(bob.doc)["[bad"] = 1  # sent as a sync update, like y-websocket does
+            assert await bob.wait_closed() == (4422, "unprojectable-update")
+            await eventually(lambda: bob.doc.client_id in alice.removed, what="bob's presence gone")
+            assert bob.doc.client_id not in alice.presence
+            assert alice.close_code is None
+            assert "[bad" not in record_map(alice.doc)
+            assert await update_count(db_engine, record_id) == 0
+            assert await server.manager.is_open(record_id)
+
+            add_name("After the refusal")(alice.doc)
+            await eventually(lambda: update_count(db_engine, record_id), what="alice persisted")
+            assert await update_count(db_engine, record_id) == 1
+            async with YClient(server.ws_url(record_id, token=bob_token, epoch=0)) as carol:
+                await carol.wait_synced()
+                await eventually(
+                    lambda: carol.project() == alice.project(), what="carol syncs alice's doc"
+                )
+                assert names(carol.project()) == ["First name", "After the refusal"]
+            assert alice.close_code is None
+
+
+async def test_frames_after_a_refused_update_are_not_processed(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    async with running_server(crdt_settings(db_url)) as server:
+        async with YClient(server.ws_url(record_id, token=token, epoch=0)) as bob:
+            await bob.wait_synced()
+            valid = change(replica_of(bob.doc), add_name("Never read"))
+            await bob.send_raw(create_update_message(bad_update()))
+            await bob.send_raw(create_update_message(valid))
+            assert await bob.wait_closed() == (4422, "unprojectable-update")
+        assert await update_count(db_engine, record_id) == 0
+        snapshot = await server.manager.snapshot(record_id)
+        assert names(snapshot.jsonld) == ["First name"]
+
+
+async def test_internal_apply_of_an_unprojectable_update_is_422(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with running_server(crdt_settings(db_url)) as server, httpx.AsyncClient() as http:
+        crdt = rpc(server, http)
+        await crdt.open(record_id)
+        with pytest.raises(CrdtWsError) as refused:
+            await crdt.apply_update(record_id, bad_update(), None)
+        assert (refused.value.status_code, refused.value.code) == (
+            422,
+            errors.UNPROJECTABLE_UPDATE,
+        )
+        assert refused.value.params == {"record_id": str(record_id), "reason": "LAE-PROJ-005"}
+        assert [room.record_id for room in await crdt.list_rooms()] == [record_id]
+        room = await server.manager.get(record_id)
+        assert room is not None
+        await crdt.apply_update(record_id, change(replica_of(room.ydoc), add_name("Good")), None)
+        assert await update_count(db_engine, record_id) == 1

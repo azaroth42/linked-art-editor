@@ -13,14 +13,19 @@ the method named after it.
    same draft replays that row's ``state`` and the ``crdt_updates`` of the same epoch. The
    ``records`` row is locked ``FOR SHARE`` while that is decided, so a publish cannot commit
    between reading ``records.draft_epoch`` / ``data`` and reading (or inserting) the draft.
-2. **Persist before apply, apply before broadcast** (``Room._write``). An update is validated,
-   then committed to ``crdt_updates``, then applied to the ``Doc``; the broadcast is triggered
-   by the ``Doc`` changing. Nothing a peer has seen can be missing from the database. The whole
-   step holds the room lock and is shielded from cancellation, so compaction never runs between
-   the commit and the apply. **Memory never falls behind the database either:** if the commit
-   fails (its outcome is then unknown: the acknowledgement of a commit can be lost) or the
-   apply fails, the room is dropped (``RoomFailedError``) and the next open rebuilds it from
-   the rows. Otherwise a later compaction would delete a row the ``Doc`` does not contain.
+2. **Check, then persist, then apply, then broadcast** (``Room._write``; ADR-0047). An update
+   is validated (it decodes), then checked (``Room._check``: applied to the room's *shadow*
+   ``Doc`` and projected there with the very function ``Room.snapshot`` uses,
+   ``lae.crdt.projectable``), then committed to ``crdt_updates``, then applied to the ``Doc``;
+   the broadcast is triggered by the ``Doc`` changing. An update that would leave the draft
+   unprojectable is refused (``UnprojectableUpdateError``): nothing is persisted, applied or
+   sent, and its socket is closed with 4422. So no persisted update leaves the draft
+   unprojectable, and nothing a peer has seen can be missing from the database. The whole step
+   holds the room lock and is shielded from cancellation, so compaction never runs between the
+   check, the commit and the apply. **Memory never falls behind the database either:** if the
+   commit fails (its outcome is then unknown: the acknowledgement of a commit can be lost) or
+   the apply fails, the room is dropped (``RoomFailedError``) and the next open rebuilds it
+   from the rows. Otherwise a later compaction would delete a row the ``Doc`` does not contain.
 3. **A superseded room writes nothing** (``lae.crdt.store.append_update`` / ``compact``). Both
    statements only match a ``crdt_drafts`` row with the room's epoch. When the row is gone or
    has another epoch (the draft was published or discarded while this room was in memory), the
@@ -38,6 +43,13 @@ the method named after it.
 7. **One process** (decision A4; ``lae.crdt.instance``). Two managers on one database would each
    compact away rows the other one's ``Doc`` does not contain. ``crdt-ws`` holds a PostgreSQL
    advisory lock for as long as it runs and a second process does not start.
+8. **The shadow holds exactly what the ``Doc`` holds** (``Room._rebuild_shadow``,
+   ``Room._check``). It is built from ``Doc.get_update()`` plus every update the ``Doc`` holds
+   as pending (``unintegrated``), changed only by the check of an incoming update, and rebuilt
+   after a refusal (a Yjs update cannot be undone). Whenever the room lock is free and the room
+   is open, the shadow's state and projection equal the ``Doc``'s, so the check of the next
+   update sees what the ``Doc`` would hold after it, including pending parts it releases.
+   Nothing may apply an update to the ``Doc`` except ``Room._write``.
 
 The derived root ``_label`` (Step 1.19a, ADR-0036). ``Room.snapshot`` returns the projection
 with the root ``_label`` derived from the names in the room's ``label_language`` (the
@@ -79,6 +91,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lae.crdt import store
+from lae.crdt.projectable import draft_jsonld, refusal_reason
 from lae.crdt.protocol import (
     EMPTY_UPDATE,
     AwarenessEntry,
@@ -90,9 +103,9 @@ from lae.crdt.protocol import (
     is_integrated,
 )
 from lae.db.models import RecordStatus
-from lae.labels.derive import DEFAULT_LABEL_LANGUAGE, with_derived_label
+from lae.labels.derive import DEFAULT_LABEL_LANGUAGE
 from lae.logging import get_logger
-from lae.projection import hydrate, project
+from lae.projection import hydrate
 
 COMPACT_EVERY: Final = 200
 """Updates appended to ``crdt_updates`` before they are folded into ``crdt_drafts.state`` (B5)."""
@@ -137,6 +150,19 @@ REASON_PERSIST_FAILED: Final = "persist-failed"
 
 REASON_INTERNAL_ERROR: Final = "internal-error"
 
+CLOSE_UNPROJECTABLE_UPDATE: Final = 4422
+"""WebSocket close code: the socket sent an update that would leave the draft unprojectable.
+
+Final (4400-4499): y-websocket must not reconnect, it would send the same update again. The
+client's document already contains the refused update; it discards its local copy and reloads.
+"""
+
+REASON_UNPROJECTABLE_UPDATE: Final = "unprojectable-update"
+
+NOT_APPLICABLE: Final = "not-applicable"
+"""Refusal reason: the update decodes but applying it raises (it may have changed part of the
+document before it raised)."""
+
 logger = get_logger(__name__)
 _yroom_log = logging.getLogger("lae.crdt.yroom")
 
@@ -180,6 +206,17 @@ class RoomFailedError(RoomError):
     a committed update could not be applied. Nothing was broadcast. The room is closed and is
     rebuilt from the database on the next open; clients reconnect and resend.
     """
+
+
+class UnprojectableUpdateError(RoomError):
+    """The update would leave the draft unprojectable; nothing was persisted, applied or sent."""
+
+    def __init__(self, record_id: UUID, reason: str, *, released_pending: int = 0) -> None:
+        super().__init__(f"{record_id}: update refused ({reason})")
+        self.reason = reason
+        """A value of ``lae.crdt.projectable.refusal_reason``, or ``"not-applicable"``."""
+        self.released_pending = released_pending
+        """Updates of ``Room.unintegrated`` the refused update would have integrated."""
 
 
 class EpochMismatchError(RoomError):
@@ -322,6 +359,9 @@ class Room(YRoom):
         self._empty = asyncio.Event()
         self._empty.set()
         self._runner: asyncio.Task[None] | None = None
+        self._shadow: Doc[Any] = Doc()
+        """A second ``Doc`` holding exactly the updates ``self.ydoc`` holds (invariant 8)."""
+        self._rebuild_shadow()
 
     # -- lifecycle ---------------------------------------------------------------------------
 
@@ -362,7 +402,7 @@ class Room(YRoom):
         """Project the draft as it is now, with its derived root ``_label`` (Step 1.19a)."""
         return Snapshot(
             record_id=self.record_id,
-            jsonld=with_derived_label(project(self.ydoc), self.label_language),
+            jsonld=draft_jsonld(self.ydoc, self.label_language),
             contributors=sorted(self.contributors),
             draft_epoch=self.draft_epoch,
             base_version=self.base_version,
@@ -383,13 +423,14 @@ class Room(YRoom):
     # -- writing (invariants 2, 3, 4) --------------------------------------------------------
 
     async def write(self, update: bytes, user_id: UUID | None) -> int:
-        """Persist ``update``, then apply it to the ``Doc`` (which broadcasts it).
+        """Check ``update``, then persist it, then apply it to the ``Doc`` (which broadcasts it).
 
         Returns ``last_update_id``. Raises ``InvalidUpdateError`` (nothing happened),
-        ``DraftSupersededError`` or ``RoomClosedError`` (nothing happened, the room is gone), or
-        ``RoomFailedError`` (nothing was applied or broadcast; the update may or may not be in
-        the database, and the room is closed so that it is rebuilt from there). If the caller is
-        cancelled the write still runs to completion.
+        ``UnprojectableUpdateError`` (the update would leave the draft unprojectable; nothing
+        happened and the room stays open), ``DraftSupersededError`` or ``RoomClosedError``
+        (nothing happened, the room is gone), or ``RoomFailedError`` (nothing was applied or
+        broadcast; the update may or may not be in the database, and the room is closed so that
+        it is rebuilt from there). If the caller is cancelled the write still runs to completion.
         """
         try:
             check_update(update)
@@ -403,6 +444,18 @@ class Room(YRoom):
         async with self.lock:
             if self.closed:
                 raise RoomClosedError(str(self.record_id))
+            try:
+                self._check(update)  # synchronous: the checked document is the one persisted to
+            except UnprojectableUpdateError as exc:
+                logger.warning(
+                    "update_refused",
+                    record_id=str(self.record_id),
+                    user_id=None if user_id is None else str(user_id),
+                    reason=exc.reason,
+                    size=len(update),
+                    released_pending=exc.released_pending,
+                )
+                raise
             try:
                 async with self._sessions() as session:
                     async with session.begin():
@@ -423,7 +476,7 @@ class Room(YRoom):
             await self._persisted(update_id)
             try:
                 self.ydoc.apply_update(update)  # observers queue the broadcast to every socket
-            except Exception as exc:  # cannot happen: check_update accepted the bytes
+            except Exception as exc:  # the shadow applied it, so only a defence (ADR-0027 item 8)
                 self.closed = True
                 logger.error(
                     "update_not_applied",
@@ -449,6 +502,49 @@ class Room(YRoom):
                         "compaction_failed", record_id=str(self.record_id), error=repr(exc)
                     )
             return update_id
+
+    def _check(self, update: bytes) -> None:
+        """Refuse ``update`` if the draft would not be projectable after it (invariants 2, 8).
+
+        Applies ``update`` to the shadow and projects the shadow as ``Room.snapshot`` would
+        (``lae.crdt.projectable.refusal_reason``). On a refusal the shadow is rebuilt before
+        ``UnprojectableUpdateError`` is raised; on success it stays one update ahead of the
+        ``Doc`` until ``_write`` applies the same update there. Synchronous: touches neither the
+        database, nor the ``Doc``, nor a socket. The caller holds the lock.
+        """
+        try:
+            self._shadow.apply_update(update)
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            raise
+        except BaseException as exc:  # pyo3 turns a Rust panic into a BaseException
+            # The failed apply may have changed the shadow part-way (#215 finding 1).
+            logger.warning("update_not_applicable", record_id=str(self.record_id), error=repr(exc))
+            reason = NOT_APPLICABLE
+        else:
+            found = refusal_reason(self._shadow, self.label_language)
+            if found is None:
+                return
+            reason = found
+        released = sum(
+            1
+            for pending in self.unintegrated
+            if is_integrated(self._shadow, pending) and not is_integrated(self.ydoc, pending)
+        )
+        self._rebuild_shadow()
+        raise UnprojectableUpdateError(self.record_id, reason, released_pending=released)
+
+    def _rebuild_shadow(self) -> None:
+        """Make the shadow hold exactly what the ``Doc`` holds, pending updates included.
+
+        ``Doc.get_update()`` leaves pending structs and deletes out (ADR-0027 item 2), so every
+        update in ``unintegrated`` is applied on top: the check must see the moment they
+        integrate.
+        """
+        shadow: Doc[Any] = Doc()
+        shadow.apply_update(self.ydoc.get_update())
+        for pending in self.unintegrated:
+            shadow.apply_update(pending)
+        self._shadow = shadow
 
     async def _persisted(self, update_id: int) -> None:
         """Hook between the commit and the apply. Does nothing; the crash test overrides it."""
@@ -551,6 +647,10 @@ class Room(YRoom):
         except (ProtocolError, InvalidUpdateError, IndexError) as exc:
             logger.warning("protocol_error", record_id=str(self.record_id), error=str(exc))
             connection.close(CLOSE_PROTOCOL_ERROR, REASON_PROTOCOL_ERROR)
+        except UnprojectableUpdateError:
+            # Nothing was persisted, applied or sent; the room is healthy and is not retired.
+            # Frames this socket sent after the refused one are not read (attend stops).
+            connection.close(CLOSE_UNPROJECTABLE_UPDATE, REASON_UNPROJECTABLE_UPDATE)
         except DraftSupersededError:
             connection.close(CLOSE_STALE_EPOCH, REASON_STALE_EPOCH)
             raise
@@ -946,7 +1046,7 @@ class InMemoryRoomManager:
         for update_id, update in updates:
             try:
                 doc.apply_update(update)
-            except Exception as exc:  # cannot happen: updates are validated before the insert
+            except Exception as exc:  # only rows persisted before #215 (checked since)
                 logger.error(
                     "update_not_replayed",
                     record_id=str(record_id),
@@ -955,20 +1055,39 @@ class InMemoryRoomManager:
                 )
             else:
                 replayed.append(update)
-        return self.room_class(
-            self._sessions,
-            record_id=record_id,
-            record_uri=record.uri,
-            doc=doc,
-            draft_epoch=draft.draft_epoch,
-            base_version=draft.base_version,
-            contributors=set(draft.contributors),
-            last_update_id=draft.last_update_id,
-            uncompacted=len(updates),
-            unintegrated=[u for u in replayed if not is_integrated(doc, u)],
-            compact_every=self.compact_every,
-            label_language=self.label_language,
+        return self._loaded(
+            self.room_class(
+                self._sessions,
+                record_id=record_id,
+                record_uri=record.uri,
+                doc=doc,
+                draft_epoch=draft.draft_epoch,
+                base_version=draft.base_version,
+                contributors=set(draft.contributors),
+                last_update_id=draft.last_update_id,
+                uncompacted=len(updates),
+                unintegrated=[u for u in replayed if not is_integrated(doc, u)],
+                compact_every=self.compact_every,
+                label_language=self.label_language,
+            )
         )
+
+    @staticmethod
+    def _loaded(room: Room) -> Room:
+        """Log a draft that is unprojectable already (made before #215); no migration.
+
+        Such a draft accepts only an update that makes it projectable again; its snapshot keeps
+        answering 422 and discarding it stays the remedy.
+        """
+        reason = refusal_reason(room.ydoc, room.label_language)
+        if reason is not None:
+            logger.error(
+                "draft_unprojectable",
+                record_id=str(room.record_id),
+                draft_epoch=room.draft_epoch,
+                reason=reason,
+            )
+        return room
 
     async def get(self, record_id: UUID) -> Room | None:
         """Return the record's room if it is in memory, without loading anything."""
@@ -1037,12 +1156,13 @@ class InMemoryRoomManager:
                     await store.delete_draft(session, record_id, only_epoch=draft_epoch)
 
     async def apply_update(self, record_id: UUID, update: bytes, user_id: UUID | None) -> None:
-        """Persist, apply and broadcast a Yjs update on behalf of ``user_id``.
+        """Check, persist, apply and broadcast a Yjs update on behalf of ``user_id``.
 
         Opens the room (creating the draft) if needed. Raises ``InvalidUpdateError`` for bytes
-        that are not an update, ``DraftSupersededError`` if the draft was published or
-        discarded underneath the room, and ``RoomFailedError`` if the update could not be
-        persisted.
+        that are not an update, ``UnprojectableUpdateError`` for one that would leave the draft
+        unprojectable (nothing happened; the room stays open), ``DraftSupersededError`` if the
+        draft was published or discarded underneath the room, and ``RoomFailedError`` if the
+        update could not be persisted.
         """
         for attempt in (1, 2):
             room = await self.open(record_id)

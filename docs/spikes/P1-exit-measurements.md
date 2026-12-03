@@ -138,6 +138,37 @@ nothing is dropped. It is a throughput limit, not a defect: three people typing 
 field produce about 30 updates per second. #179 proposes writing the frames that are
 waiting in one transaction, for Phase 3.
 
+**Follow-up (#215, 2026-12-03).** Since #215 (ADR-0047) a room applies every incoming update
+to a shadow `Doc` and projects it, with the derived label and the depth bound, before it
+persists the update. `tests/crdt/test_projectability_bench.py` (`LAE_BENCH=1`, never in CI)
+writes 1,000 one-character `Text` inserts in sequence through `Room.write`, on today's path
+(`_check` doing nothing) and with the check, against the slot database; the machine was loaded
+(load average 6 to 9), so the write itself took about 19 ms against 5.7 to 6.0 ms above.
+
+| Record | Run | Today: write p50 (p95), ms, updates/s | With the check: write p50 (p95), ms, updates/s | Share of today | Check alone p50 (p95), ms |
+| :-- | :-- | --: | --: | --: | --: |
+| `sample_record` (small) | 1 | 18.7 (27.0), 50 | 19.4 (28.5), 48 | 96 % | 0.13 (0.38) |
+| | 2 | 19.0 (29.8), 46 | 19.1 (29.9), 46 | 100 % | 0.11 (0.42) |
+| | 3 | 18.6 (29.6), 47 | 20.3 (30.6), 45 | 97 % | 0.14 (0.39) |
+| | 4 | 19.7 (29.9), 46 | 20.6 (30.0), 45 | 97 % | 0.12 (0.41) |
+| | 5 | 20.0 (30.5), 45 | 22.0 (31.1), 43 | 96 % | 0.11 (0.45) |
+| `lux/person-2107305b…` (860 maps) | 1 | 19.1 (28.4), 49 | 38.0 (44.8), 26 | 54 % | 9.9 (11.7) |
+| | 2 | 19.7 (30.0), 45 | 36.3 (44.2), 27 | 59 % | 9.0 (11.7) |
+| | 3 | 18.9 (25.6), 52 | 36.6 (44.2), 27 | 51 % | 9.4 (11.9) |
+| | 4 | 21.5 (29.8), 45 | 37.3 (44.7), 26 | 59 % | 10.6 (11.8) |
+| | 5 | 18.8 (27.3), 50 | 36.5 (44.7), 27 | 54 % | 9.3 (11.7) |
+
+Every run meets the contract's threshold (§5.2 of `docs/contracts/1.8b-refuse-unprojectable-updates.md`):
+the check alone stays under 12 ms at the median and 20 ms at p95 on the largest LUX record and
+under 0.5 ms on a small one; a room keeps at least half its updates per second on the largest
+record and at least 90 % on a small one. The margin on the largest record is thin (51 to 59 %
+against 50 %), and it depends on the load: as in the contract's measurement, the write on the
+large record grows by about twice the check's own time on this loaded machine, while on #178's
+idle baseline (6 ms per write) the same check would leave about 40 % of a much higher rate,
+roughly 65 updates per second against 170 (`docs/questions.md`, Issue #215 item 7). The check
+runs on the one event loop of `crdt-ws`, so the whole process serves about 100 such updates per
+second; small records do not change. Throughput work stays with #179.
+
 ## 4. Autocomplete latency
 
 `scripts/load/autocomplete_latency.py` sends `GET /api/search/autocomplete?q=…&types=…` to the

@@ -107,8 +107,14 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
             "viewer_dropped",
             "stale_closed",
             "stale_terminal",
+            "refused_closed",
+            "refused_terminal",
         }
         assert result["details"]["stale_close"] == {"code": 4409, "reason": "stale-epoch"}
+        assert result["details"]["refused_close"] == {
+            "code": 4422,
+            "reason": "unprojectable-update",
+        }
         assert process.returncode == 0
 
         # What Yjs wrote is what pycrdt and the server read, projected to JSON-LD.
@@ -119,6 +125,7 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
         assert snapshot.jsonld["py_marker"] == "from-pycrdt"
         assert snapshot.jsonld["referred_to_by"][0]["content"] == "JS:A statement"
         assert "viewer_marker" not in snapshot.jsonld
+        assert "[bad" not in snapshot.jsonld and "[bad" not in python_view
         assert set(snapshot.contributors) == {editor_id, python_id}
         assert await update_count(db_engine, record_id) == 4
         # The JS client's forged identity was overwritten by the server.

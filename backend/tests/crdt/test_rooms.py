@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+import pycrdt
 import pytest
-from pycrdt import Doc, Text, create_update_message
+import structlog
+from pycrdt import Doc, Map, Text, YMessageType, create_update_message
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from uuid_utils.compat import uuid7
 
-from lae.crdt import store
+from lae.crdt import projectable, rooms, store
+from lae.crdt.projectable import MAX_DOCUMENT_DEPTH
+from lae.crdt.protocol import decode_state_vector, is_integrated
 from lae.crdt.rooms import (
     CLOSE_EJECTED,
     CLOSE_ROOM_CLOSED,
@@ -30,6 +36,7 @@ from lae.crdt.rooms import (
     RoomClosedError,
     RoomFailedError,
     RoomManager,
+    UnprojectableUpdateError,
 )
 from lae.db.models import CrdtDraft, CrdtUpdate, Record, RecordStatus
 from lae.ids import is_internal_node_iri
@@ -38,12 +45,17 @@ from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
 from tests.auth.conftest import create_user
 from tests.crdt.helpers import (
+    apply_case,
+    bad_update,
     bilingual_record,
     change,
+    copy_of,
     crash,
+    create_draft_from_state,
     create_record,
     draft_row,
     eventually,
+    load_fuzz_fixture,
     record_epoch,
     replica_of,
     sample_record,
@@ -1040,3 +1052,338 @@ async def test_a_room_derives_in_its_managers_label_language(db_engine: AsyncEng
         assert (await manager.snapshot(record_id)).jsonld["_label"] == "La Ronde de nuit"
     async with manager_for(db_engine) as manager:
         assert (await manager.snapshot(record_id)).jsonld["_label"] == "The Night Watch"
+
+
+# -- issue #215: check, then persist, then apply ----------------------------------------------
+
+
+@contextlib.contextmanager
+def room_logs(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
+    """Capture what ``lae.crdt.rooms`` logs (a fresh logger: a cached one escapes capture)."""
+    monkeypatch.setattr(rooms, "logger", structlog.stdlib.get_logger(rooms.__name__))
+    with structlog.testing.capture_logs() as logs:
+        yield logs
+
+
+def events(logs: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    return [log for log in logs if log["event"] == name]
+
+
+def sync_messages(channel: Any) -> list[bytes]:
+    """The y-sync frames a ``FakeChannel`` was sent (presence frames left out)."""
+    return [message for message in channel.sent if message[0] == YMessageType.SYNC]
+
+
+def state_vector(doc: Doc[Any]) -> dict[int, int]:
+    """The decoded state vector (its encoding does not order the clients)."""
+    return decode_state_vector(doc.get_state())
+
+
+def assert_in_step(room: Room) -> None:
+    """Contract §3 item 4 (invariant 8), while the lock is free and the room is open."""
+    assert not room.lock.locked() and not room.closed
+    assert state_vector(room._shadow) == state_vector(room.ydoc)
+    assert project(room._shadow) == project(room.ydoc)
+    for pending in room.unintegrated:
+        assert is_integrated(room._shadow, pending) == is_integrated(room.ydoc, pending)
+
+
+def nest(levels: int) -> Any:
+    """An edit nesting ``levels`` maps under the root property ``part``."""
+
+    def edit(doc: Doc[Any]) -> None:
+        node = record_map(doc)
+        for _ in range(levels):
+            node["part"] = Map()
+            node = node["part"]
+
+    return edit
+
+
+async def refuse_with(
+    manager: InMemoryRoomManager, record_id: UUID, update: bytes, reason: str
+) -> None:
+    with pytest.raises(UnprojectableUpdateError) as refused:
+        await manager.apply_update(record_id, update, None)
+    assert refused.value.reason == reason
+
+
+async def test_a_refused_update_is_neither_persisted_nor_applied_nor_broadcast(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    persisted: list[int] = []
+
+    class RecordingRoom(Room):
+        async def _persisted(self, update_id: int) -> None:
+            persisted.append(update_id)
+
+    manager = manager_for(db_engine)
+    manager.room_class = RecordingRoom
+    user_id = await create_user(db_engine, "Editor")
+    async with manager:
+        room = await manager.open(record_id)
+        peer = connection()
+        serving = asyncio.create_task(manager.serve(room, peer))
+        await eventually(lambda: len(peer.channel.sent) >= 2, what="sync step 1 + presence")  # type: ignore[attr-defined]
+        row_before = await draft_row(db_engine, record_id)
+        assert row_before is not None
+        state_before, projection_before = room.ydoc.get_state(), project(room.ydoc)
+        activity_before = room.last_activity
+        sync_before = len(sync_messages(peer.channel))
+        bad = bad_update()
+
+        with room_logs(monkeypatch) as logs, pytest.raises(UnprojectableUpdateError) as refused:
+            await manager.apply_update(record_id, bad, user_id)
+        assert refused.value.reason == "LAE-PROJ-005"
+        assert persisted == []
+        assert await update_count(db_engine, record_id) == 0
+        row_after = await draft_row(db_engine, record_id)
+        assert row_after is not None
+        assert (row_after.last_update_id, row_after.last_activity_at, row_after.contributors) == (
+            row_before.last_update_id,
+            row_before.last_activity_at,
+            row_before.contributors,
+        )
+        assert room.ydoc.get_state() == state_before
+        assert project(room.ydoc) == projection_before
+        assert (room.last_update_id, room.uncompacted, room.unintegrated) == (0, 0, [])
+        assert room.contributors == set() and room.last_activity == activity_before
+        assert not room.closed and await manager.get(record_id) is room
+        (event,) = events(logs, "update_refused")
+        assert event["log_level"] == "warning"
+        assert (event["reason"], event["released_pending"]) == ("LAE-PROJ-005", 0)
+        assert (event["record_id"], event["user_id"]) == (str(record_id), str(user_id))
+        assert event["size"] == len(bad)
+        assert_in_step(room)
+
+        # The next accepted update is the only document change the peer receives.
+        good = change(replica_of(room.ydoc), add_name("Good"))
+        await manager.apply_update(record_id, good, None)
+        assert len(persisted) == 1
+        await eventually(
+            lambda: len(sync_messages(peer.channel)) > sync_before, what="the good update"
+        )
+        await asyncio.sleep(0.05)  # anything else queued for the peer would go out now
+        received = sync_messages(peer.channel)[sync_before:]
+        assert len(received) == 1 and b"[bad" not in received[0]
+        peer.close(CLOSE_ROOM_CLOSED, "test")
+        await serving
+
+
+async def test_the_shadow_stays_in_step_with_the_document(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = load_fuzz_fixture()
+    base: bytes = fixture["base"]
+    not_applicable = next(c for c in fixture["cases"] if c["expect"] == "not-applicable")
+    record_id = await create_draft_from_state(db_engine, base)
+    first = manager_for(db_engine, compact_every=2)
+    await first.start()
+    room = await first.open(record_id)
+    assert_in_step(room)
+    replica = replica_of(room.ydoc)
+
+    async def accept(update: bytes) -> None:
+        await first.apply_update(record_id, update, None)
+        assert_in_step(room)
+
+    async def refuse(update: bytes, reason: str) -> None:
+        await refuse_with(first, record_id, update, reason)
+        assert_in_step(room)
+
+    await accept(change(replica, add_name("One")))
+    statement = ops.get_path(replica, "referred_to_by.content")[0]
+    assert isinstance(statement, Text)
+    insert_x = change(replica, lambda d: statement.insert(0, "X"))
+    insert_y = change(replica, lambda d: statement.insert(1, "Y"))  # depends on X
+    await accept(insert_y)  # incomplete: kept pending (and compacted: the second update)
+    assert room.unintegrated and await update_count(db_engine, record_id) == 0
+    await refuse(bad_update(), "LAE-PROJ-005")
+    await refuse(change(replica_of(room.ydoc), nest(MAX_DOCUMENT_DEPTH)), "too-deep")
+    await refuse(not_applicable["update"], "not-applicable")
+
+    def explode(doc: Doc[Any], language: str) -> dict[str, Any]:
+        raise TypeError("unexpected")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(projectable, "draft_jsonld", explode)
+        await refuse(change(replica_of(room.ydoc), add_name("Unlucky")), "projection-failed")
+    await accept(insert_x)  # releases Y
+    assert project(room.ydoc)["referred_to_by"][0]["content"].startswith("XY")
+    assert not any(not is_integrated(room.ydoc, u) for u in room.unintegrated)
+    await accept(change(replica, add_name("Two")))  # compacts
+    assert room.uncompacted == 0 and room.unintegrated == []
+    await crash(first)
+
+    async with manager_for(db_engine, compact_every=2) as second:
+        room = await second.open(record_id)
+        assert_in_step(room)
+        await refuse_with(second, record_id, bad_update(), "LAE-PROJ-005")
+        assert_in_step(room)
+        await second.apply_update(record_id, change(replica, add_name("Three")), None)
+        assert_in_step(room)
+        assert (await second.snapshot(record_id)).jsonld == with_derived_label(
+            project(replica), "en"
+        )
+
+
+async def test_an_update_that_fails_to_apply_is_refused_before_it_is_persisted(
+    db_engine: AsyncEngine,
+) -> None:
+    fixture = load_fuzz_fixture()
+    base: bytes = fixture["base"]
+
+    def changes_a_copy(update: bytes) -> bool:
+        doc, applied = apply_case(base, update)
+        return not applied and doc.get_update() != copy_of(base).get_update()
+
+    case = next(
+        c
+        for c in fixture["cases"]
+        if c["expect"] == "not-applicable" and changes_a_copy(c["update"])
+    )
+    record_id = await create_draft_from_state(db_engine, base)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        state, full, projection = room.ydoc.get_state(), room.ydoc.get_update(), project(room.ydoc)
+        await refuse_with(manager, record_id, case["update"], "not-applicable")
+        assert await update_count(db_engine, record_id) == 0
+        assert (room.ydoc.get_state(), room.ydoc.get_update()) == (state, full)
+        assert project(room.ydoc) == projection
+        assert not room.closed and await manager.get(record_id) is room
+        assert_in_step(room)
+        good = change(replica_of(room.ydoc), add_name("Good"))
+        await manager.apply_update(record_id, good, None)
+        assert await update_rows(db_engine, record_id) == [good]
+
+
+async def test_a_pending_update_is_checked_when_its_dependency_arrives(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
+    await first.start()
+    room = await first.open(record_id)
+    snapshot = room.snapshot().jsonld
+    replica = replica_of(room.ydoc)
+    key = ""
+
+    def add(doc: Doc[Any]) -> None:
+        nonlocal key
+        key = add_name("Second")(doc)
+
+    dependency = change(replica, add)  # D: a new entry map E
+    entry = ops.get_entry(replica, "identified_by", key)
+    poisoned = change(replica, lambda d: entry.__setitem__("_order", "bad"))  # U: depends on D
+
+    await first.apply_update(record_id, poisoned, None)  # nothing of U integrates
+    assert await update_rows(db_engine, record_id) == [poisoned]
+    assert room.unintegrated == [poisoned]
+    assert room.snapshot().jsonld == snapshot
+
+    with room_logs(monkeypatch) as logs:
+        await refuse_with(first, record_id, dependency, "LAE-PROJ-005")
+    (event,) = events(logs, "update_refused")
+    assert event["released_pending"] == 1
+    assert await update_rows(db_engine, record_id) == [poisoned]
+    assert room.snapshot().jsonld == snapshot
+    assert not is_integrated(room.ydoc, poisoned)
+    assert not is_integrated(room._shadow, poisoned)
+    assert_in_step(room)
+    # The shadow still holds U as pending: D is refused again, not accepted.
+    await refuse_with(first, record_id, dependency, "LAE-PROJ-005")
+    await crash(first)
+
+    async with manager_for(db_engine) as second:
+        room = await second.open(record_id)
+        assert not is_integrated(room.ydoc, poisoned)
+        await refuse_with(second, record_id, dependency, "LAE-PROJ-005")
+        await room.compact()
+        assert await update_count(db_engine, record_id) == 0
+        assert room.snapshot().jsonld == snapshot
+        assert_in_step(room)
+        await refuse_with(second, record_id, dependency, "LAE-PROJ-005")
+        # The same Name from a fresh Doc (another client id) does not release U.
+        fresh = change(replica_of(room.ydoc), add_name("Second"))
+        await second.apply_update(record_id, fresh, None)
+        assert names(room.snapshot().jsonld) == ["First name", "Second"]
+        assert not is_integrated(room.ydoc, poisoned)
+        assert_in_step(room)
+
+
+async def test_an_update_that_arrives_before_its_own_dependency_is_accepted(
+    db_engine: AsyncEngine,
+) -> None:
+    """The honest reconnect: y-websocket sends a live edit L before the step 2 carrying O."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        key = ""
+
+        def add(doc: Doc[Any]) -> None:
+            nonlocal key
+            key = add_name("Offline")(doc)
+
+        offline = change(replica, add)
+        content = ops.get_entry(replica, "identified_by", key)["content"]
+        assert isinstance(content, Text)
+        live = change(replica, lambda d: content.insert(0, "Live "))  # depends on O
+        await manager.apply_update(record_id, live, None)
+        assert room.unintegrated == [live]
+        await manager.apply_update(record_id, pycrdt.merge_updates(offline, live), None)
+        assert await update_count(db_engine, record_id) == 2
+        snapshot = await manager.snapshot(record_id)
+        assert snapshot.jsonld == with_derived_label(project(replica), "en")
+        assert names(snapshot.jsonld) == ["First name", "Live Offline"]
+        assert_in_step(room)
+
+
+async def test_a_draft_that_is_already_unprojectable_accepts_only_repairs(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
+    await first.start()
+    await first.open(record_id)
+    await crash(first)
+    # As a room before #215 would have done: the bad update is persisted.
+    async with sessions_of(db_engine)() as session, session.begin():
+        assert await store.append_update(session, record_id, 0, bad_update(), None) is not None
+
+    async with manager_for(db_engine) as second:
+        with room_logs(monkeypatch) as logs:
+            room = await second.open(record_id)
+        (event,) = events(logs, "draft_unprojectable")
+        assert event["log_level"] == "error"
+        assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
+        assert event["reason"] == "LAE-PROJ-005"
+        with pytest.raises(ProjectionError):
+            room.snapshot()
+        ordinary = change(replica_of(room.ydoc), lambda d: record_map(d).update({"_label": "X"}))
+        await refuse_with(second, record_id, ordinary, "LAE-PROJ-005")
+        assert await update_count(db_engine, record_id) == 1
+        repair = change(replica_of(room.ydoc), lambda d: record_map(d).pop("[bad"))
+        await second.apply_update(record_id, repair, None)
+        assert names((await second.snapshot(record_id)).jsonld) == ["First name"]
+        assert_in_step(room)
+
+
+async def test_writes_after_a_refusal_see_the_unchanged_document(db_engine: AsyncEngine) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        first, second = change(replica, add_name("A")), change(replica, add_name("B"))
+        results = await asyncio.gather(
+            manager.apply_update(record_id, first, None),
+            manager.apply_update(record_id, bad_update(), None),
+            manager.apply_update(record_id, second, None),
+            return_exceptions=True,
+        )
+        assert results[0] is None and results[2] is None
+        assert isinstance(results[1], UnprojectableUpdateError)
+        assert await update_rows(db_engine, record_id) == [first, second]
+        assert names((await manager.snapshot(record_id)).jsonld) == ["First name", "A", "B"]
+        assert_in_step(room)

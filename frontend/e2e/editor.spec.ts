@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import * as Y from "yjs";
 
 import { login } from "./auth.ts";
 import { expectNoAxeViolations } from "./axe.ts";
@@ -105,6 +106,93 @@ test("a stale epoch shows the blocking reload dialog", async ({ browser }) => {
   await expect(dialog).toBeVisible();
   await expectNoAxeViolations(page);
   await page.context().close();
+});
+
+/** Add one update to the `updates` object store of the IndexedDB database `name` (y-indexeddb). */
+async function storeUpdate(page: Page, name: string, update: Uint8Array): Promise<void> {
+  await page.evaluate(
+    async ({ name, bytes }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction("updates", "readwrite");
+        transaction.objectStore("updates").add(new Uint8Array(bytes));
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+      db.close();
+    },
+    { name, bytes: [...update] },
+  );
+}
+
+/** Every update in the `updates` store of `name` (none if the database does not exist). */
+async function storedUpdates(page: Page, name: string): Promise<Uint8Array[]> {
+  const stored = await page.evaluate(async (name) => {
+    if (!(await indexedDB.databases()).some((db) => db.name === name)) {
+      return [];
+    }
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const values = await new Promise<unknown[]>((resolve, reject) => {
+      const request = db.transaction("updates", "readonly").objectStore("updates").getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return values.map((value) => [...(value as Uint8Array)]);
+  }, name);
+  return stored.map((bytes) => new Uint8Array(bytes));
+}
+
+test("a change the server refuses resets the editor to the saved draft", async ({ browser }) => {
+  const id = await createRecord(browser, "Refusal");
+  const a = await openEditor(browser, id);
+  const b = await openEditor(browser, id);
+  const epoch = (await a.request.get(`/api/records/${id}`)).headers()["x-draft-epoch"];
+  const store = `lae-draft:${id}:${String(epoch)}`;
+  await expect(title(a)).toHaveValue("Refusal");
+
+  // An update no honest client makes: a root key the projection cannot read (issue #215).
+  const bad = new Y.Doc();
+  bad.getMap("record").set("[bad", 1);
+  await storeUpdate(a, store, Y.encodeStateAsUpdate(bad));
+  await a.reload();
+  const dialog = a.getByRole("dialog", { name: "Your last change could not be saved" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Reload" })).toBeFocused();
+  await a.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(a.getByTestId("connection-status")).toHaveText(/refused/);
+  await expectNoAxeViolations(a);
+  // B is not affected.
+  await expect(b.getByTestId("connection-status")).toHaveText(/^Connected/);
+  await expect(title(b)).toHaveValue("Refusal");
+
+  await dialog.getByRole("button", { name: "Reload" }).click();
+  await expect(a.getByTestId("connection-status")).toHaveText(/^Connected/);
+  await expect(dialog).toBeHidden();
+  await expect(title(a)).toHaveValue("Refusal");
+  const local = new Y.Doc();
+  for (const update of await storedUpdates(a, store)) {
+    Y.applyUpdate(local, update);
+  }
+  expect(local.getMap("record").has("[bad")).toBe(false);
+
+  await caretAt(title(a), "end");
+  await title(a).pressSequentially(" accepted");
+  await expect(title(b)).toHaveValue("Refusal accepted");
+  const validated = await a.request.post(`/api/records/${id}/draft/validate`);
+  expect(validated.status()).toBe(200);
+  expect(await validated.text()).not.toContain("[bad");
+  await a.context().close();
+  await b.context().close();
 });
 
 /** The Mona Lisa of the golden corpus (`tests/corpus/linkedart/object-0.json`). */

@@ -16,6 +16,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -36,12 +37,14 @@ from uuid_utils.compat import uuid7
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
+from lae.crdt import store
 from lae.crdt.protocol import decode_awareness, encode_awareness, frame_payload
 from lae.crdt.rooms import InMemoryRoomManager
 from lae.crdt.server import create_crdt_app
 from lae.db.models import CrdtDraft, CrdtUpdate, Record, RecordStatus
 from lae.ids import record_uri
 from lae.projection import project
+from lae.projection.project import record_map
 from lae.settings import Settings
 
 INTERNAL_TOKEN = "test-internal-token"
@@ -162,6 +165,59 @@ async def update_count(engine: AsyncEngine, record_id: UUID) -> int:
             select(func.count()).select_from(CrdtUpdate).where(CrdtUpdate.record_id == record_id)
         )
         return int(count or 0)
+
+
+FUZZ_FIXTURE = Path(__file__).parent / "fixtures" / "fuzz_updates.json"
+
+
+def load_fuzz_fixture() -> dict[str, Any]:
+    """The fuzz corpus of #215 (``scripts/crdt/fuzz_updates.py``), ``base`` and updates as bytes.
+
+    Load a draft from the stored ``base`` state, never by hydrating again: hydration draws a
+    random client id, and the cases would all be pending against another hydration.
+    """
+    fixture: dict[str, Any] = json.loads(FUZZ_FIXTURE.read_text())
+    fixture["base"] = base64.b64decode(fixture["base"])
+    for case in fixture["cases"]:
+        case["update"] = base64.b64decode(case["update"])
+    return fixture
+
+
+def copy_of(state: bytes) -> Doc[Any]:
+    """A fresh document holding ``state``."""
+    doc: Doc[Any] = Doc()
+    doc.apply_update(state)
+    return doc
+
+
+def apply_case(state: bytes, update: bytes) -> tuple[Doc[Any], bool]:
+    """``(document, applied)``: ``update`` applied to a fresh copy of ``state``."""
+    doc = copy_of(state)
+    try:
+        doc.apply_update(update)
+    except BaseException:  # pyo3's PanicException is a BaseException
+        return doc, False
+    return doc, True
+
+
+async def create_draft_from_state(engine: AsyncEngine, state: bytes) -> UUID:
+    """A record whose draft (``crdt_drafts.state``, epoch 0) is ``state``, not a hydration."""
+    record_id, _ = await create_record(engine)
+    async with sessions_of(engine)() as session, session.begin():
+        await store.insert_draft(
+            session, record_id, draft_epoch=0, base_version=1, state=state, created_by=None
+        )
+    return record_id
+
+
+def bad_update() -> bytes:
+    """An update from a fresh ``Doc`` that sets key ``"[bad"`` on the root map ``record``.
+
+    Leaves any draft unprojectable (``LAE-PROJ-005``): a root type needs no dependency.
+    """
+    doc: Doc[Any] = Doc()
+    record_map(doc)["[bad"] = 1
+    return doc.get_update()
 
 
 def replica_of(doc: Doc[Any]) -> Doc[Any]:

@@ -19,6 +19,10 @@
 //   viewer_dropped    a change made by the Viewer does not reach the editor
 //   stale_closed      a provider with another epoch is closed with 4409 `stale-epoch`
 //   stale_terminal    ... and y-websocket does not reconnect after it
+//   refused_closed    a provider whose document sets the key "[bad" on `record` (a change the
+//                     server refuses: the draft would no longer project) is closed with 4422
+//                     `unprojectable-update`
+//   refused_terminal  ... and y-websocket does not reconnect within 2 s
 
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -137,8 +141,29 @@ const attempts = connecting;
 await sleep(1500); // y-websocket's first retry would come after 100 ms
 checks.stale_terminal = closedEvents === 1 && connecting === attempts && !stale.provider.synced;
 
+// --- an update the server refuses (issue #215) -------------------------------------------------
+const refused = open(args.token, args.epoch);
+let refusedClose = null;
+let refusedClosedEvents = 0;
+let refusedConnecting = 0;
+refused.provider.on("connection-close", (event) => (refusedClose ??= event));
+refused.provider.on("closed", () => (refusedClosedEvents += 1));
+refused.provider.on("status", ({ status }) => {
+  refusedConnecting += status === "connecting" ? 1 : 0;
+});
+await until("refused provider synced", () => refused.provider.synced);
+refused.record.set("[bad", 1);
+await until("refused provider closed", () => refusedClose !== null);
+details.refused_close = refusedClose && { code: refusedClose.code, reason: refusedClose.reason };
+checks.refused_closed =
+  refusedClose?.code === 4422 && refusedClose?.reason === "unprojectable-update";
+const refusedAttempts = refusedConnecting;
+await sleep(2000);
+checks.refused_terminal =
+  refusedClosedEvents === 1 && refusedConnecting === refusedAttempts && !refused.provider.wsconnected;
+
 details.editor_states = states(editor.provider);
-for (const { provider, doc } of [editor, viewer, stale]) {
+for (const { provider, doc } of [editor, viewer, stale, refused]) {
   provider.destroy();
   doc.destroy();
 }

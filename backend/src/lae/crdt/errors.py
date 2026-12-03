@@ -35,6 +35,12 @@ INVALID_CONTENT: Final = "LAE-CRDT-008"
 CRDT_WS_UNAVAILABLE: Final = "LAE-CRDT-009"
 """503 (raised by ``lae.crdt.client``): the ``crdt-ws`` process cannot be reached."""
 
+UNPROJECTABLE_UPDATE: Final = "LAE-CRDT-010"
+"""422: the update was refused: the draft would no longer project to JSON-LD. Nothing was saved.
+
+Params ``record_id`` and ``reason`` (a value of ``lae.crdt.projectable.refusal_reason``, or
+``not-applicable``)."""
+
 CRDT_CODES: Final = (
     INTERNAL_TOKEN_REQUIRED,
     RECORD_NOT_FOUND,
@@ -45,5 +51,6 @@ CRDT_CODES: Final = (
     DRAFT_SUPERSEDED,
     INVALID_CONTENT,
     CRDT_WS_UNAVAILABLE,
+    UNPROJECTABLE_UPDATE,
 )
 """Every code of this module."""

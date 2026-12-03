@@ -48,6 +48,7 @@
     "closed_4401": "Please sign in again to keep editing.",
     "closed_4403": "You were disconnected from this draft by an administrator.",
     "closed_4404": "This record has no draft that you can open.",
+    "closed_4422": "A change from this browser was refused. Reload the page to continue.",
     "closed_4410": "This record has been deleted or merged and cannot be edited."
   },
   "read_only": "You can view this draft, but you cannot change it.",
@@ -187,6 +188,11 @@
     "not_object": "The JSON-LD must be one object.",
     "fixed_key": "“{key}” cannot be changed here.",
     "rejected": "This change cannot be applied: {message}"
+  },
+  "unprojectable_update": {
+    "title": "Your last change could not be saved",
+    "body": "The server refused a change from this browser because it would have left the draft unreadable. Nothing of it was saved, and changes this browser had not yet sent are discarded. Your co-editors are not affected. Reload to continue from the saved draft.",
+    "reload": "Reload"
   },
   "stale_epoch": {
     "title": "This draft has been replaced",
