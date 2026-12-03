@@ -83,6 +83,18 @@ class Settings(BaseSettings):
     of 200 records, one transaction each, so the limit bounds the batch's size, not a lock.
     """
 
+    draft_validation_interval_seconds: Annotated[int, Field(ge=1)] = 60
+    """How often the scheduler refreshes draft validation summaries (Step 2.9, ADR-0050)."""
+
+    draft_validation_quiet_seconds: Annotated[int, Field(ge=0)] = 30
+    """A draft is re-checked only once it has had no activity for this long."""
+
+    draft_validation_batch: Annotated[int, Field(ge=1)] = 200
+    """Most drafts one refresh run checks (oldest activity first)."""
+
+    draft_validation_max_age_hours: Annotated[int, Field(ge=1)] = 24
+    """A current summary older than this is checked again (facts about other records change)."""
+
     api_host: str = "127.0.0.1"
     """Interface ``lae api`` binds to."""
 

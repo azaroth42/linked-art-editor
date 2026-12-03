@@ -36,6 +36,7 @@ from typing import Final
 
 import httpx
 
+from lae.collab import summary
 from lae.crdt.server import EXIT_CONFIG_ERROR, TOKEN_REQUIRED_ENVS
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import get_logger
@@ -66,10 +67,19 @@ def registered_jobs(settings: Settings) -> list[Job]:
     - ``reap_drafts``, hourly: the draft reaper (``lae.scheduler.reaper``, decision B7).
     - ``refresh_usage_counts``, nightly: ``entity_labels.usage_count`` from QLever
       (``lae.vocab.usage``, Phase 2 Step 2.1).
+    - ``refresh_draft_validations``, every ``LAE_DRAFT_VALIDATION_INTERVAL_SECONDS``: the
+      Review Inbox's validation summaries (``lae.collab.summary``, Step 2.9).
+    - ``expiring_soon``, daily: ``draft_expiring`` notifications (``lae.scheduler.reaper``).
     """
     return [
         Job(reaper.JOB_NAME, reaper.run, Every(reaper.INTERVAL)),
         Job(usage.JOB_NAME, usage.run_job, DailyAt(usage.JOB_TIME)),
+        Job(
+            summary.JOB_NAME,
+            summary.run,
+            Every(timedelta(seconds=settings.draft_validation_interval_seconds)),
+        ),
+        Job(reaper.EXPIRING_JOB_NAME, reaper.run_expiring, DailyAt(reaper.EXPIRING_TIME)),
     ]
 
 

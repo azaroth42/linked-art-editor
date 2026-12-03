@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import { removeValue, setScalar, type YMap } from "../crdt/paths.ts";
+import { anchorOf, CommentOnButton } from "./commentAnchor.tsx";
 import { useValue, useWidgetEnv } from "./environment.ts";
 import { PartMeasuredSelect } from "./PartMeasuredSelect.tsx";
 import { ENTRY, ERROR, FIELD, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
@@ -41,6 +42,8 @@ export function DimensionEntry({
   const valueId = useId();
   const errorId = useId();
   const stored = useValue(env.doc, "value", entry);
+  /** The node IRI: comment threads anchor to it (Step 2.9). */
+  const anchorIri = anchorOf(useValue(env.doc, "id", entry));
   const storedText = typeof stored === "number" ? String(stored) : "";
   const [text, setText] = useState(storedText);
   // Follow changes made elsewhere (another editor, undo) unless the field already says the same.
@@ -60,7 +63,7 @@ export function DimensionEntry({
   };
 
   return (
-    <div className={ENTRY}>
+    <div className={ENTRY} data-anchor-iri={anchorIri}>
       <div className={ROW}>
         <TermSelect
           label={t("widgets.text.type", { name })}
@@ -104,6 +107,7 @@ export function DimensionEntry({
         <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
+        <CommentOnButton anchorIri={anchorIri} name={name} />
       </div>
     </div>
   );

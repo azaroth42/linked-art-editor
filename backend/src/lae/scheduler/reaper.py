@@ -34,13 +34,20 @@ only if ``last_activity_at`` is still older than the TTL in the statement that l
 row (``lae.crdt.store.delete_draft(idle_for=...)``), and the reaper then counts the draft as
 skipped. The fallback path checks under the same locks. An edit that arrives after the delete
 finds its draft gone, as after a publish (its socket is closed with ``4409``).
+
+**Expiring soon** (Step 2.9; contract 2.9 §3.4): the daily job ``expiring_soon`` emits one
+``draft_expiring`` notification (``lae.collab.notify``) per draft whose ``expires_at``
+(``last_activity_at + draft_ttl_days``) falls within the next ``EXPIRING_WITHIN`` (24 h), to the
+record's watchers and the draft's creator and contributors who hold ``edit_draft``. One
+transaction, one ``emit``; the rows are unique per user, record and draft epoch
+(``ux_notifications_draft_once``), so an overlapping or repeated run adds nothing.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from enum import StrEnum
 from typing import Any, Final
 from uuid import UUID
@@ -49,6 +56,7 @@ from sqlalchemy import Interval, delete, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
+from lae.collab.notify import DraftExpiring, Notice, emit, record_targets
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient, CrdtWsUnavailableError
 from lae.db.models import CrdtDraft, Record
@@ -60,6 +68,15 @@ JOB_NAME: Final = "reap_drafts"
 
 INTERVAL: Final = timedelta(hours=1)
 """The reaper runs hourly (decision B7)."""
+
+EXPIRING_JOB_NAME: Final = "expiring_soon"
+"""The daily ``draft_expiring`` notification job (Step 2.9)."""
+
+EXPIRING_TIME: Final = time(6, 0)
+"""When ``expiring_soon`` runs (UTC)."""
+
+EXPIRING_WITHIN: Final = timedelta(hours=24)
+"""A draft whose expiry is this close gets its ``draft_expiring`` notification."""
 
 logger = get_logger(__name__)
 
@@ -322,3 +339,46 @@ async def run(ctx: JobContext) -> Mapping[str, Any]:
         ctx.sessions, ctx.crdt(), ctx.settings.draft_ttl_days, should_stop=ctx.should_stop
     )
     return result.summary()
+
+
+async def notify_expiring(sessions: async_sessionmaker[AsyncSession], ttl_days: int) -> int:
+    """Emit ``draft_expiring`` for every draft expiring within ``EXPIRING_WITHIN``.
+
+    Returns the notifications inserted (0 for a draft already notified in its epoch).
+    """
+    ttl = timedelta(days=ttl_days)
+    statement = (
+        select(
+            CrdtDraft.record_id,
+            CrdtDraft.draft_epoch,
+            CrdtDraft.created_by,
+            CrdtDraft.contributors,
+            CrdtDraft.last_activity_at,
+        )
+        .where(
+            CrdtDraft.last_activity_at < idle_before(ttl - EXPIRING_WITHIN),
+            CrdtDraft.last_activity_at >= idle_before(ttl),
+        )
+        .order_by(CrdtDraft.last_activity_at, CrdtDraft.record_id)
+    )
+    async with sessions() as session, session.begin():
+        rows = (await session.execute(statement)).all()
+        notices = [
+            Notice(
+                DraftExpiring(
+                    actor_id=None,
+                    record_id=record_id,
+                    draft_epoch=epoch,
+                    expires_at=last_activity_at + ttl,
+                ),
+                watched=record_targets(record_id),
+                users=[*([] if created_by is None else [created_by]), *contributors],
+            )
+            for record_id, epoch, created_by, contributors, last_activity_at in rows
+        ]
+        return await emit(session, notices)
+
+
+async def run_expiring(ctx: JobContext) -> Mapping[str, Any]:
+    """The ``expiring_soon`` job: one pass with ``settings.draft_ttl_days``."""
+    return {"notified": await notify_expiring(ctx.sessions, ctx.settings.draft_ttl_days)}

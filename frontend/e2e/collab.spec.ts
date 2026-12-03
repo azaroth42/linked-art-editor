@@ -201,3 +201,85 @@ test("three editors co-edit one record for a minute and the publish keeps every 
     await page.context().close();
   }
 });
+
+// Step 2.9 (contract 2.9 test 36): user A comments on a Dimension, mentioning user B, and
+// resolves the thread; B's notification bell shows one unread mention linking to the record and
+// the thread. The API runs with the dev user (A); B is a second person with an API token
+// (scripts/seed_e2e_user.py), whose bearer header wins over the dev user.
+
+const SEED_USER = fileURLToPath(new URL("../../scripts/seed_e2e_user.py", import.meta.url));
+
+interface SeededUser {
+  id: string;
+  display_name: string;
+  token: string;
+}
+
+function seedUser(name: string): SeededUser {
+  const output = execFileSync(
+    "uv",
+    [
+      "run",
+      "--project",
+      BACKEND,
+      "--locked",
+      "python",
+      SEED_USER,
+      "--name",
+      name,
+      "--role",
+      "Collaborator",
+    ],
+    { encoding: "utf8" },
+  );
+  return JSON.parse(output.trim().split("\n").at(-1) ?? "{}") as SeededUser;
+}
+
+test("comment on a Dimension, resolve it, and see the notification", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const bea = seedUser(`Bea ${String(Date.now())}`);
+  const id = await createRecord(browser);
+  const page = await openEditorPage(browser, id);
+
+  const dimension = form(page).locator('[data-anchor-iri*="/node/"]').first();
+  await dimension.getByRole("button", { name: "Comment on Dimensions 1" }).click();
+  const newThread = page.getByTestId("new-thread");
+  await newThread.getByLabel("New comment on Dimensions 1").fill("Is this in centimetres?");
+  await newThread.getByLabel("Mention someone (search by name)").fill(bea.display_name);
+  await newThread.getByRole("button", { name: `Mention ${bea.display_name}` }).click();
+  await newThread.getByRole("button", { name: "Post comment" }).click();
+  await expect(newThread).toBeHidden();
+
+  const thread = page.locator("article[data-thread-anchor]");
+  await expect(thread).toHaveCount(1);
+  const anchor = await dimension.getAttribute("data-anchor-iri");
+  await expect(thread).toHaveAttribute("data-thread-anchor", anchor ?? "");
+  await expect(thread.getByText("Is this in centimetres?")).toBeVisible();
+  await thread.getByRole("button", { name: "Resolve" }).click();
+  await expect(thread).toHaveAttribute("data-thread-status", "resolved");
+  await expect(thread.getByLabel("Reply")).toHaveCount(0);
+  await expectNoAxeViolations(page);
+  const threadId = ((await thread.getAttribute("id")) ?? "").replace("thread-", "");
+
+  const other = await browser.newContext({
+    extraHTTPHeaders: { Authorization: `Bearer ${bea.token}` },
+  });
+  const beasPage = await other.newPage();
+  await beasPage.goto("/search");
+  await expect(beasPage.getByTestId("current-user")).toContainText(bea.display_name);
+  const bell = beasPage.getByTestId("notification-bell");
+  await expect(bell).toHaveAccessibleName(/1 unread/);
+  await bell.click();
+  const items = beasPage.getByTestId("notification-list").getByRole("listitem");
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toHaveAttribute("data-event", "mention");
+  await expect(items.first()).toHaveAttribute("data-unread", "true");
+  await expect(items.first().getByRole("link", { name: "Open" })).toHaveAttribute(
+    "href",
+    `/edit/${id}#thread-${threadId}`,
+  );
+  await expectNoAxeViolations(beasPage);
+
+  await other.close();
+  await page.context().close();
+});

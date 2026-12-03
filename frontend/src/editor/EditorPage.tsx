@@ -22,7 +22,9 @@ import {
 } from "../crdt/useRecordDoc.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
+import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import { CommentThreads, type PendingAnchor } from "./CommentThreads.tsx";
 import { DeleteButton } from "./DeleteButton.tsx";
 import { DiscardButton } from "./DiscardButton.tsx";
 import { UnmergeButton } from "./UnmergeButton.tsx";
@@ -35,6 +37,7 @@ import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
+import { WatchButton } from "./WatchButton.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
 /** Final close codes the page explains (ADR-0027); others get a generic message. */
@@ -62,6 +65,10 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECT
  * here) shows that it is deleted, with the link to its history; no draft is opened. `?focus=`
  * names a field by JSON Pointer (the panel's "Unlink" in another record): once the form is ready
  * the editor goes to that field, as for a diagnostic.
+ *
+ * Step 2.9: "Watch" in the record header, and the Comments panel (`CommentThreads`) for users
+ * who may edit drafts; a form entry with a node IRI (`data-anchor-iri`, a Dimension) offers
+ * "Comment on …", which opens a new thread on that node.
  */
 export function EditorPage() {
   const { t } = useTranslation(["editor", "errors"]);
@@ -100,6 +107,11 @@ export function EditorPage() {
   const [backlinksReload, setBacklinksReload] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [superseded, setSuperseded] = useState(false);
+  const [commentAnchor, setCommentAnchor] = useState<PendingAnchor | null>(null);
+  const anchors = useMemo<CommentAnchors>(
+    () => ({ start: (anchorIri, name) => setCommentAnchor({ anchorIri, name }) }),
+    [],
+  );
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
   const mayEdit = can("edit_draft");
@@ -215,6 +227,7 @@ export function EditorPage() {
     <div className="flex flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
       <p className="text-slate-700">{t("page.record_id", { id })}</p>
+      {!deleted && user !== null && <WatchButton id={id} />}
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
         {announcement}
       </div>
@@ -356,6 +369,15 @@ export function EditorPage() {
               origin={canEdit && live.synced ? live.session.localOrigin : null}
             />
           )}
+          {mayEdit && recordUri !== "" && (
+            <CommentThreads
+              recordId={id}
+              recordUri={recordUri}
+              pending={commentAnchor}
+              onPendingChange={setCommentAnchor}
+              canComment={mayEdit}
+            />
+          )}
           {mayEdit && (
             <ValidationDrawer
               recordId={id}
@@ -373,16 +395,20 @@ export function EditorPage() {
           )}
           {bundle.isError && <p className="text-red-800">{t("profile.vocab_error")}</p>}
           {profile.data !== undefined && (
-            <ProfileRenderer
-              profile={profile.data}
-              doc={doc}
-              origin={live.session.localOrigin}
-              disabled={!canEdit || !live.synced}
-              bundle={bundle.bundle}
-              refLabels={refLabels}
-              focus={focus}
-              profileClasses={profileClasses.data ?? null}
-            />
+            <div className="w-full" data-anchor-iri={recordUri === "" ? undefined : recordUri}>
+              <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>
+                <ProfileRenderer
+                  profile={profile.data}
+                  doc={doc}
+                  origin={live.session.localOrigin}
+                  disabled={!canEdit || !live.synced}
+                  bundle={bundle.bundle}
+                  refLabels={refLabels}
+                  focus={focus}
+                  profileClasses={profileClasses.data ?? null}
+                />
+              </CommentAnchorContext.Provider>
+            </div>
           )}
           {publishing && (
             <PublishDialog

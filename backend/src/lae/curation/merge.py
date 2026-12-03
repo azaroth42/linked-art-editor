@@ -58,6 +58,7 @@ from lae.api.errors import ApiError
 from lae.api.records import not_found
 from lae.auth import CurrentUser
 from lae.auth.errors import permission_denied
+from lae.collab.notify import Notice, RecordMerged, RecordUnmerged, emit, record_targets
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
 from lae.curation.delete import referrers_unavailable
@@ -1062,6 +1063,22 @@ async def _merge_transaction(
             "referrers": len(rewrites),
         },
     )
+    # Last, in the merge's transaction: committed with it or not at all; a retried round emits
+    # afresh (contract 2.9 §3.1 item 4). Source and target watchers only, not referrers'.
+    await emit(
+        session,
+        [
+            Notice(
+                RecordMerged(
+                    actor_id=user.id,
+                    record_id=source.id,
+                    target_id=target.id,
+                    merge_batch_id=batch_id,
+                ),
+                watched=(*record_targets(source.id), *record_targets(target.id)),
+            )
+        ],
+    )
     return _MergeDone(
         batch_id=batch_id,
         source_version=source.version,
@@ -1377,6 +1394,20 @@ async def _unmerge_transaction(
             "restored": len(restored_ids),
             "left": len(left),
         },
+    )
+    await emit(  # last, in the unmerge's transaction (contract 2.9 §3.1 item 4)
+        session,
+        [
+            Notice(
+                RecordUnmerged(
+                    actor_id=user.id,
+                    record_id=source_id,
+                    target_id=target_id,
+                    merge_batch_id=batch_id,
+                ),
+                watched=(*record_targets(source_id), *record_targets(target_id)),
+            )
+        ],
     )
     return _UnmergeDone(result=result, discarded=to_discard)
 
