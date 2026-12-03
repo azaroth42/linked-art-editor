@@ -51,6 +51,16 @@ check, and kept in storage. Warn, or remove it on import?
 ADR-0038). Relabelled rows don't enter the autocomplete overlay, so a record published since the
 last index build is found by its new-language name only after the next build.
 
+**B16. Validate/publish precondition, issue #214** (detail: `questions.md` "Issue #214"; contract
+1.10b). These defaults will be implemented:
+1. The token pins the drafts only. A change to *another* record between validate and publish
+   (e.g. a referenced record's class) is not caught by the token. Not closed now.
+2. Every edit between the check and Publish refuses the publish (409). The dialog checks again
+   and waits for a new click; there is no automatic publish.
+3. The change list in the Publish dialog is not tied to the checked state. Later, as a separate
+   issue.
+4. Batch and import publishing (Steps 2.8, 2.12) must validate first, so they validate twice.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
