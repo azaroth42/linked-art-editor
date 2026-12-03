@@ -1496,7 +1496,7 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    the server has it. Edits the server had not received, including offline edits sent in the
    same batch, are lost; the dialog says so. Only a faulty or hostile client sends such an update
    (or the victim in item 4). *Default: discard, no attempt to salvage.*
-4. **A hostile editor can get a co-editor's harmless update refused.** An update can be built to
+4. **(Moot since item 8: nothing is ever pending in a room.)** **A hostile editor can get a co-editor's harmless update refused.** An update can be built to
    wait for another client's next edit and break the draft only when that edit arrives. The
    server then refuses the co-editor's edit, which releases it; the co-editor reloads under a new
    client id, which defuses that trap. The log records it (`released_pending`). Blaming the right
@@ -1521,7 +1521,15 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    records are unaffected either way (97 to 100 %). *Default: the threshold as measured passes
    and the full check ships; if you want a margin on an idle machine too, the cheaper check of
    contract §5.3 or the batching of #179 is the way, not a change to this check.*
-8. **Blocking (found by the review of PR #225): accepting incomplete updates defeats the check.**
+8. **Decided 2026-12-03 (the default below adopted by the orchestrator; owner-questions B17.8):
+   the room accepts only updates that integrate completely.** Contract 1.8b and ADR-0047 item 4
+   amended (contract §3 items 6, 12, 13); the two tests below pass without `xfail`. Beyond the
+   default: an incomplete sync step 2 closes with final `4422 incomplete-update` (a reconnect
+   would resend it forever), and a draft stored before this change whose rows do not replay
+   completely is frozen (read-only, never compacted) until published or discarded, because
+   `pycrdt` cannot cut the parts that never integrated out of it. This also makes item 4 moot.
+
+   *As found:* **Blocking (found by the review of PR #225): accepting incomplete updates defeats the check.**
    The contract rests on "a set of Yjs updates integrates to one state whatever the order"
    (§3 item 3). That does not hold for the server's library (`pycrdt` 0.14.13, yrs 0.28.0). yrs
    integrates a struct whose own client's earlier clocks are missing as soon as its origins and

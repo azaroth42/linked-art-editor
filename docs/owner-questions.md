@@ -76,6 +76,9 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
 8. **Blocking, from the review of PR #225:** two or three accepted updates can still leave a
    draft unreadable after a compaction, or make the room refuse every later edit. Default: do
    not merge; amend the contract so the server accepts only updates that integrate completely.
+   **Adopted 2026-12-03** (contract 1.8b amended, ADR-0047 item 4); PR #225 reworked. Item 4
+   is moot with it. Drafts saved before this change that do not reload completely become
+   read-only until published or discarded (none exist outside development databases).
 
 ## C. Technical questions waiting on a yes/no
 
