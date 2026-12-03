@@ -596,3 +596,138 @@ class EditBatch(Base):
     reverted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     commit_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
     revert_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+
+
+class CommentThreadStatus(StrEnum):
+    """``comment_threads.status`` (migration ``0013``, Step 2.9)."""
+
+    OPEN = "open"
+    RESOLVED = "resolved"
+
+
+class WatchTargetKind(StrEnum):
+    """``watchlists.target_kind`` (migration ``0013``): what a watch names (spec §4).
+
+    ``target_id`` is the record's UUID for ``record`` and ``set`` (a Set is a record), the Value
+    Set's id for ``vocabulary``.
+    """
+
+    RECORD = "record"
+    SET = "set"
+    VOCABULARY = "vocabulary"
+
+
+class DraftValidationStatus(StrEnum):
+    """``draft_validations.status``: the summary of ``check_bundle`` on one draft state."""
+
+    OK = "ok"
+    WARNINGS = "warnings"
+    VIOLATIONS = "violations"
+    BLOCKED = "blocked"
+
+
+class CommentThread(Base):
+    """A discussion anchored to a record URI or one of its node IRIs (spec §4, Step 2.9)."""
+
+    __tablename__ = "comment_threads"
+    __table_args__ = (
+        CheckConstraint("(resolved_at IS NULL) = (resolved_by IS NULL)", name="resolved_together"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    record_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("records.id", ondelete="CASCADE"), index=True
+    )
+    anchor_iri: Mapped[str] = mapped_column(Text)
+    status: Mapped[CommentThreadStatus] = mapped_column(
+        _pg_enum(CommentThreadStatus, "comment_threads_status"),
+        server_default=CommentThreadStatus.OPEN.value,
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Comment(Base):
+    """One comment of a thread; ``mentions`` are the user ids the client resolved."""
+
+    __tablename__ = "comments"
+    __table_args__ = (Index("ix_comments_thread_id_created_at", "thread_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("comment_threads.id", ondelete="CASCADE")
+    )
+    author_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    body: Mapped[str] = mapped_column(Text)
+    mentions: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=EMPTY_ARRAY)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class Watch(Base):
+    """One watch of a user on a record, a Set or a Value Set (``watchlists``)."""
+
+    __tablename__ = "watchlists"
+    __table_args__ = (Index("ix_watchlists_target", "target_kind", "target_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    target_kind: Mapped[WatchTargetKind] = mapped_column(
+        _pg_enum(WatchTargetKind, "watch_target_kind"), primary_key=True
+    )
+    target_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+DRAFT_EVENT_TYPES = ("draft_started", "draft_expiring")
+"""The notification types stored at most once per user, record and draft epoch."""
+
+
+class Notification(Base):
+    """One in-app notification: a typed ``payload`` (ids, numbers, enums), never prose."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index("ix_notifications_user_id_id", "user_id", text("id DESC")),
+        Index("ix_notifications_unread", "user_id", "id", postgresql_where=text("read_at IS NULL")),
+        Index(
+            "ux_notifications_draft_once",
+            "user_id",
+            "event_type",
+            text("(payload ->> 'record_id')"),
+            text("(payload ->> 'draft_epoch')"),
+            unique=True,
+            postgresql_where=text("event_type IN ('draft_started', 'draft_expiring')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    event_type: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class DraftValidation(Base):
+    """The validation summary of one draft state (``lae.collab.summary``, ADR-0050).
+
+    Valid only for the ``(draft_epoch, last_update_id)`` it names. No foreign key: one would
+    take ``FOR KEY SHARE`` on the ``records`` row, and the refresher stays out of the record lock
+    order (ADR-0044). Orphans are pruned by the refresher.
+    """
+
+    __tablename__ = "draft_validations"
+
+    record_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    draft_epoch: Mapped[int] = mapped_column(Integer)
+    last_update_id: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[DraftValidationStatus] = mapped_column(
+        _pg_enum(DraftValidationStatus, "draft_validation_status")
+    )
+    violations: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    warnings: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    code: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
