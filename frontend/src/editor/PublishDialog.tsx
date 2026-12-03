@@ -133,9 +133,12 @@ interface PublishDialogProps {
  *   check: every new check clears them, so a warning is accepted only while it was shown.
  * - The answers of the publish request are handled by code: `LAE-PUB-002` and `-003` add the
  *   warnings and violations they name to the review; `LAE-PUB-004` (a draft is not in the state
- *   that was checked: someone changed it) checks again at once, says so, and waits for every
- *   warning to be ticked again and a new press of Publish; `LAE-PUB-006` (the draft is based on
- *   an older version: stale) and the others explain why nothing was published.
+ *   that was checked: someone changed it) checks again at once, says so once the new check is
+ *   on screen, and waits for every warning to be ticked again and a new press of Publish. The
+ *   check that was refused is never shown again as if it were current: until a new one has
+ *   loaded (or if it fails, with a button to try again) its findings and ticks stay hidden.
+ *   `LAE-PUB-006` (the draft is based on an older version: stale) and the others explain why
+ *   nothing was published.
  */
 export function PublishDialog({
   recordId,
@@ -255,11 +258,13 @@ export function PublishDialog({
 
   const error = publish.error;
   const errorCode = error instanceof ApiError ? error.code : null;
+  // A check that a LAE-PUB-004 refused describes a draft that no longer exists: it is not shown.
+  const shown = current !== undefined && current !== refusedCheck && !review.isFetching;
+  // "Checked again" is true only once the check that replaces the refused one is on screen.
+  const checkedAgain = errorCode === DRAFT_CHANGED && shown && review.isSuccess;
   const canPublish =
     review.isSuccess &&
-    !review.isFetching &&
-    current !== undefined &&
-    current !== refusedCheck &&
+    shown &&
     violations.length === 0 &&
     unaccepted.length === 0 &&
     !publish.isPending;
@@ -284,14 +289,23 @@ export function PublishDialog({
           {t("editor:publish.title")}
         </h2>
         {review.isFetching && <p className="text-slate-700">{t("editor:publish.loading")}</p>}
-        {review.isError && (
-          <p className={ERROR}>
-            {review.error instanceof ApiError && review.error.code.startsWith("LAE-")
-              ? t(`errors:${review.error.code}`, review.error.params)
-              : t("editor:publish.load_failed")}
-          </p>
+        {review.isError && !review.isFetching && (
+          <div className="flex flex-col items-start gap-2">
+            <p className={ERROR}>
+              {review.error instanceof ApiError && review.error.code.startsWith("LAE-")
+                ? t(`errors:${review.error.code}`, review.error.params)
+                : t("editor:publish.load_failed")}
+            </p>
+            <button
+              type="button"
+              className={SECONDARY_BUTTON}
+              onClick={() => void review.refetch()}
+            >
+              {t("editor:publish.check_again")}
+            </button>
+          </div>
         )}
-        {review.data !== undefined && !review.isFetching && (
+        {shown && review.data !== undefined && (
           <>
             <section aria-labelledby={`${titleId}-changes`} className="flex flex-col gap-2">
               <h3 id={`${titleId}-changes`} className="text-lg font-semibold text-slate-900">
@@ -373,7 +387,7 @@ export function PublishDialog({
         {error !== null && (
           <div className="flex flex-col items-start gap-2" data-testid="publish-error">
             <p className={ERROR} role={errorCode === DRAFT_CHANGED ? "status" : undefined}>
-              {errorCode === DRAFT_CHANGED
+              {checkedAgain
                 ? t("editor:publish.checked_again")
                 : errorCode !== null && errorCode.startsWith("LAE-")
                   ? t(`errors:${errorCode}`, (error as ApiError).params)
@@ -381,7 +395,7 @@ export function PublishDialog({
             </p>
           </div>
         )}
-        {review.isSuccess && violations.length === 0 && unaccepted.length > 0 && (
+        {review.isSuccess && shown && violations.length === 0 && unaccepted.length > 0 && (
           <p className={HELP}>{t("editor:publish.confirm_warnings")}</p>
         )}
         <div className="flex gap-2">

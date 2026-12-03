@@ -394,6 +394,60 @@ describe("PublishDialog", () => {
     ]);
   });
 
+  it("does not claim a new check, or keep the old one, when the check after a change fails", async () => {
+    const user = userEvent.setup();
+    const warning = finding("LAE-SHACL-002", "/identified_by", "warning");
+    let checks = 0;
+    let publishes = 0;
+    const { requests, onPublished } = renderDialog({
+      [VALIDATE]: () => {
+        checks += 1;
+        return checks === 2
+          ? errorResponse(503, "LAE-CRDT-009", `/api/records/${ID}/draft/validate`, {})
+          : Response.json(validation([warning], { draftStates: states(99 + checks) }));
+      },
+      [PUBLISH]: () => {
+        publishes += 1;
+        return publishes === 1
+          ? errorResponse(409, "LAE-PUB-004", `/api/records/${ID}/publish`, { id: ID })
+          : Response.json(PUBLISHED);
+      },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByTestId("change-list");
+    const name = "Publish anyway: One of the object's Names should be classified as Primary Name.";
+    await user.click(within(dialog).getByRole("checkbox", { name }));
+    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    await user.click(publish);
+    await waitFor(() => expect(checks).toBe(2));
+    await waitFor(() => expect(within(dialog).queryByText("Checking the draft…")).toBeNull());
+
+    // The draft was not checked again: the dialog must not say it was, nor show the findings
+    // and ticks of the check that was refused as if they were current.
+    expect(within(dialog).queryByText(/It has been checked again/)).toBeNull();
+    expect(within(dialog).queryByRole("checkbox", { name })).toBeNull();
+    expect(within(dialog).getByText(/The draft changed after it was checked/)).toBeTruthy();
+    expect(within(dialog).getByText(/Live editing is unavailable right now/)).toBeTruthy();
+    expect(publish.disabled).toBe(true);
+    expect(publishes).toBe(1);
+
+    // Checking again is offered; the check that then loads is a new one, with no tick.
+    await user.click(within(dialog).getByRole("button", { name: "Check the draft again" }));
+    const ticked = (await within(dialog).findByRole("checkbox", { name })) as HTMLInputElement;
+    expect(checks).toBe(3);
+    expect(ticked.checked).toBe(false);
+    expect(within(dialog).getByText(/It has been checked again/)).toBeTruthy();
+    expect(publish.disabled).toBe(true);
+    await user.click(ticked);
+    await user.click(publish);
+    await waitFor(() => expect(onPublished).toHaveBeenCalledWith(PUBLISHED));
+    const bodies = await bodyOf(requests, PUBLISH);
+    expect(bodies.map((body) => (body as { draft_states: DraftState[] }).draft_states)).toEqual([
+      states(100),
+      states(102),
+    ]);
+  });
+
   it("explains a draft based on an older version (stale) and other refusals", async () => {
     const user = userEvent.setup();
     renderDialog({
