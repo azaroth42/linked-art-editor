@@ -204,12 +204,13 @@ const OIL_PAINT = `${AAT}300015050`;
 const CANVAS = `${AAT}300014078`;
 const EDTF = "http://id.loc.gov/datatypes/edtf";
 const DOURIS = `${READER_BASE_URI}${PAINTER_ID}`;
+const ARTIST = `${AAT}300025103`;
 
 type Json = Record<string, unknown>;
 type MonaLisa = Json & {
   identified_by: Json[];
   made_of: Json[];
-  produced_by: Json & { timespan: Json & { identified_by: Json[] } };
+  produced_by: Json & { timespan: Json & { identified_by: Json[] }; part?: Json[] };
 };
 
 async function rawJsonld(page: Page): Promise<MonaLisa> {
@@ -248,12 +249,21 @@ test("a corpus HumanMadeObject is edited through its profile", async ({ browser 
     "Earliest Jan 1, 1503, latest Dec 31, 1519.",
   );
 
-  // Creator: Leonardo out, Douris (a published Person) in through autocomplete.
-  const creator = form.getByRole("group", { name: "Creator" });
-  await creator.getByRole("button", { name: "Remove Leonardo da Vinci" }).click();
-  await creator.getByRole("combobox").pressSequentially("Dour");
+  // Production (issue #236): Leonardo is directly on the production (the old shape) and is
+  // shown as Contributor 1. Giving him a role moves him into a part; then Leonardo out, Douris
+  // (a published Person) in through autocomplete.
+  const contributor = form.getByTestId("contributor");
+  await expect(contributor).toHaveCount(1);
+  // vocab:production_roles has more terms than pills: a term search.
+  const role = contributor.getByRole("group", { name: "Role (Contributor 1)" });
+  await role.getByRole("combobox", { name: "Search terms for Role (Contributor 1)" }).fill("Art");
+  await page.getByRole("option", { name: "Artist", exact: true }).click();
+  await expect(role.getByRole("button", { name: "Remove Artist" })).toBeVisible();
+  const agents = contributor.getByRole("group", { name: "Person or group (Contributor 1)" });
+  await agents.getByRole("button", { name: "Remove Leonardo da Vinci" }).click();
+  await agents.getByRole("combobox").pressSequentially("Dour");
   await page.getByRole("option", { name: /^Douris/ }).click();
-  await expect(creator.getByText("Douris", { exact: true })).toBeVisible();
+  await expect(agents.getByText("Douris", { exact: true })).toBeVisible();
 
   const expected = structuredClone(before);
   expected.identified_by[0] = {
@@ -267,13 +277,22 @@ test("a corpus HumanMadeObject is edited through its profile", async ({ browser 
     ...expected.made_of.filter((material) => material.id !== OIL_PAINT),
     { id: CANVAS, type: "Material" },
   ];
-  expected.produced_by.carried_out_by = [{ id: DOURIS, type: "Person", _label: "Douris" }];
+  delete expected.produced_by.carried_out_by;
+  const part = {
+    type: "Production",
+    classified_as: [{ id: ARTIST, type: "Type" }],
+    carried_out_by: [{ id: DOURIS, type: "Person", _label: "Douris" }],
+  };
   const timespan = expected.produced_by.timespan;
   timespan.begin_of_the_begin = "1503-01-01T00:00:00Z";
   timespan.end_of_the_end = "1519-12-31T23:59:59Z";
 
   await expect(async () => {
     const after = await rawJsonld(page);
+    // The part is new: its internal node IRI is minted under the record URI.
+    const parts = (after.produced_by.part ?? []) as Json[];
+    expect(String(parts[0]?.id)).toMatch(new RegExp(`^${String(before.id)}/node/[0-9a-f-]{36}$`));
+    expected.produced_by.part = [{ id: parts[0]?.id, ...part }];
     const names = after.produced_by.timespan.identified_by;
     // The EDTF name is new: its internal node IRI is minted under the record URI.
     const minted = names[names.length - 1]?.id;

@@ -7,7 +7,6 @@ import { stubFetch } from "../api/testing.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { eventClass, eventFields } from "./events.ts";
 import { EventWidget } from "./EventWidget.tsx";
-import { ProductionWidget } from "./ProductionWidget.tsx";
 import { AAT, BUNDLE, draft, projected, renderWidget, slot } from "./testing.tsx";
 
 const ACQUISITIONS = slot({
@@ -73,13 +72,6 @@ const ACTIVITY_BUNDLE: VocabBundle = {
     },
   ],
 };
-
-const PRODUCTION = slot({
-  id: "production",
-  path: "produced_by",
-  widget: "production",
-  multiple: false,
-});
 
 beforeEach(stubLocaleFetch);
 afterEach(() => {
@@ -264,16 +256,6 @@ describe("EventWidget", () => {
       await screen.findByRole("combobox", {
         name: "Search to add to Type (Activities Carried Out 1)",
       }),
-    ).toBeTruthy();
-  });
-
-  it("keeps the production widget's three fields", async () => {
-    const doc = draft();
-    renderWidget(<ProductionWidget slot={PRODUCTION} base={null} />, doc);
-    const fieldset = await screen.findByRole("group", { name: "Production" });
-    expect(within(fieldset).queryByRole("group", { name: /^Type/ })).toBeNull();
-    expect(
-      within(fieldset).getByRole("group", { name: "Carried out by (Production)" }),
     ).toBeTruthy();
   });
 });

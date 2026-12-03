@@ -1,0 +1,136 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:production_roles and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:production_roles
+    version: 1
+    label:
+      en: Production and creation roles
+    scope_note:
+      en: The role of a contributor (a part of a Production or Creation) in making the work.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://vocab.getty.edu/aat/300025103
+        label:
+          en: Artist
+        scope_note:
+          en: An artist who made the work, or the primary artist.
+      - uri: http://vocab.getty.edu/aat/300386174
+        label:
+          en: Maker
+        scope_note:
+          en: A person or group who made or created the work (also called creator).
+      - uri: http://vocab.getty.edu/aat/300025230
+        label:
+          en: Manufacturer
+        scope_note:
+          en: A company or person that manufactured the object.
+      - uri: http://vocab.getty.edu/aat/300025190
+        label:
+          en: Designer
+        scope_note:
+          en: The person or group who designed the object.
+      - uri: http://vocab.getty.edu/aat/300025164
+        label:
+          en: Printmaker
+        scope_note:
+          en: The artist who made the print.
+      - uri: http://vocab.getty.edu/aat/300025732
+        label:
+          en: Printer
+        scope_note:
+          en: The person or firm who printed the work.
+      - uri: http://vocab.getty.edu/aat/300025574
+        label:
+          en: Publisher
+        scope_note:
+          en: The person or firm who published the work.
+      - uri: http://vocab.getty.edu/aat/300025174
+        label:
+          en: Etcher
+        scope_note:
+          en: The artist who etched the plate.
+      - uri: http://vocab.getty.edu/aat/300025175
+        label:
+          en: Lithographer
+        scope_note:
+          en: The artist who drew or printed the lithograph.
+      - uri: http://vocab.getty.edu/aat/300025123
+        label:
+          en: Illustrator
+        scope_note:
+          en: The artist who made the illustrations.
+      - uri: http://vocab.getty.edu/aat/300025687
+        label:
+          en: Photographer
+        scope_note:
+          en: The person who took the photograph.
+      - uri: http://vocab.getty.edu/aat/300024987
+        label:
+          en: Architect
+        scope_note:
+          en: The architect who designed the building or structure.
+      - uri: http://vocab.getty.edu/aat/300025492
+        label:
+          en: Author
+        scope_note:
+          en: The author of a text.
+      - uri: http://vocab.getty.edu/aat/300025526
+        label:
+          en: Editor
+        scope_note:
+          en: The editor of a text.
+      - uri: http://vocab.getty.edu/aat/300025601
+        label:
+          en: Translator
+        scope_note:
+          en: The translator of a text.
+      - uri: http://vocab.getty.edu/aat/300403974
+        label:
+          en: Contributor
+        scope_note:
+          en: A person or group who contributed to the work in another role.
+      - uri: http://vocab.getty.edu/aat/300025671
+        label:
+          en: Composer
+        scope_note:
+          en: The composer of a piece of music.
+      - uri: http://vocab.getty.edu/aat/300025654
+        label:
+          en: Director
+        scope_note:
+          en: The director of a film or performance.
+      - uri: http://vocab.getty.edu/aat/300197742
+        label:
+          en: Producer
+        scope_note:
+          en: The producer of a film or performance.
+      - uri: http://vocab.getty.edu/aat/300404286
+        label:
+          en: After
+        scope_note:
+          en: The work follows another artist's work; the artist is recorded under After (influenced_by).
+      - uri: http://vocab.getty.edu/aat/300404269
+        label:
+          en: Attributed to
+        scope_note:
+          en: The work is attributed to this artist.
+      - uri: http://vocab.getty.edu/aat/300404283
+        label:
+          en: Circle of
+        scope_note:
+          en: The work was made by an artist in this artist's circle.
+bindings:
+  - class: HumanMadeObject
+    path: produced_by[Production].part[Production].classified_as
+    value_set: vocab:production_roles
+  - class: LinguisticObject
+    path: created_by[Creation].part[Creation].classified_as
+    value_set: vocab:production_roles
+  - class: Type
+    path: created_by[Creation].part[Creation].classified_as
+    value_set: vocab:production_roles
+  - class: VisualItem
+    path: created_by[Creation].part[Creation].classified_as
+    value_set: vocab:production_roles

@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from lae.corpus import iter_corpus
 from lae.profiles.paths import parse_path
 from lae.publish import errors
 from lae.validation import validate, validate_document
@@ -464,6 +465,15 @@ ISSUE_213_SHARED: frozenset[tuple[str, str]] = frozenset(
 )
 """Paths of issue #213 shared with a rule set with metatypes (``vocab:nationality`` on Group,
 ``vocab:occupation`` on activities), so claims there go by metatype, as on Person."""
+ISSUE_236_ROLE_PATHS: tuple[tuple[str, str], ...] = (
+    ("HumanMadeObject", "produced_by[Production].part[Production].classified_as"),
+    *(
+        (cls, "created_by[Creation].part[Creation].classified_as")
+        for cls in ("LinguisticObject", "Type", "VisualItem")
+    ),
+)
+"""Where ``vocab:production_roles`` is bound (issue #236): the role of each contributor of a
+production or creation, the only binding there, ``advisory``."""
 NATIONALITY_BRITISH = f"{AAT}300111159"
 COLLECTION_ITEM = f"{AAT}300404024"
 
@@ -484,6 +494,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("Person", "identified_by[Name].part[Name].classified_as"),
         ("VisualItem", "identified_by[Name].classified_as"),
         *((cls, path) for cls, path, _ in ISSUE_213_SINGLE),
+        *ISSUE_236_ROLE_PATHS,
     }
     newly = [rule for rule in rules if rule.single_binding and not rule.all_enumerated]
     assert [(rule.entity_class, rule.property_path) for rule in newly] == [
@@ -608,6 +619,44 @@ def test_set_classified_as_accepts_set_types_flags_and_exhibitions() -> None:
     ]
 
 
+@pytest.mark.parametrize(("record_class", "path"), ISSUE_236_ROLE_PATHS)
+def test_issue_236_an_off_list_role_is_only_information(record_class: str, path: str) -> None:
+    """The roles set is the single binding of its paths, so it claims every role there; it is
+    ``advisory``, so a role outside the list (LUX's and YCBA's own role concepts) is
+    ``LAE-VOCAB-002`` at ``info`` only: ordinary data gets no new warning."""
+    bundle = seed_bundle()
+    roles = next(v for v in bundle.vocabularies if v.id == "vocab:production_roles")
+    assert roles.mode == "enumerated" and roles.enforcement == "advisory"
+    rules = compile_bindings(bundle)
+    for term_ in roles.terms:
+        member, _ = at_path(record_class, path, ref(term_.uri))
+        assert validate_vocab(member, rules, {}, {}) == []
+    outside, pointer = at_path(record_class, path, ref(UNKNOWN))
+    params = {"vocabulary_id": "vocab:production_roles", "uri": UNKNOWN, "path": path}
+    assert [
+        (i.code, i.path, i.severity, i.params) for i in validate_vocab(outside, rules, {}, {})
+    ] == [(VOCAB_NOT_IN_VALUE_SET, pointer, "info", params)]
+
+
+def test_issue_236_the_corpus_gets_no_warning_from_the_roles() -> None:
+    """Every production and creation part of the golden corpus (linked.art, YCBA, YUAG, LUX):
+    the AAT roles of the docs and of YUAG are in the set; YCBA's and LUX's own role concepts are
+    reported as information, never as a warning."""
+    rules = compile_bindings(seed_bundle())
+    severities: dict[str, set[str]] = {}
+    for path, record in iter_corpus():
+        for item in validate_vocab(record, rules, {}, {}):
+            if item.params["vocabulary_id"] == "vocab:production_roles":
+                severities.setdefault(item.severity, set()).add(path.parent.name)
+    assert set(severities) == {"info"}
+    assert severities["info"] == {"institutional", "lux"}
+    roles = next(v for v in seed_bundle().vocabularies if v.id == "vocab:production_roles")
+    uris = {term_.uri for term_ in roles.terms}
+    # The roles of the linked.art examples and the AAT roles of the institutional records.
+    assert {f"{AAT}300025103", f"{AAT}300025654", f"{AAT}300197742", f"{AAT}300403974"} <= uris
+    assert {f"{AAT}300386174", f"{AAT}300025574"} <= uris
+
+
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:
     rules = compile_bindings(person_bundle())
     group = {"type": "Group", "classified_as": [ref(UNKNOWN, GENDER)]}
@@ -687,7 +736,7 @@ async def test_rules_are_compiled_once_per_registry_version(
     async with AsyncSession(db_engine) as session:
         first = await current_rules(session)
         assert await current_rules(session) is first
-        assert len(first) == 33  # the seed bindings' distinct (class, path) pairs
+        assert len(first) == 37  # the seed bindings' distinct (class, path) pairs
     await set_gender(db_engine, "strict")
     async with AsyncSession(db_engine) as session:
         second = await current_rules(session)

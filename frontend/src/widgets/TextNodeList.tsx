@@ -6,12 +6,17 @@ import { SlotFieldset } from "./SlotFieldset.tsx";
 import { TextNodeEntry } from "./TextNodeEntry.tsx";
 import { defaultClassification, subFieldVocabulary } from "./vocab.ts";
 
+interface TextNodeListProps extends WidgetProps {
+  /** The type of a new entry instead of the Value Set's default term (a statement's role). */
+  defaultType?: string | null;
+}
+
 /**
  * The `Name` or `LinguisticObject` nodes a slot path addresses (`identified_by[Name]`,
  * `referred_to_by[LinguisticObject]`), one {@link TextNodeEntry} each. A new entry takes the
- * class of the path's filter and the type Value Set's default term.
+ * class of the path's filter and `defaultType`, else the type Value Set's default term.
  */
-export function TextNodeList({ slot, base }: WidgetProps) {
+export function TextNodeList({ slot, base, defaultType = null }: TextNodeListProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const { label, help } = useSlotText(slot);
@@ -28,7 +33,12 @@ export function TextNodeList({ slot, base }: WidgetProps) {
     addNode(
       env.doc,
       slot.path,
-      { content: "", ...defaultClassification(typeVocabulary) },
+      {
+        content: "",
+        ...(defaultType === null
+          ? defaultClassification(typeVocabulary)
+          : { classified_as: [{ id: defaultType, type: "Type" }] }),
+      },
       { base, origin: env.origin },
     );
 

@@ -133,6 +133,94 @@ CASES["order-append-midpoint-first"] = case(
     ],
 )
 
+PERSON_1 = "https://example.org/id/person-1"
+GROUP_1 = "https://example.org/id/group-1"
+PERSON_3 = "https://example.org/id/person-3"
+AGENTS = "produced_by.carried_out_by"
+PARTS = "produced_by.part"
+ARTIST, AFTER, CREATOR_DESCRIPTION = AAT + "300025103", AAT + "300404286", AAT + "300435446"
+
+CASES["production-contributors"] = case(
+    "The production widget (issue #236) on a record of the old shape: two agents directly on the "
+    "production (produced_by.carried_out_by). The first edit of the contributors gives the first "
+    "agent a role; in the same transaction every agent becomes a part of its own, after the "
+    "existing parts, and leaves carried_out_by. Meanwhile another client, still writing the old "
+    "shape, adds a third agent: it is kept beside the parts (the widget lists it after them). "
+    "Then a role, an 'after' qualifier and an attribution statement on the second part, and the "
+    "parts are reordered. Every contributor is a Production part, even one without a role.",
+    ["R7", "R12", "R14", "R21", "R22"],
+    record(
+        produced_by={
+            "id": n(1),
+            "type": "Production",
+            "carried_out_by": [ref(PERSON_1, "Person"), ref(GROUP_1, "Group")],
+            "timespan": {
+                "id": n(2),
+                "type": "TimeSpan",
+                "begin_of_the_begin": "1642-01-01T00:00:00Z",
+            },
+        }
+    ),
+    [
+        op(
+            "a",
+            "add_node",
+            path=PARTS,
+            node={
+                "type": "Production",
+                "classified_as": [ref(ARTIST)],
+                "carried_out_by": [ref(PERSON_1, "Person")],
+            },
+            mint=[n(10)],
+        ),
+        op("a", "remove_entry", path=AGENTS, key=ek("carried_out_by", PERSON_1)),
+        op(
+            "a",
+            "add_node",
+            path=PARTS,
+            node={
+                "type": "Production",
+                "carried_out_by": [ref(GROUP_1, "Group")],
+            },
+            mint=[n(11)],
+        ),
+        op("a", "remove_entry", path=AGENTS, key=ek("carried_out_by", GROUP_1)),
+        op("b", "add_reference", path=AGENTS, uri=PERSON_3, type="Person"),
+        op("a", "list_entries", path=AGENTS),
+        op("a", "get_path", path="produced_by.part[Production].carried_out_by"),
+        op(
+            "a",
+            "add_reference",
+            path="classified_as",
+            uri=AFTER,
+            type="Type",
+            base=[{"path": "produced_by"}, {"path": "part", "key": ek("part", n(11))}],
+        ),
+        op(
+            "a",
+            "add_reference",
+            path="influenced_by",
+            uri=PERSON_1,
+            type="Person",
+            base=[{"path": "produced_by"}, {"path": "part", "key": ek("part", n(11))}],
+        ),
+        op(
+            "a",
+            "add_node",
+            path="referred_to_by[LinguisticObject]",
+            node={"content": "after Rembrandt", "classified_as": [ref(CREATOR_DESCRIPTION)]},
+            base=[{"path": "produced_by"}, {"path": "part", "key": ek("part", n(11))}],
+            mint=[n(12)],
+        ),
+        op("a", "move_entry", path=PARTS, key=ek("part", n(11)), before_key=ek("part", n(10))),
+        sync("a", "b"),
+        op("b", "list_entries", path=PARTS),
+        op("b", "get_path", path=AGENTS),
+        op("b", "get_path", path="produced_by.part.classified_as"),
+    ],
+    {"a": A, "b": B},
+)
+
 CASES["rebalance-after-tie"] = case(
     "Two clients insert at the same position and both get the midpoint 0.5; the entry key "
     "breaks the tie. An insert between the two tied entries renumbers the property to 0, 1, 2, "

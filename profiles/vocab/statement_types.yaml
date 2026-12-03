@@ -3,7 +3,7 @@
 # `lae vocab import` (profiles/README.md, spec section 7).
 value_sets:
   - id: vocab:statement_types
-    version: 1
+    version: 2
     label:
       en: Statement types
     scope_note:
@@ -83,6 +83,11 @@ value_sets:
           en: Production Statement
         scope_note:
           en: How the object was produced.
+      - uri: http://vocab.getty.edu/aat/300435446
+        label:
+          en: Creator Description
+        scope_note:
+          en: Who made the work and in what role, as it is to be displayed (an attribution statement).
       - uri: http://vocab.getty.edu/aat/300435438
         label:
           en: Provenance Statement

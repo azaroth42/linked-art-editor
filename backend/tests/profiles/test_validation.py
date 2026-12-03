@@ -99,6 +99,14 @@ VOCAB: dict[str, Any] = {
             "enforcement": "extensible",
             "terms": [{"uri": f"{AAT}300393177"}],
         },
+        {
+            "id": "vocab:production_roles",
+            "version": 1,
+            "label": {"en": "Production and creation roles"},
+            "mode": "enumerated",
+            "enforcement": "advisory",
+            "terms": [{"uri": f"{AAT}300025103"}],
+        },
     ],
     "bindings": [
         {
@@ -208,7 +216,7 @@ def test_human_made_object_has_the_core_slots() -> None:
         "title": "identified_by[Name]",
         "identifiers": "identified_by[Identifier]",
         "type_of_work": "classified_as",
-        "creator": "produced_by.carried_out_by",
+        "production": "produced_by",
         "production_date": "produced_by.timespan",
         "production_place": "produced_by.took_place_at",
         "materials": "made_of",
@@ -322,7 +330,7 @@ def test_unknown_slot_key_fails(profiles: Path) -> None:
 
 def test_entity_ref_requires_allowed_classes(profiles: Path) -> None:
     data = hmo(profiles)
-    del slot(data, "creator")["allowed_classes"]
+    del slot(data, "production_place")["allowed_classes"]
     save_hmo(profiles, data)
     assert_error(profiles, "'allowed_classes' is a required property")
 
@@ -336,7 +344,7 @@ def test_allowed_classes_only_on_entity_ref(profiles: Path) -> None:
 
 def test_allowed_classes_must_be_record_classes(profiles: Path) -> None:
     data = hmo(profiles)
-    slot(data, "creator")["allowed_classes"] = ["Person", "Name"]
+    slot(data, "production_place")["allowed_classes"] = ["Person", "Name"]
     save_hmo(profiles, data)
     assert_error(profiles, "allowed_classes[1]", "'Name' is not one of")
 

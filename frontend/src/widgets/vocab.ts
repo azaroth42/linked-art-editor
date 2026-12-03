@@ -65,9 +65,6 @@ export const UNIT_FIELD = {
   singleValued: true,
 } as const;
 
-/** A new `Production` node (`ProductionWidget`). */
-export const PRODUCTION_NODE = { type: "Production" } as const;
-
 /** `{classified_as: [default term]}` for a new node typed by `vocabulary`, or `{}`. */
 export function defaultClassification(vocabulary: BundleVocabulary | null): {
   classified_as?: { id: string; type: string }[];

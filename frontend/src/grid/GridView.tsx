@@ -25,7 +25,15 @@ import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
 import { collectReferenceLabels, localized, referenceLabel } from "../widgets/vocab.ts";
 import { BatchPublishDialog } from "./BatchPublishDialog.tsx";
 import { BatchReviewDialog } from "./BatchReviewDialog.tsx";
-import { cellReferences, cellTexts, dominantClass, isFillable, recordTitle } from "./cells.ts";
+import {
+  cellReferences,
+  cellTexts,
+  type ContributorSummary,
+  contributorSummaries,
+  dominantClass,
+  isFillable,
+  recordTitle,
+} from "./cells.ts";
 import { FillDownDialog, type FillValue } from "./FillDownDialog.tsx";
 import { FindReplaceDialog, type KnownReference } from "./FindReplaceDialog.tsx";
 import { gridSelector } from "./gridParams.ts";
@@ -150,6 +158,19 @@ export function GridView() {
   const selectedIds = Object.keys(rowSelection).filter((id) => rowSelection[id] === true);
   const titles = new Map(rows.map((row) => [row.id, row.title]));
 
+  const names = new Intl.ListFormat(language, { type: "conjunction" });
+  /** A contributor of a `production` cell: "Rembrandt (Artist)", "after Homer". */
+  const contributorText = (contributor: ContributorSummary): string => {
+    const after =
+      contributor.after.length === 0
+        ? []
+        : [t("cell.after", { names: names.format(contributor.after) })];
+    const who = names.format([...contributor.agents, ...after]);
+    return contributor.roles.length === 0
+      ? who
+      : t("cell.contributor", { names: who, roles: names.format(contributor.roles) });
+  };
+
   const fillDown = (source: GridRow, slot: GridColumnSlot["slot"]) => {
     if (source.record === null) {
       return;
@@ -236,7 +257,12 @@ export function GridView() {
         if (record === null) {
           return null;
         }
-        const texts = cellTexts(record, slot, bundle, row.original.labels, language);
+        const texts =
+          slot.widget === "production"
+            ? contributorSummaries(record, slot, bundle, row.original.labels, language).map(
+                contributorText,
+              )
+            : cellTexts(record, slot, bundle, row.original.labels, language);
         const fillable = mayPublish && isFillable(slot) && cellReferences(record, slot).length > 0;
         const others = fillTargets - (rowSelection[row.original.id] === true ? 1 : 0);
         return (

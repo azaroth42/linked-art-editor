@@ -1,5 +1,5 @@
 /**
- * What the `event` and `production` widgets edit on an embedded event node: which sub-fields a
+ * What the `event` widget edits on an embedded event node: which sub-fields a
  * node of each class has, following the vendored Linked Art JSON Schema (`profiles/schema/`;
  * `Destruction`, `Dissolution`, `Birth` and `Death` have no `carried_out_by`), and how each is
  * edited. Other properties of the node stay in the record untouched.
@@ -18,13 +18,6 @@ export type EventField =
   | "carried_out_by"
   | "timespan"
   | "took_place_at";
-
-/** The `production` widget's fields (Step 1.18): who, when, where. */
-export const PRODUCTION_FIELDS: readonly EventField[] = [
-  "carried_out_by",
-  "timespan",
-  "took_place_at",
-];
 
 const ACTIVITY_FIELDS: readonly EventField[] = [
   "classified_as",

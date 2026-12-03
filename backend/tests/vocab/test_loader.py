@@ -50,6 +50,8 @@ SEED_SETS = {
     "vocab:activity_types",
     "vocab:set_types",
     "vocab:item_flags",
+    # Issue #236: the roles of the contributors of a production or creation.
+    "vocab:production_roles",
 }
 
 

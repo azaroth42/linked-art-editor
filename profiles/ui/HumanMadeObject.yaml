@@ -2,7 +2,7 @@
 # UI Profile for HumanMadeObject. Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/object/).
 class: HumanMadeObject
-version: 3
+version: 4
 sections:
   - id: identification
     label:
@@ -45,15 +45,15 @@ sections:
     label:
       en: Production
     slots:
-      - id: creator
+      - id: production
         label:
-          en: Creator
+          en: Production
         help_text:
-          en: People or groups who made the object.
-        path: produced_by.carried_out_by
-        widget: entity_ref
-        allowed_classes: [Person, Group]
-        multiple: true
+          en: "Who made the object, each with a role, and how: technique, period and statements about the making."
+        path: produced_by
+        widget: production
+        value_set: vocab:production_roles
+        multiple: false
         required: false
         advanced: false
       - id: production_date
@@ -356,5 +356,7 @@ grid_columns:
   - slot: title
   - slot: identifiers
   - slot: type_of_work
-  - slot: creator
+  - slot: production
+    label:
+      en: Makers
   - slot: production_date
