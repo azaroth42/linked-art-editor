@@ -349,6 +349,7 @@ async def test_the_overlay_returns_an_entity_published_after_the_build(
                 "label": "Remarkable Overlayperson",
                 "context": "1901–1977",
                 "source": "local",
+                "record_id": None,
             }
         ]
     # Ranked among the indexed Rembrandts for q=rem. The bulk load keeps the corpus records that

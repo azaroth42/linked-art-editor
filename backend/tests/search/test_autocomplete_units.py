@@ -29,6 +29,7 @@ from lae.search.autocomplete import (
     with_locale,
     year_of,
 )
+from lae.search.facets import FACET_CODES
 from lae.sparql.terms import string_literal
 
 ERRORS_JSON = Path(__file__).resolve().parents[3] / "frontend/public/locales/en/errors.json"
@@ -43,7 +44,8 @@ def parses(sparql: str) -> None:
 
 def test_every_code_has_an_english_message() -> None:
     messages: dict[str, str] = json.loads(ERRORS_JSON.read_text())
-    assert {key for key in messages if key.startswith("LAE-SEARCH-")} == set(SEARCH_CODES)
+    expected = set(SEARCH_CODES) | set(FACET_CODES)  # Step 2.7 adds the faceted search's
+    assert {key for key in messages if key.startswith("LAE-SEARCH-")} == expected
 
 
 @pytest.mark.parametrize(

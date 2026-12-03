@@ -19,10 +19,6 @@
     "title": "Not allowed",
     "body": "Your role does not allow you to use this page."
   },
-  "home": {
-    "intro": "Catalog, edit, and publish Linked Art records together.",
-    "vocab_manager": "Vocabulary Manager"
-  },
   "login": {
     "title": "Sign in",
     "intro": "Sign in to edit and publish records.",
@@ -40,5 +36,36 @@
   },
   "status": {
     "loading": "Loading…"
+  },
+  "nav": {
+    "label": "Main",
+    "search": "Search",
+    "vocab_manager": "Vocabulary Manager"
+  },
+  "palette": {
+    "open": "Commands",
+    "title": "Go to",
+    "new_title": "New record",
+    "input_label": "Find a record or an action",
+    "class_label": "Class of the new record",
+    "hint": "Arrow keys choose, Enter opens, Escape closes. Ctrl+K or ⌘K opens this anywhere.",
+    "new_hint": "Choose a class and press Enter to create the record and open it. Escape goes back.",
+    "options": "Results",
+    "groups": {
+      "actions": "Actions",
+      "records": "Records",
+      "classes": "Classes"
+    },
+    "actions": {
+      "new_record": "New record",
+      "search": "Search",
+      "inbox": "Inbox",
+      "vocab_manager": "Vocabulary Manager",
+      "admin": "Administration"
+    },
+    "search_for": "Search for “{text}”",
+    "unavailable": "(not available yet)",
+    "searching": "Looking for records…",
+    "create_failed": "The record could not be created."
   }
 }

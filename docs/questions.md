@@ -1622,3 +1622,27 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    the four choices the implementer flagged (final 4422 for an incomplete step 2, the frozen
    draft, `4100`, silent drops for a client that never sends a step 2) are sound as built, and
    real y-websocket reconnects without looping.
+
+## Step 2.7
+
+Faceted search (`GET /api/search`, `lae/search/facets.py`), the `/search` workbench and the
+command palette. None blocks the step.
+
+1. **Words find only what the index was built with.** QLever's text index is built from the
+   literals at index time and does not see records published since (Spike S1), so a new record
+   is found by its words only after the next rebuild (Step 2.18). Autocomplete has the overlay;
+   search has none. *Default: accept until Step 2.18.*
+2. **Facets are multi-select.** Each facet is counted with every filter except its own, so the
+   other values of a ticked facet keep their counts and can be added (OR within a facet, AND
+   across facets). *Default: as built.*
+3. **The draft/QA status facet counts and filters the page only**, after the QLever page, as the
+   guide says; a filtered page can be short. *Default: as built.*
+4. **Anonymous `GET /api/search` is allowed and cached for 60 s** (LRU of 500, per process); the
+   `/search` page itself needs sign-in, and the status facet needs a signed-in caller
+   (`LAE-AUTH-002` otherwise). Signed-in requests are never cached. *Default: as built.*
+5. **Disabled entries until later steps.** "Open in Grid" waits for Step 2.8; the palette's Inbox
+   (Step 2.9) and Admin (Phase 4) actions are shown as not available yet. *Default: as built.*
+6. **The palette's "New record" creates an empty record of the chosen class** and opens it in the
+   editor, as `POST /api/records` does elsewhere. *Default: as built.*
+7. **`/` redirects to `/search`**, which replaces the old home page; autocomplete results now
+   carry `record_id` (local active records) so the palette can open them. *Default: as built.*

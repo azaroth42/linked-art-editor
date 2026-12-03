@@ -151,7 +151,7 @@ test("a never-published draft is discarded and its record deleted", async ({ bro
   await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
   await expectNoAxeViolations(page);
   await dialog.getByRole("button", { name: "Discard", exact: true }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/search");
   const gone = await page.request.get(`/api/records/${id}`);
   expect(gone.status()).toBe(404);
   await page.context().close();

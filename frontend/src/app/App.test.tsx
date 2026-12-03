@@ -27,7 +27,13 @@ function renderApp(path: string, api: Routes, language = "en") {
   return { router, requests };
 }
 
-const signedIn: Routes = { "GET /auth/me": () => Response.json(EDITOR) };
+/** `GET /api/search` with nothing found (the landing page asks for it). */
+const NOTHING_FOUND = { q: "", page: 1, page_size: 20, total: 0, results: [], facets: [] };
+
+const signedIn: Routes = {
+  "GET /auth/me": () => Response.json(EDITOR),
+  "GET /api/search": () => Response.json(NOTHING_FOUND),
+};
 
 /** `GET /auth/providers` of a server with OIDC and GitHub login. */
 const PROVIDERS = [
@@ -46,15 +52,21 @@ afterEach(() => {
 });
 
 describe("App", () => {
-  it("shows the home page and the signed-in user", async () => {
-    renderApp("/", signedIn);
-    const heading = await screen.findByRole("heading", { level: 1, name: "Laertes" });
+  it("lands on the search page and shows the signed-in user", async () => {
+    const { router } = renderApp("/", signedIn);
+    const heading = await screen.findByRole("heading", { level: 1, name: "Search" });
+    expect(router.state.location.pathname).toBe("/search");
     expect(screen.getByRole("main").contains(heading)).toBe(true);
     const header = screen.getByRole("banner");
     expect(within(header).getByText("Signed in as editor@example.org (Editor)")).toBeDefined();
     expect(within(header).getByRole("button", { name: "Sign out" })).toBeDefined();
+    expect(within(header).getByRole("button", { name: "Commands" })).toBeDefined();
+    const nav = within(header).getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
+    // An Editor does not manage vocabularies.
+    expect(within(nav).queryByRole("link", { name: "Vocabulary Manager" })).toBeNull();
     // The title is set in an effect after render; wait for it instead of reading it once.
-    await waitFor(() => expect(document.title).toBe("Laertes"));
+    await waitFor(() => expect(document.title).toBe("Search – Laertes"));
   });
 
   it("sends an anonymous visitor to the login page, which returns to the requested page", async () => {
@@ -114,8 +126,8 @@ describe("App", () => {
 
   it("ignores an off-site next", async () => {
     const { router } = renderApp("/login?next=//evil.example/", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "Laertes" });
-    expect(router.state.location.pathname).toBe("/");
+    await screen.findByRole("heading", { level: 1, name: "Search" });
+    expect(router.state.location.pathname).toBe("/search");
   });
 
   it("links the editor and the revision history", async () => {
@@ -146,13 +158,14 @@ describe("App", () => {
     const user = userEvent.setup();
     let up = false;
     renderApp("/", {
+      ...signedIn,
       "GET /auth/me": () =>
         up ? Response.json(EDITOR) : errorResponse(503, "LAE-HTTP-503", "/auth/me"),
     });
     await screen.findByText("The server cannot be reached right now.");
     up = true;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByRole("heading", { level: 1, name: "Laertes" });
+    await screen.findByRole("heading", { level: 1, name: "Search" });
   });
 
   it("signs out and returns to the login page", async () => {
@@ -180,7 +193,7 @@ describe("App", () => {
   it("renders the pseudo locale wrapped, accented, and expanded", async () => {
     renderApp("/", signedIn, "pseudo");
     const heading = await screen.findByRole("heading", { level: 1 });
-    expect(heading.textContent).toMatch(/^\[Ļáéŕţéš ~+/);
+    expect(heading.textContent).toMatch(/^\[Šéáŕçĥ ~+/);
     expect(heading.textContent).toMatch(/\]$/);
   });
 });

@@ -54,6 +54,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
 from typing import Annotated, Any, Final
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Query, status
@@ -69,7 +70,7 @@ from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, current_user
 from lae.bootstrap.common import QLEVER_INDEX_WATERMARK_TIME
 from lae.bootstrap.export import class_iri
-from lae.db.models import EntityLabel, EntityLabelStatus, SyncState
+from lae.db.models import EntityLabel, EntityLabelStatus, Record, RecordStatus, SyncState
 from lae.db.session import get_session
 from lae.labels.langtags import normalize_tag
 from lae.labels.transclude import resolve_label
@@ -152,6 +153,10 @@ class AutocompleteResult(BaseModel):
 
     source: str
     """``entity_labels.source``: ``local`` for this installation's records, else the dataset."""
+
+    record_id: UUID | None = None
+    """The ``records.id`` of the active record with this URI (open it at ``/edit/{id}``), else
+    ``None`` (sidecar entities, external URIs). Added by Step 2.7 for the command palette."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -449,6 +454,20 @@ async def overlay_rows(
     return [LabelRow(*row) for row in rows]
 
 
+async def active_record_ids(session: AsyncSession, uris: Iterable[str]) -> dict[str, UUID]:
+    """``records.id`` of each of ``uris`` that is an active record (one query)."""
+    wanted = sorted(set(uris))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(Record.uri, Record.id).where(
+            Record.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))),
+            Record.status == RecordStatus.ACTIVE,
+        )
+    )
+    return {uri: record_id for uri, record_id in rows}
+
+
 async def label_rows(session: AsyncSession, uris: Iterable[str]) -> dict[str, LabelRow]:
     """The ``entity_labels`` rows of ``uris`` (one query), by URI."""
     wanted = sorted(set(uris))
@@ -625,6 +644,7 @@ async def autocomplete(
     parents = {parent for context in contexts.values() for parent in context.parents}
     rows = await label_rows(session, [*(hit.uri for hit in hits), *parents])
     hits = display_order(hits, {uri: row.usage_count for uri, row in rows.items()})
+    record_ids = await active_record_ids(session, (hit.uri for hit in hits))
 
     results = []
     for hit in hits:
@@ -643,6 +663,7 @@ async def autocomplete(
                 label=resolve_label(row.labels, row.default_label, chain) if row else hit.label,
                 context=context,
                 source=row.source if row else LOCAL_SOURCE,
+                record_id=record_ids.get(hit.uri),
             )
         )
     logger.debug(

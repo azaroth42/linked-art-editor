@@ -506,6 +506,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Records
+         * @description Published records matching ``q`` and the filters, a page at a time, with facet counts.
+         *
+         *     Anyone may search; anonymous answers are cached for a minute and have no status facet, and
+         *     ``facet.status`` needs a signed-in caller (401 ``LAE-AUTH-002``). See ``lae.search.facets``.
+         */
+        get: operations["search_records_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drafts": {
         parameters: {
             query?: never;
@@ -1092,6 +1115,8 @@ export interface components {
             context: string | null;
             /** Source */
             source: string;
+            /** Record Id */
+            record_id?: string | null;
         };
         /**
          * BacklinkItem
@@ -1441,6 +1466,35 @@ export interface components {
             vocab_ids: string[];
             /** Metatype Uris */
             metatype_uris: string[];
+        };
+        /**
+         * Facet
+         * @description One facet: its values, most frequent first.
+         */
+        Facet: {
+            /** Name */
+            name: string;
+            /** Values */
+            values: components["schemas"]["FacetValue"][];
+            /**
+             * Page Only
+             * @default false
+             */
+            page_only: boolean;
+        };
+        /**
+         * FacetValue
+         * @description One value of a facet and how many records have it.
+         */
+        FacetValue: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string | null;
+            /** Count */
+            count: number;
+            /** Selected */
+            selected: boolean;
         };
         /**
          * FieldChoice
@@ -2030,6 +2084,42 @@ export interface components {
              * @default []
              */
             classes: string[];
+        };
+        /**
+         * SearchHit
+         * @description One published record in a page of ``GET /api/search``.
+         */
+        SearchHit: {
+            /** Uri */
+            uri: string;
+            /** Id */
+            id: string | null;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Has Draft */
+            has_draft?: boolean | null;
+            /** Has Qa Findings */
+            has_qa_findings?: boolean | null;
+        };
+        /**
+         * SearchResult
+         * @description Answer of ``GET /api/search``.
+         */
+        SearchResult: {
+            /** Q */
+            q: string;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Results */
+            results: components["schemas"]["SearchHit"][];
+            /** Facets */
+            facets: components["schemas"]["Facet"][];
         };
         /**
          * SemanticDiff
@@ -3245,6 +3335,69 @@ export interface operations {
                 };
             };
             /** @description LAE-SEARCH-001, LAE-SEARCH-002 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SEARCH-003 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    search_records_api_search_get: {
+        parameters: {
+            query?: {
+                /** @description Words to find; the last one is a prefix. */
+                q?: string;
+                /** @description Record classes (any of them). */
+                class?: string[];
+                /** @description Type IRIs (any of them). */
+                "facet.classified_as"?: string[];
+                /** @description Material IRIs (any of them). */
+                "facet.made_of"?: string[];
+                /** @description Agent IRIs (any of them). */
+                "facet.carried_out_by"?: string[];
+                /** @description Language IRIs (any of them). */
+                "facet.language"?: string[];
+                /** @description Only records with a representation. */
+                "facet.has_iiif"?: boolean;
+                /** @description First year (inclusive). */
+                "facet.date_from"?: number | null;
+                /** @description Last year (inclusive). */
+                "facet.date_to"?: number | null;
+                /** @description draft, qa (signed-in callers; this page only). */
+                "facet.status"?: string[];
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+            /** @description LAE-AUTH-002 (facet.status, anonymous) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SEARCH-001, LAE-SEARCH-002, LAE-SEARCH-004 */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -1,0 +1,49 @@
+{
+  "title": "Search",
+  "query_label": "Search published records",
+  "submit": "Search",
+  "filters": "Filters",
+  "clear": "Clear all filters",
+  "facets": {
+    "class": "Class",
+    "classified_as": "Classification",
+    "made_of": "Material",
+    "carried_out_by": "Creator",
+    "language": "Language",
+    "has_iiif": "Images",
+    "status": "Status"
+  },
+  "facet_value": "{label} ({count, number})",
+  "has_iiif_yes": "Has a representation",
+  "status": {
+    "draft": "Has a draft",
+    "qa": "Has QA findings"
+  },
+  "page_only": "Counted on this page only.",
+  "show_all": "Show all {count, number}",
+  "show_fewer": "Show fewer",
+  "dates": {
+    "legend": "Date",
+    "from": "From year",
+    "to": "To year",
+    "apply": "Apply dates"
+  },
+  "results_heading": "Results",
+  "results": "{total, plural, =0 {No records found} one {# record found} other {# records found}}",
+  "loading": "Searching…",
+  "unavailable": "The search failed.",
+  "status_note": "Status filters keep only the matching records of this page.",
+  "badge": {
+    "draft": "Draft",
+    "qa": "QA findings",
+    "gone": "No longer available"
+  },
+  "pagination": {
+    "label": "Result pages",
+    "previous": "Previous page",
+    "next": "Next page",
+    "page": "Page {page, number} of {pages, number}"
+  },
+  "open_in_grid": "Open in Grid",
+  "open_in_grid_later": "The Grid view is not available yet."
+}
