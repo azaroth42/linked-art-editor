@@ -101,6 +101,26 @@ describe("cells", () => {
     ]);
   });
 
+  it("reads an identifier's content, not its assigner (issue #239)", () => {
+    const record = {
+      ...RECORD,
+      identified_by: [
+        {
+          type: "Identifier",
+          content: "1991.77.3",
+          assigned_by: [
+            {
+              type: "AttributeAssignment",
+              carried_out_by: [{ id: "https://data.test/id/yuag", type: "Group" }],
+            },
+          ],
+        },
+      ],
+    };
+    const identifiers = slot({ id: "x", path: "identified_by[Identifier]", widget: "identifier" });
+    expect(cellTexts(record, identifiers, null, LABELS, "en")).toEqual(["1991.77.3"]);
+  });
+
   it("titles a record by its name and finds the dominant class", () => {
     expect(recordTitle(RECORD)).toBe("The Night Watch");
     expect(recordTitle({ _label: "Only a label" })).toBe("Only a label");

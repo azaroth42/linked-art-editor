@@ -1,0 +1,587 @@
+{
+  "description": "The identifier widget's 'Assigned by' (issue #239) writes assigned_by[AttributeAssignment].carried_out_by from the Identifier. Client a gives the first identifier an assigner (the assignment is created, R21) and clears the second's (its last agent is removed, then the assignment, which holds nothing else). Meanwhile client b gives the third identifier an assigner: its assignment already exists, holding LUX's motivated_by (the collection), so the agent joins it and nothing is created. After the sync both clients read every assigner through one path.",
+  "rules": [
+    "R7",
+    "R12",
+    "R14",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "HumanMadeObject",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Identifier",
+        "content": "1991.77.3",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300312355",
+            "type": "Type"
+          }
+        ]
+      },
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "type": "Identifier",
+        "content": "B2001.2.107",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300312355",
+            "type": "Type"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003",
+            "type": "AttributeAssignment",
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/group-ycba",
+                "type": "Group"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004",
+        "type": "Identifier",
+        "content": "ILE2005.1",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300312355",
+            "type": "Type"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005",
+            "type": "AttributeAssignment",
+            "motivated_by": [
+              {
+                "id": "https://example.org/id/set-collection",
+                "type": "Set"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "initial_update": "ATGz74TGjvTSCwAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3D0h1bWFuTWFkZU9iamVjdCcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSJdASgAs++Exo700gsDAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEoALPvhMaO9NILAwR0eXBlAXcKSWRlbnRpZmllcicAs++Exo700gsDB2NvbnRlbnQCBACz74TGjvTSCwYJMTk5MS43Ny4zJwCz74TGjvTSCwM4WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMzEyMzU1Il0BKACz74TGjvTSCxACaWQBdyRodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAzMTIzNTUoALPvhMaO9NILEAR0eXBlAXcEVHlwZSgAs++Exo700gsQBl9vcmRlcgF8AAAAACgAs++Exo700gsDBl9vcmRlcgF8AAAAACcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMiJdASgAs++Exo700gsVAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIoALPvhMaO9NILFQR0eXBlAXcKSWRlbnRpZmllcicAs++Exo700gsVB2NvbnRlbnQCBACz74TGjvTSCxgLQjIwMDEuMi4xMDcnALPvhMaO9NILFThbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAzMTIzNTUiXQEoALPvhMaO9NILJAJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDMxMjM1NSgAs++Exo700gskBHR5cGUBdwRUeXBlKACz74TGjvTSCyQGX29yZGVyAXwAAAAAJwCz74TGjvTSCxV3WyJhc3NpZ25lZF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAzIl0BKACz74TGjvTSCygCaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMygAs++Exo700gsoBHR5cGUBdxNBdHRyaWJ1dGVBc3NpZ25tZW50JwCz74TGjvTSCyg2WyJjYXJyaWVkX291dF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvZ3JvdXAteWNiYSJdASgAs++Exo700gsrAmlkAXchaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC9ncm91cC15Y2JhKACz74TGjvTSCysEdHlwZQF3BUdyb3VwKACz74TGjvTSCysGX29yZGVyAXwAAAAAKACz74TGjvTSCygGX29yZGVyAXwAAAAAKACz74TGjvTSCxUGX29yZGVyAXw/gAAAJwEGcmVjb3JkeVsiaWRlbnRpZmllZF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDA0Il0BKACz74TGjvTSCzECaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwNCgAs++Exo700gsxBHR5cGUBdwpJZGVudGlmaWVyJwCz74TGjvTSCzEHY29udGVudAIEALPvhMaO9NILNAlJTEUyMDA1LjEnALPvhMaO9NILMThbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAzMTIzNTUiXQEoALPvhMaO9NILPgJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDMxMjM1NSgAs++Exo700gs+BHR5cGUBdwRUeXBlKACz74TGjvTSCz4GX29yZGVyAXwAAAAAJwCz74TGjvTSCzF3WyJhc3NpZ25lZF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDA1Il0BKACz74TGjvTSC0ICaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwNSgAs++Exo700gtCBHR5cGUBdxNBdHRyaWJ1dGVBc3NpZ25tZW50JwCz74TGjvTSC0I4WyJtb3RpdmF0ZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkL3NldC1jb2xsZWN0aW9uIl0BKACz74TGjvTSC0UCaWQBdyVodHRwczovL2V4YW1wbGUub3JnL2lkL3NldC1jb2xsZWN0aW9uKACz74TGjvTSC0UEdHlwZQF3A1NldCgAs++Exo700gtFBl9vcmRlcgF8AAAAACgAs++Exo700gtCBl9vcmRlcgF8AAAAACgAs++Exo700gsxBl9vcmRlcgF8QAAAAAA=",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "1991.77.3"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/group-ycba\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/group-ycba"
+                  },
+                  "type": {
+                    "plain": "Group"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "content": {
+            "text": "B2001.2.107"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005\"]": {
+            "map": {
+              "[\"motivated_by\",\"https://example.org/id/set-collection\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/set-collection"
+                  },
+                  "type": {
+                    "plain": "Set"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 2.0
+          },
+          "content": {
+            "text": "ILE2005.1"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].carried_out_by",
+        "uri": "https://example.org/id/group-yuag",
+        "type": "Group",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-yuag\"]"
+    },
+    {
+      "client": "a",
+      "op": "remove_entry",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].carried_out_by",
+        "key": "[\"carried_out_by\",\"https://example.org/id/group-ycba\"]",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]"
+          }
+        ]
+      },
+      "returns": true
+    },
+    {
+      "client": "a",
+      "op": "remove_entry",
+      "args": {
+        "path": "assigned_by",
+        "key": "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]"
+          }
+        ]
+      },
+      "returns": true
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].carried_out_by",
+        "uri": "https://example.org/id/group-yuag",
+        "type": "Group",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-yuag\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "identified_by[Identifier].assigned_by[AttributeAssignment].carried_out_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/group-yuag",
+          "type": "Group"
+        },
+        {
+          "id": "https://example.org/id/group-yuag",
+          "type": "Group"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "list_entries",
+      "args": {
+        "path": "assigned_by",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]"
+          }
+        ]
+      },
+      "returns": []
+    },
+    {
+      "client": "b",
+      "op": "list_entries",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].carried_out_by",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]"
+          }
+        ]
+      },
+      "returns": [
+        "[\"carried_out_by\",\"https://example.org/id/group-yuag\"]"
+      ]
+    }
+  ],
+  "expected": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "HumanMadeObject",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "identified_by": [
+      {
+        "type": "Identifier",
+        "content": "1991.77.3",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "classified_as": [
+          {
+            "type": "Type",
+            "id": "http://vocab.getty.edu/aat/300312355"
+          }
+        ],
+        "assigned_by": [
+          {
+            "type": "AttributeAssignment",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/group-yuag",
+                "type": "Group"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "type": "Identifier",
+        "content": "B2001.2.107",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300312355",
+            "type": "Type"
+          }
+        ]
+      },
+      {
+        "type": "Identifier",
+        "content": "ILE2005.1",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004",
+        "classified_as": [
+          {
+            "type": "Type",
+            "id": "http://vocab.getty.edu/aat/300312355"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005",
+            "type": "AttributeAssignment",
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/group-yuag",
+                "type": "Group"
+              }
+            ],
+            "motivated_by": [
+              {
+                "type": "Set",
+                "id": "https://example.org/id/set-collection"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/group-yuag\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/group-yuag"
+                  },
+                  "type": {
+                    "plain": "Group"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "1991.77.3"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "content": {
+            "text": "B2001.2.107"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/group-yuag\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/group-yuag"
+                  },
+                  "type": {
+                    "plain": "Group"
+                  }
+                }
+              },
+              "[\"motivated_by\",\"https://example.org/id/set-collection\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/set-collection"
+                  },
+                  "type": {
+                    "plain": "Set"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300312355\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300312355"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 2.0
+          },
+          "content": {
+            "text": "ILE2005.1"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004"
+          },
+          "type": {
+            "plain": "Identifier"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  }
+}

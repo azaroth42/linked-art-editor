@@ -86,6 +86,11 @@
       "direction_rtl": "Right to left",
       "type": "Type of {name}"
     },
+    "identifier": {
+      "assigned_by": "Assigned by ({name})",
+      "assigned_by_numbered": "Assigned by ({name}, assignment {number})",
+      "assigned_by_help": "The institution or person that assigned this identifier, for example the museum that gave the accession number."
+    },
     "dimension": {
       "value": "Value of {name}",
       "unit": "Unit of {name}",

@@ -1,8 +1,9 @@
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { BundleVocabulary } from "../api/hooks/editing.ts";
+import type { BundleVocabulary, ProfileSlot } from "../api/hooks/editing.ts";
 import { setScalar, type YMap } from "../crdt/paths.ts";
+import { AssignerField } from "./AssignerField.tsx";
 import { useValue, useWidgetEnv } from "./environment.ts";
 import { ENTRY, FIELD, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
@@ -10,15 +11,26 @@ import { useBoundText } from "./useBoundText.ts";
 import { TYPE_FIELD } from "./vocab.ts";
 
 interface IdentifierEntryProps {
+  /** The `identifier` slot. */
+  slot: ProfileSlot;
   entry: YMap;
   /** The entry's accessible name, e.g. "Identifiers 1". */
   name: string;
   typeVocabulary: BundleVocabulary | null;
+  /** Show "Assigned by" (identifiers of the entity, not contact points). */
+  assigner: boolean;
   onRemove: () => void;
 }
 
-/** One `Identifier`: its `content` and its type. */
-export function IdentifierEntry({ entry, name, typeVocabulary, onRemove }: IdentifierEntryProps) {
+/** One `Identifier`: its `content`, its type and who assigned it ({@link AssignerField}). */
+export function IdentifierEntry({
+  slot,
+  entry,
+  name,
+  typeVocabulary,
+  assigner,
+  onRemove,
+}: IdentifierEntryProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const id = useId();
@@ -58,6 +70,7 @@ export function IdentifierEntry({ entry, name, typeVocabulary, onRemove }: Ident
           {t("widgets.remove", { name })}
         </button>
       </div>
+      {assigner && <AssignerField slot={slot} entry={entry} name={name} />}
     </div>
   );
 }

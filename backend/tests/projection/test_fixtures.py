@@ -47,7 +47,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 13
+    assert len(FILES) == 14
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -384,3 +384,28 @@ def test_production_contributors() -> None:
     ]
     assert production["timespan"] == fixture["initial"]["produced_by"]["timespan"]
     assert errors(fixture) == []
+
+
+def test_identifier_assigner() -> None:
+    """Issue #239: an assigner creates the assignment, clearing the last agent of an assignment
+    that holds nothing else removes it, and an agent joins an assignment that holds LUX's
+    ``motivated_by``."""
+    fixture = load("identifier-assigner")
+    first, second, third = fixture["expected"]["identified_by"]
+    yuag = [{"id": "https://example.org/id/group-yuag", "type": "Group"}]
+    assert first["assigned_by"] == [
+        {"id": n(10), "type": "AttributeAssignment", "carried_out_by": yuag}
+    ]
+    assert "assigned_by" not in second
+    assert third["assigned_by"] == [
+        {
+            "id": n(5),
+            "type": "AttributeAssignment",
+            "carried_out_by": yuag,
+            "motivated_by": [{"id": "https://example.org/id/set-collection", "type": "Set"}],
+        }
+    ]
+    # One path reads every assigner, from either client.
+    assert returns(fixture, "get_path")[0] == yuag + yuag
+    assert errors(fixture) == []
+

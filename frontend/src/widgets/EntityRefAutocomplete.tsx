@@ -39,6 +39,14 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
+interface EntityRefAutocompleteProps extends WidgetProps {
+  /**
+   * Called inside the transaction that removed a reference, so that a follow-up change (e.g.
+   * removing an assignment left empty) is the same undo step.
+   */
+  afterRemove?: (() => void) | null;
+}
+
 /**
  * `entity_ref`: references to records of the slot's `allowed_classes`. The current references
  * are listed with a remove button each; the combobox searches `/api/search/autocomplete` with
@@ -52,7 +60,11 @@ function useDebounced(value: string, delay: number): string {
  * unless the property already holds a list. Keyboard: arrows move through the options, Enter
  * picks one, Escape closes the list.
  */
-export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
+export function EntityRefAutocomplete({
+  slot,
+  base,
+  afterRemove = null,
+}: EntityRefAutocompleteProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const language = useLanguage();
@@ -154,7 +166,10 @@ export function EntityRefAutocomplete({ slot, base }: WidgetProps) {
   };
 
   const remove = (key: string | null) =>
-    removeReference(env.doc, slot.path, key, { base, origin: env.origin });
+    env.doc.transact(() => {
+      removeReference(env.doc, slot.path, key, { base, origin: env.origin });
+      afterRemove?.();
+    }, env.origin);
 
   let status: string;
   if (typed.length > 0 && typed.length < AUTOCOMPLETE_MIN_LENGTH) {

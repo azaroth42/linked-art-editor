@@ -221,6 +221,94 @@ CASES["production-contributors"] = case(
     {"a": A, "b": B},
 )
 
+YUAG = "https://example.org/id/group-yuag"
+YCBA = "https://example.org/id/group-ycba"
+LUX_SET = "https://example.org/id/set-collection"
+ASSIGNMENT = "assigned_by[AttributeAssignment]"
+ACCESSION = AAT + "300312355"
+
+
+def identifier(number: int, content: str, **more: Any) -> dict[str, Any]:
+    return {
+        "id": n(number),
+        "type": "Identifier",
+        "content": content,
+        "classified_as": [ref(ACCESSION)],
+        **more,
+    }
+
+
+def assignment(number: int, **more: Any) -> dict[str, Any]:
+    return {"id": n(number), "type": "AttributeAssignment", **more}
+
+
+def entry_of(prop: str, number: int) -> list[dict[str, Any]]:
+    """``base`` for the entry of top-level array ``prop`` whose node is ``n(number)``."""
+    return [{"path": prop, "key": ek(prop, n(number))}]
+
+
+CASES["identifier-assigner"] = case(
+    "The identifier widget's 'Assigned by' (issue #239) writes "
+    "assigned_by[AttributeAssignment].carried_out_by from the Identifier. Client a gives the "
+    "first identifier an assigner (the assignment is created, R21) and clears the second's "
+    "(its last agent is removed, then the assignment, which holds nothing else). Meanwhile "
+    "client b gives the third identifier an assigner: its assignment already exists, holding "
+    "LUX's motivated_by (the collection), so the agent joins it and nothing is created. After "
+    "the sync both clients read every assigner through one path.",
+    ["R7", "R12", "R14", "R21", "R22"],
+    record(
+        identified_by=[
+            identifier(1, "1991.77.3"),
+            identifier(
+                2,
+                "B2001.2.107",
+                assigned_by=[assignment(3, carried_out_by=[ref(YCBA, "Group")])],
+            ),
+            identifier(
+                4, "ILE2005.1", assigned_by=[assignment(5, motivated_by=[ref(LUX_SET, "Set")])]
+            ),
+        ]
+    ),
+    [
+        op(
+            "a",
+            "add_reference",
+            path=f"{ASSIGNMENT}.carried_out_by",
+            uri=YUAG,
+            type="Group",
+            base=entry_of(IDENT, 1),
+            mint=[n(10)],
+        ),
+        op(
+            "a",
+            "remove_entry",
+            path=f"{ASSIGNMENT}.carried_out_by",
+            key=ek("carried_out_by", YCBA),
+            base=entry_of(IDENT, 2),
+        ),
+        op(
+            "a",
+            "remove_entry",
+            path="assigned_by",
+            key=ek("assigned_by", n(3)),
+            base=entry_of(IDENT, 2),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path=f"{ASSIGNMENT}.carried_out_by",
+            uri=YUAG,
+            type="Group",
+            base=entry_of(IDENT, 4),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path=f"identified_by[Identifier].{ASSIGNMENT}.carried_out_by"),
+        op("b", "list_entries", path="assigned_by", base=entry_of(IDENT, 2)),
+        op("b", "list_entries", path=f"{ASSIGNMENT}.carried_out_by", base=entry_of(IDENT, 4)),
+    ],
+    {"a": A, "b": B},
+)
+
 CASES["rebalance-after-tie"] = case(
     "Two clients insert at the same position and both get the midpoint 0.5; the entry key "
     "breaks the tie. An insert between the two tied entries renumbers the property to 0, 1, 2, "

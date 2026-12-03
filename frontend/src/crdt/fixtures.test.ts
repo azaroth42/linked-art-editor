@@ -67,9 +67,10 @@ function runFixture(fixture: Fixture): Map<string, Y.Doc> {
 }
 
 describe("the shared projection fixtures", () => {
-  it("are all thirteen files of backend/tests/projection/fixtures", () => {
+  it("are all fourteen files of backend/tests/projection/fixtures", () => {
     expect(FIXTURES.map(([stem]) => stem)).toEqual([
       "concurrent-first-inserts",
+      "identifier-assigner",
       "intermediate-nodes",
       "move-and-remove",
       "order-append-midpoint-first",
