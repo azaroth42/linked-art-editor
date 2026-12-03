@@ -88,6 +88,10 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
 3. The draft/QA status facet filters the current page only, so a filtered page can be short.
 4. Anonymous `GET /api/search` is allowed and cached for 60 s; the `/search` page needs sign-in.
 
+**B19. Publisher names, issue #216** (detail: `questions.md` "Issue #216"):
+`GET /api/users/names` (any signed-in user; display names only; at most 100 ids). History keeps
+"You" for your own versions; a deactivated user keeps their name; only History uses it so far.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
@@ -107,6 +111,11 @@ ADR-0028 (ADR-0028 section item 5; `lae/bootstrap/records.py`). Fix it, or accep
 
 **C5. QLever listens on 0.0.0.0** (Step 0.3 item 2). There is no bind option; the port is closed
 with a host firewall (`deploy/README.md`). Accept, or ask upstream for a bind option?
+
+**C6. Excluded concepts on shared paths** (`questions.md` "Issue #212" item 3). On a path with
+several Value Sets (e.g. `classified_as`), a concept in a set's `exclusions` that carries the
+set's metatype is flagged by validation but shown under Other Classifications by the editor.
+Should validation not claim it, or should the card show it? (Predates #212.)
 
 ## D. Actions only you can take
 
