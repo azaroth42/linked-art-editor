@@ -132,6 +132,13 @@ second warning after Extend TTL; notifications are kept forever (no retention ye
 3. Part measured: 11 AAT terms, advisory; *decided 2026-12-03: stored in `classified_as`*.
    Dimensions statements now show both under Dimensions and under Statements.
 
+**B24. Record cloning and starter templates, Step 2.10** (detail: `questions.md` "Step 2.10"):
+1. Unique identifier types (dropped by "Create similar"): Accession Number and System Number.
+2. A clone also drops the root `equivalent`, and unique identifiers of parts too.
+3. Templates leave per-object values empty (title, accession number, dimension values) rather
+   than sample values; no assigner is prefilled (your decision 3 on the pattern ranking).
+4. The composite "Object and its visual content" asks for a title, which both records get.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

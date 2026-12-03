@@ -3,7 +3,7 @@
  * 404 page needs a signed-in user. `/` is the search workbench (`/search`). The public reader (`/id/{uuid}`) is server-rendered by the API
  * (decision D8) and never routed here.
  */
-import { Navigate, type RouteObject } from "react-router";
+import { Navigate, type RouteObject, useParams } from "react-router";
 
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
@@ -22,6 +22,15 @@ import { NotFoundPage } from "./NotFoundPage.tsx";
 import { RequireAuth } from "./RequireAuth.tsx";
 import { RequirePermission } from "./RequirePermission.tsx";
 import { ForbiddenPage } from "./ForbiddenPage.tsx";
+
+/**
+ * The editor of the record in the path, remounted when the record changes ("Create similar",
+ * a record opened from the command palette), so nothing of the previous record's page is kept.
+ */
+function EditorRoute() {
+  const { id = "" } = useParams();
+  return <EditorPage key={id} />;
+}
 
 export const routes: RouteObject[] = [
   {
@@ -49,7 +58,7 @@ export const routes: RouteObject[] = [
         path: "/edit/:id",
         element: (
           <RequireAuth>
-            <EditorPage />
+            <EditorRoute />
           </RequireAuth>
         ),
       },

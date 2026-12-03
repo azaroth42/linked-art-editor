@@ -94,6 +94,10 @@ RECORD_MERGED_NOT_DELETABLE: Final = "LAE-REC-009"
 """409: ``DELETE`` of a merged record; param ``merged_into`` (the target's URI). Never a 301: a
 client following it would repeat the ``DELETE`` on the target."""
 
+RECORD_MERGED_NOT_CLONABLE: Final = "LAE-REC-010"
+"""409: ``POST /api/records/{id}/clone`` of a merged record; param ``merged_into`` (the target's
+URI), which is the record to clone. Not a 301, which a client would follow with a ``GET``."""
+
 RECORD_CODES: Final = (
     RECORD_NOT_FOUND,
     RECORD_DELETED,
@@ -104,6 +108,7 @@ RECORD_CODES: Final = (
     RECORD_REFERENCED,
     REFERRERS_UNAVAILABLE,
     RECORD_MERGED_NOT_DELETABLE,
+    RECORD_MERGED_NOT_CLONABLE,
 )
 """Every code the records and public routes emit."""
 
@@ -351,7 +356,37 @@ async def create_record(
     """Create a never-published record (``version = 0``) and return ``{id, uri, draft_epoch}``.
 
     The row holds the skeleton ``{"@context", "id", "type"}``, plus the ``template``'s content
-    when one is given, with internal node IRIs assigned.
+    when one is given, with internal node IRIs assigned (``create_draft_record``).
+    """
+    if body.type not in RECORD_TYPES:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            UNKNOWN_RECORD_TYPE,
+            {"type": body.type, "allowed": sorted(RECORD_TYPES)},
+        )
+    created = await create_draft_record(
+        body.type, body.template, user=user, session=session, settings=settings, crdt=crdt
+    )
+    response.headers["Location"] = f"{router.prefix}/{created.id}"
+    return created
+
+
+async def create_draft_record(
+    record_type: str,
+    template: dict[str, Any] | None,
+    *,
+    user: CurrentUser,
+    session: AsyncSession,
+    settings: Settings,
+    crdt: CrdtWsClient,
+    record_id: UUID | None = None,
+) -> RecordCreated:
+    """Insert a never-published record and open its draft in ``crdt-ws``: ``POST /api/records``.
+
+    ``record_type`` must be one of ``RECORD_TYPES`` (the caller checks). ``record_id`` is minted
+    here unless the caller minted it already (cloning and composite templates, Step 2.10, need
+    the new URI before they build the content). The template's content is stored beside the
+    skeleton by ``new_record_data``.
 
     **Draft room (Step 1.8).** Once the row is committed the draft is opened in ``crdt-ws``
     (``CrdtWsClient.open``): the room hydrates from ``records.data``, so the template becomes
@@ -361,23 +396,17 @@ async def create_record(
     deleted again and the error is passed on (503 ``LAE-CRDT-009`` when it is unreachable): a
     never-published record without a draft would be invisible and never reaped.
     """
-    if body.type not in RECORD_TYPES:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            UNKNOWN_RECORD_TYPE,
-            {"type": body.type, "allowed": sorted(RECORD_TYPES)},
-        )
-    record_id = new_uuid7()
+    record_id = new_uuid7() if record_id is None else record_id
     bind_log_context(user_id=user.id, record_id=record_id)
     uri = record_uri(record_id, base_uri=settings.base_uri)
     data = new_record_data(
-        body.type,
+        record_type,
         uri,
         settings.context_version,
-        body.template,
+        template,
         label_language=settings.label_language,
     )
-    if body.template:
+    if template:
         try:
             # The room must be able to hydrate it (Step 1.8); refuse it now rather than then.
             await asyncio.to_thread(hydrate, data, uri)
@@ -389,7 +418,7 @@ async def create_record(
         Record(
             id=record_id,
             uri=uri,
-            type=body.type,
+            type=record_type,
             version=0,
             status=RecordStatus.ACTIVE,
             etag=record_etag(data),
@@ -410,10 +439,9 @@ async def create_record(
             )
         )
         await session.commit()
-        logger.warning("record_creation_undone", type=body.type)
+        logger.warning("record_creation_undone", type=record_type)
         raise
-    logger.info("record_created", type=body.type, draft_epoch=opened.draft_epoch)
-    response.headers["Location"] = f"{router.prefix}/{record_id}"
+    logger.info("record_created", type=record_type, draft_epoch=opened.draft_epoch)
     return RecordCreated(id=record_id, uri=uri, draft_epoch=opened.draft_epoch)
 
 

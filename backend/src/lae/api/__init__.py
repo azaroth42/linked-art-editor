@@ -23,6 +23,7 @@ def routers() -> list[APIRouter]:
         publish,
         records,
         revisions,
+        templates,
         users,
         validation,
         vocab,
@@ -34,6 +35,9 @@ def routers() -> list[APIRouter]:
     return [
         oidc.router,
         tokens.router,
+        # Before records.router: its /{record_id}/... routes must not see /from-template/{name}.
+        templates.records_router,
+        templates.router,
         records.router,
         revisions.router,
         public.router,

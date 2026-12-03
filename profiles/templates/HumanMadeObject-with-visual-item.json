@@ -1,0 +1,59 @@
+{
+  "label": {
+    "en": "Object and its visual content"
+  },
+  "description": {
+    "en": "An object together with a new visual item for what it shows (the object shows the visual item). Both are published together when the object is."
+  },
+  "records": [
+    {
+      "type": "VisualItem",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "HumanMadeObject",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        },
+        {
+          "type": "Identifier",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300312355",
+              "type": "Type",
+              "_label": "Accession Number"
+            }
+          ]
+        }
+      ],
+      "shows": [
+        {
+          "id": "lae-template:0",
+          "type": "VisualItem"
+        }
+      ]
+    }
+  ]
+}

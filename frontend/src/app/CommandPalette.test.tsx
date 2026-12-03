@@ -186,4 +186,106 @@ describe("CommandPalette", () => {
     expect(await post?.json()).toEqual({ type: "Person" });
     expect(input.isConnected).toBe(false);
   });
+
+  describe("starter templates (Step 2.10)", () => {
+    const templates = [
+      {
+        name: "HumanMadeObject-with-visual-item",
+        class: "HumanMadeObject",
+        label: { en: "Object and its visual content" },
+        description: null,
+        classes: ["VisualItem", "HumanMadeObject"],
+      },
+      {
+        name: "HumanMadeObject-painting",
+        class: "HumanMadeObject",
+        label: { en: "Painting" },
+        description: null,
+        classes: ["HumanMadeObject"],
+      },
+      {
+        // No UI Profile for its class: not offered.
+        name: "Place-city",
+        class: "Place",
+        label: { en: "City" },
+        description: null,
+        classes: ["Place"],
+      },
+    ];
+    const created = {
+      id: CREATED_ID,
+      uri: `https://data.test/id/${CREATED_ID}`,
+      draft_epoch: 0,
+      records: [{ id: CREATED_ID, uri: `https://data.test/id/${CREATED_ID}`, draft_epoch: 0 }],
+    };
+    const withTemplates: Routes = {
+      "GET /api/templates": () => Response.json(templates),
+      "POST /api/records/from-template/HumanMadeObject-painting": () =>
+        Response.json(created, { status: 201 }),
+      "POST /api/records/from-template/HumanMadeObject-with-visual-item": () =>
+        Response.json(created, { status: 201 }),
+    };
+
+    async function openNewRecord(user: ReturnType<typeof userEvent.setup>) {
+      const { dialog } = await openPalette(user);
+      await user.keyboard("{Enter}"); // "New record" is first
+      await within(dialog).findByRole("heading", { name: "New record" });
+      await within(dialog).findByRole("option", { name: /Painting/ });
+      return dialog;
+    }
+
+    it("lists the templates of the classes with a form, by class, after the classes", async () => {
+      const user = userEvent.setup();
+      renderApp(withTemplates);
+      const dialog = await openNewRecord(user);
+      expect(optionNames(dialog)).toEqual([
+        "Object",
+        "Person",
+        "Object and its visual contentVisual work + Object",
+        "PaintingObject",
+      ]);
+      expect(within(dialog).getByRole("group", { name: "Templates" })).toBeDefined();
+      await user.type(within(dialog).getByRole("combobox"), "visual");
+      expect(optionNames(dialog)).toEqual(["Object and its visual contentVisual work + Object"]);
+    });
+
+    it("creates a one-record template at once and opens it", async () => {
+      const user = userEvent.setup();
+      const { router, requests } = renderApp(withTemplates);
+      const dialog = await openNewRecord(user);
+      await user.type(within(dialog).getByRole("combobox"), "paint{Enter}");
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/edit/${CREATED_ID}`));
+      const post = requests.find((r) => r.method === "POST");
+      expect(new URL(post?.url ?? "").pathname).toBe(
+        "/api/records/from-template/HumanMadeObject-painting",
+      );
+    });
+
+    it("asks a composite for the title of its records first; Escape goes back", async () => {
+      const user = userEvent.setup();
+      const { router, requests } = renderApp(withTemplates);
+      const dialog = await openNewRecord(user);
+      await user.type(within(dialog).getByRole("combobox"), "visual{Enter}");
+      const heading = "New record: Object and its visual content";
+      await within(dialog).findByRole("heading", { name: heading });
+      const title = within(dialog).getByRole("textbox", { name: "Title of the new records" });
+      expect(document.activeElement).toBe(title);
+      expect(within(dialog).queryByRole("listbox")).toBeNull();
+      expect(requests.some((r) => r.method === "POST")).toBe(false);
+      // Enter with no title does nothing; Escape goes back to the list.
+      await user.keyboard("{Enter}");
+      expect(requests.some((r) => r.method === "POST")).toBe(false);
+      await user.keyboard("{Escape}");
+      await within(dialog).findByRole("heading", { name: "New record" });
+      await user.type(within(dialog).getByRole("combobox"), "visual{Enter}");
+      await within(dialog).findByRole("heading", { name: heading });
+      await user.keyboard("The Harbour{Enter}");
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/edit/${CREATED_ID}`));
+      const post = requests.find((r) => r.method === "POST");
+      expect(new URL(post?.url ?? "").pathname).toBe(
+        "/api/records/from-template/HumanMadeObject-with-visual-item",
+      );
+      expect(await post?.json()).toEqual({ title: "The Harbour" });
+    });
+  });
 });

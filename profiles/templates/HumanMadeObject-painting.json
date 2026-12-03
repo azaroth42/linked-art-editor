@@ -1,0 +1,134 @@
+{
+  "label": {
+    "en": "Painting"
+  },
+  "description": {
+    "en": "An oil painting on canvas: title, accession number, artist, materials, and overall height and width in centimeters."
+  },
+  "records": [
+    {
+      "type": "HumanMadeObject",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        },
+        {
+          "type": "Identifier",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300312355",
+              "type": "Type",
+              "_label": "Accession Number"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300033618",
+          "type": "Type",
+          "_label": "Painting",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300435443",
+              "type": "Type",
+              "_label": "Type of Work"
+            }
+          ]
+        }
+      ],
+      "produced_by": {
+        "type": "Production",
+        "part": [
+          {
+            "type": "Production",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300025103",
+                "type": "Type",
+                "_label": "Artist"
+              }
+            ]
+          }
+        ]
+      },
+      "made_of": [
+        {
+          "id": "http://vocab.getty.edu/aat/300015050",
+          "type": "Material",
+          "_label": "oil paint"
+        },
+        {
+          "id": "http://vocab.getty.edu/aat/300014078",
+          "type": "Material",
+          "_label": "canvas"
+        }
+      ],
+      "dimension": [
+        {
+          "type": "Dimension",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300055644",
+              "type": "Type",
+              "_label": "Height"
+            }
+          ],
+          "unit": {
+            "id": "http://vocab.getty.edu/aat/300379098",
+            "type": "MeasurementUnit",
+            "_label": "centimeters"
+          },
+          "assigned_by": [
+            {
+              "type": "AttributeAssignment",
+              "classified_as": [
+                {
+                  "id": "http://vocab.getty.edu/aat/300404389",
+                  "type": "Type",
+                  "_label": "Overall"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Dimension",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300055647",
+              "type": "Type",
+              "_label": "Width"
+            }
+          ],
+          "unit": {
+            "id": "http://vocab.getty.edu/aat/300379098",
+            "type": "MeasurementUnit",
+            "_label": "centimeters"
+          },
+          "assigned_by": [
+            {
+              "type": "AttributeAssignment",
+              "classified_as": [
+                {
+                  "id": "http://vocab.getty.edu/aat/300404389",
+                  "type": "Type",
+                  "_label": "Overall"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

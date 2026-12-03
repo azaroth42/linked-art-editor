@@ -48,14 +48,18 @@
     "title": "Go to",
     "new_title": "New record",
     "input_label": "Find a record or an action",
-    "class_label": "Class of the new record",
+    "class_label": "Class or template of the new record",
     "hint": "Arrow keys choose, Enter opens, Escape closes. Ctrl+K or ⌘K opens this anywhere.",
-    "new_hint": "Choose a class and press Enter to create the record and open it. Escape goes back.",
+    "new_hint": "Choose a class, or a template that starts the record with content, and press Enter to create the record and open it. Escape goes back.",
+    "title_heading": "New record: {template}",
+    "title_label": "Title of the new records",
+    "title_hint": "This template creates several linked records. Type the title they start with and press Enter to create them and open the first one to edit. Escape goes back.",
     "options": "Results",
     "groups": {
       "actions": "Actions",
       "records": "Records",
-      "classes": "Classes"
+      "classes": "Classes",
+      "templates": "Templates"
     },
     "actions": {
       "new_record": "New record",
@@ -67,7 +71,8 @@
     "search_for": "Search for “{text}”",
     "unavailable": "(not available yet)",
     "searching": "Looking for records…",
-    "create_failed": "The record could not be created."
+    "create_failed": "The record could not be created.",
+    "creating": "Creating…"
   },
   "notifications": {
     "button": "Notifications",
