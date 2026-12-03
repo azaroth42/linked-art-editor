@@ -81,6 +81,13 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
    read-only until published or discarded (none exist outside development databases).
 9. *(Answered 2026-12-03: merged as is; the crafted-update gap is fixed in #226.)*
 
+**B18. Faceted search, Step 2.7** (detail: `questions.md` "Step 2.7"):
+1. Search by words finds a newly published record only after the next index rebuild (Step 2.18);
+   autocomplete already finds it.
+2. Facets are multi-select: OR within a facet, AND across facets.
+3. The draft/QA status facet filters the current page only, so a filtered page can be short.
+4. Anonymous `GET /api/search` is allowed and cached for 60 s; the `/search` page needs sign-in.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
