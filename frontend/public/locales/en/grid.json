@@ -101,6 +101,8 @@
   },
   "cell": {
     "after": "after {names}",
-    "contributor": "{names} ({roles})"
+    "contributor": "{names} ({roles})",
+    "dimension": "{types} {amount}",
+    "dimension_part": "{dimension} ({parts})"
   }
 }

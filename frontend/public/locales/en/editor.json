@@ -94,7 +94,11 @@
     "dimension": {
       "value": "Value of {name}",
       "unit": "Unit of {name}",
-      "not_a_number": "Enter a number, for example 31.5."
+      "part": "Part measured ({name})",
+      "part_numbered": "Part measured ({name}, measurement {number})",
+      "not_a_number": "Enter a number, for example 31.5.",
+      "statements": "Dimensions statement",
+      "statements_help": "The dimensions as text, as they are printed on a label. The same statements are listed under Statements."
     },
     "edtf": {
       "syntax": "This is not an EDTF date. Examples: 1642, 1880~/1895?, -0479/-0469, 19XX.",

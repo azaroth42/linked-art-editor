@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:dimension_parts and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:dimension_parts
+    version: 1
+    label:
+      en: Parts measured
+    scope_note:
+      en: The part or state of the object a dimension measures (the type of the measuring AttributeAssignment).
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://vocab.getty.edu/aat/300404389
+        label:
+          en: Overall
+        scope_note:
+          en: The whole object, from end to end.
+      - uri: http://vocab.getty.edu/aat/300189648
+        label:
+          en: Sheet
+        scope_note:
+          en: The sheet of paper or other support of a print, drawing or photograph.
+      - uri: http://vocab.getty.edu/aat/300264387
+        label:
+          en: Image
+        scope_note:
+          en: The image area of a print, drawing, photograph or painting.
+      - uri: http://vocab.getty.edu/aat/300404390
+        label:
+          en: Platemark
+        scope_note:
+          en: The impression the edges of the plate left on an intaglio print.
+      - uri: http://vocab.getty.edu/aat/300404391
+        label:
+          en: Frame
+        scope_note:
+          en: The object in its frame (framed dimensions).
+      - uri: http://vocab.getty.edu/aat/300264380
+        label:
+          en: Sight size
+        scope_note:
+          en: What is visible inside the frame or mat.
+      - uri: http://vocab.getty.edu/aat/300236006
+        label:
+          en: Mat
+        scope_note:
+          en: The object in its mat (matted dimensions).
+      - uri: http://vocab.getty.edu/aat/300131087
+        label:
+          en: Mount
+        scope_note:
+          en: The object with its mount or backing.
+      - uri: http://vocab.getty.edu/aat/300014844
+        label:
+          en: Support
+        scope_note:
+          en: The material the work is executed on, such as the canvas or panel.
+      - uri: http://vocab.getty.edu/aat/300014657
+        label:
+          en: Panel
+        scope_note:
+          en: A panel of the object, such as one panel of a triptych.
+      - uri: http://vocab.getty.edu/aat/300001656
+        label:
+          en: Base
+        scope_note:
+          en: The base or pedestal of the object.
+bindings:
+  - class: HumanMadeObject
+    path: dimension.assigned_by[AttributeAssignment].classified_as
+    value_set: vocab:dimension_parts

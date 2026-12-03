@@ -47,7 +47,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 14
+    assert len(FILES) == 15
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -409,3 +409,28 @@ def test_identifier_assigner() -> None:
     assert returns(fixture, "get_path")[0] == yuag + yuag
     assert errors(fixture) == []
 
+
+def test_dimension_part_measured() -> None:
+    """Issue #240: the part measured creates the assignment, replaces LUX's own type, and is
+    cleared without removing an assignment that still says who measured; the Dimensions
+    statement another client added meanwhile is kept."""
+    fixture = load("dimension-part-measured")
+    first, second, third = fixture["expected"]["dimension"]
+    assert first["assigned_by"] == [
+        {
+            "id": n(10),
+            "type": "AttributeAssignment",
+            "classified_as": [{"id": AAT + "300404391", "type": "Type"}],
+        }
+    ]
+    assert second["assigned_by"][0]["classified_as"] == [{"id": AAT + "300014844", "type": "Type"}]
+    assert third["assigned_by"] == [
+        {
+            "id": n(5),
+            "type": "AttributeAssignment",
+            "carried_out_by": [{"id": "https://example.org/id/group-ycba", "type": "Group"}],
+        }
+    ]
+    (statement,) = fixture["expected"]["referred_to_by"]
+    assert statement["classified_as"] == [{"id": AAT + "300435430", "type": "Type"}]
+    assert errors(fixture) == []

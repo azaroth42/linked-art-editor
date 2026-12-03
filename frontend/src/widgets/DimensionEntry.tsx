@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import { removeValue, setScalar, type YMap } from "../crdt/paths.ts";
 import { useValue, useWidgetEnv } from "./environment.ts";
+import { PartMeasuredSelect } from "./PartMeasuredSelect.tsx";
 import { ENTRY, ERROR, FIELD, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { TYPE_FIELD, UNIT_FIELD } from "./vocab.ts";
@@ -14,18 +15,25 @@ interface DimensionEntryProps {
   name: string;
   typeVocabulary: BundleVocabulary | null;
   unitVocabulary: BundleVocabulary | null;
+  /** The measured parts' Value Set ({@link PartMeasuredSelect}), or `null`. */
+  partVocabulary: BundleVocabulary | null;
+  /** That Value Set claims every value on its path (ADR-0048). */
+  partClaimsAll: boolean;
   onRemove: () => void;
 }
 
 /**
- * One `Dimension`: its numeric `value`, `unit` and type. The value is written once it reads as
- * a finite number (typing "1." keeps the stored value until it does); clearing removes it.
+ * One `Dimension`: its numeric `value`, `unit`, type and the part measured
+ * ({@link PartMeasuredSelect}). The value is written once it reads as a finite number (typing
+ * "1." keeps the stored value until it does); clearing removes it.
  */
 export function DimensionEntry({
   entry,
   name,
   typeVocabulary,
   unitVocabulary,
+  partVocabulary,
+  partClaimsAll,
   onRemove,
 }: DimensionEntryProps) {
   const { t } = useTranslation("editor");
@@ -86,6 +94,12 @@ export function DimensionEntry({
           vocabulary={unitVocabulary}
           base={entry}
           {...UNIT_FIELD}
+        />
+        <PartMeasuredSelect
+          entry={entry}
+          name={name}
+          vocabulary={partVocabulary}
+          claimsAll={partClaimsAll}
         />
         <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}

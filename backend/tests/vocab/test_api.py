@@ -63,7 +63,7 @@ async def test_the_bundle_has_every_value_set_and_binding(
     assert response.headers["cache-control"] == "private, no-cache"
     body = response.json()
     by_id = {v["id"]: v for v in body["vocabularies"]}
-    assert len(by_id) == 20
+    assert len(by_id) == 21
     parts = by_id["vocab:person_name_parts"]
     assert parts["mode"] == "enumerated" and parts["enforcement"] == "extensible"
     given = parts["terms"][0]
@@ -74,7 +74,7 @@ async def test_the_bundle_has_every_value_set_and_binding(
     assert accession["flags"] == {"unique": True} and accession["is_default"]
     nationality = by_id["vocab:nationality"]
     assert nationality["mode"] == "rule" and nationality["rule"]["metatype_uris"] == [NATIONALITY]
-    assert len(body["bindings"]) == 51
+    assert len(body["bindings"]) == 52
     person = [b for b in body["bindings"] if b["entity_class"] == "Person"]
     assert {b["vocabulary_id"] for b in person if b["property_path"] == "classified_as"} == {
         "vocab:gender",

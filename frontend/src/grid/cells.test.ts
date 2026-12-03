@@ -7,6 +7,7 @@ import {
   cellReferences,
   cellTexts,
   contributorSummaries,
+  dimensionSummaries,
   dominantClass,
   isFillable,
   recordTitle,
@@ -98,6 +99,39 @@ describe("cells", () => {
     expect(isFillable(production)).toBe(false);
     expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([
       { agents: ["Rembrandt"], after: [], roles: [] },
+    ]);
+  });
+
+  it("summarises each dimension with its type and the part measured (issue #240)", () => {
+    const dimensions = slot({ id: "dimensions", path: "dimension", widget: "dimension" });
+    const cm = { id: `${AAT}300379098`, _label: "cm" };
+    const record = {
+      ...RECORD,
+      dimension: [
+        {
+          type: "Dimension",
+          value: 33.5,
+          unit: cm,
+          classified_as: [{ id: `${AAT}300055644`, _label: "Height" }],
+          assigned_by: [
+            { type: "AttributeAssignment", classified_as: [{ id: "x:sheet", _label: "sheet" }] },
+          ],
+        },
+        {
+          type: "Dimension",
+          value: 23.2,
+          unit: cm,
+          classified_as: [{ id: `${AAT}300055647`, _label: "Width" }],
+        },
+        { type: "Dimension", classified_as: [{ id: `${AAT}300055647`, _label: "Width" }] },
+      ],
+    };
+    expect(dimensionSummaries(record, dimensions, null, LABELS, "en")).toEqual([
+      { types: ["Height"], amount: "33.5 cm", parts: ["sheet"] },
+      { types: ["Width"], amount: "23.2 cm", parts: [] },
+    ]);
+    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, "en")).toEqual([
+      { types: [], amount: "363 cm", parts: [] },
     ]);
   });
 
