@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.api.records import new_record_data
 from lae.crdt import store
-from lae.crdt.rooms import DraftSupersededError
+from lae.crdt.rooms import DraftSupersededError, Room
 from lae.db.models import QaFindingStatus, Record
 from lae.labels import upsert
 from lae.projection import ops
@@ -56,6 +56,7 @@ from tests.publish.conftest import (
     person,
     publish,
     stored,
+    validate,
     validated_states,
 )
 
@@ -343,6 +344,60 @@ async def test_an_edit_after_the_state_was_compared_and_before_the_locks_refuses
         "Ada",
         "Typed after the comparison",
     ]
+
+
+async def test_a_check_taken_while_an_update_is_committed_but_not_yet_applied_cannot_publish(
+    served: Served, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first link: the state a snapshot carries names the content it carries.
+
+    ``Room._write`` commits an update before it applies it. A check that reads the room in
+    between sees the old content, and must be given the old ``last_update_id`` with it (never
+    the committed one): a publish with that state is then refused, under the locks while the
+    update is still unapplied, and by the comparison once it has been applied. Whatever the
+    timing, the edit is published only after a check that saw it.
+    """
+    editor = await caller(db_engine)
+    typist = await caller(db_engine, "Collaborator")
+    record_id, _ = await new_draft(served, editor, "Person", person("Ada"))
+    committed, apply = asyncio.Event(), asyncio.Event()
+
+    async def parked_persisted(self: Room, update_id: int) -> None:
+        committed.set()
+        await apply.wait()
+
+    monkeypatch.setattr(Room, "_persisted", parked_persisted)
+    writing = asyncio.create_task(edit(network, record_id, typist.id, add_name("In flight")))
+    try:
+        await asyncio.wait_for(committed.wait(), 10)
+        in_database = await stored(db_engine, record_id)
+        assert in_database.counts == (0, 0, 0, 1, 1) and in_database.draft is not None
+
+        # Checked between the commit and the apply: the old content with the old state.
+        checked = (await validate(served, editor, record_id)).json()
+        (state,) = checked["draft_states"]
+        assert state["last_update_id"] != in_database.draft.last_update_id
+        assert names((await network.rooms.snapshot(record_id)).jsonld) == ["Ada"]
+        before = fingerprint(in_database)
+
+        unapplied = await publish(served, editor, record_id, draft_states=checked["draft_states"])
+        assert outcome(unapplied) == (409, errors.DRAFT_CHANGED)  # draft_unchanged, locked
+        assert fingerprint(await stored(db_engine, record_id)) == before
+    finally:
+        apply.set()
+    await asyncio.wait_for(writing, 10)
+
+    applied = await publish(served, editor, record_id, draft_states=checked["draft_states"])
+    assert outcome(applied) == (409, errors.DRAFT_CHANGED)  # the comparison
+    assert fingerprint(await stored(db_engine, record_id)) == before
+
+    seen = (await validate(served, editor, record_id)).json()
+    (now,) = seen["draft_states"]
+    assert now["last_update_id"] == in_database.draft.last_update_id
+    published = await publish(served, editor, record_id, draft_states=seen["draft_states"])
+    assert published.status_code == 200, published.text
+    final = await stored(db_engine, record_id)
+    assert final.record is not None and names(final.record.data) == ["Ada", "In flight"]
 
 
 async def test_an_edit_of_a_stub_while_the_publish_holds_its_locks_waits_and_is_refused(
