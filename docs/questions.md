@@ -1496,7 +1496,7 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    the server has it. Edits the server had not received, including offline edits sent in the
    same batch, are lost; the dialog says so. Only a faulty or hostile client sends such an update
    (or the victim in item 4). *Default: discard, no attempt to salvage.*
-4. **A hostile editor can get a co-editor's harmless update refused.** An update can be built to
+4. **(Moot since item 8: nothing is ever pending in a room.)** **A hostile editor can get a co-editor's harmless update refused.** An update can be built to
    wait for another client's next edit and break the draft only when that edit arrives. The
    server then refuses the co-editor's edit, which releases it; the co-editor reloads under a new
    client id, which defuses that trap. The log records it (`released_pending`). Blaming the right
@@ -1510,3 +1510,115 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    browser, the reloaded tab (or the other tab, which reads the shared storage now and then) may
    pick up the refused update and be refused too, until the storage is gone. *Default: accept;
    it needs a refusal and a second tab on the same draft, and each refusal only costs a reload.*
+7. **The ceiling threshold depends on how busy the machine is** (found by the implementation).
+   The contract's second threshold compares a room's updates per second with and without the
+   check, measured in the same run. On the development machine as it was (load average 5 to 9,
+   about 19 ms per write) the largest LUX record kept 51 to 59 % of today's rate in five runs,
+   just above the 50 % threshold, and the check alone took 9 to 10 ms (threshold 12 ms). On an
+   idle machine a write takes about 6 ms (#178) while the check stays about 9 ms, so the same
+   record would keep only about 40 % of a much higher rate (roughly 65 against 170 updates per
+   second): above three fast typists (about 30 per second), but under the 50 % line. Small
+   records are unaffected either way (97 to 100 %). *Default: the threshold as measured passes
+   and the full check ships; if you want a margin on an idle machine too, the cheaper check of
+   contract §5.3 or the batching of #179 is the way, not a change to this check.*
+8. **Decided 2026-12-03 (the default below adopted by the orchestrator; owner-questions B17.8):
+   the room accepts only updates that integrate completely.** Contract 1.8b and ADR-0047 item 4
+   amended (contract §3 items 6, 12, 13); the two tests below pass without `xfail`. Beyond the
+   default: an incomplete sync step 2 closes with final `4422 incomplete-update` (a reconnect
+   would resend it forever), and a draft stored before this change whose rows do not replay
+   completely is frozen (read-only, never compacted) until published or discarded, because
+   `pycrdt` cannot cut the parts that never integrated out of it. This also makes item 4 moot.
+
+   *As found:* **Blocking (found by the review of PR #225): accepting incomplete updates defeats the check.**
+   The contract rests on "a set of Yjs updates integrates to one state whatever the order"
+   (§3 item 3). That does not hold for the server's library (`pycrdt` 0.14.13, yrs 0.28.0). yrs
+   integrates a struct whose own client's earlier clocks are missing as soon as its origins and
+   parent are present (Yjs in the browser keeps it pending), the state vector does not cover
+   it, and what the document then shows depends on the order and grouping in which the updates
+   were applied. The rebuilt shadow (`Doc.get_update()` plus `unintegrated`) and the compacted
+   state (`merge_updates`) are other groupings of the same updates, so neither is guaranteed to
+   be the live document. Two consequences, each with a test in `tests/crdt/test_rooms.py`
+   (marked `xfail(strict=True)`; both updates are ones an ordinary Yjs client can encode, sent
+   by a client that withholds its first edit):
+   - `test_a_reload_after_compaction_shows_what_the_checks_approved`: two accepted updates
+     (one sets `_order` on an existing entry out of order, one waits for the withheld edit);
+     after a compaction and a reload the entry has no `_order` and the draft is `LAE-PROJ-005`.
+     This is the state #215 exists to prevent.
+   - `test_the_shadow_rebuilt_after_a_refusal_is_the_live_document`: three accepted updates
+     leave a `"[bad"` key pending; after any refusal the rebuilt shadow shows it although the
+     live document does not, and every later update from anybody is refused with 4422 (each
+     refused editor loses unsent edits) until the draft is discarded.
+
+   A differential fuzz of the real `Room` (mutated and reordered updates, compactions, reloads;
+   500 updates per run) diverged in 299 of 300 runs as implemented, and in 0 of 500 runs when
+   the room accepted only updates that integrate completely (`is_integrated(shadow, update)`
+   after the apply). With nothing pending and nothing out of order the document is in the
+   state every Yjs implementation agrees on, `Doc.get_update()` is the whole of it, and the
+   shadow rebuild, compaction and reload are exact; `unintegrated` then only matters for old
+   drafts. The honest case the contract accepts incomplete updates for (an edit sent before the
+   sync step 2 that carries what it depends on, §0) does not need them: the step 2 contains
+   that edit again, and with `BroadcastChannel` off a client only ever depends on its own
+   earlier edits or on what the server sent it. *Default: PR #225 is not merged as it is. The
+   contract and ADR-0047 item 4 are amended: an update that does not integrate completely is
+   not persisted, applied or broadcast; on a socket it is dropped without closing while the
+   client's sync step 2 is still outstanding and closes the socket with a reconnecting code
+   afterwards (the client then sends a full step 2); the RPC answers 422. Contract tests 12
+   and 13 and the fuzz fixture's 37 pending "accept" cases change with it. Alternatives: keep
+   accepting incomplete updates but never compact or rebuild from another grouping (replay the
+   exact sequence; rows then grow without bound while anything is pending), or a `pycrdt`
+   upgrade if a later yrs keeps out-of-order structs pending (not checked).*
+9. **Blocking (found by the second review of PR #225): a rebuild from `Doc.get_update()` is not
+   the live document for every update that integrates completely.** Item 8 closed the case of
+   incomplete updates. The room still treats `Doc.get_update()` applied to a new `Doc` as the
+   same document in three places: the shadow rebuilt after a refusal, the compacted state, and
+   so every reload. That holds for what a browser encodes. It does not hold for bytes a client
+   with `edit_draft` can craft, and `is_integrated` does not tell them apart (it compares
+   clocks, not the order or the place in which yrs integrated the items):
+   - **An item with origins no editor produces.** One update holding one item whose left and
+     right origin are both the item that currently holds an entry's `_order` (after that
+     `_order` was set twice, which two ordinary moves do) integrates completely and projects.
+     Rebuilt from `get_update()`, the entry has no `_order`: `LAE-PROJ-005`. In some variants
+     the crafted item is not even visible in the live document.
+   - **An update that lists one client twice, the later clocks first.** yrs appends the second
+     section to the first (`Update::decode`) and integrates in that order, with a placeholder
+     for the gap that the second section then fills; `get_update()` encodes clock order, and
+     the rebuild resolves the two items the other way round.
+
+   Three tests in `tests/crdt/test_crafted_updates.py` (`xfail(strict=True)`): after a
+   compaction and a reload the draft is `LAE-PROJ-005`; after any refusal the room refuses
+   every later edit from anybody (4422, each editor loses unsent changes) although the live
+   document is fine; a root key present in the approved snapshot is gone after the reload.
+   These are the two failures of item 8 again, now needing one crafted update instead of a
+   withheld one. Measured outside the room (throwaway scripts, 1,500 seeded runs of up to 60
+   crafted updates each, every one integrating completely): a rebuild from `get_update()`
+   differed from the live document in 1,239 runs; replaying the same updates in the same order
+   into a new `Doc` differed in 0, byte for byte. Requiring one section per client would close
+   the second case only. The differential fuzz of test 33 does not find either case: its byte
+   mutations almost never produce a well-formed item with chosen origins.
+
+   **Owner decision, 2026-12-03:** merge PR #225 as it is; the gap stays open, tracked by the
+   three strict-xfail tests, and is fixed in #226 (the one-lineage design below).
+
+   *Default (proposed before the decision): PR #225 is not merged as it is. The contract is amended to **one lineage**: the
+   room's document, its shadow and every reload are built by the same calls in the same order
+   (`crdt_drafts.state`, then the epoch's rows by id), and nothing is ever rebuilt from
+   `get_update()` while it is in use. Concretely: (a) the shadow is rebuilt by replaying the
+   bytes the document was built from (the room keeps the loaded state and the rows since in
+   memory); (b) a new draft's document is built from the stored state, not kept from
+   `hydrate`; (c) compaction no longer happens under a live room every 200 updates. It happens
+   when the room leaves memory or is loaded, and only after the room has checked that a `Doc`
+   built from the compacted state projects exactly what the replayed one does; otherwise the
+   rows are kept and the draft is logged. A room that has collected a large number of rows
+   (a bound to choose, for example 5,000) retires with `1012` so that its clients reconnect to
+   the compacted one. Item 8's rule stays (it keeps the server's document one a browser agrees
+   with). Cost per update: none. Alternatives: check at every update that the rebuild projects
+   the same (roughly doubles the cost of the check, which measured 55 to 57 % against the
+   contract's 50 % threshold on the largest record, and still leaves the shadow and the live document on different
+   histories); or accept the risk (the sender needs `edit_draft`, the remedy is discarding
+   the draft), which is the situation #215 was opened to end.*
+
+   Smaller points from the same review, none blocking: the module docstring of
+   `lae.crdt.protocol` still describes the first version (compaction keeping pending updates);
+   the four choices the implementer flagged (final 4422 for an incomplete step 2, the frozen
+   draft, `4100`, silent drops for a client that never sends a step 2) are sound as built, and
+   real y-websocket reconnects without looping.

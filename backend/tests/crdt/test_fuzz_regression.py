@@ -1,0 +1,102 @@
+"""The fuzz corpus of issue #215 against the room: what broke the projection is now refused.
+
+``fixtures/fuzz_updates.json`` is written by ``scripts/crdt/fuzz_updates.py`` (mutated Yjs
+updates of a hydrated draft). Every draft here is loaded from the fixture's stored ``base``
+state, never hydrated again: hydration draws a random client id, and the cases would all be
+pending against another hydration.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from lae.crdt.projectable import refusal_reason
+from lae.crdt.protocol import is_integrated
+from lae.crdt.rooms import IncompleteUpdateError, InMemoryRoomManager, UnprojectableUpdateError
+from lae.labels.derive import with_derived_label
+from lae.projection import project
+from tests.crdt.helpers import (
+    apply_case,
+    copy_of,
+    crash,
+    create_draft_from_state,
+    draft_row,
+    load_fuzz_fixture,
+    sessions_of,
+    update_count,
+)
+
+FIXTURE = load_fuzz_fixture()
+BASE: bytes = FIXTURE["base"]
+REFUSED = [case for case in FIXTURE["cases"] if case["expect"] != "accept"]
+ACCEPTED = [case for case in FIXTURE["cases"] if case["expect"] == "accept"]
+
+
+def snapshot_of(state: bytes, *updates: bytes) -> dict[str, Any]:
+    doc = copy_of(state)
+    for update in updates:
+        doc.apply_update(update)
+    return with_derived_label(project(doc), "en")
+
+
+def classify(update: bytes) -> str:
+    """What ``Room._check`` makes of ``update`` on the base (contract 1.8b §2.2, amended)."""
+    doc, applied = apply_case(BASE, update)
+    if not applied:
+        return "not-applicable"
+    if not is_integrated(doc, update):
+        return "incomplete"
+    return refusal_reason(doc, "en") or "accept"
+
+
+def test_the_fixture_is_classified_as_recorded() -> None:
+    assert {case["expect"] for case in REFUSED} == {"not-applicable", "incomplete", "LAE-PROJ-005"}
+    for case in FIXTURE["cases"]:
+        assert case["pending"] == (case["expect"] == "incomplete"), case
+        assert classify(case["update"]) == case["expect"], case
+
+
+async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: AsyncEngine) -> None:
+    record_id = await create_draft_from_state(db_engine, BASE)
+    expected = snapshot_of(BASE)
+    async with InMemoryRoomManager(sessions_of(db_engine)) as manager:
+        room = await manager.open(record_id)
+        assert room.snapshot().jsonld == expected
+        for number, case in enumerate(REFUSED, start=1):
+            if case["expect"] == "incomplete":
+                with pytest.raises(IncompleteUpdateError):
+                    await manager.apply_update(record_id, case["update"], None)
+            else:
+                with pytest.raises(UnprojectableUpdateError) as refused:
+                    await manager.apply_update(record_id, case["update"], None)
+                assert refused.value.reason == case["expect"], case
+            assert await update_count(db_engine, record_id) == 0
+            assert room.last_update_id == 0
+            assert not room.closed
+            assert await manager.get(record_id) is room
+            if number % 25 == 0 or number == len(REFUSED):
+                assert room.snapshot().jsonld == expected
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and row.last_update_id == 0
+        await crash(manager)
+    async with InMemoryRoomManager(sessions_of(db_engine)) as restarted:
+        assert (await restarted.snapshot(record_id)).jsonld == expected
+
+
+@pytest.mark.parametrize("index", range(len(ACCEPTED)))
+async def test_fuzz_updates_that_keep_the_draft_projectable_are_accepted(
+    db_engine: AsyncEngine, index: int
+) -> None:
+    case = ACCEPTED[index]
+    record_id = await create_draft_from_state(db_engine, BASE)
+    async with InMemoryRoomManager(sessions_of(db_engine)) as manager:
+        await manager.apply_update(record_id, case["update"], None)
+        assert await update_count(db_engine, record_id) == 1
+        snapshot = await manager.snapshot(record_id)
+        assert snapshot.jsonld == snapshot_of(BASE, case["update"])
+        assert snapshot.last_update_id > 0
+        room = await manager.open(record_id)
+        assert is_integrated(room.ydoc, room.ydoc.get_update())  # regular (invariant 9)

@@ -12,6 +12,16 @@
  * - `BroadcastChannel` sync between tabs is off: it bypasses the server and its epoch guard.
  * - Close codes 4400–4499 are final (y-websocket stops); `closeCode` reports them. `1011` and
  *   `1012` make y-websocket reconnect with the same epoch.
+ * - `4422 unprojectable-update` (issue #215, ADR-0047): the server refused an update from this
+ *   client because the draft would no longer project to JSON-LD. Nothing of it was saved, but
+ *   this document (and its IndexedDB copy) already contains it, and a reload would send it
+ *   again. So the session at once deletes the epoch's IndexedDB store
+ *   ({@link RecordSession.whenLocalCopyDiscarded}); the editor then reloads into a new, empty
+ *   `Y.Doc` synced from the server. Edits the server had not received are lost. The server also
+ *   closes with 4422 (reason `incomplete-update`) when this client's sync step 2 does not
+ *   integrate: the document holds changes it cannot complete, and the same reset is the cure.
+ * - `4100 resync` (#215 review): an update sent after the sync step 2 depended on something the
+ *   server does not have; y-websocket reconnects and the next step 2 carries it. Nothing to do.
  * - Local edits are made with {@link RecordSession.localOrigin} (pass it as the `origin` of the
  *   `paths.ts` operations, or use `transact`); undo never reverts a co-editor's change.
  */
@@ -25,6 +35,18 @@ import { recordMap } from "./project.ts";
 
 /** Close code: the draft was published, discarded or reverted (another epoch is current). */
 export const CLOSE_STALE_EPOCH = 4409;
+
+/** Close code: the server refused an update from this client (it would leave the draft
+ * unprojectable); this client's document has diverged and its local copy is discarded. */
+export const CLOSE_UNPROJECTABLE_UPDATE = 4422;
+
+/** The local copy of a draft epoch's document: y-indexeddb's `IndexeddbPersistence`. */
+export interface LocalCopy {
+  /** Stop persisting and delete the store. */
+  clearData(): Promise<void>;
+  /** Stop persisting; the store stays. */
+  destroy(): Promise<void>;
+}
 
 /** Who this client is, published as presence (the server stamps the authoritative values). */
 export interface RecordDocUser {
@@ -64,6 +86,8 @@ export interface RecordSessionOptions {
   persist?: boolean;
   /** Tests: a WebSocket implementation. */
   WebSocketPolyfill?: typeof WebSocket;
+  /** Tests: the local copy instead of `IndexeddbPersistence` (persists by default when given). */
+  createPersistence?: (name: string, doc: Y.Doc) => LocalCopy;
 }
 
 /** `ws(s)://<host>/ws/rooms` of the page's origin (the Vite proxy sends `/ws/` to `crdt-ws`). */
@@ -117,7 +141,7 @@ export class RecordSession {
   readonly doc: Y.Doc;
   readonly awareness: Awareness;
   readonly provider: WebsocketProvider;
-  readonly persistence: IndexeddbPersistence | null;
+  readonly persistence: LocalCopy | null;
   readonly undoManager: Y.UndoManager;
   /** Origin of this client's own edits; the only origin the undo manager tracks. */
   readonly localOrigin: object;
@@ -132,14 +156,21 @@ export class RecordSession {
   };
   private readonly listeners = new Set<() => void>();
   private readonly userId: string;
+  private localCopyDiscarded: Promise<void> | null = null;
+  private readonly discardWaiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
 
   constructor(options: RecordSessionOptions) {
     this.userId = options.user.id;
     this.doc = new Y.Doc();
     this.localOrigin = Object.freeze({ recordSession: options.recordId });
-    const persist = options.persist ?? typeof indexedDB !== "undefined";
+    const createPersistence =
+      options.createPersistence ??
+      ((name: string, doc: Y.Doc): LocalCopy => new IndexeddbPersistence(name, doc));
+    const persist =
+      options.persist ??
+      (options.createPersistence !== undefined || typeof indexedDB !== "undefined");
     this.persistence = persist
-      ? new IndexeddbPersistence(draftStoreName(options.recordId, options.epoch), this.doc)
+      ? createPersistence(draftStoreName(options.recordId, options.epoch), this.doc)
       : null;
     this.awareness = new Awareness(this.doc);
     this.awareness.setLocalState({
@@ -161,7 +192,12 @@ export class RecordSession {
     );
     this.provider.on("status", ({ status }) => this.update({ connected: status === "connected" }));
     this.provider.on("sync", (synced: boolean) => this.update({ synced }));
-    this.provider.on("closed", ({ code }) => this.update({ closeCode: code }));
+    this.provider.on("closed", ({ code }) => {
+      if (code === CLOSE_UNPROJECTABLE_UPDATE) {
+        this.discardLocalCopy();
+      }
+      this.update({ closeCode: code });
+    });
     this.awareness.on("change", this.onPresence);
     for (const event of ["stack-item-added", "stack-item-popped", "stack-cleared"] as const) {
       this.undoManager.on(event, this.onUndoStack);
@@ -197,6 +233,34 @@ export class RecordSession {
   };
 
   readonly getState = (): RecordSessionState => this.state;
+
+  /** Delete the epoch's IndexedDB store, once: it holds the update the server refused. */
+  private discardLocalCopy(): void {
+    if (this.localCopyDiscarded !== null) {
+      return;
+    }
+    this.localCopyDiscarded = this.persistence?.clearData() ?? Promise.resolve();
+    this.localCopyDiscarded.catch((error: unknown) => {
+      console.warn("could not discard the local copy of the draft", error);
+    });
+    for (const waiter of this.discardWaiters.splice(0)) {
+      this.localCopyDiscarded.then(waiter.resolve, waiter.reject);
+    }
+  }
+
+  /**
+   * Resolves when the local copy has been discarded after a 4422 close (at once if this
+   * session keeps no local copy); stays pending until then.
+   */
+  whenLocalCopyDiscarded(): Promise<void> {
+    if (this.persistence === null) {
+      return Promise.resolve();
+    }
+    if (this.localCopyDiscarded !== null) {
+      return this.localCopyDiscarded;
+    }
+    return new Promise((resolve, reject) => this.discardWaiters.push({ resolve, reject }));
+  }
 
   /** Run `fn` as one transaction of this client (tracked by undo). */
   transact<T>(fn: () => T): T {
@@ -255,7 +319,8 @@ const nothing = () => undefined;
  * change of record or epoch closes the session and opens a new one with a new document.
  */
 export function useRecordDoc(options: UseRecordDocOptions): RecordDoc {
-  const { recordId, epoch, user, serverUrl, persist, WebSocketPolyfill } = options;
+  const { recordId, epoch, user, serverUrl, persist, WebSocketPolyfill, createPersistence } =
+    options;
   const userId = user?.id ?? null;
   const displayName = user?.displayName ?? null;
   const [session, setSession] = useState<RecordSession | null>(null);
@@ -271,13 +336,23 @@ export function useRecordDoc(options: UseRecordDocOptions): RecordDoc {
       serverUrl,
       persist,
       WebSocketPolyfill,
+      createPersistence,
     });
     setSession(opened);
     return () => {
       setSession(null);
       opened.destroy();
     };
-  }, [recordId, epoch, userId, displayName, serverUrl, persist, WebSocketPolyfill]);
+  }, [
+    recordId,
+    epoch,
+    userId,
+    displayName,
+    serverUrl,
+    persist,
+    WebSocketPolyfill,
+    createPersistence,
+  ]);
 
   const state = useSyncExternalStore(
     session?.subscribe ?? noSubscribe,

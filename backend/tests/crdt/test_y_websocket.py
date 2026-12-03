@@ -107,8 +107,17 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
             "viewer_dropped",
             "stale_closed",
             "stale_terminal",
+            "refused_closed",
+            "refused_terminal",
+            "reconnect_early_edit",
+            "resync_once",
         }
         assert result["details"]["stale_close"] == {"code": 4409, "reason": "stale-epoch"}
+        assert result["details"]["resync_close"] == {"code": 4100, "reason": "resync"}
+        assert result["details"]["refused_close"] == {
+            "code": 4422,
+            "reason": "unprojectable-update",
+        }
         assert process.returncode == 0
 
         # What Yjs wrote is what pycrdt and the server read, projected to JSON-LD.
@@ -119,8 +128,12 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
         assert snapshot.jsonld["py_marker"] == "from-pycrdt"
         assert snapshot.jsonld["referred_to_by"][0]["content"] == "JS:A statement"
         assert "viewer_marker" not in snapshot.jsonld
+        # Issue #215 review: the early and the resynced edits arrived with their step 2.
+        assert (snapshot.jsonld["offline_marker"], snapshot.jsonld["early_marker"]) == ("O", "L")
+        assert (snapshot.jsonld["withheld_marker"], snapshot.jsonld["resync_marker"]) == ("W", "R")
+        assert "[bad" not in snapshot.jsonld and "[bad" not in python_view
         assert set(snapshot.contributors) == {editor_id, python_id}
-        assert await update_count(db_engine, record_id) == 4
+        assert await update_count(db_engine, record_id) == 6  # + the two step 2s
         # The JS client's forged identity was overwritten by the server.
         assert js_presence and js_presence[0]["user_id"] == str(editor_id)
         assert js_presence[0]["display_name"] == "JS Editor" and js_presence[0]["kind"] == "human"

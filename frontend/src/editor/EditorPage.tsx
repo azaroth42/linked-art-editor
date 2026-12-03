@@ -15,7 +15,11 @@ import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { RawInspector } from "../crdt/RawInspector.tsx";
 import type { JsonObject } from "../crdt/rules.ts";
-import { CLOSE_STALE_EPOCH, useRecordDoc } from "../crdt/useRecordDoc.ts";
+import {
+  CLOSE_STALE_EPOCH,
+  CLOSE_UNPROJECTABLE_UPDATE,
+  useRecordDoc,
+} from "../crdt/useRecordDoc.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
@@ -28,12 +32,13 @@ import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
+import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
 /** Final close codes the page explains (ADR-0027); others get a generic message. */
-const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410]);
+const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECTABLE_UPDATE]);
 
 /**
  * `/edit/:id`: the record editor. Step 1.17 connects it to the live draft (`useRecordDoc`):
@@ -400,6 +405,12 @@ export function EditorPage() {
       </Link>
       {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
         superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
+      {live.closeCode === CLOSE_UNPROJECTABLE_UPDATE && live.session !== null && (
+        <UnprojectableUpdateDialog
+          whenLocalCopyDiscarded={() => live.session?.whenLocalCopyDiscarded() ?? Promise.resolve()}
+          onReload={() => globalThis.location.reload()}
+        />
+      )}
     </div>
   );
 }

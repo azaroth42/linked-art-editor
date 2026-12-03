@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { hydrate } from "./hydrate.ts";
@@ -7,6 +7,7 @@ import { project } from "./project.ts";
 import { syncDocs } from "./testing.ts";
 import {
   CLOSE_STALE_EPOCH,
+  CLOSE_UNPROJECTABLE_UPDATE,
   createScopedUndoManager,
   draftStoreName,
   presencePeers,
@@ -109,14 +110,15 @@ describe("RecordSession", () => {
     FakeSocket.instances = [];
   });
 
-  function open(epoch = 3): RecordSession {
+  function open(epoch = 3, localCopy?: ReturnType<typeof fakeLocalCopy>): RecordSession {
     const session = new RecordSession({
       recordId: RECORD_ID,
       epoch,
       user: { id: "user-1", displayName: "Ada" },
       serverUrl: "ws://example.test/ws/rooms",
-      persist: false,
+      persist: localCopy !== undefined,
       WebSocketPolyfill: FakeSocket as unknown as typeof WebSocket,
+      ...(localCopy ? { createPersistence: localCopy.create } : {}),
     });
     sessions.push(session);
     return session;
@@ -144,6 +146,60 @@ describe("RecordSession", () => {
     expect(session.getState()).toMatchObject({ connected: false, closeCode: CLOSE_STALE_EPOCH });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  /** A local copy (in place of `IndexeddbPersistence`) whose calls are recorded. */
+  function fakeLocalCopy() {
+    const names: string[] = [];
+    const clearData = vi.fn(() => Promise.resolve());
+    const destroy = vi.fn(() => Promise.resolve());
+    const create = (name: string) => {
+      names.push(name);
+      return { clearData, destroy };
+    };
+    return { names, clearData, destroy, create };
+  }
+
+  it("reports 4422 as final, discards the epoch's local copy and does not reconnect", async () => {
+    const localCopy = fakeLocalCopy();
+    const session = open(3, localCopy);
+    expect(localCopy.names).toEqual([draftStoreName(RECORD_ID, 3)]);
+    let discarded = false;
+    const waiting = session.whenLocalCopyDiscarded().then(() => (discarded = true));
+    await Promise.resolve();
+    expect(discarded).toBe(false); // nothing to wait for before the refusal
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    socket.serverOpens();
+    socket.serverCloses(4422, "unprojectable-update"); // what crdt-ws sends (lae.crdt.rooms)
+    expect(CLOSE_UNPROJECTABLE_UPDATE).toBe(4422);
+    expect(session.getState()).toMatchObject({ connected: false, closeCode: 4422 });
+    expect(localCopy.clearData).toHaveBeenCalledTimes(1);
+    await waiting;
+    await session.whenLocalCopyDiscarded();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(localCopy.clearData).toHaveBeenCalledTimes(1);
+    // Destroying the session afterwards only closes the (already cleared) binding again.
+    sessions.splice(sessions.indexOf(session), 1);
+    session.destroy();
+    expect(localCopy.destroy).toHaveBeenCalledTimes(1);
+    expect(localCopy.clearData).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the local copy on 4409", async () => {
+    const localCopy = fakeLocalCopy();
+    const session = open(3, localCopy);
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    socket.serverOpens();
+    socket.serverCloses(CLOSE_STALE_EPOCH, "stale-epoch");
+    expect(session.getState().closeCode).toBe(CLOSE_STALE_EPOCH);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(localCopy.clearData).not.toHaveBeenCalled();
+  });
+
+  it("has no local copy to wait for without persistence", async () => {
+    const session = open();
+    await expect(session.whenLocalCopyDiscarded()).resolves.toBeUndefined();
   });
 
   it("tracks local edits for undo and lists peers without the server's own state", () => {

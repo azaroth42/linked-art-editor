@@ -19,6 +19,16 @@
 //   viewer_dropped    a change made by the Viewer does not reach the editor
 //   stale_closed      a provider with another epoch is closed with 4409 `stale-epoch`
 //   stale_terminal    ... and y-websocket does not reconnect after it
+//   refused_closed    a provider whose document sets the key "[bad" on `record` (a change the
+//                     server refuses: the draft would no longer project) is closed with 4422
+//                     `unprojectable-update`
+//   refused_terminal  ... and y-websocket does not reconnect within 2 s
+//   reconnect_early_edit  a provider that edits offline, reconnects and edits again before its
+//                     sync step 2 (in the `connected` status handler) is never closed and syncs:
+//                     the server drops the early edit and takes it from the step 2 (#215 review)
+//   resync_once       a synced provider whose edit is withheld from the socket and whose next
+//                     edit is sent is closed once with 4100 `resync`, reconnects, syncs, and is
+//                     not closed again within 2 s
 
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -137,8 +147,70 @@ const attempts = connecting;
 await sleep(1500); // y-websocket's first retry would come after 100 ms
 checks.stale_terminal = closedEvents === 1 && connecting === attempts && !stale.provider.synced;
 
+// --- an edit before the sync step 2 (issue #215 review: dropped, then carried by the step 2) ----
+const early = open(args.token, args.epoch);
+await until("early provider synced", () => early.provider.synced);
+early.provider.disconnect();
+await until("early provider disconnected", () => !early.provider.wsconnected);
+early.record.set("offline_marker", "O"); // offline: not sent
+let earlyCloses = 0;
+let earlySent = false;
+early.provider.on("connection-close", () => (earlyCloses += 1));
+early.provider.on("status", ({ status }) => {
+  if (status === "connected" && !earlySent) {
+    earlySent = true;
+    early.record.set("early_marker", "L"); // sent at once, before the step 2; depends on O
+  }
+});
+early.provider.connect();
+await until("early provider resynced", () => early.provider.synced);
+await sleep(500);
+checks.reconnect_early_edit = earlySent && earlyCloses === 0 && early.provider.wsconnected;
+
+// --- an incomplete edit after the sync step 2: one resync ------------------------------------
+const resync = open(args.token, args.epoch);
+await until("resync provider synced", () => resync.provider.synced);
+const resyncCloses = [];
+resync.provider.on("connection-close", (event) =>
+  resyncCloses.push(event && { code: event.code, reason: event.reason }),
+);
+resync.provider.wsconnected = false; // y-websocket sends nothing while not connected
+resync.record.set("withheld_marker", "W");
+resync.provider.wsconnected = true;
+resync.record.set("resync_marker", "R"); // sent; depends on W, which the server never got
+await until("resync provider closed", () => resyncCloses.length > 0);
+await until("resync provider synced again", () => resync.provider.synced);
+await sleep(2000);
+details.resync_close = resyncCloses[0] ?? null;
+checks.resync_once =
+  resyncCloses.length === 1 &&
+  resyncCloses[0]?.code === 4100 &&
+  resyncCloses[0]?.reason === "resync" &&
+  resync.provider.wsconnected;
+
+// --- an update the server refuses (issue #215) -------------------------------------------------
+const refused = open(args.token, args.epoch);
+let refusedClose = null;
+let refusedClosedEvents = 0;
+let refusedConnecting = 0;
+refused.provider.on("connection-close", (event) => (refusedClose ??= event));
+refused.provider.on("closed", () => (refusedClosedEvents += 1));
+refused.provider.on("status", ({ status }) => {
+  refusedConnecting += status === "connecting" ? 1 : 0;
+});
+await until("refused provider synced", () => refused.provider.synced);
+refused.record.set("[bad", 1);
+await until("refused provider closed", () => refusedClose !== null);
+details.refused_close = refusedClose && { code: refusedClose.code, reason: refusedClose.reason };
+checks.refused_closed =
+  refusedClose?.code === 4422 && refusedClose?.reason === "unprojectable-update";
+const refusedAttempts = refusedConnecting;
+await sleep(2000);
+checks.refused_terminal =
+  refusedClosedEvents === 1 && refusedConnecting === refusedAttempts && !refused.provider.wsconnected;
+
 details.editor_states = states(editor.provider);
-for (const { provider, doc } of [editor, viewer, stale]) {
+for (const { provider, doc } of [editor, viewer, stale, early, resync, refused]) {
   provider.destroy();
   doc.destroy();
 }

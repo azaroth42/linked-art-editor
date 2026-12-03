@@ -11,7 +11,13 @@ from uuid import UUID
 
 import httpx
 import pytest
-from pycrdt import create_awareness_message, create_update_message
+from pycrdt import (
+    Text,
+    YMessageType,
+    YSyncMessageType,
+    create_awareness_message,
+    create_update_message,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine
 from uuid_utils.compat import uuid7
 
@@ -26,10 +32,12 @@ from lae.crdt.server import (
     redact_tokens_in_server_logs,
 )
 from lae.projection import ops, project
+from lae.projection.project import record_map
 from tests.auth.conftest import create_token, create_user, set_active
 from tests.crdt.helpers import (
     INTERNAL_TOKEN,
     YClient,
+    bad_update,
     bilingual_record,
     change,
     crdt_settings,
@@ -634,3 +642,204 @@ async def test_the_label_language_setting_reaches_the_snapshot(
         snapshot = await rpc(server, http).snapshot(record_id)
         assert snapshot is not None
         assert snapshot.jsonld["_label"] == "The Night Watch"
+
+
+# -- issue #215: an update that would leave the draft unprojectable -----------------------------
+
+
+async def test_an_unprojectable_update_closes_only_its_socket_with_4422(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    _, alice_token = await user_with_token(db_engine, "Editor", "Alice")
+    _, bob_token = await user_with_token(db_engine, "Collaborator", "Bob")
+    async with running_server(crdt_settings(db_url)) as server:
+        async with (
+            YClient(server.ws_url(record_id, token=alice_token, epoch=0)) as alice,
+            YClient(server.ws_url(record_id, token=bob_token, epoch=0)) as bob,
+        ):
+            await alice.wait_synced()
+            await bob.wait_synced()
+            await bob.set_presence({"cursor": "bob"})
+            await eventually(lambda: bob.doc.client_id in alice.presence, what="bob at alice")
+
+            record_map(bob.doc)["[bad"] = 1  # sent as a sync update, like y-websocket does
+            assert await bob.wait_closed() == (4422, "unprojectable-update")
+            await eventually(lambda: bob.doc.client_id in alice.removed, what="bob's presence gone")
+            assert bob.doc.client_id not in alice.presence
+            assert alice.close_code is None
+            assert "[bad" not in record_map(alice.doc)
+            assert await update_count(db_engine, record_id) == 0
+            assert await server.manager.is_open(record_id)
+
+            add_name("After the refusal")(alice.doc)
+            await eventually(lambda: update_count(db_engine, record_id), what="alice persisted")
+            assert await update_count(db_engine, record_id) == 1
+            async with YClient(server.ws_url(record_id, token=bob_token, epoch=0)) as carol:
+                await carol.wait_synced()
+                await eventually(
+                    lambda: carol.project() == alice.project(), what="carol syncs alice's doc"
+                )
+                assert names(carol.project()) == ["First name", "After the refusal"]
+            assert alice.close_code is None
+
+
+async def test_frames_after_a_refused_update_are_not_processed(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    async with running_server(crdt_settings(db_url)) as server:
+        async with YClient(server.ws_url(record_id, token=token, epoch=0)) as bob:
+            await bob.wait_synced()
+            valid = change(replica_of(bob.doc), add_name("Never read"))
+            await bob.send_raw(create_update_message(bad_update()))
+            await bob.send_raw(create_update_message(valid))
+            assert await bob.wait_closed() == (4422, "unprojectable-update")
+        assert await update_count(db_engine, record_id) == 0
+        snapshot = await server.manager.snapshot(record_id)
+        assert names(snapshot.jsonld) == ["First name"]
+
+
+async def test_internal_apply_of_an_unprojectable_update_is_422(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with running_server(crdt_settings(db_url)) as server, httpx.AsyncClient() as http:
+        crdt = rpc(server, http)
+        await crdt.open(record_id)
+        with pytest.raises(CrdtWsError) as refused:
+            await crdt.apply_update(record_id, bad_update(), None)
+        assert (refused.value.status_code, refused.value.code) == (
+            422,
+            errors.UNPROJECTABLE_UPDATE,
+        )
+        assert refused.value.params == {"record_id": str(record_id), "reason": "LAE-PROJ-005"}
+        assert [room.record_id for room in await crdt.list_rooms()] == [record_id]
+        room = await server.manager.get(record_id)
+        assert room is not None
+        await crdt.apply_update(record_id, change(replica_of(room.ydoc), add_name("Good")), None)
+        assert await update_count(db_engine, record_id) == 1
+
+
+# -- issue #215 review: only updates that integrate completely are accepted -------------------
+
+
+class LateClient(YClient):
+    """A ``YClient`` that answers the server's sync step 1 only when ``release`` is called.
+
+    y-websocket answers it whenever it arrives; an edit made before that goes out first.
+    """
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.hold = False
+        self._held: list[tuple[Any, bytes]] = []
+
+    def _receive(self, ws: Any, message: bytes) -> None:
+        if self.hold and message[:2] == bytes([YMessageType.SYNC, YSyncMessageType.SYNC_STEP1]):
+            self._held.append((ws, message))
+            return
+        super()._receive(ws, message)
+
+    def release(self) -> None:
+        self.hold = False
+        for ws, message in self._held:
+            super()._receive(ws, message)
+        self._held.clear()
+
+
+def offline_name(client: YClient) -> Text:
+    """Add a Name to the client's document without sending it (an offline edit)."""
+    client._remote = True  # YClient sends nothing for remote changes
+    try:
+        key = add_name("Offline")(client.doc)
+    finally:
+        client._remote = False
+    content = ops.get_entry(client.doc, "identified_by", key)["content"]
+    assert isinstance(content, Text)
+    return content
+
+
+async def stored(engine: AsyncEngine, record_id: UUID) -> bool:
+    return await update_count(engine, record_id) > 0
+
+
+async def test_an_honest_reconnect_with_an_early_edit_does_not_loop(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract §3 item 12: L goes out before the step 2 that carries O and L again."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    async with running_server(crdt_settings(db_url)) as server:
+        client = LateClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        await client.close()
+        content = offline_name(client)  # O, made while disconnected
+
+        client.hold = True
+        await client.connect()
+        await eventually(lambda: client._held != [], what="the server's step 1")
+        content.insert(0, "Live ")  # L: sent at once, depends on O
+        await asyncio.sleep(0.2)  # the server reads L before the step 2
+        assert await update_count(db_engine, record_id) == 0
+        assert not client.closed.is_set()
+
+        client.release()  # the step 2: O and L
+        await eventually(lambda: stored(db_engine, record_id), what="the step 2 stored")
+        await asyncio.sleep(0.3)
+        assert not client.closed.is_set()
+        assert await update_count(db_engine, record_id) == 1
+        snapshot = await server.manager.snapshot(record_id)
+        assert names(snapshot.jsonld) == ["First name", "Live Offline"]
+        assert names(snapshot.jsonld) == names(client.project())
+        await client.close()
+
+
+async def test_an_incomplete_update_after_sync_resyncs_once(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract §2.3: closed 4100; the reconnect's step 2 carries everything; no second close."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    async with running_server(crdt_settings(db_url)) as server:
+        client = YClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        content = offline_name(client)  # O: never sent on this socket
+        content.insert(0, "Live ")  # L: sent, after the step 2, depends on O
+        assert await client.wait_closed() == (4100, "resync")
+        assert await update_count(db_engine, record_id) == 0
+
+        await client.connect()  # what y-websocket does after a code outside 4400-4499
+        await client.wait_synced()
+        await eventually(lambda: stored(db_engine, record_id), what="the new step 2 stored")
+        await asyncio.sleep(0.3)
+        assert not client.closed.is_set()
+        assert await update_count(db_engine, record_id) == 1
+        snapshot = await server.manager.snapshot(record_id)
+        assert names(snapshot.jsonld) == ["First name", "Live Offline"]
+        await client.close()
+
+
+async def test_internal_apply_of_an_incomplete_update_is_422(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with running_server(crdt_settings(db_url)) as server, httpx.AsyncClient() as http:
+        crdt = rpc(server, http)
+        await crdt.open(record_id)
+        room = await server.manager.get(record_id)
+        assert room is not None
+        replica = replica_of(room.ydoc)
+        offline = change(replica, add_name("Offline"))
+        live = change(replica, add_name("Live"))  # after O in the replica's clock
+        with pytest.raises(CrdtWsError) as refused:
+            await crdt.apply_update(record_id, live, None)
+        assert (refused.value.status_code, refused.value.code) == (422, errors.INCOMPLETE_UPDATE)
+        assert refused.value.params == {"record_id": str(record_id)}
+        assert [info.record_id for info in await crdt.list_rooms()] == [record_id]
+        await crdt.apply_update(record_id, offline, None)
+        await crdt.apply_update(record_id, live, None)
+        assert await update_count(db_engine, record_id) == 2
