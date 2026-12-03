@@ -108,6 +108,22 @@ class RevisionKind(StrEnum):
     UNMERGE_REFERRER = "unmerge_referrer"
 
 
+class EditBatchKind(StrEnum):
+    """``edit_batches.kind`` (migration ``0012``): what staged the batch (Step 2.8)."""
+
+    FIND_REPLACE = "find_replace"
+    IMPORT = "import"
+    VOCAB_MIGRATE = "vocab_migrate"
+
+
+class EditBatchStatus(StrEnum):
+    """``edit_batches.status``: ``staged`` → ``committed`` → ``reverted``."""
+
+    STAGED = "staged"
+    COMMITTED = "committed"
+    REVERTED = "reverted"
+
+
 class OutboxEventStatus(StrEnum):
     """``outbox_events.status``; ``failed`` is the dead letter state (Phase 1 Step 1.11)."""
 
@@ -547,3 +563,36 @@ class MergeBatch(Base):
     reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reverted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     unmerge_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+
+
+class EditBatch(Base):
+    """One batch edit of many records (migration ``0012``, Step 2.8, ``lae.batch.service``).
+
+    ``manifest`` (the operation and every record it changes, with ``version_before``) is written
+    once when the batch is staged and never changed. ``commit_report`` and ``revert_report``
+    grow chunk by chunk, in the transactions that write the versions they report.
+    """
+
+    __tablename__ = "edit_batches"
+    __table_args__ = (
+        CheckConstraint(
+            "(committed_at IS NULL) = (committed_by IS NULL)", name="committed_together"
+        ),
+        CheckConstraint("(reverted_at IS NULL) = (reverted_by IS NULL)", name="reverted_together"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    kind: Mapped[EditBatchKind] = mapped_column(_pg_enum(EditBatchKind, "edit_batches_kind"))
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    status: Mapped[EditBatchStatus] = mapped_column(
+        _pg_enum(EditBatchStatus, "edit_batches_status"),
+        server_default=EditBatchStatus.STAGED.value,
+    )
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    committed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    commit_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+    revert_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
