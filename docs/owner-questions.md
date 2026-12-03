@@ -61,6 +61,16 @@ last index build is found by its new-language name only after the next build.
    issue.
 4. Batch and import publishing (Steps 2.8, 2.12) must validate first, so they validate twice.
 
+**B17. Refusing unprojectable updates, issue #215** (detail: `questions.md` "Issue #215";
+contract 1.8b, ADR-0047). These defaults will be implemented:
+1. Every update is checked with the full projection, even on large records, where one room's
+   updates per second roughly halve. A cheaper check is described for later.
+2. A draft may nest at most 64 levels (the corpus nests 13). Updates only; import is not limited.
+3. The editor whose change is refused reloads from the server and loses its unsent edits.
+4. A hostile editor can get a co-editor's harmless edit refused; logged, not prevented.
+5. Drafts that are already broken get no migration; they accept only a repair.
+6. Two tabs on one draft in one browser may each be refused once before the storage is cleared.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
