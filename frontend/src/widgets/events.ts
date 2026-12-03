@@ -114,13 +114,15 @@ export function eventFields(nodeClass: string | null): readonly EventField[] {
 
 /**
  * The sub-slots of one event node for `fields`, with paths relative to `prefix` (`""` when the
- * node itself is the base) and the given labels.
+ * node itself is the base) and the given labels. With `typeValueSet` the node's `classified_as`
+ * is a `classification` sub-slot of that Value Set rather than a concept search.
  */
 export function eventSubSlots(
   slot: ProfileSlot,
   prefix: string,
   fields: readonly EventField[],
   label: (field: EventField) => string,
+  typeValueSet: string | null = null,
 ): ProfileSlot[] {
   return fields.map((field) => {
     const spec = FIELD_SPECS[field];
@@ -133,7 +135,11 @@ export function eventSubSlots(
       required: false,
       advanced: false,
     };
-    if (spec.allowed_classes !== undefined) {
+    if (field === "classified_as" && typeValueSet !== null) {
+      // The node's type has a Value Set: its cards instead of a concept search (issue #213).
+      sub.widget = "classification";
+      sub.value_set = typeValueSet;
+    } else if (spec.allowed_classes !== undefined) {
       sub.allowed_classes = spec.allowed_classes;
     }
     return sub;

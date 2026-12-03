@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:group_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:group_types
+    version: 1
+    label:
+      en: Group types
+    scope_note:
+      en: What kind of group a Group is (Linked Art recommended and optional group types).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300025948
+        label:
+          en: Organization
+        scope_note:
+          en: An organization or society of some sort.
+      - uri: http://vocab.getty.edu/aat/300160084
+        label:
+          en: Company
+        scope_note:
+          en: A commercial company or business.
+      - uri: http://vocab.getty.edu/aat/300263534
+        label:
+          en: Department
+        scope_note:
+          en: A department of another organization.
+      - uri: http://vocab.getty.edu/aat/300312281
+        label:
+          en: Museum
+        scope_note:
+          en: A museum, as an organization.
+      - uri: http://vocab.getty.edu/aat/300417515
+        label:
+          en: Auction House (Organization)
+        scope_note:
+          en: The organization responsible for an auction.
+      - uri: http://vocab.getty.edu/aat/300055474
+        label:
+          en: Family
+        scope_note:
+          en: A family related by blood or marriage.
+      - uri: http://vocab.getty.edu/aat/300404277
+        label:
+          en: Atelier (of)
+        scope_note:
+          en: The workshop or studio of an artist, with assistants and apprentices.
+      - uri: http://vocab.getty.edu/aat/300404283
+        label:
+          en: Circle (of)
+        scope_note:
+          en: Artists influenced by a master, often without direct contact.
+      - uri: http://vocab.getty.edu/aat/300404282
+        label:
+          en: Followers (of)
+        scope_note:
+          en: Artists who adopt the style of a master or movement.
+      - uri: http://vocab.getty.edu/aat/300404279
+        label:
+          en: Pupils (of)
+        scope_note:
+          en: Students of a teacher or master.
+      - uri: http://vocab.getty.edu/aat/300404284
+        label:
+          en: School (of)
+        scope_note:
+          en: Artists sharing a style or philosophy, often tied to a place or period.
+      - uri: http://vocab.getty.edu/aat/300404275
+        label:
+          en: Studio (of)
+        scope_note:
+          en: The workplace of an artist, sometimes with collaborators.
+      - uri: http://vocab.getty.edu/aat/300404274
+        label:
+          en: Workshop (of)
+        scope_note:
+          en: Where an artist or craftsperson and their team produce works together.
+bindings:
+  - class: Group
+    path: classified_as
+    value_set: vocab:group_types

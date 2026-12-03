@@ -42,6 +42,13 @@ SEED_SETS = {
     "vocab:type_of_work",
     "vocab:style",
     "vocab:material",
+    # Issue #213 (owner decision A5).
+    "vocab:digital_types",
+    "vocab:place_types",
+    "vocab:group_types",
+    "vocab:concept_types",
+    "vocab:activity_types",
+    "vocab:set_types",
 }
 
 

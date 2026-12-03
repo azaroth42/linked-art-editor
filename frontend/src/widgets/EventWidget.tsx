@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { addNode, removeEntry, type YMap } from "../crdt/paths.ts";
+import { ClassificationCards } from "../editor/ClassificationCards.tsx";
 import { EdtfWidget } from "./EdtfWidget.tsx";
 import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
@@ -9,10 +10,17 @@ import { type EventField, eventClass, eventFields, eventSubSlots } from "./event
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ENTRY, SMALL_BUTTON } from "./styles.ts";
 import { TextWidget } from "./TextWidget.tsx";
+import { boundVocabularyIds } from "./vocab.ts";
 
-/** The sub-widgets of one event node. */
-function fields(slots: ProfileSlot[], base: YMap | null) {
+/**
+ * The sub-widgets of one event node; `typePath` is the path of the nodes' `classified_as` from
+ * the record root, where the Value Sets of a `classification` sub-slot are bound.
+ */
+function fields(slots: ProfileSlot[], base: YMap | null, typePath: string) {
   return slots.map((sub) => {
+    if (sub.widget === "classification") {
+      return <ClassificationCards key={sub.id} slot={sub} base={base} bindingPath={typePath} />;
+    }
     if (sub.widget === "edtf") {
       return <EdtfWidget key={sub.id} slot={sub} base={base} />;
     }
@@ -38,6 +46,10 @@ interface EventWidgetProps extends WidgetProps {
  * `assigned`/`assigned_property` of an attribute assignment. A single node is reached through
  * (the sub-paths create it on the first write); a list has an add and a remove button per node.
  * Every other property of a node stays in the record untouched.
+ *
+ * The node's type takes the slot's `value_set`, else the Value Sets bound to
+ * `<slot path>.classified_as` (issue #213: `vocab:activity_types` on `carried_out[Activity]`):
+ * their cards (`ClassificationCards`), else a concept search.
  */
 export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
   const { t } = useTranslation("editor");
@@ -47,12 +59,15 @@ export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
   const type = nodeClass ?? eventClass(slot.path) ?? "Activity";
   const shown = only ?? eventFields(type);
   const labels = (name: string) => (field: EventField) => t(`widgets.event.${field}`, { name });
+  const typePath = `${slot.path}.classified_as`;
+  const typeValueSet =
+    slot.value_set ?? boundVocabularyIds(env.bundle, env.recordClass, typePath)[0] ?? null;
 
   if (!slot.multiple) {
     // A single event: the sub-paths reach through it, creating it on the first write.
     return (
       <SlotFieldset label={label} help={help} required={slot.required}>
-        {fields(eventSubSlots(slot, slot.path, shown, labels(label)), base)}
+        {fields(eventSubSlots(slot, slot.path, shown, labels(label), typeValueSet), base, typePath)}
       </SlotFieldset>
     );
   }
@@ -69,7 +84,7 @@ export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
         const name = t("widgets.entry", { label, number: index + 1 });
         return (
           <div key={key} className={ENTRY}>
-            {fields(eventSubSlots(slot, "", shown, labels(name)), entry)}
+            {fields(eventSubSlots(slot, "", shown, labels(name), typeValueSet), entry, typePath)}
             <div>
               <button
                 type="button"

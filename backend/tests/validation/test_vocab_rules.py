@@ -403,9 +403,8 @@ def test_paths_overlap(first: str, second: str, overlap: bool) -> None:
     assert paths_overlap(parse_path(second), parse_path(first)) is overlap
 
 
-def test_single_binding_paths_of_the_seed_registry() -> None:
-    """``made_of`` is the one seed path where the change claims new values: every other single
-    binding is enumerated (it claimed every value already)."""
+def seed_bundle() -> VocabBundle:
+    """The registry of ``profiles/vocab/`` as a bundle, without a database."""
     config, _ = read_vocab_dir(VOCAB_DIR)
     vocabularies = {
         value_set.id: BundleVocabulary(
@@ -426,7 +425,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         )
         for value_set in config.value_sets
     }
-    bundle = VocabBundle(
+    return VocabBundle(
         version="seed",
         vocabularies=list(vocabularies.values()),
         bindings=[
@@ -434,7 +433,37 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
             for item in config.bindings
         ],
     )
-    rules = compile_bindings(bundle)
+
+
+DIGITAL_PATHS: tuple[str, ...] = (
+    "representation[VisualItem].digitally_shown_by[DigitalObject].classified_as",
+    "subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as",
+)
+ISSUE_213_BINDINGS: tuple[tuple[str, str, str], ...] = (
+    *(
+        (cls, path, "vocab:digital_types")
+        for cls in ("Group", "HumanMadeObject", "Person", "Place", "Type")
+        for path in DIGITAL_PATHS
+    ),
+    ("Place", "classified_as", "vocab:place_types"),
+    ("Group", "classified_as", "vocab:group_types"),
+    ("Type", "classified_as", "vocab:concept_types"),
+    ("Set", "classified_as", "vocab:set_types"),
+    ("Activity", "classified_as", "vocab:activity_types"),
+    ("HumanMadeObject", "used_for[Activity].classified_as", "vocab:activity_types"),
+    *(
+        (cls, f"{key}[Activity].classified_as", "vocab:activity_types")
+        for cls in ("Group", "Person")
+        for key in ("carried_out", "participated_in")
+    ),
+)
+"""Every binding issue #213 added: each is the only binding on its path (ADR-0048)."""
+
+
+def test_single_binding_paths_of_the_seed_registry() -> None:
+    """``made_of`` is the one seed path where the change claims new values: every other single
+    binding is enumerated (it claimed every value already)."""
+    rules = compile_bindings(seed_bundle())
     single = {(rule.entity_class, rule.property_path) for rule in rules if rule.single_binding}
     assert single == {
         ("HumanMadeObject", "dimension.classified_as"),
@@ -446,6 +475,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("LinguisticObject", "identified_by[Name].classified_as"),
         ("Person", "identified_by[Name].part[Name].classified_as"),
         ("VisualItem", "identified_by[Name].classified_as"),
+        *((cls, path) for cls, path, _ in ISSUE_213_BINDINGS),
     }
     newly = [rule for rule in rules if rule.single_binding and not rule.all_enumerated]
     assert [(rule.entity_class, rule.property_path) for rule in newly] == [
@@ -458,6 +488,52 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("Person", "classified_as"),
         ("VisualItem", "classified_as"),
     }
+
+
+def at_path(record_class: str, path: str, value: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """A ``record_class`` record holding ``value`` at ``path`` (one node per segment), and the
+    JSON Pointer of the value."""
+    segments = parse_path(path)
+    root: dict[str, Any] = {"id": "https://data.test/record/1", "type": record_class}
+    node, pointer = root, ""
+    for segment in segments[:-1]:
+        child_node: dict[str, Any] = {"type": segment.type_filter or "Activity"}
+        node[segment.key] = [child_node]
+        node, pointer = child_node, f"{pointer}/{segment.key}/0"
+    node[segments[-1].key] = [value]
+    return root, f"{pointer}/{segments[-1].key}/0"
+
+
+@pytest.mark.parametrize(("record_class", "path", "vocabulary_id"), ISSUE_213_BINDINGS)
+def test_issue_213_bindings_flag_a_value_outside_the_set(
+    record_class: str, path: str, vocabulary_id: str
+) -> None:
+    """Each new binding is the only one on its path, so it claims every value there: a term of
+    the set is fine, anything else is ``LAE-VOCAB-002`` at the set's level (``extensible``:
+    warning)."""
+    bundle = seed_bundle()
+    vocabulary = next(v for v in bundle.vocabularies if v.id == vocabulary_id)
+    assert vocabulary.mode == "enumerated" and vocabulary.enforcement == "extensible"
+    rules = compile_bindings(bundle)
+    for term_ in vocabulary.terms:
+        member, _ = at_path(record_class, path, ref(term_.uri))
+        assert validate_vocab(member, rules, {}, {}) == []
+    outside, pointer = at_path(record_class, path, ref(UNKNOWN))
+    found = validate_vocab(outside, rules, {}, {})
+    params = {"vocabulary_id": vocabulary_id, "uri": UNKNOWN, "path": path}
+    assert [(i.code, i.path, i.severity, i.params) for i in found] == [
+        (VOCAB_NOT_IN_VALUE_SET, pointer, "warning", params)
+    ]
+
+
+def test_issue_213_digital_types_are_the_linked_art_digital_types() -> None:
+    bundle = seed_bundle()
+    digital = next(v for v in bundle.vocabularies if v.id == "vocab:digital_types")
+    assert [term.uri for term in digital.terms] == [f"{AAT}300215302", f"{AAT}300264578"]
+    # A web page typed on an image's digital object is in the set: the set does not say which
+    # slot a term belongs to.
+    image, _ = at_path("HumanMadeObject", DIGITAL_PATHS[0], ref(f"{AAT}300264578"))
+    assert validate_vocab(image, compile_bindings(bundle), {}, {}) == []
 
 
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:
@@ -539,7 +615,7 @@ async def test_rules_are_compiled_once_per_registry_version(
     async with AsyncSession(db_engine) as session:
         first = await current_rules(session)
         assert await current_rules(session) is first
-        assert len(first) == 13  # the seed bindings' distinct (class, path) pairs
+        assert len(first) == 33  # the seed bindings' distinct (class, path) pairs
     await set_gender(db_engine, "strict")
     async with AsyncSession(db_engine) as session:
         second = await current_rules(session)

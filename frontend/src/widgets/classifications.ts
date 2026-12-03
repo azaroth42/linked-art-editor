@@ -9,7 +9,12 @@
  * `routeClassification` (`vocab/useVocabBundle.ts`, Step 2.3); a value no card takes goes to
  * "Other Classifications", where it can only be removed: nothing is ever dropped.
  */
-import type { BundleVocabulary, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
+import type {
+  BundleVocabulary,
+  ProfileSlot,
+  UiProfile,
+  VocabBundle,
+} from "../api/hooks/editing.ts";
 import { boundVocabularyIds, findVocabulary, type Reference } from "./vocab.ts";
 
 /**
@@ -87,6 +92,30 @@ export interface ClassificationGroup {
    * that is not `advanced` (so that they are not hidden behind "Add details"), else its last.
    */
   ownerSlotId: string;
+}
+
+/**
+ * The cards of a path that no profile `classification` slot edits, such as an event's type
+ * (`carried_out[Activity].classified_as`, issue #213): the slot's own Value Set (if any) first,
+ * then every other Value Set bound to `(recordClass, path)` in bundle order, all rendered by the
+ * slot.
+ */
+export function bindingGroup(
+  bundle: VocabBundle | null,
+  recordClass: string,
+  path: string,
+  slot: Pick<ProfileSlot, "id" | "value_set">,
+): ClassificationGroup {
+  const own = findVocabulary(bundle, slot.value_set);
+  const unslotted = boundVocabularyIds(bundle, recordClass, path)
+    .filter((id) => id !== own?.id)
+    .map((id) => findVocabulary(bundle, id))
+    .filter((vocabulary): vocabulary is BundleVocabulary => vocabulary !== null);
+  return {
+    vocabularies: own === null ? unslotted : [own, ...unslotted],
+    unslotted,
+    ownerSlotId: slot.id,
+  };
 }
 
 /** The {@link ClassificationGroup} of every path that has a `classification` slot, by path. */

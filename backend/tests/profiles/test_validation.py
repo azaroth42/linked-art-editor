@@ -83,6 +83,22 @@ VOCAB: dict[str, Any] = {
                 "classes": ["Material"],
             },
         },
+        {
+            "id": "vocab:digital_types",
+            "version": 1,
+            "label": {"en": "Digital object types"},
+            "mode": "enumerated",
+            "enforcement": "extensible",
+            "terms": [{"uri": f"{AAT}300215302"}, {"uri": f"{AAT}300264578"}],
+        },
+        {
+            "id": "vocab:activity_types",
+            "version": 1,
+            "label": {"en": "Activity types"},
+            "mode": "enumerated",
+            "enforcement": "extensible",
+            "terms": [{"uri": f"{AAT}300393177"}],
+        },
     ],
     "bindings": [
         {

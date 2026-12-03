@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { UiProfile } from "../api/hooks/editing.ts";
-import { classificationGroups, claims, partitionClassifications } from "./classifications.ts";
+import {
+  bindingGroup,
+  classificationGroups,
+  claims,
+  partitionClassifications,
+} from "./classifications.ts";
 import { AAT, BUNDLE, slot } from "./testing.tsx";
 import { findVocabulary, type Reference } from "./vocab.ts";
 
@@ -104,5 +109,23 @@ describe("classificationGroups", () => {
       BUNDLE,
     );
     expect(allAdvanced.get("classified_as")?.ownerSlotId).toBe("style");
+  });
+});
+
+describe("bindingGroup", () => {
+  it("puts the slot's Value Set first, then the other sets bound to the path", () => {
+    const group = bindingGroup(BUNDLE, "HumanMadeObject", "classified_as", {
+      id: "event_type",
+      value_set: "vocab:style",
+    });
+    expect(group.vocabularies.map((v) => v.id)).toEqual(["vocab:style", "vocab:type_of_work"]);
+    expect(group.unslotted.map((v) => v.id)).toEqual(["vocab:type_of_work"]);
+    expect(group.ownerSlotId).toBe("event_type");
+  });
+
+  it("has every bound set when the slot names none, and none on an unbound path", () => {
+    const bound = bindingGroup(BUNDLE, "HumanMadeObject", "made_of", { id: "x" });
+    expect(bound.vocabularies.map((v) => v.id)).toEqual(["vocab:material"]);
+    expect(bindingGroup(BUNDLE, "Person", "made_of", { id: "x" }).vocabularies).toEqual([]);
   });
 });

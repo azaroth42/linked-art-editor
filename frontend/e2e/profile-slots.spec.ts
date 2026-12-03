@@ -6,9 +6,13 @@ import { createRecord, openEditor, publishDraft } from "./editing.ts";
 // Issue #175 (ADR-0043): every property of the model has a slot; the new ones wait behind
 // "Add details". On a HumanMadeObject, a web page (`subject_of`) and an image (`representation`)
 // are added with the keyboard only, the draft is published, and the public JSON-LD has both.
+// Issue #213: each digital object's type is a select of `vocab:digital_types`, not a search.
 
 const PAGE_URL = "https://collections.example.org/objects/175";
 const IMAGE_URL = "https://media.example.org/objects/175.jpg";
+const AAT = "http://vocab.getty.edu/aat/";
+const WEB_PAGE = `${AAT}300264578`;
+const DIGITAL_IMAGE = `${AAT}300215302`;
 
 /** Press Tab until `target` has the focus (keyboard only). */
 async function tabTo(page: Page, target: Locator, limit = 200): Promise<void> {
@@ -25,6 +29,7 @@ interface DigitalObject {
   access_point?: { id: string; type: string }[];
   format?: string;
   identified_by?: { type: string; content: string }[];
+  classified_as?: { id: string; type: string }[];
 }
 
 test("a web page and an image are added by keyboard and published", async ({ browser }) => {
@@ -58,6 +63,10 @@ test("a web page and an image are added by keyboard and published", async ({ bro
   await page.keyboard.press("Tab");
   await expect(digital.getByLabel(`Media type of ${pageName}`)).toBeFocused();
   await page.keyboard.type("text/html");
+  await page.keyboard.press("Tab");
+  const pageType = digital.getByRole("combobox", { name: `Type of ${pageName}` });
+  await expect(pageType).toBeFocused();
+  await pageType.selectOption({ label: "Web Page" });
 
   // An image.
   const addImage = digital.getByRole("button", { name: "Add to Images" });
@@ -71,6 +80,9 @@ test("a web page and an image are added by keyboard and published", async ({ bro
   await expect(digital.getByLabel("Media type of Images 1")).toBeFocused();
   await page.keyboard.type("image/jpeg");
   await page.keyboard.press("Tab");
+  const imageType = digital.getByRole("combobox", { name: "Type of Images 1" });
+  await expect(imageType).toBeFocused();
+  await imageType.selectOption({ label: "Digital Image" });
 
   // Both are in the draft.
   await page.getByRole("button", { name: "Show JSON-LD" }).click();
@@ -98,12 +110,18 @@ test("a web page and an image are added by keyboard and published", async ({ bro
   ]);
   expect(webPage?.digitally_carried_by?.[0]?.format).toBe("text/html");
   expect(webPage?.digitally_carried_by?.[0]?.identified_by?.[0]?.content).toBe("Collection page");
+  expect(webPage?.digitally_carried_by?.[0]?.classified_as).toMatchObject([
+    { id: WEB_PAGE, type: "Type" },
+  ]);
   const image = record.representation?.[0];
   expect(image?.type).toBe("VisualItem");
   expect(image?.digitally_shown_by?.[0]?.access_point).toEqual([
     { id: IMAGE_URL, type: "DigitalObject" },
   ]);
   expect(image?.digitally_shown_by?.[0]?.format).toBe("image/jpeg");
+  expect(image?.digitally_shown_by?.[0]?.classified_as).toMatchObject([
+    { id: DIGITAL_IMAGE, type: "Type" },
+  ]);
   await context.close();
 });
 
@@ -119,6 +137,16 @@ test("every section behind Add details passes axe, with an event entry open", as
   while ((await details.count()) > 0) {
     await details.first().click();
   }
+  // Issue #213: an activity's type is a picker of `vocab:activity_types`, not a concept search.
+  const history = form.locator('[data-section="history"]');
+  await history.getByRole("button", { name: "Add to Used For" }).click();
+  const activityType = history.getByRole("group", { name: "Type (Used For 1)" });
+  await expect(
+    activityType.getByRole("combobox", { name: "Search terms for Type (Used For 1)" }),
+  ).toBeVisible();
+  await expect(
+    history.getByRole("combobox", { name: "Search to add to Type (Used For 1)" }),
+  ).toHaveCount(0);
   const ownership = form.locator('[data-section="ownership"]');
   await ownership.getByRole("button", { name: "Add to Changes of Ownership" }).click();
   await expect(

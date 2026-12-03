@@ -1227,7 +1227,8 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    because no Value Set exists and none was to be invented. If one is wanted, binding it to
    `HumanMadeObject` `representation[VisualItem].digitally_shown_by[DigitalObject].classified_as`
    (and the `subject_of` path) makes the widget show it as a select. The same holds for Place,
-   Type and Group classifications and for event types.
+   Type and Group classifications and for event types. *Answered 2026-12-02 (A5): Value Sets
+   for all of them; added in #213, see "Issue #213" below.*
 4. **Nested properties are reachable only through the raw inspector.** Coverage is enforced for
    top-level properties. Event nodes edit type, date, place and actors (plus the
    class-specific fields), not `technique`, `influenced_by`, `referred_to_by`, `part`; digital
@@ -1708,3 +1709,170 @@ ADR-0048). Choices made, each for the owner to overturn if wanted:
    never routes an exclusion (ADR-0041), so it shows under Other Classifications. Either
    validation should not claim an excluded concept, or the card should show it. On a
    single-binding path the two agree: the card shows it and validation flags it.
+
+## Issue #213
+
+Value Sets for the classifications that were concept searches (owner decision A5, 2026-12-02;
+#175 item 3). Six sets were added to `profiles/vocab/`; `lae vocab import` loads them with the
+rest (18 sets, 38 bindings, 38 generated shapes).
+
+**What is common to all six.** The terms are AAT ids as the linked.art vocabulary pages give
+them (`docs/model/vocab/` required, recommended and optional; the provenance and collection
+pages for a few), checked against use in `tests/corpus/` and a sample of the LUX dump (every
+300th line of three of the 24 files). Each set is `enumerated`, `extensible`, has no metatype
+and no default term, and is the **only binding on each of its paths**, so it claims every value
+there (#212, ADR-0048): a term of the set is fine; any other value gets an `LAE-VOCAB-002`
+warning and shows on the set's card, never under Other Classifications. Enumerated rather than
+rule sets: AAT has no metatype for these kinds of type, and a rule "every concept of class
+`Type`" would accept everything. The cost is that a type outside the list can no longer be
+searched in the editor; it is added through the raw JSON-LD inspector (with a warning) or by a
+Vocabulary Admin adding the term to the set.
+
+**Editor.** Place, Group and Type `classified_as` are now `classification` slots (chips plus a
+term list: every set has more than six terms). The digital object's type was already a select
+when a binding existed (`TermSelect`); the slots now also name `vocab:digital_types`. New: the
+`event` widget gives a node's `classified_as` the classification cards when its slot has a
+`value_set` or `<slot path>.classified_as` is bound (`ClassificationCards` with a `bindingPath`;
+`profiles/README.md`, register C11); otherwise it is a concept search, as before.
+
+**LUX data.** LUX records use LUX's own concept URIs (its "Web Page", "Digital Image",
+"Location", "Organization", "Professional Activities"), not the AAT ids, so every LUX record
+with such a value gets a warning on these paths, as it already does on the statement and name
+type paths. No decision needed.
+
+### 1. `vocab:digital_types`: Digital object types (2 terms)
+
+Source: linked.art recommended Digital Types. They are the only two types on these paths in the
+corpus and in the LUX sample (YCBA, YUAG and LUX). Bindings: `representation[VisualItem].
+digitally_shown_by[DigitalObject].classified_as` and `subject_of[LinguisticObject].
+digitally_carried_by[DigitalObject].classified_as` on HumanMadeObject, Person, Group, Place and
+Type (10 bindings, each single). The set does not say which slot a term belongs to: a Web Page
+on an image is not flagged.
+
+| Term | AAT |
+| :-- | :-- |
+| Digital Image | 300215302 |
+| Web Page | 300264578 |
+
+Default: these two.
+
+### 2. `vocab:place_types`: Place types (15 terms)
+
+Source: linked.art recommended (8) and optional (6) Place Types, plus Auction House (Premises),
+300005234, from the provenance model. Binding: Place `classified_as` (single).
+
+| Term | AAT | | Term | AAT |
+| :-- | :-- | :-- | :-- | :-- |
+| Continent | 300128176 | | Museum (as Place) | 300005768 |
+| Country | 300128207 | | Gallery | 300240057 |
+| State | 300000776 | | Storage Place | 300150151 |
+| Province | 300000774 | | Auction House (Premises) | 300005234 |
+| County | 300000771 | | Ocean | 300008687 |
+| Township | 300000792 | | Sea | 300008694 |
+| City | 300008389 | | Bay | 300132316 |
+| City Block | 300008077 | | | |
+
+Default: as listed. LUX also uses capitals, islands and neighborhoods; say if they should be
+added.
+
+### 3. `vocab:group_types`: Group types (13 terms)
+
+Source: linked.art recommended (5) and optional (7) Group Types, plus Auction House
+(Organization), 300417515, from the provenance model. Binding: Group `classified_as` (single).
+
+| Term | AAT | | Term | AAT |
+| :-- | :-- | :-- | :-- | :-- |
+| Organization | 300025948 | | Circle (of) | 300404283 |
+| Company | 300160084 | | Followers (of) | 300404282 |
+| Department | 300263534 | | Pupils (of) | 300404279 |
+| Museum | 300312281 | | School (of) | 300404284 |
+| Auction House (Organization) | 300417515 | | Studio (of) | 300404275 |
+| Family | 300055474 | | Workshop (of) | 300404274 |
+| Atelier (of) | 300404277 | | | |
+
+Default: as listed. **Please confirm (a):** LUX and the YCBA records also put a nationality or
+culture on a Group's `classified_as` ("British", "French"). With group types as the only
+binding these get a warning. Default: keep it so. Alternative: bind `vocab:nationality` to
+Group `classified_as` too; the path then has two bindings, so nationalities are claimed by their
+metatype and shown on a Nationality card, and a group type outside the list is no longer flagged
+(it goes to Other Classifications, as on Person).
+
+### 4. `vocab:concept_types`: Type classifications (7 terms)
+
+**What "Type classifications" means here:** the `classified_as` of a concept record (a `Type`
+record), which in Linked Art is its metatype, the kind of type it is ("types of types",
+linked.art `model/base`). These are the metatypes the rule sets select on, so a concept made in
+the editor and typed here joins `vocab:type_of_work`, `vocab:occupation` and so on once its
+membership is refreshed. Source: linked.art required Classification Types, plus Gender
+(300055147), which the actor model requires. Color (300080438) is left out: it classifies a
+Dimension, not a concept. Binding: Type `classified_as` (single; the Type profile's
+"Classified As").
+
+| Term | AAT |
+| :-- | :-- |
+| Type of Work | 300435443 |
+| Style | 300015646 |
+| Shape | 300056273 |
+| Statement | 300418049 |
+| Occupation | 300263369 |
+| Nationality | 300379842 |
+| Gender | 300055147 |
+
+Default: as listed. LUX also classifies concepts by taxonomic rank (Species, Genus, Family) and
+as Genre; these get a warning. Material, Language, MeasurementUnit and Currency records have no
+profile and no binding.
+
+### 5. `vocab:activity_types`: Event, activity and period types (12 terms)
+
+Source: linked.art required Activity Types (5), the provenance model (Auction, Auction of Lot,
+Gift, Commissioning), and the activities the corpus types embedded nodes with (Editing and
+Curating in the YUAG records, Conservation in the linked.art conservation example). Bindings:
+Activity `classified_as` (no profile yet), HumanMadeObject `used_for[Activity].classified_as`,
+and `carried_out[Activity].classified_as` and `participated_in[Activity].classified_as` on
+Person and Group (6 bindings, each single). The profile's activity slots name the set, and the
+event widget shows it as chips plus a term list.
+
+| Term | AAT | | Term | AAT |
+| :-- | :-- | :-- | :-- | :-- |
+| Professional Activity | 300393177 | | Provenance Activity | 300055863 |
+| Exhibition | 300054766 | | Auction | 300054751 |
+| Publishing | 300054686 | | Auction of Lot | 300420001 |
+| Editing | 300054700 | | Gift | 300417637 |
+| Curating | 300054277 | | Commissioning | 300393199 |
+| Conservation | 300404519 | | Promise | 300435599 |
+
+Default: as listed. **Please confirm (b), (c), (d):**
+
+- **(b) An occupation on a professional activity.** The linked.art actor page types Rembrandt's
+  professional activity with Professional Activity *and* Painter (an occupation). With activity
+  types as the only binding, Painter gets a warning there. Default: keep it so. Alternative:
+  bind `vocab:occupation` to `carried_out[Activity].classified_as` as well (an Occupation card
+  in each activity; an activity type outside the list is then no longer flagged).
+- **(c) Events and periods have no set.** Linked Art lists no event or period types, and the
+  data has none to go on (LUX types every Period with its own "Period" concept). A binding to
+  `vocab:activity_types` would flag every value, so Event and Period `classified_as` are not
+  bound. Default: none until there is a list.
+- **(d) Other event nodes keep a concept search:** acquisitions, encounters, modifications, part
+  removals, destructions, attribute assignments and a concept's creation. Their types are
+  different lists (conservation treatments, kinds of destruction, ...). Default: none. The
+  object's `used_for` help text gives a ceremony and a performance as examples; neither is in
+  the list, so say if they should be.
+
+### 6. `vocab:set_types`: Set types (5 terms)
+
+Not named in the issue; added because linked.art recommends a list. Source: linked.art
+recommended Set Types plus Auction Lot (300411307, provenance model). Binding: Set
+`classified_as` (single). Set has no UI profile yet (#197), so for now this only adds warnings
+to imported or API-written Sets.
+
+| Term | AAT |
+| :-- | :-- |
+| Collection | 300025976 |
+| Archive | 300375748 |
+| Archival Grouping | 300404022 |
+| Archival Sub-Grouping | 300404023 |
+| Auction Lot | 300411307 |
+
+Default: as listed. **Please confirm (e):** LUX also flags Sets as Collection Item (300404024,
+a linked.art required term that may classify anything); it gets a warning here. Default: keep
+it so; alternatively add it to the set, or drop the Set binding until the Set profile exists.

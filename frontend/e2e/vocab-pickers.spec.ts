@@ -9,11 +9,13 @@ import { openEditor } from "./editing.ts";
 
 const AAT = "http://vocab.getty.edu/aat/";
 const FEMALE = `${AAT}300189557`;
+const CITY = `${AAT}300008389`;
 
-async function createPerson(browser: Browser, name: string): Promise<string> {
+/** Create a record of `type` (default `Person`) named `name` through the API; return its id. */
+async function createNamed(browser: Browser, name: string, type = "Person"): Promise<string> {
   const context = await browser.newContext();
   const response = await context.request.post("/api/records", {
-    data: { type: "Person", template: { identified_by: [{ type: "Name", content: name }] } },
+    data: { type, template: { identified_by: [{ type: "Name", content: name }] } },
   });
   expect(response.status()).toBe(201);
   const created = (await response.json()) as { id: string };
@@ -37,7 +39,7 @@ type Json = Record<string, unknown> & { classified_as?: Json[] };
 test("a gender is added by keyboard; an unbound classification goes to Other", async ({
   browser,
 }) => {
-  const id = await createPerson(browser, `Ada ${String(Date.now())}`);
+  const id = await createNamed(browser, `Ada ${String(Date.now())}`);
   const page = await (await browser.newContext()).newPage();
   await openEditor(page, id);
   const form = page.getByTestId("profile-form");
@@ -92,5 +94,51 @@ test("a gender is added by keyboard; an unbound classification goes to Other", a
   await page.keyboard.press("Delete");
   await expect(other).toBeHidden();
   await expect(raw).not.toContainText(unbound);
+  await page.context().close();
+});
+
+test("a place type is picked from vocab:place_types; any other value stays on its card", async ({
+  browser,
+}) => {
+  // Issue #213: Place `classified_as` has a single binding, so every value there is on the
+  // Type of Place card (ADR-0048) and none goes to Other classifications.
+  const id = await createNamed(browser, `Delft ${String(Date.now())}`, "Place");
+  const page = await (await browser.newContext()).newPage();
+  await openEditor(page, id);
+  const form = page.getByTestId("profile-form");
+  const classification = form.locator('[data-section="classification"]');
+  const details = classification.getByRole("button", { name: "Add details" });
+  await tabTo(page, details);
+  await page.keyboard.press("Enter");
+  const card = form.getByRole("group", { name: "Type of Place" });
+  const search = card.getByRole("combobox", { name: "Search terms for Type of Place" });
+  await tabTo(page, search);
+  await page.keyboard.type("Cit");
+  const options = card.getByRole("listbox", { name: "Terms for Type of Place" });
+  await expect(options.getByRole("option", { name: "City", exact: true })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("button", { name: "Remove City" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Show JSON-LD" }).click();
+  const raw = page.getByTestId("raw-jsonld");
+  await expect(raw).toContainText(CITY);
+  const before = JSON.parse((await raw.textContent()) ?? "") as Json;
+  expect(before.classified_as).toEqual([{ id: CITY, type: "Type" }]);
+  await expectNoAxeViolations(page);
+
+  await page.getByRole("button", { name: "Edit JSON-LD" }).click();
+  const outside = `https://example.org/concept/place-type-${String(Date.now())}`;
+  const after = structuredClone(before);
+  after.classified_as = [
+    ...(before.classified_as ?? []),
+    { id: outside, type: "Type", _label: "Capital" },
+  ];
+  await page.getByLabel("Edit the JSON-LD of the draft").fill(JSON.stringify(after, null, 2));
+  await page.getByRole("button", { name: "Apply changes" }).click();
+  await expect(card.getByRole("button", { name: "Remove Capital" })).toBeVisible();
+  await expect(form.getByRole("group", { name: "Other classifications" })).toHaveCount(0);
+  await expectNoAxeViolations(page);
   await page.context().close();
 });
