@@ -105,6 +105,19 @@ ADR-0049). The ones most worth a look:
 - 17/18: commit and revert are one request for up to 10,000 records; larger selections can't
   open in the Grid.
 
+**B21. New Value Sets, issue #213** (detail and term lists: `questions.md` "Issue #213"):
+1. Review the term lists: digital types (2), place types (15), group types (13), concept
+   types (7), activity types (12 + Exhibition at Several Venues), set types (5 + Exhibition
+   Collection), item flags (Collection Item, Artwork, on Sets). Events and periods get none.
+2. Where a path has several sets (Group `classified_as` with nationality; activity paths with
+   occupation; Set `classified_as`), an off-list group or activity type is **not** warned about:
+   those sets have no metatype to claim by (ADR-0048). The picker still offers the list.
+3. **LUX data warns:** LUX uses its own concept URIs (its "Web Page", "Professional Activities",
+   …) rather than AAT, so LUX records get warnings on single-binding paths, as already on
+   statement and name types; LUX concept records' own metatypes (Genre, Form, …) warn on Type
+   `classified_as`. **Should a term whose `equivalent` is in the set count as in the set?**
+   Default: no (as built).
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
