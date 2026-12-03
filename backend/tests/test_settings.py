@@ -19,6 +19,7 @@ FIELDS = (
     "label_language",
     "draft_ttl_days",
     "merge_referrer_limit",
+    "batch_record_limit",
     "api_host",
     "api_port",
     "log_level",

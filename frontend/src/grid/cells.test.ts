@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+
+import { gridColumnsFor, slotsFor } from "../editor/profileSlots.ts";
+import { PROFILE } from "../editor/validation/testing.ts";
+import { AAT, slot } from "../widgets/testing.tsx";
+import { cellReferences, cellTexts, dominantClass, isFillable, recordTitle } from "./cells.ts";
+import { gridPathForSearch, gridSelector } from "./gridParams.ts";
+
+const PAINTING = `${AAT}300033618`;
+const PERSON = "https://data.test/id/person";
+
+const RECORD = {
+  id: "https://data.test/id/1",
+  type: "HumanMadeObject",
+  _label: "Stored",
+  identified_by: [
+    { type: "Identifier", content: "INV-1" },
+    { type: "Name", content: "The Night Watch" },
+  ],
+  classified_as: [{ id: PAINTING, type: "Type", _label: "paintings" }],
+  produced_by: {
+    type: "Production",
+    carried_out_by: [{ id: PERSON, type: "Person" }],
+    timespan: { type: "TimeSpan", begin_of_the_begin: "1642-01-01", end_of_the_end: "1642-12-31" },
+  },
+  dimension: [{ type: "Dimension", value: 363, unit: { id: `${AAT}300379098`, _label: "cm" } }],
+};
+
+const LABELS = new Map([[PERSON, "Rembrandt"]]);
+
+describe("cells", () => {
+  it("reads each column's values as text", () => {
+    const text = (path: string, widget: Parameters<typeof slot>[0]["widget"]) =>
+      cellTexts(RECORD, slot({ id: "x", path, widget }), null, LABELS, "en");
+    expect(text("identified_by[Name]", "langtext")).toEqual(["The Night Watch"]);
+    expect(text("identified_by[Identifier]", "identifier")).toEqual(["INV-1"]);
+    expect(text("classified_as", "classification")).toEqual(["paintings"]);
+    expect(text("produced_by.carried_out_by", "entity_ref")).toEqual(["Rembrandt"]);
+    expect(text("produced_by.timespan", "edtf")).toEqual(["1642-01-01 – 1642-12-31"]);
+    expect(text("dimension", "dimension")).toEqual(["363 cm"]);
+    expect(text("made_of", "classification")).toEqual([]);
+  });
+
+  it("fills down only top-level reference columns", () => {
+    expect(isFillable(slot({ id: "a", path: "classified_as", widget: "classification" }))).toBe(
+      true,
+    );
+    expect(isFillable(slot({ id: "b", path: "member_of", widget: "entity_ref" }))).toBe(true);
+    expect(
+      isFillable(slot({ id: "c", path: "produced_by.carried_out_by", widget: "entity_ref" })),
+    ).toBe(false);
+    expect(isFillable(slot({ id: "d", path: "identified_by[Name]", widget: "langtext" }))).toBe(
+      false,
+    );
+    const types = cellReferences(
+      RECORD,
+      slot({ id: "a", path: "classified_as", widget: "classification" }),
+    );
+    expect(types.map((reference) => reference.id)).toEqual([PAINTING]);
+  });
+
+  it("titles a record by its name and finds the dominant class", () => {
+    expect(recordTitle(RECORD)).toBe("The Night Watch");
+    expect(recordTitle({ _label: "Only a label" })).toBe("Only a label");
+    expect(
+      dominantClass([{ type: "Person" }, { type: "HumanMadeObject" }, { type: "HumanMadeObject" }]),
+    ).toBe("HumanMadeObject");
+    expect(dominantClass([])).toBeNull();
+  });
+});
+
+describe("profile slots", () => {
+  it("lists the form's slots before Add details, and grid_columns when given", () => {
+    expect(slotsFor(PROFILE).map((s) => s.id)).toEqual([
+      "title",
+      "identifiers",
+      "type_of_work",
+      "creator",
+      "production_date",
+      "production_place",
+    ]);
+    expect(slotsFor(PROFILE, { advanced: true })).toHaveLength(8);
+    const columns = gridColumnsFor({
+      ...PROFILE,
+      grid_columns: [{ slot: "materials", label: { en: "Made of" } }, { slot: "title" }],
+    });
+    expect(columns.map((column) => [column.slot.id, column.label.en])).toEqual([
+      ["materials", "Made of"],
+      ["title", "Title"],
+    ]);
+  });
+});
+
+describe("grid params", () => {
+  const SET = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
+
+  it("reads a Set, a list of ids, or a search", () => {
+    expect(gridSelector(new URLSearchParams(`set=${SET}`))).toEqual({ set: SET, uses: false });
+    expect(gridSelector(new URLSearchParams("set=nope"))).toBeNull();
+    expect(gridSelector(new URLSearchParams(`ids=${SET},${SET}`))).toEqual({
+      ids: [SET, SET],
+      uses: false,
+    });
+    expect(gridSelector(new URLSearchParams(""))).toBeNull();
+    const search = new URLSearchParams({
+      q: "night",
+      class: "HumanMadeObject",
+      "facet.classified_as": PAINTING,
+      "facet.date_from": "1600",
+    });
+    expect(gridSelector(new URLSearchParams({ search: search.toString() }))).toEqual({
+      search: {
+        q: "night",
+        class: ["HumanMadeObject"],
+        "facet.classified_as": [PAINTING],
+        "facet.has_iiif": false,
+        "facet.date_from": 1600,
+      },
+      uses: false,
+    });
+  });
+
+  it("opens a search in the Grid without its page and status", () => {
+    const path = gridPathForSearch(
+      new URLSearchParams({ q: "night", page: "3", "facet.status": "draft" }),
+    );
+    const url = new URL(path, "http://localhost");
+    expect(url.pathname).toBe("/grid");
+    expect(url.searchParams.get("search")).toBe("q=night");
+  });
+});

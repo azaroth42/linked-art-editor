@@ -140,8 +140,14 @@ describe("SearchPage", () => {
       within(filters).getByRole<HTMLInputElement>("spinbutton", { name: "From year" }).value,
     ).toBe("-500");
 
-    const grid = screen.getByRole<HTMLButtonElement>("button", { name: "Open in Grid" });
-    expect(grid.disabled).toBe(true);
+    // "Open in Grid" passes the search on, without its page.
+    const grid = screen.getByRole("link", { name: "Open in Grid" });
+    const target = new URL(grid.getAttribute("href") ?? "", "http://localhost");
+    expect(target.pathname).toBe("/grid");
+    const passed = new URLSearchParams(target.searchParams.get("search") ?? "");
+    expect(passed.get("q")).toBe("night");
+    expect(passed.getAll("facet.classified_as")).toEqual([PAINTINGS]);
+    expect(passed.get("page")).toBeNull();
     expect(screen.getByText("Page 2 of 3")).toBeDefined();
   });
 

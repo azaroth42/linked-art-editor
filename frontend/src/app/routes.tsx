@@ -7,6 +7,8 @@ import { Navigate, type RouteObject } from "react-router";
 
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
+import { GRID_PATH } from "../grid/gridParams.ts";
+import { GridView } from "../grid/GridView.tsx";
 import { HistoryPage } from "../editor/HistoryPage.tsx";
 import { MergeWorkbench } from "../merge/MergeWorkbench.tsx";
 import { SearchPage } from "../search/SearchPage.tsx";
@@ -30,6 +32,14 @@ export const routes: RouteObject[] = [
         element: (
           <RequireAuth>
             <SearchPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: GRID_PATH,
+        element: (
+          <RequireAuth>
+            <GridView />
           </RequireAuth>
         ),
       },

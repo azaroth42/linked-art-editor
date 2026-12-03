@@ -1876,3 +1876,88 @@ to imported or API-written Sets.
 Default: as listed. **Please confirm (e):** LUX also flags Sets as Collection Item (300404024,
 a linked.art required term that may classify anything); it gets a warning here. Default: keep
 it so; alternatively add it to the set, or drop the Set binding until the Set profile exists.
+
+## Step 2.8
+
+Grid view, batch find-and-replace, fill-down, batch publish, Replace Across Records (migration
+`0012`, `lae/batch/`, `/api/batches`, `frontend/src/grid/`; ADR-0049). None blocks the step.
+
+1. **No contract.** Conventions §10 asks for a contract before a step rewrites other records. The
+   orchestrator had this step implemented on the publish and merge machinery instead (ADR-0049
+   lists what is reused); the reviewer may turn ADR-0049 into a contract. *Default: as built.*
+2. **A row that would gain a warning is refused** (`LAE-BATCH-009`), not written with the warning
+   accepted on the committer's behalf; warnings the record already had are accepted again.
+   *Default: refuse; make the change in the editor.*
+3. **A draft without edits is discarded** when the batch writes its record (merge's referrer
+   rule); a draft with edits refuses the row (`LAE-BATCH-006`), listed at staging and in the
+   commit report. *Default: as built.*
+4. **Revert restores only records nobody changed since the commit** (unmerge's rule; a later
+   merge's rewrite does not count as a change). Others are left and reported (`LAE-BATCH-006`,
+   `-007`, `-008`, or the validation code when the restored data no longer validates). There is
+   no "force" revert. *Default: as built.*
+5. **Commit writes a record only at the version it was staged against** (`version_before`); a
+   record published again in between is refused (`LAE-BATCH-007`), and staging again picks it
+   up. *Default: as built.*
+6. **The search selector sees only what QLever has indexed** (like search itself, Step 2.7 item
+   1); the `facet.status` filter is not part of it, and "Open in Grid" drops it. The Set selector
+   and the `uses` selector also see the records not yet synced (ADR-0044's referrer check).
+   *Default: accept.*
+7. **Revision kind stays `publish`** with the summary `batch:<id>` / `batch_revert:<id>`, and every
+   outbox event carries `edit_batch_id`; no new revision kinds. *Default: as built.*
+8. **Additions to the guide:** `edit_batches` also has `committed_by`, `reverted_by`,
+   `commit_report` and `revert_report` (a commit that stops half way resumes from its report);
+   `POST /api/batches/fill-down` and `POST /api/batches/selection` (the Grid's rows) are extra
+   endpoints; the selector also takes `ids` and `uses`; at most `LAE_BATCH_RECORD_LIMIT` (10,000)
+   records per batch. *Default: as built.*
+9. **Fill-down** stages a batch for the selected rows of the page (it never edits drafts), adds
+   the copied reference where a row's column lacks it, and replaces what the rows showed only
+   when "Replace the values the rows have" is ticked. Only top-level reference columns
+   (`classification`, `entity_ref`) fill down. *Default: as built.*
+10. **Batch publish** checks each selected row's draft and publishes it in turn; rows with errors
+    are not published, rows with only warnings only when "Publish drafts that have only warnings"
+    is ticked, rows without changes are skipped. *Default: as built.*
+11. **Grid columns** are the profile's `grid_columns` (every non-advanced slot when absent) for the
+    class most rows on the page have; `slotsFor` lives in `editor/profileSlots.ts`, not in
+    `ProfileRenderer.tsx` (the guide says it already exists there; it did not). `/grid?ids=` was
+    added next to `?set=` and `?search=`, for links and for the e2e stack, which has no QLever.
+    *Default: as built.*
+12. **Replace Across Records needs `publish`** (it writes published versions), besides
+    `manage_vocabularies`; the replacement is another term of the Value Set or any URI.
+    *Default: as built.*
+
+### Review of Step 2.8 (PR #233)
+
+The review stood in for the contract (item 1). It tried the batch against a draft edited, a
+version published, a record deleted and a target deleted or merged between the batch's check
+and its locks, two commits and two reverts at once, a revert during a commit, interrupted
+commits and reverts, and reverts after a later batch, merge or delete
+(`backend/tests/batch/test_batch_races.py`); the write path held. One defect was fixed: a row
+refused with `LAE-PUB-003` carried its diagnostics under `diagnostics`, not under `records` as
+publish does and as the review dialog reads them, so the dialog never showed why a row was
+refused. ADR-0049 was not turned into a contract. None of the following blocks the step.
+
+13. **A revert ends the batch whatever it restored.** A batch whose revert restored nothing
+    (every record changed since, or has a draft with edits) is `reverted` all the same, and a
+    record left by a revert cannot be reverted later: there is no second revert. The same holds
+    for a commit whose every row was refused. *Default: as built (item 4); restore such a
+    record from its revision list.*
+14. **A committed batch can be reverted only from the dialog that committed it**, or through the
+    API: nothing lists batches. *Default: a list of batches with Revert as a separate issue.*
+15. **Find-and-replace repoints references between records with `publish` alone.** Replacing
+    one record's URI by another's, anywhere, in up to 10,000 records is what a merge's referrer
+    rewrite does, which needs `merge`; and the server lets `kind = vocab_migrate` be staged
+    without `manage_vocabularies` (only the Vocabulary Manager's page asks for it). Every row
+    is still validated as a publish. *Default: as built; `publish` is the permission to change
+    any record.*
+16. **A replaced reference keeps the other keys of the reference it replaces**, among them an
+    inline `classified_as` (its metatypes). Publish harvests those onto the new URI
+    (ADR-0032), so replacing a term by a URI of another kind states the old term's metatypes
+    for it. *Default: as built; the replacement takes the old term's place. Replace Across
+    Records could later refuse a replacement outside the Value Set.*
+17. **Commit and revert are one request each.** With 10,000 records, each validated, the request
+    can outlast a proxy's timeout; the batch then stays `staged` with part of it written,
+    committing again resumes it, and until it is finished it cannot be reverted. *Default: as
+    built; a background job with progress later.*
+18. **A Set or a search with more than 10,000 records cannot be opened in the Grid** (409
+    `LAE-BATCH-003`): the Grid's rows come from the batch selector, with the batch's limit.
+    *Default: accept; narrow the selection.*

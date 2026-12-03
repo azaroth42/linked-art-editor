@@ -118,7 +118,10 @@ test("search a known label, filter by class, open the record; axe passes", async
   const results = page.getByTestId("search-results");
   await expect(results.getByRole("link", { name: "Red-figure kylix" })).toBeVisible();
   await expect(results.getByRole("link", { name: "Douris" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open in Grid" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Open in Grid" })).toHaveAttribute(
+    "href",
+    "/grid?search=q%3Dkylix",
+  );
   await expectNoAxeViolations(page);
 
   const filters = page.getByRole("complementary", { name: "Filters" });

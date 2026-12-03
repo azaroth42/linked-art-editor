@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     merge.
     """
 
+    batch_record_limit: Annotated[int, Field(ge=1)] = 10_000
+    """Most records one batch edit may change (``LAE_BATCH_RECORD_LIMIT``; Step 2.8).
+
+    A selection with more records is refused (409 ``LAE-BATCH-003``). A batch commits in chunks
+    of 200 records, one transaction each, so the limit bounds the batch's size, not a lock.
+    """
+
     api_host: str = "127.0.0.1"
     """Interface ``lae api`` binds to."""
 

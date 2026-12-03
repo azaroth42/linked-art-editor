@@ -18,6 +18,8 @@ interface SortableTermRowProps {
   onMove: (from: number, to: number) => void;
   onChange: (term: EditedTerm) => void;
   onRemove: () => void;
+  /** Open Replace Across Records; without it the button is disabled (no `publish`, or unsaved). */
+  onReplace?: (() => void) | undefined;
 }
 
 /** A six-dot grip: the drag handle's icon. */
@@ -36,8 +38,9 @@ function GripIcon() {
  * dragged by its handle (`@dnd-kit`, pointer), moved with the keyboard through the same handle
  * (Space or Enter picks it up, arrows move it, Space or Enter drops it, Escape cancels), or moved
  * one place with **Move up** / **Move down** (a single pointer, SC 2.5.7). The deprecate toggle
- * shows how often published records use the term; **Replace Across Records** arrives with the
- * batch find-and-replace of Step 2.8 and is disabled until then. The curated label and scope note
+ * shows how often published records use the term; **Replace Across Records** (Step 2.8) replaces
+ * it in every published record that refers to it, through a reviewed batch edit; it needs
+ * `publish` and a saved term. The curated label and scope note
  * open below the row.
  */
 export function SortableTermRow({
@@ -49,6 +52,7 @@ export function SortableTermRow({
   onMove,
   onChange,
   onRemove,
+  onReplace,
 }: SortableTermRowProps) {
   const { t } = useTranslation("vocab_admin");
   const ids = useId();
@@ -157,15 +161,18 @@ export function SortableTermRow({
         <button
           type="button"
           className={SMALL_BUTTON}
-          disabled
+          disabled={onReplace === undefined}
           aria-label={t("terms.replace_named", { label: title })}
-          aria-describedby={`${ids}-replace`}
+          aria-describedby={onReplace === undefined ? `${ids}-replace` : undefined}
+          onClick={onReplace}
         >
           {t("terms.replace")}
         </button>
-        <span id={`${ids}-replace`} className="sr-only">
-          {t("terms.replace_later")}
-        </span>
+        {onReplace === undefined && (
+          <span id={`${ids}-replace`} className="sr-only">
+            {t("terms.replace_unavailable")}
+          </span>
+        )}
         <button
           type="button"
           className={SMALL_BUTTON}
