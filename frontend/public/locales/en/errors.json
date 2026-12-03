@@ -21,6 +21,8 @@
   "LAE-CRDT-008": "The draft could not be created from this content ({projection_code}).",
   "LAE-CRDT-009": "Live editing is unavailable right now. Please try again shortly.",
   "LAE-CRDT-010": "The change was refused because it would leave the draft unreadable. Nothing was saved.",
+  "LAE-CRDT-011": "The change depends on changes the server does not have, so it was not saved. Send it again together with what it depends on.",
+  "LAE-CRDT-012": "This draft was saved by an earlier version in a state that cannot be edited safely. Publish or discard it.",
   "LAE-MERGE-001": "This record has unpublished edits ({record_id}). Publish or discard them before merging.",
   "LAE-MERGE-002": "This record cannot be merged: it is {status} or has never been published ({id}).",
   "LAE-MERGE-003": "Only records of the same class can be merged ({source_type} into {target_type}).",

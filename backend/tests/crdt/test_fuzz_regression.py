@@ -14,7 +14,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt.projectable import refusal_reason
-from lae.crdt.rooms import InMemoryRoomManager, UnprojectableUpdateError
+from lae.crdt.protocol import is_integrated
+from lae.crdt.rooms import IncompleteUpdateError, InMemoryRoomManager, UnprojectableUpdateError
 from lae.labels.derive import with_derived_label
 from lae.projection import project
 from tests.crdt.helpers import (
@@ -41,14 +42,21 @@ def snapshot_of(state: bytes, *updates: bytes) -> dict[str, Any]:
     return with_derived_label(project(doc), "en")
 
 
+def classify(update: bytes) -> str:
+    """What ``Room._check`` makes of ``update`` on the base (contract 1.8b §2.2, amended)."""
+    doc, applied = apply_case(BASE, update)
+    if not applied:
+        return "not-applicable"
+    if not is_integrated(doc, update):
+        return "incomplete"
+    return refusal_reason(doc, "en") or "accept"
+
+
 def test_the_fixture_is_classified_as_recorded() -> None:
-    assert {case["expect"] for case in REFUSED} == {"not-applicable", "LAE-PROJ-005"}
-    assert any(case["pending"] for case in ACCEPTED)
-    assert any(not case["pending"] for case in ACCEPTED)
+    assert {case["expect"] for case in REFUSED} == {"not-applicable", "incomplete", "LAE-PROJ-005"}
     for case in FIXTURE["cases"]:
-        doc, applied = apply_case(BASE, case["update"])
-        found = refusal_reason(doc, "en") if applied else "not-applicable"
-        assert (found or "accept") == case["expect"], case
+        assert case["pending"] == (case["expect"] == "incomplete"), case
+        assert classify(case["update"]) == case["expect"], case
 
 
 async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: AsyncEngine) -> None:
@@ -58,9 +66,13 @@ async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: Asy
         room = await manager.open(record_id)
         assert room.snapshot().jsonld == expected
         for number, case in enumerate(REFUSED, start=1):
-            with pytest.raises(UnprojectableUpdateError) as refused:
-                await manager.apply_update(record_id, case["update"], None)
-            assert refused.value.reason == case["expect"], case
+            if case["expect"] == "incomplete":
+                with pytest.raises(IncompleteUpdateError):
+                    await manager.apply_update(record_id, case["update"], None)
+            else:
+                with pytest.raises(UnprojectableUpdateError) as refused:
+                    await manager.apply_update(record_id, case["update"], None)
+                assert refused.value.reason == case["expect"], case
             assert await update_count(db_engine, record_id) == 0
             assert room.last_update_id == 0
             assert not room.closed
@@ -86,3 +98,5 @@ async def test_fuzz_updates_that_keep_the_draft_projectable_are_accepted(
         snapshot = await manager.snapshot(record_id)
         assert snapshot.jsonld == snapshot_of(BASE, case["update"])
         assert snapshot.last_update_id > 0
+        room = await manager.open(record_id)
+        assert is_integrated(room.ydoc, room.ydoc.get_update())  # regular (invariant 9)

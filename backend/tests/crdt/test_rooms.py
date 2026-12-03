@@ -19,15 +19,19 @@ from uuid_utils.compat import uuid7
 
 from lae.crdt import projectable, rooms, store
 from lae.crdt.projectable import MAX_DOCUMENT_DEPTH
-from lae.crdt.protocol import decode_state_vector, is_integrated
+from lae.crdt.protocol import EMPTY_UPDATE, decode_state_vector, is_integrated
 from lae.crdt.rooms import (
     CLOSE_EJECTED,
+    CLOSE_RESYNC,
     CLOSE_ROOM_CLOSED,
     CLOSE_STALE_EPOCH,
+    CLOSE_UNPROJECTABLE_UPDATE,
     Connection,
     DraftExistsError,
     DraftNotFoundError,
     DraftSupersededError,
+    FrozenDraftError,
+    IncompleteUpdateError,
     InMemoryRoomManager,
     InvalidUpdateError,
     RecordNotEditableError,
@@ -249,44 +253,105 @@ async def test_compaction_does_not_count_as_activity(db_engine: AsyncEngine) -> 
         assert await update_count(db_engine, record_id) == 0
 
 
-async def test_compaction_keeps_updates_the_doc_could_not_integrate(
-    db_engine: AsyncEngine,
+async def append_rows(engine: AsyncEngine, record_id: UUID, *updates: bytes) -> None:
+    """Persist ``updates`` as a room before #215 did: unchecked, complete or not."""
+    async with sessions_of(engine)() as session, session.begin():
+        for update in updates:
+            assert await store.append_update(session, record_id, 0, update, None) is not None
+
+
+def offline_then_live(doc: Doc[Any]) -> tuple[Doc[Any], bytes, bytes]:
+    """A replica's offline edit O (a new Name) and a live edit L that depends on it."""
+    replica = replica_of(doc)
+    key = ""
+
+    def add(d: Doc[Any]) -> None:
+        nonlocal key
+        key = add_name("Offline")(d)
+
+    offline = change(replica, add)
+    content = ops.get_entry(replica, "identified_by", key)["content"]
+    assert isinstance(content, Text)
+    live = change(replica, lambda d: content.insert(0, "Live "))
+    return replica, offline, live
+
+
+async def test_a_stored_draft_whose_rows_integrated_late_is_rebuilt_and_compacted(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Invariant 4: an update that arrived before its dependency survives compaction + restart."""
+    """Invariant 9 (contract §3 item 13): L stored before the step 2 that carried O and L."""
     record_id, _ = await create_record(db_engine)
-    first = manager_for(db_engine, compact_every=2)
+    first = manager_for(db_engine)
+    await first.start()
+    replica, offline, live = offline_then_live((await first.open(record_id)).ydoc)
+    await crash(first)
+    await append_rows(db_engine, record_id, live, pycrdt.merge_updates(offline, live))
+
+    async with manager_for(db_engine) as second:
+        with room_logs(monkeypatch) as logs:
+            room = await second.open(record_id)
+        (event,) = events(logs, "draft_rebuilt")
+        assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
+        assert not events(logs, "draft_frozen") and not room.frozen
+        assert await update_count(db_engine, record_id) == 0  # compacted at once
+        assert_in_step(room)
+        assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
+        await second.apply_update(record_id, change(replica, add_name("After")), None)
+        rebuilt = room.snapshot().jsonld
+        await crash(second)
+    async with manager_for(db_engine) as third:
+        assert (await third.snapshot(record_id)).jsonld == rebuilt
+        assert_in_step(await third.open(record_id))
+
+
+async def test_a_stored_draft_that_does_not_replay_completely_is_frozen(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invariant 9 (contract §3 item 13): L stored, the step 2 carrying O never came."""
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
     await first.start()
     room = await first.open(record_id)
     replica = replica_of(room.ydoc)
-    statement = ops.get_path(replica, "referred_to_by.content")[0]
-    assert isinstance(statement, Text)
-
-    def edit(action: Any) -> bytes:
-        before = replica.get_state()
-        action()
-        return replica.get_update(before)
-
-    insert_x = edit(lambda: statement.insert(0, "X"))
-    insert_y = edit(lambda: statement.insert(1, "Y"))  # depends on X
-    delete_x = edit(lambda: statement.__delitem__(0))  # targets X
-    await first.apply_update(record_id, insert_y, None)  # arrives before X
-    await first.apply_update(record_id, delete_x, None)  # ... and so does the delete (compacts)
-    assert len(room.unintegrated) > 0
-    assert await update_count(db_engine, record_id) == 0
-    assert project(room.ydoc)["referred_to_by"][0]["content"] == "A statement"
+    record_map(replica)["scratch"] = Text("")  # withheld: the client's clock 0
+    out_of_order = change(replica, lambda d: record_map(d).update({"_label": "Out of order"}))
     await crash(first)
+    await append_rows(db_engine, record_id, out_of_order)
 
-    async with manager_for(db_engine, compact_every=2) as second:
+    second = manager_for(db_engine)
+    await second.start()
+    with room_logs(monkeypatch) as logs:
         room = await second.open(record_id)
-        assert project(room.ydoc)["referred_to_by"][0]["content"] == "A statement"
-        await second.apply_update(record_id, insert_x, None)  # the dependency finally arrives
-        snapshot = await second.snapshot(record_id)
-        assert snapshot.jsonld["referred_to_by"][0]["content"] == "YA statement"
-        assert snapshot.jsonld == project(replica)
-        await second.apply_update(record_id, change(replica, add_name("Z")), None)  # compacts
-        assert room.unintegrated == []
+    (event,) = events(logs, "draft_frozen")
+    assert event["log_level"] == "error" and event["draft_epoch"] == 0
+    assert room.frozen
+    shown = room.snapshot().jsonld  # what yrs shows; publish and validate read this
+    good = change(replica_of(room.ydoc), add_name("Good"))
+    with pytest.raises(FrozenDraftError):
+        await second.apply_update(record_id, good, None)
+    assert await update_count(db_engine, record_id) == 1
+
+    editor = connection()
+    serving = asyncio.create_task(second.serve(room, editor))
+    await eventually(lambda: editor in room.connections)
+    assert editor.read_only
+    assert room.awareness.get_local_state()["read_only"] == [str(editor.user_id)]  # type: ignore[index]
+    editor.channel.incoming.put_nowait(create_update_message(good))  # type: ignore[attr-defined]
+    await eventually(lambda: editor.dropped_updates == 1)
+    editor.channel.incoming.put_nowait(None)  # type: ignore[attr-defined]
+    await asyncio.wait_for(serving, 10)
+
+    await room.compact()
+    await second.close(record_id, discard=False)  # compacts on the way out: writes nothing
+    assert await update_count(db_engine, record_id) == 1
+    await second.stop()
     async with manager_for(db_engine) as third:
-        assert (await third.snapshot(record_id)).jsonld == project(replica)
+        again = await third.open(record_id)
+        assert again.frozen and again.snapshot().jsonld == shown
+        await third.close(record_id, discard=True)
+        assert await draft_row(db_engine, record_id) is None
+        fresh = await third.open(record_id)  # a new epoch, hydrated: not frozen
+        assert not fresh.frozen and fresh.draft_epoch == 1
 
 
 async def test_persist_happens_before_apply_and_broadcast(db_engine: AsyncEngine) -> None:
@@ -1084,8 +1149,13 @@ def assert_in_step(room: Room) -> None:
     assert not room.lock.locked() and not room.closed
     assert state_vector(room._shadow) == state_vector(room.ydoc)
     assert project(room._shadow) == project(room.ydoc)
-    for pending in room.unintegrated:
-        assert is_integrated(room._shadow, pending) == is_integrated(room.ydoc, pending)
+    assert_regular(room.ydoc)
+    assert_regular(room._shadow)
+
+
+def assert_regular(doc: Doc[Any]) -> None:
+    """Invariant 9: nothing pending, nothing ahead of its client's clock."""
+    assert is_integrated(doc, doc.get_update())
 
 
 def nest(levels: int) -> Any:
@@ -1147,12 +1217,12 @@ async def test_a_refused_update_is_neither_persisted_nor_applied_nor_broadcast(
         )
         assert room.ydoc.get_state() == state_before
         assert project(room.ydoc) == projection_before
-        assert (room.last_update_id, room.uncompacted, room.unintegrated) == (0, 0, [])
+        assert (room.last_update_id, room.uncompacted) == (0, 0)
         assert room.contributors == set() and room.last_activity == activity_before
         assert not room.closed and await manager.get(record_id) is room
         (event,) = events(logs, "update_refused")
         assert event["log_level"] == "warning"
-        assert (event["reason"], event["released_pending"]) == ("LAE-PROJ-005", 0)
+        assert event["reason"] == "LAE-PROJ-005" and "released_pending" not in event
         assert (event["record_id"], event["user_id"]) == (str(record_id), str(user_id))
         assert event["size"] == len(bad)
         assert_in_step(room)
@@ -1197,8 +1267,10 @@ async def test_the_shadow_stays_in_step_with_the_document(
     assert isinstance(statement, Text)
     insert_x = change(replica, lambda d: statement.insert(0, "X"))
     insert_y = change(replica, lambda d: statement.insert(1, "Y"))  # depends on X
-    await accept(insert_y)  # incomplete: kept pending (and compacted: the second update)
-    assert room.unintegrated and await update_count(db_engine, record_id) == 0
+    with pytest.raises(IncompleteUpdateError):
+        await first.apply_update(record_id, insert_y, None)  # depends on X: not stored
+    assert_in_step(room)
+    assert await update_count(db_engine, record_id) == 1
     await refuse(bad_update(), "LAE-PROJ-005")
     await refuse(change(replica_of(room.ydoc), nest(MAX_DOCUMENT_DEPTH)), "too-deep")
     await refuse(not_applicable["update"], "not-applicable")
@@ -1209,11 +1281,11 @@ async def test_the_shadow_stays_in_step_with_the_document(
     with monkeypatch.context() as patched:
         patched.setattr(projectable, "draft_jsonld", explode)
         await refuse(change(replica_of(room.ydoc), add_name("Unlucky")), "projection-failed")
-    await accept(insert_x)  # releases Y
+    await accept(insert_x)  # compacts (the second update)
+    await accept(insert_y)  # complete now
     assert project(room.ydoc)["referred_to_by"][0]["content"].startswith("XY")
-    assert not any(not is_integrated(room.ydoc, u) for u in room.unintegrated)
     await accept(change(replica, add_name("Two")))  # compacts
-    assert room.uncompacted == 0 and room.unintegrated == []
+    assert room.uncompacted == 0
     await crash(first)
 
     async with manager_for(db_engine, compact_every=2) as second:
@@ -1258,9 +1330,10 @@ async def test_an_update_that_fails_to_apply_is_refused_before_it_is_persisted(
         assert await update_rows(db_engine, record_id) == [good]
 
 
-async def test_a_pending_update_is_checked_when_its_dependency_arrives(
+async def test_an_update_that_depends_on_a_missing_one_is_not_stored(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Contract §3 item 6 (amended): nothing is pending in a room, ever."""
     record_id, _ = await create_record(db_engine)
     first = manager_for(db_engine)
     await first.start()
@@ -1277,66 +1350,138 @@ async def test_a_pending_update_is_checked_when_its_dependency_arrives(
     entry = ops.get_entry(replica, "identified_by", key)
     poisoned = change(replica, lambda d: entry.__setitem__("_order", "bad"))  # U: depends on D
 
-    await first.apply_update(record_id, poisoned, None)  # nothing of U integrates
-    assert await update_rows(db_engine, record_id) == [poisoned]
-    assert room.unintegrated == [poisoned]
+    state, full = room.ydoc.get_state(), room.ydoc.get_update()
+    with room_logs(monkeypatch) as logs, pytest.raises(IncompleteUpdateError):
+        await first.apply_update(record_id, poisoned, None)
+    assert not events(logs, "update_refused")
+    assert await update_count(db_engine, record_id) == 0
+    assert (room.ydoc.get_state(), room.ydoc.get_update()) == (state, full)
     assert room.snapshot().jsonld == snapshot
-
-    with room_logs(monkeypatch) as logs:
-        await refuse_with(first, record_id, dependency, "LAE-PROJ-005")
-    (event,) = events(logs, "update_refused")
-    assert event["released_pending"] == 1
-    assert await update_rows(db_engine, record_id) == [poisoned]
-    assert room.snapshot().jsonld == snapshot
-    assert not is_integrated(room.ydoc, poisoned)
-    assert not is_integrated(room._shadow, poisoned)
     assert_in_step(room)
-    # The shadow still holds U as pending: D is refused again, not accepted.
-    await refuse_with(first, record_id, dependency, "LAE-PROJ-005")
+
+    await first.apply_update(record_id, dependency, None)  # D on its own: harmless
+    await refuse_with(first, record_id, poisoned, "LAE-PROJ-005")  # U integrates now: refused
+    assert await update_rows(db_engine, record_id) == [dependency]
+    assert_in_step(room)
+    with_d = room.snapshot().jsonld
+    assert names(with_d) == ["First name", "Second"]
     await crash(first)
 
     async with manager_for(db_engine) as second:
         room = await second.open(record_id)
-        assert not is_integrated(room.ydoc, poisoned)
-        await refuse_with(second, record_id, dependency, "LAE-PROJ-005")
         await room.compact()
         assert await update_count(db_engine, record_id) == 0
-        assert room.snapshot().jsonld == snapshot
-        assert_in_step(room)
-        await refuse_with(second, record_id, dependency, "LAE-PROJ-005")
-        # The same Name from a fresh Doc (another client id) does not release U.
-        fresh = change(replica_of(room.ydoc), add_name("Second"))
-        await second.apply_update(record_id, fresh, None)
-        assert names(room.snapshot().jsonld) == ["First name", "Second"]
-        assert not is_integrated(room.ydoc, poisoned)
+        assert room.snapshot().jsonld == with_d
         assert_in_step(room)
 
 
-async def test_an_update_that_arrives_before_its_own_dependency_is_accepted(
+async def test_an_update_that_arrives_before_its_own_dependency_is_accepted_with_it(
     db_engine: AsyncEngine,
 ) -> None:
-    """The honest reconnect: y-websocket sends a live edit L before the step 2 carrying O."""
+    """The honest reconnect through the RPC: L before the step 2 that carries O and L."""
     record_id, _ = await create_record(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
-        replica = replica_of(room.ydoc)
-        key = ""
-
-        def add(doc: Doc[Any]) -> None:
-            nonlocal key
-            key = add_name("Offline")(doc)
-
-        offline = change(replica, add)
-        content = ops.get_entry(replica, "identified_by", key)["content"]
-        assert isinstance(content, Text)
-        live = change(replica, lambda d: content.insert(0, "Live "))  # depends on O
-        await manager.apply_update(record_id, live, None)
-        assert room.unintegrated == [live]
+        replica, offline, live = offline_then_live(room.ydoc)
+        with pytest.raises(IncompleteUpdateError):
+            await manager.apply_update(record_id, live, None)
+        assert await update_count(db_engine, record_id) == 0
+        assert_in_step(room)
         await manager.apply_update(record_id, pycrdt.merge_updates(offline, live), None)
-        assert await update_count(db_engine, record_id) == 2
+        assert await update_count(db_engine, record_id) == 1
         snapshot = await manager.snapshot(record_id)
         assert snapshot.jsonld == with_derived_label(project(replica), "en")
         assert names(snapshot.jsonld) == ["First name", "Live Offline"]
+        assert_in_step(room)
+
+
+def step_2(update: bytes) -> bytes:
+    """A y-sync step 2 frame carrying ``update``."""
+    return bytes([YMessageType.SYNC, 1]) + create_update_message(update)[2:]
+
+
+async def test_an_incomplete_update_before_the_step_2_is_dropped_and_the_step_2_brings_it(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract §2.3 and §3 item 12: what y-websocket sends when it reconnects with edits."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        replica, offline, live = offline_then_live(room.ydoc)
+        client = connection()
+        serving = asyncio.create_task(manager.serve(room, client))
+        await eventually(lambda: len(client.channel.sent) >= 2, what="the server's step 1")  # type: ignore[attr-defined]
+        incoming = client.channel.incoming  # type: ignore[attr-defined]
+        with room_logs(monkeypatch) as logs:
+            incoming.put_nowait(create_update_message(live))  # L, before the step 2
+            await eventually(lambda: events(logs, "update_incomplete"), what="L dropped")
+        (event,) = events(logs, "update_incomplete")
+        assert (event["action"], event["size"]) == ("dropped", len(live))
+        assert client.close_code is None and not client.synced
+        assert await update_count(db_engine, record_id) == 0
+        assert_in_step(room)
+
+        incoming.put_nowait(step_2(pycrdt.merge_updates(offline, live)))
+        await eventually(lambda: client.synced, what="the step 2")
+        assert await update_count(db_engine, record_id) == 1
+        assert names(room.snapshot().jsonld) == ["First name", "Live Offline"]
+        incoming.put_nowait(create_update_message(change(replica, add_name("Later"))))
+        await eventually(lambda: room.uncompacted == 2, what="the later edit")
+        assert client.close_code is None
+        assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
+        assert_in_step(room)
+        incoming.put_nowait(None)
+        await asyncio.wait_for(serving, 10)
+
+
+async def test_an_incomplete_update_after_the_step_2_closes_with_resync(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        _replica, _offline, live = offline_then_live(room.ydoc)
+        client, other = connection(), connection()
+        tasks = [
+            asyncio.create_task(manager.serve(room, client)),
+            asyncio.create_task(manager.serve(room, other)),
+        ]
+        await eventually(lambda: len(room.connections) == 2)
+        client.channel.incoming.put_nowait(step_2(EMPTY_UPDATE))  # type: ignore[attr-defined]
+        await eventually(lambda: client.synced, what="the (empty) step 2")
+        with room_logs(monkeypatch) as logs:
+            client.channel.incoming.put_nowait(create_update_message(live))  # type: ignore[attr-defined]
+            await asyncio.wait_for(tasks[0], 10)
+        assert (client.close_code, client.close_reason) == (CLOSE_RESYNC, "resync")
+        assert events(logs, "update_incomplete")[0]["action"] == "resync"
+        assert await update_count(db_engine, record_id) == 0
+        assert other.close_code is None and not room.closed
+        assert await manager.get(record_id) is room
+        assert_in_step(room)
+        other.close(CLOSE_ROOM_CLOSED, "test")
+        await asyncio.wait_for(tasks[1], 10)
+
+
+async def test_an_incomplete_step_2_closes_with_4422(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        _replica, _offline, live = offline_then_live(room.ydoc)
+        client = connection()
+        serving = asyncio.create_task(manager.serve(room, client))
+        await eventually(lambda: client in room.connections)
+        with room_logs(monkeypatch) as logs:
+            client.channel.incoming.put_nowait(step_2(live))  # type: ignore[attr-defined]
+            await asyncio.wait_for(serving, 10)
+        assert (client.close_code, client.close_reason) == (
+            CLOSE_UNPROJECTABLE_UPDATE,
+            "incomplete-update",
+        )
+        assert events(logs, "update_incomplete")[0]["action"] == "refused"
+        assert await update_count(db_engine, record_id) == 0
+        assert not room.closed
         assert_in_step(room)
 
 
@@ -1396,25 +1541,26 @@ class Panic(BaseException):
     """Stands in for pyo3's ``PanicException``, which is a ``BaseException`` too."""
 
 
-async def test_a_refusal_rebuilds_the_shadow_even_if_the_refused_shadow_cannot_answer(
+async def test_a_refusal_rebuilds_the_shadow_even_if_the_shadow_cannot_answer(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """If ``is_integrated`` panics after the apply, the update is refused (fail closed) and the
+    shadow is rebuilt all the same."""
     record_id, _ = await create_record(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
-        _replica, waiting = withheld_then(room)
-        await manager.apply_update(record_id, waiting, None)
-        assert room.unintegrated == [waiting]
 
         def panic(doc: Doc[Any], update: bytes) -> bool:
             raise Panic("the document is poisoned")
 
+        unlucky = change(replica_of(room.ydoc), add_name("Unlucky"))
         with monkeypatch.context() as patched, room_logs(monkeypatch) as logs:
             patched.setattr(rooms, "is_integrated", panic)
-            await refuse_with(manager, record_id, bad_update(), "LAE-PROJ-005")
-        (event,) = events(logs, "update_refused")
-        assert event["released_pending"] == 0
+            with pytest.raises(IncompleteUpdateError):
+                await manager.apply_update(record_id, unlucky, None)
+        assert events(logs, "integration_unknown")
         assert not room.closed
+        assert await update_count(db_engine, record_id) == 0
         assert_in_step(room)
         good = change(replica_of(room.ydoc), add_name("Good"))
         await manager.apply_update(record_id, good, None)
@@ -1471,8 +1617,9 @@ async def test_a_panic_in_the_live_apply_closes_the_room(db_engine: AsyncEngine)
 # yrs (pycrdt 0.14.13) integrates a struct whose own client's earlier clocks are missing as soon
 # as its origins and parent are there (Yjs keeps it pending), and what it then shows depends on
 # the order and grouping in which the updates were applied, not only on the set of updates. The
-# rebuilt shadow (``Doc.get_update()`` plus ``unintegrated``) and the compacted state
-# (``merge_updates``) are other groupings of the same set, so neither is the live ``Doc``.
+# first version accepted such updates, and its rebuilt shadow and compacted state were not the
+# live ``Doc``. Since the review, only updates that integrate completely are accepted
+# (invariant 9), and these tests pass.
 
 
 def withheld_then(room: Room) -> tuple[Doc[Any], bytes]:
@@ -1484,7 +1631,6 @@ def withheld_then(room: Room) -> tuple[Doc[Any], bytes]:
     return replica, change(replica, lambda d: scratch.insert(0, "p"))
 
 
-@pytest.mark.xfail(strict=True, reason="#215 review: compaction changes what the draft shows")
 async def test_a_reload_after_compaction_shows_what_the_checks_approved(
     db_engine: AsyncEngine,
 ) -> None:
@@ -1497,9 +1643,15 @@ async def test_a_reload_after_compaction_shows_what_the_checks_approved(
     _key, entry = ops.list_entries(replica, "identified_by")[0]
     reorder = change(replica, lambda d: entry.__setitem__("_order", 5.0))
 
-    await first.apply_update(record_id, reorder, None)  # accepted: integrates, the draft projects
-    await first.apply_update(record_id, waiting, None)  # accepted: nothing of it integrates
+    for early in (reorder, waiting):  # both come after the withheld edit: neither is stored
+        with pytest.raises(IncompleteUpdateError):
+            await first.apply_update(record_id, early, None)
+    assert await update_count(db_engine, record_id) == 0
+    assert_in_step(room)
+    # What the replica's sync step 2 would carry: everything, the withheld edit included.
+    await first.apply_update(record_id, replica.get_update(room.ydoc.get_state()), None)
     approved = room.snapshot().jsonld
+    assert approved == with_derived_label(project(replica), "en")
     assert_in_step(room)
     await room.compact()
     await crash(first)
@@ -1508,13 +1660,13 @@ async def test_a_reload_after_compaction_shows_what_the_checks_approved(
         reloaded = await second.open(record_id)
         assert projectable.refusal_reason(reloaded.ydoc, "en") is None
         assert reloaded.snapshot().jsonld == approved
+        assert_in_step(reloaded)
 
 
-@pytest.mark.xfail(strict=True, reason="#215 review: the rebuilt shadow is not the live Doc")
 async def test_the_shadow_rebuilt_after_a_refusal_is_the_live_document(
     db_engine: AsyncEngine,
 ) -> None:
-    """Contract §3 item 4, with pending updates that the rebuild groups differently."""
+    """Contract §3 item 4: after a refusal the next harmless edit is accepted."""
     record_id, _ = await create_record(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
@@ -1534,14 +1686,20 @@ async def test_the_shadow_rebuilt_after_a_refusal_is_the_live_document(
             record_map(doc)["[bad"] = 1
 
         poisoned = change(replica, poison)
-        for update in (waiting, poisoned, name):  # each accepted; "[bad" stays pending
-            await manager.apply_update(record_id, update, None)
+        for update in (waiting, poisoned, name):  # each waits for the withheld edit
+            with pytest.raises(IncompleteUpdateError):
+                await manager.apply_update(record_id, update, None)
             assert_in_step(room)
+        assert await update_count(db_engine, record_id) == 0
         assert "[bad" not in record_map(room.ydoc)
 
         await refuse_with(manager, record_id, bad_update(), "LAE-PROJ-005")  # rebuilds the shadow
         assert_in_step(room)
         # The live document is projectable, so a harmless edit must be accepted.
-        good = change(replica_of(room.ydoc), lambda d: record_map(d).update({"_label": "Good"}))
+        good = change(replica_of(room.ydoc), add_name("Good"))
         await manager.apply_update(record_id, good, None)
-        assert room.snapshot().jsonld["_label"] == "Good"
+        assert names(room.snapshot().jsonld) == ["First name", "Good"]
+        # The replica's whole diff, complete now, still carries "[bad": refused as a whole.
+        everything = replica.get_update(room.ydoc.get_state())
+        await refuse_with(manager, record_id, everything, "LAE-PROJ-005")
+        assert_in_step(room)

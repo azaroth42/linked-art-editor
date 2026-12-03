@@ -169,6 +169,18 @@ roughly 65 updates per second against 170 (`docs/questions.md`, Issue #215 item 
 runs on the one event loop of `crdt-ws`, so the whole process serves about 100 such updates per
 second; small records do not change. Throughput work stays with #179.
 
+*Re-measured after the review of PR #225* (the check also asks `is_integrated` of the shadow;
+the shadow rebuild no longer replays pending updates). Four runs, load average 7 to 11:
+
+| Record | Check alone p50 (p95), ms | Share of today's updates/s |
+| :-- | --: | --: |
+| `sample_record` | 0.14 to 0.15 (0.29 to 0.36) | 89 %, 98 %, 106 %, 100 % |
+| `lux/person-2107305b…` | 9.03 to 9.07 (11.3 to 11.7) | passed, 57 %, 56 %, 55 % |
+
+T1 holds in every run. T2 on the small record missed 90 % once (89 %, in the first run at load
+average 10.9, where the write itself is 19 ms and the check 0.15 ms: noise), and held in the
+three runs after it; the large record kept 55 to 57 %.
+
 ## 4. Autocomplete latency
 
 `scripts/load/autocomplete_latency.py` sends `GET /api/search/autocomplete?q=…&types=…` to the

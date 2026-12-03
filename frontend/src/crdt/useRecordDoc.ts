@@ -17,7 +17,11 @@
  *   this document (and its IndexedDB copy) already contains it, and a reload would send it
  *   again. So the session at once deletes the epoch's IndexedDB store
  *   ({@link RecordSession.whenLocalCopyDiscarded}); the editor then reloads into a new, empty
- *   `Y.Doc` synced from the server. Edits the server had not received are lost.
+ *   `Y.Doc` synced from the server. Edits the server had not received are lost. The server also
+ *   closes with 4422 (reason `incomplete-update`) when this client's sync step 2 does not
+ *   integrate: the document holds changes it cannot complete, and the same reset is the cure.
+ * - `4100 resync` (#215 review): an update sent after the sync step 2 depended on something the
+ *   server does not have; y-websocket reconnects and the next step 2 carries it. Nothing to do.
  * - Local edits are made with {@link RecordSession.localOrigin} (pass it as the `origin` of the
  *   `paths.ts` operations, or use `transact`); undo never reverts a co-editor's change.
  */

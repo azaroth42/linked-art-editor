@@ -191,7 +191,7 @@
   },
   "unprojectable_update": {
     "title": "Your last change could not be saved",
-    "body": "The server refused a change from this browser because it would have left the draft unreadable. Nothing of it was saved, and changes this browser had not yet sent are discarded. Your co-editors are not affected. Reload to continue from the saved draft.",
+    "body": "The server refused a change from this browser because it would have left the draft unreadable, or because it depended on changes the server never received. Nothing of it was saved, and changes this browser had not yet sent are discarded. Your co-editors are not affected. Reload to continue from the saved draft.",
     "reload": "Reload"
   },
   "stale_epoch": {

@@ -41,6 +41,15 @@ UNPROJECTABLE_UPDATE: Final = "LAE-CRDT-010"
 Params ``record_id`` and ``reason`` (a value of ``lae.crdt.projectable.refusal_reason``, or
 ``not-applicable``)."""
 
+INCOMPLETE_UPDATE: Final = "LAE-CRDT-011"
+"""422: the update depends on changes the server does not have; nothing was saved (#215).
+
+Param ``record_id``. Sent again together with what it depends on, it is accepted."""
+
+FROZEN_DRAFT: Final = "LAE-CRDT-012"
+"""409: the draft was stored before #215 with changes that never arrived complete; it takes no
+more changes until it is published or discarded. Param ``record_id``."""
+
 CRDT_CODES: Final = (
     INTERNAL_TOKEN_REQUIRED,
     RECORD_NOT_FOUND,
@@ -52,5 +61,7 @@ CRDT_CODES: Final = (
     INVALID_CONTENT,
     CRDT_WS_UNAVAILABLE,
     UNPROJECTABLE_UPDATE,
+    INCOMPLETE_UPDATE,
+    FROZEN_DRAFT,
 )
 """Every code of this module."""

@@ -39,15 +39,22 @@ can only be sent on an open socket (S2 finding 8). In order:
 
 While connected, the server may close with ``4409 stale-epoch`` (the draft was published or
 discarded), ``1012 room-closed`` (the room left memory or the server is restarting: reconnect),
-``4403 ejected``, ``4400 protocol-error``, ``4422 unprojectable-update`` or ``1011
-persist-failed`` (reconnect and resync). ``y-websocket`` treats 4400-4499 as final and
-reconnects after any other code.
+``4403 ejected``, ``4400 protocol-error``, ``4422 unprojectable-update``, ``4422
+incomplete-update``, ``4100 resync`` (reconnect and resync) or ``1011 persist-failed``
+(likewise). ``y-websocket`` treats 4400-4499 as final and reconnects after any other code.
 
 ``4422 unprojectable-update`` (issue #215, ADR-0047): the socket sent an update that would leave
 the draft unprojectable (``lae.crdt.projectable``). Nothing of it was persisted, applied or sent
 to anyone; only that socket is closed, and frames it sent after the refused one are not read.
 The client's document already contains the update, so the editor discards its local copy of the
 draft epoch and reloads from the server.
+
+An update that does not integrate completely (it depends on something the room does not have;
+``lae.crdt.rooms`` invariant 9) is not persisted, applied or sent either. Sent before the
+client's sync step 2 it is dropped (the step 2 carries it again); after that step 2 the socket
+is closed with ``4100 resync`` (y-websocket reconnects and its next step 2 carries it); a step 2
+that does not integrate closes it with final ``4422 incomplete-update`` (the editor resets). A
+draft stored before #215 that does not replay completely is frozen: every socket is read-only.
 
 Internal RPC ``/internal/...`` (ADR-0011; header ``X-Internal-Token: <LAE_INTERNAL_TOKEN>``)
 -----------------------------------------------------------------------------------------
@@ -61,7 +68,9 @@ endpoint answers 401 ``LAE-CRDT-001``; a server without ``LAE_INTERNAL_TOKEN`` r
 - ``POST /internal/rooms/{id}/close`` body ``{discard, draft_epoch?, idle_seconds?}`` → 204
 - ``POST /internal/rooms/{id}/apply`` body ``{update: base64, user_id}`` → 204; 422
   ``LAE-CRDT-006`` for bytes that are not an update, 422 ``LAE-CRDT-010`` ``{record_id, reason}``
-  for one that would leave the draft unprojectable (nothing was saved)
+  for one that would leave the draft unprojectable (nothing was saved), 422 ``LAE-CRDT-011``
+  for one that depends on changes the server does not have, 409 ``LAE-CRDT-012`` for a frozen
+  draft
 - ``POST /internal/users/{id}/eject`` → ``{closed}``
 """
 
@@ -103,6 +112,8 @@ from lae.crdt.rooms import (
     DraftNotFoundError,
     DraftSupersededError,
     EpochMismatchError,
+    FrozenDraftError,
+    IncompleteUpdateError,
     InMemoryRoomManager,
     InvalidUpdateError,
     RecordNotEditableError,
@@ -419,6 +430,10 @@ def _room_error(exc: Exception, record_id: UUID) -> ApiError:
         return ApiError(422, errors.INVALID_UPDATE, params)
     if isinstance(exc, UnprojectableUpdateError):
         return ApiError(422, errors.UNPROJECTABLE_UPDATE, {**params, "reason": exc.reason})
+    if isinstance(exc, IncompleteUpdateError):
+        return ApiError(422, errors.INCOMPLETE_UPDATE, params)
+    if isinstance(exc, FrozenDraftError):
+        return ApiError(status.HTTP_409_CONFLICT, errors.FROZEN_DRAFT, params)
     if isinstance(exc, DraftSupersededError | RoomClosedError):
         return ApiError(status.HTTP_409_CONFLICT, errors.DRAFT_SUPERSEDED, params)
     if isinstance(exc, ProjectionError):
@@ -437,6 +452,8 @@ ROOM_ERRORS: Final = (
     RecordNotEditableError,
     InvalidUpdateError,
     UnprojectableUpdateError,
+    IncompleteUpdateError,
+    FrozenDraftError,
     DraftSupersededError,
     RoomClosedError,
     ProjectionError,

@@ -9,14 +9,16 @@ the mutation pool to keep the fixture small. Every mutation that decodes (``chec
 is not empty is classified against a fresh copy of the base document:
 
 - ``not-applicable``: ``Doc.apply_update`` raises (it may have changed the copy part-way);
+- ``incomplete``: part of the update depends on something the base does not have
+  (``lae.crdt.protocol.is_integrated``; ``pending`` is true exactly for these). The room checks
+  this before the projection (contract 1.8b §2.2, amended after the review of PR #225);
 - the value of ``lae.crdt.projectable.refusal_reason`` (in practice ``LAE-PROJ-005``);
-- ``accept``: the copy stays projectable (``pending`` if part of the update waits for a
-  dependency the base does not have).
+- ``accept``: the copy stays projectable.
 
 Writes ``backend/tests/crdt/fixtures/fuzz_updates.json`` (``--out``): the base state and the
 cases as base64 (hydration draws a random Yjs client id, so the bytes only fit this base), with
-every ``not-applicable`` case, the first 200 refused cases of any other reason and the first 40
-``accept`` cases. Generated once and committed; CI does not regenerate it. A ``pycrdt`` upgrade
+every ``not-applicable`` case, the first 200 cases of any other refusal (``incomplete``
+included) and the first 40 ``accept`` cases. Generated once and committed; CI does not regenerate it. A ``pycrdt`` upgrade
 that changes a classification fails ``test_the_fixture_is_classified_as_recorded``; regenerate
 the file knowingly then. Run from the repository root:
 
@@ -50,6 +52,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover - wrong interpreter
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = REPO_ROOT / "backend/tests/crdt/fixtures/fuzz_updates.json"
 NOT_APPLICABLE = "not-applicable"
+INCOMPLETE = "incomplete"
 ACCEPT = "accept"
 KEEP_REFUSED = 200
 KEEP_ACCEPTED = 40
@@ -133,8 +136,10 @@ def classify(state: bytes, update: bytes) -> tuple[str, bool]:
         raise
     except BaseException:  # noqa: BLE001 - pyo3's PanicException is a BaseException
         return NOT_APPLICABLE, False
+    if not is_integrated(doc, update):
+        return INCOMPLETE, True
     reason = refusal_reason(doc, LABEL_LANGUAGE)
-    return (ACCEPT if reason is None else reason), not is_integrated(doc, update)
+    return (ACCEPT if reason is None else reason), False
 
 
 def b64(data: bytes) -> str:
@@ -168,8 +173,6 @@ def main(argv: list[str] | None = None) -> int:
             continue
         expect, pending = classify(state, update)
         stats[expect] += 1
-        if pending:
-            stats[f"{expect}, pending"] += 1
         if update in seen:
             continue
         limit = (
