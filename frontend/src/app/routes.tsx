@@ -10,6 +10,8 @@ import { EditorPage } from "../editor/EditorPage.tsx";
 import { GRID_PATH } from "../grid/gridParams.ts";
 import { GridView } from "../grid/GridView.tsx";
 import { HistoryPage } from "../editor/HistoryPage.tsx";
+import { INBOX_PATH } from "../inbox/inboxPaths.ts";
+import { ReviewInbox } from "../inbox/ReviewInbox.tsx";
 import { MergeWorkbench } from "../merge/MergeWorkbench.tsx";
 import { SearchPage } from "../search/SearchPage.tsx";
 import { SEARCH_PATH } from "../search/searchParams.ts";
@@ -65,6 +67,16 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="merge" fallback={<ForbiddenPage />}>
               <MergeWorkbench />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: INBOX_PATH,
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="publish" fallback={<ForbiddenPage />}>
+              <ReviewInbox />
             </RequirePermission>
           </RequireAuth>
         ),

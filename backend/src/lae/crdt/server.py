@@ -72,6 +72,15 @@ endpoint answers 401 ``LAE-CRDT-001``; a server without ``LAE_INTERNAL_TOKEN`` r
   for one that depends on changes the server does not have, 409 ``LAE-CRDT-012`` for a frozen
   draft
 - ``POST /internal/users/{id}/eject`` → ``{closed}``
+
+The first edit of a draft epoch (Step 2.9, contract 2.9 §3.2, ADR-0050)
+------------------------------------------------------------------------
+
+The manager is built with ``on_first_edit=draft_started_notifier(sessionmaker)``: after a
+room has applied the first accepted update of an epoch, a task of its own (never the write)
+opens a session and emits ``draft_started`` to the record's watchers who hold ``edit_draft``
+(``lae.collab.notify``; at most once per user and epoch by ``ux_notifications_draft_once``).
+One attempt, no retry; pending tasks are drained for ``DRAIN_SECONDS`` when the process stops.
 """
 
 from __future__ import annotations
@@ -84,7 +93,7 @@ import logging
 import re
 import signal
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 from typing import Annotated, Any, Final, cast
 from urllib.parse import urlsplit
@@ -93,6 +102,7 @@ from uuid import UUID
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
 import lae
@@ -100,6 +110,7 @@ from lae.api.errors import ApiError, api_error_handler
 from lae.auth import dev, oidc, tokens
 from lae.auth.permissions import CurrentUser
 from lae.auth.setup import AuthConfigError, check_auth_settings, session_secret
+from lae.collab.notify import DraftStarted, Notice, emit, record_targets
 from lae.crdt import errors
 from lae.crdt.instance import InstanceLock
 from lae.crdt.rooms import (
@@ -112,6 +123,7 @@ from lae.crdt.rooms import (
     DraftNotFoundError,
     DraftSupersededError,
     EpochMismatchError,
+    FirstEdit,
     FrozenDraftError,
     IncompleteUpdateError,
     InMemoryRoomManager,
@@ -532,6 +544,30 @@ def terminate_process() -> None:
     signal.raise_signal(signal.SIGTERM)
 
 
+def draft_started_notifier(
+    sessions: async_sessionmaker[AsyncSession],
+) -> Callable[[FirstEdit], Awaitable[None]]:
+    """The manager's ``on_first_edit``: emit ``draft_started`` in a transaction of its own."""
+
+    async def notify(event: FirstEdit) -> None:
+        async with sessions() as session, session.begin():
+            await emit(
+                session,
+                [
+                    Notice(
+                        DraftStarted(
+                            actor_id=event.user_id,
+                            record_id=event.record_id,
+                            draft_epoch=event.draft_epoch,
+                        ),
+                        watched=record_targets(event.record_id),
+                    )
+                ],
+            )
+
+    return notify
+
+
 def create_crdt_app(
     settings: Settings,
     *,
@@ -559,6 +595,7 @@ def create_crdt_app(
             sessionmaker,
             idle_seconds=float(settings.crdt_room_idle_seconds),
             label_language=settings.label_language,
+            on_first_edit=draft_started_notifier(sessionmaker),
         )
 
         async def lock_lost() -> None:

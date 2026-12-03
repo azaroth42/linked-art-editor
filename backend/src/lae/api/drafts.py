@@ -4,8 +4,18 @@
   caller who may ``publish`` (an Editor) sees every draft; anyone else (a Collaborator) sees the
   drafts they created or contributed to. Each entry has ``expires_at``, the moment the reaper
   (``lae.scheduler.reaper``) may discard the draft: ``last_activity_at + draft_ttl_days`` (the
-  reaper runs hourly, so the discard happens within the hour after it). Phase 2 Step 2.9 adds
-  the filters ``?contributor=&validation=&expires_within=`` and the Active Drafts Inbox.
+  reaper runs hourly, so the discard happens within the hour after it).
+- Step 2.9 (the Review Inbox; contract ``docs/contracts/2.9-collab-hooks.md`` §2.5, §3.3):
+  every entry has ``validation``, the summary ``lae.collab.summary`` computed for the draft's
+  **current** state, or ``null``. The join requires ``record_id``, ``draft_epoch`` **and**
+  ``last_update_id`` to equal the draft row's, so a summary of another state of the draft is
+  never shown: an edit makes the entry ``null`` until the next refresh. And the filters,
+  **Editor-only** (``publish``; a caller without it who sends any of them gets 403
+  ``LAE-AUTH-001``, never a silently unfiltered list), AND between parameters:
+  ``contributor`` (``human`` or ``agent``: some contributor has that ``users.kind``; or a user
+  id: the creator or a contributor), ``validation`` (repeatable, OR: ``ok``, ``warnings``,
+  ``violations``, ``blocked``, ``unchecked`` = no current summary), ``expires_within`` (hours,
+  ``1 … 24 * draft_ttl_days``: ``expires_at <= now() + hours``). A bad value is 422.
 - ``POST /api/records/{id}/draft/extend`` (``edit_draft``): set the draft's
   ``last_activity_at`` to now, which postpones its expiry by a full TTL; answers with the
   draft's entry. 404 ``LAE-REC-001`` without such a record, 404 ``LAE-CRDT-003`` if the record
@@ -24,13 +34,29 @@ replace the draft, so ``draft_epoch`` is unchanged (ADR-0027).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
-from sqlalchemy import Uuid, any_, case, func, literal, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Interval,
+    Uuid,
+    and_,
+    any_,
+    case,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.deps import locale_chain
@@ -38,8 +64,17 @@ from lae.api.errors import ApiError
 from lae.api.records import get_record_or_404
 from lae.app import get_app_settings
 from lae.auth import CurrentUser, require
+from lae.auth.errors import permission_denied
 from lae.crdt import errors as crdt_errors
-from lae.db.models import CrdtDraft, EntityLabel, Record, User, UserKind
+from lae.db.models import (
+    CrdtDraft,
+    DraftValidation,
+    DraftValidationStatus,
+    EntityLabel,
+    Record,
+    User,
+    UserKind,
+)
 from lae.db.session import get_session
 from lae.labels.extract import labels_from_record
 from lae.labels.transclude import resolve_label
@@ -50,6 +85,9 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api", tags=["drafts"])
 
+PUBLISH: Final = "publish"
+"""Sees every draft, and may filter them (the Review Inbox)."""
+
 
 class DraftContributor(BaseModel):
     """A user whose edits a draft contains."""
@@ -59,6 +97,53 @@ class DraftContributor(BaseModel):
     """``None`` if there is no such user any more."""
     kind: UserKind | None
     """``human`` or ``agent`` (``None`` if there is no such user any more)."""
+
+
+class DraftValidationSummary(BaseModel):
+    """The validation summary of a draft's current state (``lae.collab.summary``)."""
+
+    status: DraftValidationStatus
+    violations: int
+    """Violations over the whole bundle (the record and its dependent stubs)."""
+    warnings: int
+    code: str | None
+    """For ``blocked``: why ``check_bundle`` refused (``LAE-PUB-001``, ``LAE-PUB-005``)."""
+    checked_at: datetime
+
+
+class ValidationFilter(StrEnum):
+    """A value of ``?validation=``: a summary status, or ``unchecked`` (no current summary)."""
+
+    OK = "ok"
+    WARNINGS = "warnings"
+    VIOLATIONS = "violations"
+    BLOCKED = "blocked"
+    UNCHECKED = "unchecked"
+
+
+class ContributorKind(StrEnum):
+    """``?contributor=human`` / ``agent``: some contributor of that ``users.kind``."""
+
+    HUMAN = "human"
+    AGENT = "agent"
+
+
+@dataclass(frozen=True, slots=True)
+class DraftFilters:
+    """The Review Inbox filters of ``GET /api/drafts`` (AND between them)."""
+
+    contributor: ContributorKind | UUID | None = None
+    validation: frozenset[ValidationFilter] = frozenset()
+    """OR between the values; empty: no filter."""
+    expires_within: int | None = None
+    """Hours."""
+
+    @property
+    def given(self) -> bool:
+        """Whether any filter is set."""
+        return (
+            self.contributor is not None or bool(self.validation) or self.expires_within is not None
+        )
 
 
 class DraftSummary(BaseModel):
@@ -78,7 +163,16 @@ class DraftSummary(BaseModel):
     last_activity_at: datetime
     expires_at: datetime
     """``last_activity_at + draft_ttl_days``: from then on the hourly reaper discards it."""
+    validation: DraftValidationSummary | None = None
+    """The summary of the draft's current state; ``null``: none yet (``unchecked``)."""
 
+
+_CURRENT_SUMMARY: Final = and_(
+    DraftValidation.record_id == CrdtDraft.record_id,
+    DraftValidation.draft_epoch == CrdtDraft.draft_epoch,
+    DraftValidation.last_update_id == CrdtDraft.last_update_id,
+)
+"""A summary is shown only for the state it was computed for (contract 2.9 §3.3 item 14)."""
 
 DRAFTS_QUERY: Final = (
     select(
@@ -95,12 +189,55 @@ DRAFTS_QUERY: Final = (
         EntityLabel.default_label,
         # The record's JSON only where there is no label row to read the label from.
         case((EntityLabel.uri.is_(None), Record.data), else_=None).label("data"),
+        DraftValidation.record_id.label("checked_record_id"),
+        DraftValidation.status.label("validation_status"),
+        DraftValidation.violations.label("validation_violations"),
+        DraftValidation.warnings.label("validation_warnings"),
+        DraftValidation.code.label("validation_code"),
+        DraftValidation.checked_at.label("validation_checked_at"),
     )
     .join(Record, Record.id == CrdtDraft.record_id)
     .outerjoin(EntityLabel, EntityLabel.uri == Record.uri)
+    .outerjoin(DraftValidation, _CURRENT_SUMMARY)
     .order_by(CrdtDraft.last_activity_at, CrdtDraft.record_id)
 )
-"""Every open draft with its record and label row, closest to expiry first."""
+"""Every open draft with its record, label row and current summary, closest to expiry first."""
+
+
+def _filtered(statement: Any, filters: DraftFilters, ttl_days: int) -> Any:
+    """``statement`` with the Review Inbox filters applied (AND between them)."""
+    conditions: list[ColumnElement[bool]] = []
+    contributor = filters.contributor
+    if isinstance(contributor, ContributorKind):
+        conditions.append(
+            exists().where(
+                User.id == any_(CrdtDraft.contributors), User.kind == UserKind(contributor.value)
+            )
+        )
+    elif contributor is not None:
+        conditions.append(
+            or_(
+                CrdtDraft.created_by == contributor,
+                literal(contributor, Uuid) == any_(CrdtDraft.contributors),
+            )
+        )
+    if filters.validation:
+        wanted = [
+            DraftValidationStatus(value.value)
+            for value in sorted(filters.validation)
+            if value is not ValidationFilter.UNCHECKED
+        ]
+        either: list[ColumnElement[bool]] = []
+        if wanted:
+            either.append(DraftValidation.status.in_(wanted))
+        if ValidationFilter.UNCHECKED in filters.validation:
+            either.append(DraftValidation.record_id.is_(None))
+        conditions.append(or_(*either))
+    if filters.expires_within is not None:
+        horizon = timedelta(days=ttl_days) - timedelta(hours=filters.expires_within)
+        # expires_at = last_activity_at + ttl <= now() + hours
+        conditions.append(CrdtDraft.last_activity_at <= func.now() - literal(horizon, Interval))
+    return statement.where(*conditions) if conditions else statement
 
 
 def _label(
@@ -135,14 +272,18 @@ async def load_drafts(
     label_language: str,
     visible_to: UUID | None = None,
     record_id: UUID | None = None,
+    filters: DraftFilters | None = None,
 ) -> list[DraftSummary]:
     """Return open drafts as ``DraftSummary``, closest to expiry first.
 
     ``visible_to`` limits them to the drafts that user created or contributed to; ``record_id``
-    to one record's draft. ``label_language`` (``Settings.label_language``) chooses the default
-    label of a record that has no ``entity_labels`` row yet.
+    to one record's draft; ``filters`` are the Review Inbox's (the caller checks who may use
+    them). ``label_language`` (``Settings.label_language``) chooses the default label of a
+    record that has no ``entity_labels`` row yet.
     """
     statement = DRAFTS_QUERY
+    if filters is not None:
+        statement = _filtered(statement, filters, ttl_days)
     if visible_to is not None:
         statement = statement.where(
             or_(
@@ -179,26 +320,79 @@ async def load_drafts(
                 ],
                 last_activity_at=row.last_activity_at,
                 expires_at=row.last_activity_at + ttl,
+                validation=None
+                if row.checked_record_id is None
+                else DraftValidationSummary(
+                    status=row.validation_status,
+                    violations=row.validation_violations,
+                    warnings=row.validation_warnings,
+                    code=row.validation_code,
+                    checked_at=row.validation_checked_at,
+                ),
             )
         )
     return drafts
 
 
-@router.get("/drafts")
+def _bad_query(name: str, value: str, message: str) -> RequestValidationError:
+    """A 422 in FastAPI's own shape, for a value a ``Query`` type cannot check by itself."""
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("query", name), "msg": message, "input": value}]
+    )
+
+
+def _contributor(value: str | None) -> ContributorKind | UUID | None:
+    if value is None:
+        return None
+    if value in {kind.value for kind in ContributorKind}:
+        return ContributorKind(value)
+    try:
+        return UUID(value)
+    except ValueError:
+        raise _bad_query("contributor", value, "human, agent or a user id") from None
+
+
+@router.get(
+    "/drafts",
+    responses={status.HTTP_403_FORBIDDEN: {"description": "LAE-AUTH-001 (filters need publish)"}},
+)
 async def list_drafts(
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     chain: Annotated[list[str], Depends(locale_chain)],
+    contributor: Annotated[
+        str | None, Query(description="human, agent, or a user id (Editor-only)")
+    ] = None,
+    validation: Annotated[
+        list[ValidationFilter] | None,
+        Query(description="Repeatable; OR between the values (Editor-only)"),
+    ] = None,
+    expires_within: Annotated[
+        int | None, Query(ge=1, description="Hours, at most 24 * draft_ttl_days (Editor-only)")
+    ] = None,
 ) -> list[DraftSummary]:
     """List open drafts with their expiry: all for an Editor, one's own for a Collaborator."""
     bind_log_context(user_id=user.id)
+    filters = DraftFilters(
+        contributor=_contributor(contributor),
+        validation=frozenset(validation or ()),
+        expires_within=expires_within,
+    )
+    if expires_within is not None and expires_within > 24 * settings.draft_ttl_days:
+        raise _bad_query(
+            "expires_within", str(expires_within), f"at most {24 * settings.draft_ttl_days}"
+        )
+    editor = user.has(PUBLISH)
+    if filters.given and not editor:
+        raise permission_denied([PUBLISH], [PUBLISH])
     return await load_drafts(
         session,
         ttl_days=settings.draft_ttl_days,
         chain=chain,
         label_language=settings.label_language,
-        visible_to=None if user.has("publish") else user.id,
+        visible_to=None if editor else user.id,
+        filters=filters if filters.given else None,
     )
 
 

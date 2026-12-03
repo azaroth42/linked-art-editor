@@ -40,7 +40,8 @@
   "nav": {
     "label": "Main",
     "search": "Search",
-    "vocab_manager": "Vocabulary Manager"
+    "vocab_manager": "Vocabulary Manager",
+    "inbox": "Review Inbox"
   },
   "palette": {
     "open": "Commands",
@@ -67,5 +68,70 @@
     "unavailable": "(not available yet)",
     "searching": "Looking for records…",
     "create_failed": "The record could not be created."
+  },
+  "notifications": {
+    "button": "Notifications",
+    "unread": "{count, plural, one {# unread} other {# unread}}",
+    "heading": "Notifications",
+    "empty": "No notifications yet.",
+    "load_error": "The notifications could not be loaded.",
+    "new": "New:",
+    "open": "Open",
+    "mark_read": "Mark read",
+    "someone": "Someone",
+    "system": "Laertes",
+    "event": {
+      "record_published": "{actor} published version {version} of a record you follow.",
+      "record_deleted": "{actor} deleted a record you follow.",
+      "record_merged": "{actor} merged a record you follow into another record.",
+      "record_unmerged": "{actor} undid the merge of a record you follow.",
+      "batch_committed": "{actor} changed {count, plural, one {# record} other {# records}} you follow in a batch edit.",
+      "batch_reverted": "{actor} reverted a batch edit of {count, plural, one {# record} other {# records}} you follow.",
+      "mention": "{actor} mentioned you in a comment.",
+      "draft_started": "{actor} started editing a draft of a record you follow.",
+      "draft_expiring": "A draft you work on or follow will be discarded {when} unless it is edited or extended.",
+      "other": "Something changed in a record you follow."
+    }
+  },
+  "inbox": {
+    "title": "Review Inbox",
+    "intro": "Every open draft, the closest to expiry first.",
+    "filters": "Filters",
+    "contributor": "Contributors",
+    "contributor_any": "Anyone",
+    "contributor_human": "People",
+    "contributor_agent": "AI agents",
+    "validation_filter": "Validation",
+    "filter": {
+      "ok": "Passes",
+      "warnings": "Warnings",
+      "violations": "Violations",
+      "blocked": "Cannot be published",
+      "unchecked": "Not checked yet"
+    },
+    "expires_within": "Expires within (hours)",
+    "apply": "Apply filters",
+    "load_error": "The drafts could not be loaded.",
+    "empty": "No draft matches.",
+    "caption": "Open drafts",
+    "column": {
+      "record": "Record",
+      "contributors": "Contributors",
+      "validation": "Validation",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "validation": {
+      "ok": "Passes",
+      "warnings": "{warnings, plural, one {# warning} other {# warnings}}",
+      "violations": "{violations, plural, one {# violation} other {# violations}}",
+      "blocked": "Cannot be published as it is",
+      "unchecked": "Not checked since the last edit"
+    },
+    "no_contributors": "No edits yet",
+    "someone": "A former user",
+    "extend": "Extend",
+    "inspect": "Inspect & Publish",
+    "failed": "That did not work. Try again."
   }
 }

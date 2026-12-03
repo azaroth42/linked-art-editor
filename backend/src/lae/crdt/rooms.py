@@ -68,6 +68,18 @@ with the root ``_label`` derived from the names in the room's ``label_language``
 ``Settings.label_language`` the process was started with, given to every room by the manager).
 Nothing is written for it: no update, no ``last_update_id``, no observer on the ``Doc``.
 
+The first edit (Step 2.9, contract ``docs/contracts/2.9-collab-hooks.md`` §3.2, ADR-0050). The
+*first edit* of a draft epoch is the accepted update ``store.append_update`` commits while the
+draft row's ``last_update_id`` is 0. ``Room._write`` knows it without I/O: it reads
+``self.last_update_id`` (a loaded room carries the row's value, and only ``append_update``
+changes it) under the room lock before the append. After the apply, and only then, it calls the
+room's synchronous ``on_first_edit(FirstEdit(...))``, which the manager makes create a task and
+return; the task (``crdt-ws``'s ``draft_started`` notification) runs on its own, in its own
+transaction, never under the room lock. Nothing is added to the statements ``_write`` issues,
+and an open, a hydration, a snapshot, an extend, a compaction, an ``EMPTY_UPDATE``, a refused
+update or a write that found its draft gone is not an edit. At most once per epoch; a crash
+between the update's commit and the task's commit loses that one notification.
+
 Presence (awareness). The server stamps ``user_id``, ``display_name``, ``kind`` (``"human"`` or
 ``"agent"``) and ``read_only`` on every state a socket publishes, so a client cannot pose as
 someone else; states relayed for other clients are ignored. A joining socket receives every
@@ -82,7 +94,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final, Protocol
@@ -290,6 +302,21 @@ class Snapshot(BaseModel):
     """
 
 
+@dataclass(frozen=True, slots=True)
+class FirstEdit:
+    """The first accepted update of a draft epoch (module docstring, "The first edit")."""
+
+    record_id: UUID
+    draft_epoch: int
+    update_id: int
+    """The update that made the draft edited."""
+    user_id: UUID | None
+
+
+FirstEditHook = Callable[[FirstEdit], None]
+"""Called by ``Room._write`` after the first edit is applied: synchronous, must not block."""
+
+
 class RoomInfo(BaseModel):
     """One entry of ``RoomManager.list_rooms``."""
 
@@ -373,6 +400,7 @@ class Room(YRoom):
         frozen: bool = False,
         compact_every: int = COMPACT_EVERY,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
+        on_first_edit: FirstEditHook | None = None,
     ) -> None:
         super().__init__(
             ready=True, ydoc=doc, log=_yroom_log, exception_handler=_yroom_exception_handler
@@ -391,6 +419,8 @@ class Room(YRoom):
         self.compact_every = compact_every
         self.label_language = label_language
         """Language of the derived root ``_label`` (``Settings.label_language``, Step 1.19a)."""
+        self.on_first_edit = on_first_edit
+        """Told of the epoch's first edit after it is applied (module docstring)."""
         self.connections: set[Connection] = set()
         self.lock = asyncio.Lock()
         """Serialises persist-then-apply and compaction."""
@@ -504,6 +534,9 @@ class Room(YRoom):
                     size=len(update),
                 )
                 raise
+            # The first edit of the epoch, known without I/O: only append_update changes the
+            # row's last_update_id, and this room carries it (contract 2.9 §3.2 item 8).
+            first = self.last_update_id == 0
             try:
                 async with self._sessions() as session:
                     async with session.begin():
@@ -540,6 +573,8 @@ class Room(YRoom):
             # The shadow held what the Doc holds and integrated the update completely, so the
             # Doc did the same (invariant 9): nothing to keep aside for compaction.
             self.last_update_id = update_id
+            if first:
+                self._first_edit(update_id, user_id)
             self.uncompacted += 1
             if user_id is not None:
                 self.contributors.add(user_id)
@@ -554,6 +589,20 @@ class Room(YRoom):
                         "compaction_failed", record_id=str(self.record_id), error=repr(exc)
                     )
             return update_id
+
+    def _first_edit(self, update_id: int, user_id: UUID | None) -> None:
+        """Tell ``on_first_edit``; never raises (the write has succeeded whatever it does)."""
+        if self.on_first_edit is None:
+            return
+        try:
+            self.on_first_edit(FirstEdit(self.record_id, self.draft_epoch, update_id, user_id))
+        except Exception as exc:
+            logger.error(
+                "first_edit_hook_failed",
+                record_id=str(self.record_id),
+                draft_epoch=self.draft_epoch,
+                error=repr(exc),
+            )
 
     def _check(self, update: bytes) -> None:
         """Refuse ``update`` unless the draft stays regular and projectable (invariants 2, 8, 9).
@@ -968,6 +1017,7 @@ class InMemoryRoomManager:
         compact_every: int = COMPACT_EVERY,
         sweep_seconds: float = SWEEP_SECONDS,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
+        on_first_edit: Callable[[FirstEdit], Awaitable[None]] | None = None,
     ) -> None:
         self._sessions = sessions
         self.idle_seconds = idle_seconds
@@ -980,6 +1030,11 @@ class InMemoryRoomManager:
         self._tasks: set[asyncio.Task[None]] = set()
         self._sweeper: asyncio.Task[None] | None = None
         self._abandoned = False
+        self.on_first_edit = on_first_edit
+        """Run in a task of its own for the first edit of every draft epoch (``crdt-ws``: the
+        ``draft_started`` notification); never awaited by a write."""
+        self._first_edit_tasks: set[asyncio.Task[None]] = set()
+        """The pending ``on_first_edit`` tasks (also in ``_tasks``); ``stop`` drains them."""
 
     # -- lifecycle ---------------------------------------------------------------------------
 
@@ -997,8 +1052,46 @@ class InMemoryRoomManager:
                 await sweeper
         for room in list(self._rooms.values()):
             await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True)
+        await self._drain_first_edits()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def _drain_first_edits(self) -> None:
+        """Give pending first-edit tasks ``DRAIN_SECONDS`` to finish, then cancel them (lost)."""
+        pending = set(self._first_edit_tasks)
+        if not pending:
+            return
+        _, late = await asyncio.wait(pending, timeout=DRAIN_SECONDS)
+        for task in late:
+            task.cancel()
+        if late:
+            logger.warning("first_edit_tasks_cancelled", count=len(late))
+
+    def _room_first_edit_hook(self) -> FirstEditHook | None:
+        """The rooms' synchronous hook: it only starts a task running ``on_first_edit``."""
+        handler = self.on_first_edit
+        if handler is None:
+            return None
+
+        async def run(event: FirstEdit) -> None:
+            try:
+                await handler(event)
+            except Exception as exc:
+                logger.error(
+                    "first_edit_notification_failed",
+                    record_id=str(event.record_id),
+                    draft_epoch=event.draft_epoch,
+                    error=repr(exc),
+                )
+
+        def schedule(event: FirstEdit) -> None:
+            task = asyncio.create_task(run(event), name=f"first-edit-{event.record_id}")
+            self._tasks.add(task)
+            self._first_edit_tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            task.add_done_callback(self._first_edit_tasks.discard)
+
+        return schedule
 
     async def abandon(self) -> None:
         """Drop every room **without writing anything** and refuse to open rooms from now on.
@@ -1139,6 +1232,7 @@ class InMemoryRoomManager:
                         contributors=set(),
                         compact_every=self.compact_every,
                         label_language=self.label_language,
+                        on_first_edit=self._room_first_edit_hook(),
                     )
                 if content is not None:
                     raise DraftExistsError(str(record_id))
@@ -1196,6 +1290,7 @@ class InMemoryRoomManager:
                 frozen=frozen,
                 compact_every=self.compact_every,
                 label_language=self.label_language,
+                on_first_edit=self._room_first_edit_hook(),
             )
         )
         if rebuilt:

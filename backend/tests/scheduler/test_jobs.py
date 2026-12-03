@@ -101,10 +101,19 @@ def test_lock_keys_are_stable_distinct_64_bit_integers() -> None:
 
 def test_the_reaper_is_registered_hourly() -> None:
     jobs = {job.name: job for job in registered_jobs(Settings())}
-    assert set(jobs) == {"reap_drafts", "refresh_usage_counts"}
+    assert set(jobs) == {
+        "reap_drafts",
+        "refresh_usage_counts",
+        "refresh_draft_validations",
+        "expiring_soon",
+    }
     assert jobs["refresh_usage_counts"].schedule == DailyAt(time(3, 0))
     assert jobs["reap_drafts"].run is reaper.run
     assert jobs["reap_drafts"].schedule == Every(timedelta(hours=1))
+    # Step 2.9: the Review Inbox's summaries every minute, draft_expiring daily.
+    assert jobs["refresh_draft_validations"].schedule == Every(timedelta(seconds=60))
+    assert jobs["expiring_soon"].run is reaper.run_expiring
+    assert jobs["expiring_soon"].schedule == DailyAt(time(6, 0))
 
 
 def test_job_names_must_be_unique(ctx: JobContext) -> None:

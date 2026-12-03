@@ -1084,6 +1084,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/records/{record_id}/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Record Threads
+         * @description The record's threads with their comments, oldest first.
+         */
+        get: operations["list_record_threads_api_records__record_id__threads_get"];
+        put?: never;
+        /**
+         * Create Record Thread
+         * @description Open a thread on the record (or one of its nodes) with its first comment.
+         */
+        post: operations["create_record_thread_api_records__record_id__threads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{thread_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Comment On Thread
+         * @description Add a comment to an open thread.
+         */
+        post: operations["comment_on_thread_api_threads__thread_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/threads/{thread_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Thread
+         * @description Resolve the thread; it takes no further comment.
+         */
+        post: operations["resolve_thread_api_threads__thread_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Watches
+         * @description The caller's watchlist (optionally of one kind, or whether one target is watched).
+         */
+        get: operations["list_watches_api_watch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watch/{kind}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Watch
+         * @description Watch the target (idempotent).
+         */
+        put: operations["put_watch_api_watch__kind___target_id__put"];
+        post?: never;
+        /**
+         * Delete Watch
+         * @description Stop watching the target (idempotent).
+         */
+        delete: operations["delete_watch_api_watch__kind___target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notifications
+         * @description The caller's notifications, newest first, with the unread count.
+         */
+        get: operations["list_notifications_api_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Notification
+         * @description Mark one of the caller's notifications read (keeps the first ``read_at``).
+         */
+        post: operations["read_notification_api_notifications__notification_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mentions/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mention Candidates
+         * @description Active human users holding ``edit_draft`` whose display name contains ``q``.
+         */
+        get: operations["mention_candidates_api_mentions_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1486,6 +1654,42 @@ export interface components {
             terms: components["schemas"]["BundleTerm"][];
         };
         /**
+         * CommentThreadStatus
+         * @description ``comment_threads.status`` (migration ``0013``, Step 2.9).
+         * @enum {string}
+         */
+        CommentThreadStatus: "open" | "resolved";
+        /**
+         * CommentView
+         * @description One comment.
+         */
+        CommentView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Thread Id
+             * Format: uuid
+             */
+            thread_id: string;
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /** Body */
+            body: string;
+            /** Mentions */
+            mentions: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
          * CommitResult
          * @description What ``commit`` did.
          */
@@ -1657,6 +1861,7 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            validation?: components["schemas"]["DraftValidationSummary"] | null;
         };
         /**
          * DraftValidation
@@ -1679,6 +1884,30 @@ export interface components {
              * @description True when no item has severity ``violation`` (warnings do not count).
              */
             readonly ok: boolean;
+        };
+        /**
+         * DraftValidationStatus
+         * @description ``draft_validations.status``: the summary of ``check_bundle`` on one draft state.
+         * @enum {string}
+         */
+        DraftValidationStatus: "ok" | "warnings" | "violations" | "blocked";
+        /**
+         * DraftValidationSummary
+         * @description The validation summary of a draft's current state (``lae.collab.summary``).
+         */
+        DraftValidationSummary: {
+            status: components["schemas"]["DraftValidationStatus"];
+            /** Violations */
+            violations: number;
+            /** Warnings */
+            warnings: number;
+            /** Code */
+            code: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
         };
         /**
          * EditBatchKind
@@ -1866,6 +2095,19 @@ export interface components {
             permissions: string[];
         };
         /**
+         * MentionUser
+         * @description A person who can be mentioned.
+         */
+        MentionUser: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /**
          * MergeBatchSummary
          * @description One entry of ``GET /api/merge-batches?record_id=``.
          */
@@ -1988,6 +2230,16 @@ export interface components {
             discarded_drafts: string[];
         };
         /**
+         * NewComment
+         * @description A comment: its text and the user ids it mentions (resolved by the client).
+         */
+        NewComment: {
+            /** Body */
+            body: string;
+            /** Mentions */
+            mentions?: string[];
+        };
+        /**
          * NewReference
          * @description The reference a batch puts in place: its URI and, optionally, its class and label.
          */
@@ -1998,6 +2250,49 @@ export interface components {
             type?: string | null;
             /** Label */
             label?: string | null;
+        };
+        /**
+         * NewThread
+         * @description A thread on ``anchor_iri`` (the record's URI or a node IRI) with its first comment.
+         */
+        NewThread: {
+            /** Body */
+            body: string;
+            /** Mentions */
+            mentions?: string[];
+            /** Anchor Iri */
+            anchor_iri: string;
+        };
+        /**
+         * NotificationPage
+         * @description ``GET /api/notifications``: newest first, and the caller's unread count.
+         */
+        NotificationPage: {
+            /** Items */
+            items: components["schemas"]["NotificationView"][];
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * NotificationView
+         * @description One notification; ``payload`` holds the event's typed fields (``lae.collab.notify``).
+         */
+        NotificationView: {
+            /** Id */
+            id: number;
+            /** Event Type */
+            event_type: string;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Read At */
+            read_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /**
          * Operation
@@ -2626,6 +2921,41 @@ export interface components {
             insert: string;
         };
         /**
+         * ThreadView
+         * @description A thread with its comments, oldest first.
+         */
+        ThreadView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Anchor Iri */
+            anchor_iri: string;
+            status: components["schemas"]["CommentThreadStatus"];
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Resolved By */
+            resolved_by: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Comments */
+            comments: components["schemas"]["CommentView"][];
+        };
+        /**
          * TokenCreate
          * @description Body of ``POST /api/tokens``.
          */
@@ -2804,6 +3134,12 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
+         * ValidationFilter
+         * @description A value of ``?validation=``: a summary status, or ``unchecked`` (no current summary).
+         * @enum {string}
+         */
+        ValidationFilter: "ok" | "warnings" | "violations" | "blocked" | "unchecked";
+        /**
          * ValueSetBody
          * @description Body of ``PUT /api/vocab/{id}``.
          */
@@ -2841,6 +3177,29 @@ export interface components {
             vocabularies: components["schemas"]["BundleVocabulary"][];
             /** Bindings */
             bindings: components["schemas"]["BundleBinding"][];
+        };
+        /**
+         * WatchTargetKind
+         * @description ``watchlists.target_kind`` (migration ``0013``): what a watch names (spec §4).
+         *
+         *     ``target_id`` is the record's UUID for ``record`` and ``set`` (a Set is a record), the Value
+         *     Set's id for ``vocabulary``.
+         * @enum {string}
+         */
+        WatchTargetKind: "record" | "set" | "vocabulary";
+        /**
+         * WatchView
+         * @description One entry of the caller's watchlist.
+         */
+        WatchView: {
+            target_kind: components["schemas"]["WatchTargetKind"];
+            /** Target Id */
+            target_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
     };
     responses: never;
@@ -3810,7 +4169,14 @@ export interface operations {
     };
     list_drafts_api_drafts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description human, agent, or a user id (Editor-only) */
+                contributor?: string | null;
+                /** @description Repeatable; OR between the values (Editor-only) */
+                validation?: components["schemas"]["ValidationFilter"][] | null;
+                /** @description Hours, at most 24 * draft_ttl_days (Editor-only) */
+                expires_within?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3824,6 +4190,22 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftSummary"][];
+                };
+            };
+            /** @description LAE-AUTH-001 (filters need publish) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4979,6 +5361,372 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_record_threads_api_records__record_id__threads_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"][];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_record_thread_api_records__record_id__threads_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewThread"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-COLLAB-002, LAE-COLLAB-003, LAE-COLLAB-004 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    comment_on_thread_api_threads__thread_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewComment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentView"];
+                };
+            };
+            /** @description LAE-COLLAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-COLLAB-006 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-COLLAB-002, LAE-COLLAB-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resolve_thread_api_threads__thread_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadView"];
+                };
+            };
+            /** @description LAE-COLLAB-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_watches_api_watch_get: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["WatchTargetKind"] | null;
+                id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_watch_api_watch__kind___target_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["WatchTargetKind"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-COLLAB-007 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_watch_api_watch__kind___target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["schemas"]["WatchTargetKind"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_notifications_api_notifications_get: {
+        parameters: {
+            query?: {
+                /** @description Only unread ones */
+                unread?: boolean;
+                /** @description Ids below this one */
+                before?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_notification_api_notifications__notification_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationView"];
+                };
+            };
+            /** @description LAE-COLLAB-005 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mention_candidates_api_mentions_users_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MentionUser"][];
+                };
             };
             /** @description Validation Error */
             422: {

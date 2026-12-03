@@ -2,9 +2,11 @@ import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
 import { useFormatters } from "../i18n/useFormatters.ts";
+import { INBOX_PATH } from "../inbox/inboxPaths.ts";
 import { SEARCH_PATH } from "../search/searchParams.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { LOGIN_PATH, loginPageUrl } from "./loginPaths.ts";
+import { NotificationBell } from "./NotificationBell.tsx";
 import { RequirePermission } from "./RequirePermission.tsx";
 import { SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
@@ -13,8 +15,9 @@ const MAIN_CONTENT_ID = "main-content";
 
 /**
  * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
- * signed-in user also gets the navigation (Search, and the Vocabulary Manager for those who may
- * use it) and the command palette (`Cmd+K` / `Ctrl+K`, or its header button).
+ * signed-in user also gets the navigation (Search, the Review Inbox for Editors and the
+ * Vocabulary Manager for those who may use them), the command palette (`Cmd+K` / `Ctrl+K`, or
+ * its header button) and the notification bell (Step 2.9).
  */
 export function AppShell() {
   const { t } = useTranslation("common");
@@ -43,6 +46,11 @@ export function AppShell() {
               <Link to={SEARCH_PATH} className={STANDALONE_LINK}>
                 {t("nav.search")}
               </Link>
+              <RequirePermission permission="publish">
+                <Link to={INBOX_PATH} className={STANDALONE_LINK}>
+                  {t("nav.inbox")}
+                </Link>
+              </RequirePermission>
               <RequirePermission permission="manage_vocabularies">
                 <Link to="/admin/vocab" className={STANDALONE_LINK}>
                   {t("nav.vocab_manager")}
@@ -54,6 +62,7 @@ export function AppShell() {
             {status === "authenticated" && user !== null && (
               <>
                 <CommandPalette />
+                <NotificationBell />
                 <p className="text-sm text-slate-700" data-testid="current-user">
                   {t("auth.signed_in_as", {
                     name: user.display_name,

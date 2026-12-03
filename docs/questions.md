@@ -2051,6 +2051,20 @@ contract specifies.
    `{id, display_name}` of active human users holding `edit_draft`, at most 20.*
 10. **Notifications are kept indefinitely** in this step. *Default: a pruning job later.*
 
+Found while implementing (PR for issue #45):
+
+11. **Which form entries can carry a comment.** The guide says `ProfileRenderer` "already renders"
+    `data-anchor-iri`; it did not. This step renders it on the record's form (the record URI) and
+    on each Dimension entry (its node IRI), with a "Comment on …" button on the entry; the API
+    accepts any node IRI of the record. *Default: Dimensions and the record now; other entry
+    widgets gain the attribute and the button as they are touched (each is a one-line change).*
+12. **A Set watch also hears of the Set record itself** for every event about that record
+    (`draft_started` included), as item 8 reads; contract §3.2 item 11 names only the record
+    watchers for `draft_started`. *Default: both (a Set watch is a watch of the Set record).*
+13. **The Watch toggle needs to know whether the record is watched**, which the contract's
+    endpoints do not say: `GET /api/watch?kind=&id=` (the caller's own watches, optionally of one
+    target) was added. *Default: keep it.*
+
 ## Issue #236
 
 The production / creation widget (pattern ranking Wave 1 item 1; ADR-0051). Every contributor

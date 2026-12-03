@@ -25,6 +25,7 @@ const SIGNED_IN_ROUTES = [
     title: "Merge records – Laertes",
   },
   { path: "/grid", heading: "Grid", title: "Grid – Laertes" },
+  { path: "/inbox", heading: "Review Inbox", title: "Review Inbox – Laertes" },
   { path: "/no/such/page", heading: "Page not found", title: "Page not found – Laertes" },
 ];
 
