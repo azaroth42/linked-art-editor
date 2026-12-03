@@ -9,6 +9,11 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-03** (owner-questions A2, `docs/pattern-ranking.md`):
+- the order stands, with provenance in Wave 3;
+- a single artist is always written as a `part`;
+- there is no default identifier assigner from an installation setting.
+
 **Answered 2026-12-02** (owner-questions A1–A10, B1–B4):
 - **A1:** full coverage (#197) by curated pattern widgets first, then a schema-driven editor for
   the long tail.
