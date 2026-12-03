@@ -782,6 +782,9 @@ steps. Notes for the steps that meet it, and two choices the owner may want to c
    diagnostics). Codes and paths are otherwise identical, because rewriting an `id` moves
    nothing. Decide whether the validate endpoint should do the same (it would need the bundle).
 
+*Items 1 and 2 answered 2026-12-02 (owner-questions A6, A8): both fixed in issue #214; contract
+`docs/contracts/1.10b-validate-publish-parity.md`, ADR-0046.*
+
 ## Step 1.11
 
 1. **Known limit: a request in flight from a worker that lost its connection can land last**
@@ -1432,3 +1435,34 @@ Contract `docs/contracts/2.6-merge-unmerge.md` (§4 known limits, §8 owner item
     index listing. Plus chains (Z → A → B), a merge undone and made again the other way, and a
     kept draft published after the unmerge.
 
+## Issue #214
+
+Contract `docs/contracts/1.10b-validate-publish-parity.md` (validate checks what publish checks;
+publish requires the validated draft state). Each item has a default the contract follows; none
+blocks the implementation.
+
+1. **The draft state pins the drafts, not the facts about other records.** Between validate and
+   publish a referenced record can be republished with another class, gain a metatype, or a
+   Value Set can change. The drafts are the same, so the state matches, and a warning whose
+   `(record, code, path)` is unchanged but whose `params` differ is accepted without having been
+   shown. Deleted and merged targets are still caught under the locks (contract 2.5 §3.3,
+   `LAE-PUB-007`). Closing it would mean comparing the warnings themselves: publish answers
+   409 `LAE-PUB-004` when the warnings it finds differ, `params` included, from the ones the
+   validate answer carried (a digest of them in the state). *Default: not now; the window is a
+   change to another record within the seconds between opening the dialog and pressing Publish.*
+2. **A busy room can need several confirmations.** Every edit by anyone between the check and the
+   press of Publish now refuses the publish (`LAE-PUB-004`); the dialog checks again by itself
+   and waits for a new press. Before, a publish without warnings went through with whatever the
+   draft held at that moment, seen or not. *Default: no automatic publish after the re-check
+   (contract 1.10 §6: no automatic retry); the publisher always confirms what was checked.*
+3. **The diff in the Publish dialog is not tied to the checked state.** The dialog fetches
+   `draft/validate` and `draft/diff` in parallel; each takes its own snapshot, so the list of
+   changes can describe a state a moment older or newer than the one checked and published.
+   `draft/diff` could return its `(draft_epoch, last_update_id)` and the dialog could fetch
+   again until both agree. *Default: later, as a separate issue; the warnings and the published
+   content are tied, which is what A8 asked for.*
+4. **Batch and import publishing will validate twice.** Publish requires the state for every
+   caller, including in-process ones. Step 2.8 (batch publish per row) and the Step 2.12 import
+   commit (chunks of 200 through the publish service) must call `check_bundle` first and then
+   publish, which validates again. *Default: required for every caller; those steps may propose
+   a variant that reuses the checked bundle when they are specified.*
