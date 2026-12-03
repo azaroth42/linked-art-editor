@@ -229,13 +229,14 @@ test("a corpus HumanMadeObject is edited through its profile", async ({ browser 
   await titleField.fill("Portrait of Lisa Gherardini");
 
   // Materials (a rule Value Set: chips and a term search): oil paint off, canvas on. Poplar is
-  // neither a member nor a pinned term of vocab:material here, so it is kept under Other
-  // classifications (Step 2.3, ADR-0041), and stays.
+  // neither a member nor a pinned term of vocab:material here, but made_of has that single
+  // binding, which claims every value on it (ADR-0048): poplar is on the Materials card, and
+  // stays.
   const materials = form.getByRole("group", { name: "Materials" });
-  const otherMaterials = form
-    .locator('[data-slot="materials"]')
-    .getByRole("group", { name: "Other classifications" });
-  await expect(otherMaterials.getByRole("button", { name: "Remove Poplar (wood)" })).toBeVisible();
+  await expect(materials.getByRole("button", { name: "Remove Poplar (wood)" })).toBeVisible();
+  await expect(
+    form.locator('[data-slot="materials"]').getByRole("group", { name: "Other classifications" }),
+  ).toHaveCount(0);
   await materials.getByRole("button", { name: "Remove oil paint" }).click();
   await materials.getByRole("combobox", { name: "Search terms for Materials" }).fill("canv");
   await materials.getByRole("option", { name: "canvas" }).click();

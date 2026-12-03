@@ -1155,6 +1155,15 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    - **A + B**, or **leave as is**.
 
    **Recommendation: B.**
+
+   **Answered 2026-12-02: B (owner-questions A4). Implemented 2026-12-03 (issue #212,
+   ADR-0048).** A path is a binding's `(entity_class, property_path)`; it has a single binding
+   when exactly one Value Set is bound for the class on it or on a path that overlaps it (same
+   keys, class filters equal or absent on one side). That set then claims every value on the
+   path, whatever its mode or metatypes; `vocab_rules`, the generated shapes and the editor's
+   card routing apply the same rule. In the seed registry only `HumanMadeObject` `made_of`
+   changes: a Material outside the membership gets an `LAE-VOCAB-002` warning and sits on the
+   Materials card.
 2. **The diagnostic is `LAE-VOCAB-002`, not the guide's `vocab.not_in_value_set`**, to follow
    conventions §2 and decision C3 (codes are `LAE-<AREA>-<NNN>` and the `errors.json` keys).
    Params as the guide says: `vocabulary_id`, `uri`, `path`. No decision needed.
@@ -1185,6 +1194,8 @@ Choices made in contract 1.19b, for the owner to overturn if wanted:
    together. Routing also has a third step the guide does not list, by metatype (label or inline
    in the draft), which is exactly ADR-0040's claim: a value validation flags for a Value Set is
    on that set's card (ADR-0041).
+   *Resolved by issue #212 (ADR-0048): `made_of` has a single binding, so every value on it is
+   claimed and shown on the Materials card, the Mona Lisa's poplar included.*
 2. **Rule Value Sets are chips and a term search, not pills.** The guide gives pills only to
    enumerated sets of at most 6 terms; every Value Set bound to a `classification` slot in the
    seed registry is a rule set (Gender has 2 pinned terms, Materials 22), so all of them changed
@@ -1672,3 +1683,28 @@ caller. Choices made, each for the owner to overturn if wanted; none blocks anyt
 5. **Nowhere else needed it.** Presence already shows display names (`crdt-ws`), the drafts list
    names its contributors on the server, and neither the merge workbench nor "Undo merge" shows
    who merged (`executed_by` / `reverted_by` are returned but not displayed).
+
+## Issue #212
+
+A path with a single Value Set binding claims every value on it (owner decision A4 = B;
+ADR-0048). Choices made, each for the owner to overturn if wanted:
+
+1. **What "a path" and "a single binding" are** (no decision needed). A path is a binding's
+   `(entity_class, property_path)`, so the same path on two record classes is two paths. It has
+   a single binding when exactly one Value Set is bound for the class on it or on a path that
+   overlaps it: the same keys, segment by segment, with class filters equal or absent on one
+   side (`made_of` and `made_of[Material]` overlap; `made_of[Material]` and `made_of[Type]` do
+   not). The same set bound on two overlapping paths counts once. On such a path the set claims
+   every value whatever its mode or metatypes. In the seed registry this changes only
+   `HumanMadeObject` `made_of`; every other single-binding path is enumerated and was claimed
+   already.
+2. **More warnings on `made_of` until the membership is refreshed.** Until `refresh_membership`
+   has run with QLever, every Material that is not one of `vocab:material`'s 22 pinned terms
+   (the Mona Lisa's poplar, for instance) gets an `LAE-VOCAB-002` warning, which a publish asks
+   to accept. Intended by the decision; no decision needed.
+3. **Excluded concepts on shared paths (not changed here; please confirm).** On a path with
+   several bindings, a concept in a rule set's `exclusions` that carries the set's metatype is
+   claimed by validation (it is not a member, so it is flagged), but the editor's metatype step
+   never routes an exclusion (ADR-0041), so it shows under Other Classifications. Either
+   validation should not claim an excluded concept, or the card should show it. On a
+   single-binding path the two agree: the card shows it and validation flags it.

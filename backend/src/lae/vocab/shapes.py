@@ -12,11 +12,12 @@ claims is one of the path's members (an ``sh:in`` list: the terms of every bound
 and the pinned terms and current ``vocabulary_membership`` of every bound rule set). The claim is
 the same as in Python:
 
-- on a path where every binding is enumerated, every binding claims every value, so the shape is
-  a plain ``sh:in``;
+- on a path where every binding claims every value (``Rule.claims_all``: a single binding, such
+  as ``made_of``'s ``vocab:material``, or only enumerated bindings; ADR-0048), the shape is a
+  plain ``sh:in``;
 - otherwise only rule Value Sets with metatypes claim, those values with a ``crm:P2_has_type`` in
   ``rule.metatype_uris``: ``sh:or ( [ sh:not <claimed> ] [ sh:in (...) ] )``; enumerated sets on
-  such a path, and rule sets without metatypes, get no shape.
+  such a shared path, and rule sets without metatypes there, get no shape.
 
 Each shape carries ``sh:severity`` from the binding's enforcement (``strict`` → ``sh:Violation``,
 ``extensible`` → ``sh:Warning``, ``advisory`` → ``sh:Info``) on itself and on every nested
@@ -179,7 +180,7 @@ def _property_chain(
 def _claimers(rule: Rule) -> list[tuple[BoundValueSet, frozenset[str] | None]]:
     """The Value Sets that can claim a value on the rule's path, with their claim metatypes
     (``None``: every value)."""
-    if rule.all_enumerated:
+    if rule.claims_all:
         return [(value_set, None) for value_set in rule.value_sets]
     return [
         (value_set, value_set.metatypes)
