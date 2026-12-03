@@ -476,7 +476,11 @@ class Room(YRoom):
             await self._persisted(update_id)
             try:
                 self.ydoc.apply_update(update)  # observers queue the broadcast to every socket
-            except Exception as exc:  # the shadow applied it, so only a defence (ADR-0027 item 8)
+            except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+                raise
+            except BaseException as exc:
+                # The shadow applied it, so only a defence (ADR-0027 item 8); a pyo3
+                # PanicException is a BaseException and must close the room all the same.
                 self.closed = True
                 logger.error(
                     "update_not_applied",
@@ -525,13 +529,41 @@ class Room(YRoom):
             if found is None:
                 return
             reason = found
-        released = sum(
-            1
-            for pending in self.unintegrated
-            if is_integrated(self._shadow, pending) and not is_integrated(self.ydoc, pending)
+        refused = self._shadow
+        try:
+            self._rebuild_shadow()
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            raise
+        except BaseException as exc:
+            # The shadow still holds the refused update and cannot be replaced, so the room can
+            # no longer check anything: it goes, and is rebuilt from the rows (nothing of the
+            # refused update is there).
+            self.closed = True
+            logger.error("shadow_not_rebuilt", record_id=str(self.record_id), error=repr(exc))
+            raise RoomFailedError(str(self.record_id)) from exc
+        raise UnprojectableUpdateError(
+            self.record_id, reason, released_pending=self._released_in(refused)
         )
-        self._rebuild_shadow()
-        raise UnprojectableUpdateError(self.record_id, reason, released_pending=released)
+
+    def _released_in(self, refused: Doc[Any]) -> int:
+        """How many pending updates the refused update integrated in the discarded shadow.
+
+        Only for the log: a shadow whose apply failed part-way may not answer, and that must not
+        keep the refusal (or the rebuild before it) from happening.
+        """
+        try:
+            return sum(
+                1
+                for pending in self.unintegrated
+                if is_integrated(refused, pending) and not is_integrated(self.ydoc, pending)
+            )
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            raise
+        except BaseException as exc:
+            logger.warning(
+                "released_pending_unknown", record_id=str(self.record_id), error=repr(exc)
+            )
+            return 0
 
     def _rebuild_shadow(self) -> None:
         """Make the shadow hold exactly what the ``Doc`` holds, pending updates included.

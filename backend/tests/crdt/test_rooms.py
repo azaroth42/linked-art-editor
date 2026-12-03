@@ -1387,3 +1387,161 @@ async def test_writes_after_a_refusal_see_the_unchanged_document(db_engine: Asyn
         assert await update_rows(db_engine, record_id) == [first, second]
         assert names((await manager.snapshot(record_id)).jsonld) == ["First name", "A", "B"]
         assert_in_step(room)
+
+
+# -- issue #215 review: a refusal always ends with a clean shadow or a closed room -------------
+
+
+class Panic(BaseException):
+    """Stands in for pyo3's ``PanicException``, which is a ``BaseException`` too."""
+
+
+async def test_a_refusal_rebuilds_the_shadow_even_if_the_refused_shadow_cannot_answer(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        _replica, waiting = withheld_then(room)
+        await manager.apply_update(record_id, waiting, None)
+        assert room.unintegrated == [waiting]
+
+        def panic(doc: Doc[Any], update: bytes) -> bool:
+            raise Panic("the document is poisoned")
+
+        with monkeypatch.context() as patched, room_logs(monkeypatch) as logs:
+            patched.setattr(rooms, "is_integrated", panic)
+            await refuse_with(manager, record_id, bad_update(), "LAE-PROJ-005")
+        (event,) = events(logs, "update_refused")
+        assert event["released_pending"] == 0
+        assert not room.closed
+        assert_in_step(room)
+        good = change(replica_of(room.ydoc), add_name("Good"))
+        await manager.apply_update(record_id, good, None)
+        assert names(room.snapshot().jsonld) == ["First name", "Good"]
+
+
+async def test_a_shadow_that_cannot_be_rebuilt_closes_the_room(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+
+        def panic(self: Room) -> None:
+            raise Panic("get_update panicked")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(Room, "_rebuild_shadow", panic)
+            with pytest.raises(RoomFailedError):
+                await manager.apply_update(record_id, bad_update(), None)
+        # The shadow still holds the refused update: the room must not check with it again.
+        assert room.closed
+        assert await update_count(db_engine, record_id) == 0
+        good = change(replica_of(room.ydoc), add_name("Good"))
+        await manager.apply_update(record_id, good, None)  # a new room, rebuilt from the rows
+        reopened = await manager.open(record_id)
+        assert reopened is not room
+        assert names(reopened.snapshot().jsonld) == ["First name", "Good"]
+        assert_in_step(reopened)
+
+
+async def test_a_panic_in_the_live_apply_closes_the_room(db_engine: AsyncEngine) -> None:
+    """Invariant 2: a committed update that is not applied must not leave the room open."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        good = change(replica_of(room.ydoc), add_name("Good"))
+
+        def panic(update: bytes) -> None:
+            raise Panic("apply_update panicked")
+
+        room.ydoc.apply_update = panic  # type: ignore[method-assign]
+        with pytest.raises(RoomFailedError):
+            await manager.apply_update(record_id, good, None)
+        assert room.closed
+        assert await update_rows(db_engine, record_id) == [good]
+        reopened = await manager.open(record_id)
+        assert reopened is not room
+        assert names(reopened.snapshot().jsonld) == ["First name", "Good"]
+
+
+# -- issue #215 review: updates that integrate out of order ------------------------------------
+#
+# yrs (pycrdt 0.14.13) integrates a struct whose own client's earlier clocks are missing as soon
+# as its origins and parent are there (Yjs keeps it pending), and what it then shows depends on
+# the order and grouping in which the updates were applied, not only on the set of updates. The
+# rebuilt shadow (``Doc.get_update()`` plus ``unintegrated``) and the compacted state
+# (``merge_updates``) are other groupings of the same set, so neither is the live ``Doc``.
+
+
+def withheld_then(room: Room) -> tuple[Doc[Any], bytes]:
+    """A replica whose first edit never reaches the room, and an update that waits for it."""
+    replica = replica_of(room.ydoc)
+    record_map(replica)["scratch"] = Text("")  # withheld: the client's clock 0
+    scratch = record_map(replica)["scratch"]
+    assert isinstance(scratch, Text)
+    return replica, change(replica, lambda d: scratch.insert(0, "p"))
+
+
+@pytest.mark.xfail(strict=True, reason="#215 review: compaction changes what the draft shows")
+async def test_a_reload_after_compaction_shows_what_the_checks_approved(
+    db_engine: AsyncEngine,
+) -> None:
+    """Contract §3 item 3: the document rebuilt from the rows is the one the checks approved."""
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
+    await first.start()
+    room = await first.open(record_id)
+    replica, waiting = withheld_then(room)
+    _key, entry = ops.list_entries(replica, "identified_by")[0]
+    reorder = change(replica, lambda d: entry.__setitem__("_order", 5.0))
+
+    await first.apply_update(record_id, reorder, None)  # accepted: integrates, the draft projects
+    await first.apply_update(record_id, waiting, None)  # accepted: nothing of it integrates
+    approved = room.snapshot().jsonld
+    assert_in_step(room)
+    await room.compact()
+    await crash(first)
+
+    async with manager_for(db_engine) as second:
+        reloaded = await second.open(record_id)
+        assert projectable.refusal_reason(reloaded.ydoc, "en") is None
+        assert reloaded.snapshot().jsonld == approved
+
+
+@pytest.mark.xfail(strict=True, reason="#215 review: the rebuilt shadow is not the live Doc")
+async def test_the_shadow_rebuilt_after_a_refusal_is_the_live_document(
+    db_engine: AsyncEngine,
+) -> None:
+    """Contract §3 item 4, with pending updates that the rebuild groups differently."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        replica, waiting = withheld_then(room)
+        key = ""
+
+        def add(doc: Doc[Any]) -> None:
+            nonlocal key
+            key = add_name("Later")(doc)
+
+        name = change(replica, add)
+        content = ops.get_entry(replica, "identified_by", key)["content"]
+        assert isinstance(content, Text)
+
+        def poison(doc: Doc[Any]) -> None:
+            content.insert(0, "x")  # depends on the name
+            record_map(doc)["[bad"] = 1
+
+        poisoned = change(replica, poison)
+        for update in (waiting, poisoned, name):  # each accepted; "[bad" stays pending
+            await manager.apply_update(record_id, update, None)
+            assert_in_step(room)
+        assert "[bad" not in record_map(room.ydoc)
+
+        await refuse_with(manager, record_id, bad_update(), "LAE-PROJ-005")  # rebuilds the shadow
+        assert_in_step(room)
+        # The live document is projectable, so a harmless edit must be accepted.
+        good = change(replica_of(room.ydoc), lambda d: record_map(d).update({"_label": "Good"}))
+        await manager.apply_update(record_id, good, None)
+        assert room.snapshot().jsonld["_label"] == "Good"

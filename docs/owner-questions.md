@@ -73,6 +73,9 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
 7. The cost threshold was met on a busy machine (51 to 59 % of today's rate on the largest
    record, 50 % required); on an idle machine the same check would leave about 40 % (roughly
    65 updates per second, still above fast typing). Accept, or ask for the cheaper check.
+8. **Blocking, from the review of PR #225:** two or three accepted updates can still leave a
+   draft unreadable after a compaction, or make the room refuse every later edit. Default: do
+   not merge; amend the contract so the server accepts only updates that integrate completely.
 
 ## C. Technical questions waiting on a yes/no
 

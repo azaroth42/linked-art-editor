@@ -1521,3 +1521,41 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    records are unaffected either way (97 to 100 %). *Default: the threshold as measured passes
    and the full check ships; if you want a margin on an idle machine too, the cheaper check of
    contract §5.3 or the batching of #179 is the way, not a change to this check.*
+8. **Blocking (found by the review of PR #225): accepting incomplete updates defeats the check.**
+   The contract rests on "a set of Yjs updates integrates to one state whatever the order"
+   (§3 item 3). That does not hold for the server's library (`pycrdt` 0.14.13, yrs 0.28.0). yrs
+   integrates a struct whose own client's earlier clocks are missing as soon as its origins and
+   parent are present (Yjs in the browser keeps it pending), the state vector does not cover
+   it, and what the document then shows depends on the order and grouping in which the updates
+   were applied. The rebuilt shadow (`Doc.get_update()` plus `unintegrated`) and the compacted
+   state (`merge_updates`) are other groupings of the same updates, so neither is guaranteed to
+   be the live document. Two consequences, each with a test in `tests/crdt/test_rooms.py`
+   (marked `xfail(strict=True)`; both updates are ones an ordinary Yjs client can encode, sent
+   by a client that withholds its first edit):
+   - `test_a_reload_after_compaction_shows_what_the_checks_approved`: two accepted updates
+     (one sets `_order` on an existing entry out of order, one waits for the withheld edit);
+     after a compaction and a reload the entry has no `_order` and the draft is `LAE-PROJ-005`.
+     This is the state #215 exists to prevent.
+   - `test_the_shadow_rebuilt_after_a_refusal_is_the_live_document`: three accepted updates
+     leave a `"[bad"` key pending; after any refusal the rebuilt shadow shows it although the
+     live document does not, and every later update from anybody is refused with 4422 (each
+     refused editor loses unsent edits) until the draft is discarded.
+
+   A differential fuzz of the real `Room` (mutated and reordered updates, compactions, reloads;
+   500 updates per run) diverged in 299 of 300 runs as implemented, and in 0 of 500 runs when
+   the room accepted only updates that integrate completely (`is_integrated(shadow, update)`
+   after the apply). With nothing pending and nothing out of order the document is in the
+   state every Yjs implementation agrees on, `Doc.get_update()` is the whole of it, and the
+   shadow rebuild, compaction and reload are exact; `unintegrated` then only matters for old
+   drafts. The honest case the contract accepts incomplete updates for (an edit sent before the
+   sync step 2 that carries what it depends on, §0) does not need them: the step 2 contains
+   that edit again, and with `BroadcastChannel` off a client only ever depends on its own
+   earlier edits or on what the server sent it. *Default: PR #225 is not merged as it is. The
+   contract and ADR-0047 item 4 are amended: an update that does not integrate completely is
+   not persisted, applied or broadcast; on a socket it is dropped without closing while the
+   client's sync step 2 is still outstanding and closes the socket with a reconnecting code
+   afterwards (the client then sends a full step 2); the RPC answers 422. Contract tests 12
+   and 13 and the fuzz fixture's 37 pending "accept" cases change with it. Alternatives: keep
+   accepting incomplete updates but never compact or rebuild from another grouping (replay the
+   exact sequence; rows then grow without bound while anything is pending), or a `pycrdt`
+   upgrade if a later yrs keeps out-of-order structs pending (not checked).*
