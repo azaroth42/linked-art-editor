@@ -21,6 +21,7 @@ def routers() -> list[APIRouter]:
         publish,
         records,
         revisions,
+        users,
         validation,
         vocab,
         vocab_admin,
@@ -45,4 +46,5 @@ def routers() -> list[APIRouter]:
         curation.router,
         merge.records_router,
         merge.batches_router,
+        users.router,
     ]

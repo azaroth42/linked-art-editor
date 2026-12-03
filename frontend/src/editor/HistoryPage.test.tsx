@@ -23,6 +23,7 @@ const OTHER_USER = "0190a3b2-0000-7000-8000-00000000beef";
 const RECORD = `GET /api/records/${ID}`;
 const REVISIONS = `GET /api/records/${ID}/revisions`;
 const REVERT = (version: number) => `POST /api/records/${ID}/revisions/${String(version)}/revert`;
+const NAMES = "GET /api/users/names";
 const DIFF_PATH = new RegExp(`^/api/records/${ID}/revisions/(\\d+)/diff/(\\d+)$`);
 
 const REVISION_LIST: RevisionSummary[] = [
@@ -167,7 +168,9 @@ describe("revertedFrom", () => {
 
 describe("HistoryPage", () => {
   it("lists the versions newest first, with their publisher, summary and public page", async () => {
-    renderHistory(api());
+    const { requests } = renderHistory(
+      api({ [NAMES]: () => Response.json({ [OTHER_USER]: "Ada Lovelace" }) }),
+    );
     const table = await screen.findByRole("table", { name: "3 published versions" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.getAttribute("data-version"))).toEqual(["3", "2", "1"]);
@@ -175,8 +178,12 @@ describe("HistoryPage", () => {
     expect(within(latest).getByRole("rowheader").textContent).toBe("Version 3 (current)");
     expect(latest.textContent).toContain("You");
     expect(latest.textContent).toContain("Give the vase its title");
-    expect(middle.textContent).toContain("Another user");
     expect(first.textContent).toContain("Bulk import");
+    await waitFor(() => expect(middle.textContent).toContain("Ada Lovelace"));
+    expect(latest.textContent).not.toContain("editor@example.org");
+    // One lookup for the whole list, naming everyone but the caller.
+    const lookups = requests.filter((r) => new URL(r.url).pathname === "/api/users/names");
+    expect(lookups.map((r) => new URL(r.url).searchParams.getAll("ids"))).toEqual([[OTHER_USER]]);
     expect(first.textContent).toContain("No summary");
     const time = latest.querySelector("time");
     expect(time?.getAttribute("dateTime")).toBe("2026-11-22T10:00:00Z");
@@ -185,6 +192,42 @@ describe("HistoryPage", () => {
     });
     expect(view.getAttribute("href")).toBe(`/id/${ID}?version=1`);
     expect(view.getAttribute("target")).toBe("_blank");
+  });
+
+  it("says “Another user” for a publisher who cannot be named", async () => {
+    const third = "0190a3b2-0000-7000-8000-00000000cafe";
+    const list: RevisionSummary[] = [
+      ...REVISION_LIST,
+      {
+        version: 4,
+        created_at: "2026-11-23T10:00:00Z",
+        authors: [third],
+        published_by: third,
+        summary: "Later",
+        kind: "publish",
+      },
+    ];
+    renderHistory(
+      api({
+        [REVISIONS]: () => Response.json(list),
+        // OTHER_USER no longer exists; the third publisher is named.
+        [NAMES]: () => Response.json({ [OTHER_USER]: null, [third]: "Grace Hopper" }),
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "4 published versions" });
+    const row = (version: number) => table.querySelector(`[data-version="${String(version)}"]`);
+    await waitFor(() => expect(row(4)?.textContent).toContain("Grace Hopper"));
+    expect(row(2)?.textContent).toContain("Another user");
+  });
+
+  it("says “Another user” when the names cannot be read", async () => {
+    const { requests } = renderHistory(api({ [NAMES]: () => new Response(null, { status: 503 }) }));
+    const table = await screen.findByRole("table", { name: "3 published versions" });
+    await waitFor(() =>
+      expect(requests.some((r) => new URL(r.url).pathname === "/api/users/names")).toBe(true),
+    );
+    expect(table.querySelector('[data-version="2"]')?.textContent).toContain("Another user");
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
   });
 
   it("compares the latest two versions, then any two in either direction", async () => {
