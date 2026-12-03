@@ -1,0 +1,32 @@
+# ADR-0047: crdt-ws refuses an update that would leave the draft unprojectable
+
+**Status:** Accepted · **Date:** 2026-12-03 · **Decided by:** Rob Sanderson (owner-questions A7, 2026-12-02; issue #215); details by the contract `docs/contracts/1.8b-refuse-unprojectable-updates.md` (Claude Opus 5.5) · **Recorded by:** Claude · **Amends:** ADR-0027 (item 2's "in normal operation there are none"; the last Consequence)
+
+## Context
+`crdt-ws` persisted and applied any bytes that decode as a Yjs update (ADR-0027). A client holding `edit_draft` could therefore make a draft that `lae.projection.project` refuses; its snapshot, validation, diff and publish then failed with 422 `LAE-CRDT-008` until the draft was discarded (`docs/questions.md`, Step 1.8 item 8). Re-creating the Step 1.8 fuzz run for this decision found two more ways: an update that decodes but raises while being applied, after changing the document part-way (it was persisted first, so every reload replays the damage), and an update that nests maps so deep that the projection recurses out or the snapshot cannot be serialised (the api reads at most 198 levels). The owner chose to project a copy on every update and refuse what would not project.
+
+## Decision
+1. **Check, then persist, then apply, then broadcast.** Each room keeps a second `Doc`, the *shadow*, holding exactly the updates its live `Doc` holds (pending ones included). Under the room lock and before `store.append_update`, an incoming update is applied to the shadow and the shadow is projected with the very function `Room.snapshot` uses. Only if that succeeds is the update persisted, applied to the live `Doc` and broadcast. After a refusal the shadow is rebuilt from the live `Doc` and the room's pending updates; Yjs updates cannot be undone.
+2. **Projectable means:** applying the update does not raise; `project` plus the derived label does not raise; the resulting JSON-LD nests at most `MAX_DOCUMENT_DEPTH = 64` levels. The full projection is used, not a structural subset, so the check is equivalent to the snapshot by construction. Reasons: the `ProjectionError` code (in practice `LAE-PROJ-005`), `too-deep`, `not-applicable`, `projection-failed` (fail closed).
+3. **The refused client is closed, final, and resets.** The socket that sent the update is closed with `4422 unprojectable-update` (in 4400–4499, so `y-websocket` does not reconnect and send it again); frames it sent after the refused one are not read. The internal RPC answers 422 `LAE-CRDT-010 {record_id, reason}`. Nothing is persisted, applied or broadcast; other sockets stay connected and see only the refused user's presence leave. The editor deletes the IndexedDB store of that draft epoch, shows a blocking dialog, and reloads into a new `Y.Doc` synced from the server; the client's unsent edits are lost.
+4. **Pending parts are checked when they integrate.** An update whose integrated part projects is accepted even if parts of it wait for a dependency (an honest client reconnecting does this). Those parts are in no projection while pending; the update that releases them is checked with them, and refused if the combination does not project, even if it is harmless on its own.
+5. **No migration.** A draft that is already unprojectable is logged when its room loads and accepts only an update that repairs it.
+6. **Cost accepted, with a threshold.** About 8.6 ms per update on the largest LUX record (860 maps), under 0.4 ms for 90 % of the corpus. Acceptance: on that record the check's p50 ≤ 12 ms and p95 ≤ 20 ms and the room keeps at least half its updates per second; on a small record ≤ 0.5 ms and at least 90 %. If the implementation misses that, it stops for an owner decision.
+
+## Alternatives considered
+- **Clone the document from its state for every update** instead of keeping a shadow: simpler bookkeeping, but about 0.9 ms more per update on the largest record, and the clone must re-apply pending updates anyway.
+- **Persist first, project after, delete the row if it fails:** a crash between the two leaves the row, so the invariant would depend on a cleanup.
+- **A structural check of only what the update changed** (`observe_deep` on the shadow; the local conditions `LAE-PROJ-005` depends on; 0.005 ms): equivalent from a projectable state, but its equivalence rests on `pycrdt` reporting every remote change, including released pending parts, as an event. Kept as the fallback for the owner (contract §5.3).
+- **Refuse updates that leave anything pending:** would close honest clients that edit during the reconnect handshake.
+- **Hold incomplete updates per connection, unpersisted, until complete:** blames the right client when a pending part is poisoned, and keeps pending parts out of the draft, but changes what the RPC accepts and needs buffers, limits and retries; not now.
+- **Drop the update and keep the socket open:** the client's document already contains the update and every later edit builds on it; the two would diverge for good.
+- **A reconnecting close code (1011 style):** `y-websocket` would send the same update again on every reconnect.
+- **Check only `LAE-PROJ-005`** (no depth bound): leaves the 500 on drafts nested 199–494 levels deep, reachable with one small update.
+
+## Consequences
+- No persisted update leaves a draft unprojectable, so snapshot, validate, diff and publish no longer fail with `LAE-CRDT-008` for drafts hydrated after this change. The last Consequence of ADR-0027 is closed.
+- Each open room holds a second document (about 1.9 MB for the largest record) and spends one projection per accepted update on the `crdt-ws` event loop; for the largest LUX records the room's ceiling roughly halves, and the whole process can serve about 120 such updates per second. Throughput work stays with #179.
+- A client that sends a refused update loses its unsent edits; another tab of the same browser on the same draft can delay the deletion of the store.
+- A client with `edit_draft` can still leave a poisoned pending part that gets a co-editor's later update refused; it is logged (`released_pending`) and the co-editor's reset defuses it.
+- `hydrate` remains unbounded in depth: a record nested deeper than 64 levels would hydrate and then refuse every update (none in the corpus nests deeper than 13).
+- Phase 3's `transact` and `revert` get the check by going through `Room.write`, as ADR-0027 item 6 already requires.

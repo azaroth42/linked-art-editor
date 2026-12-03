@@ -657,6 +657,8 @@ Points from the rework for a human:
    a copy of the document on every write. Should the server do that (cost: one projection per
    update), or is "discard the draft" acceptable for a fault only a signed-in editor's client
    can cause?
+   **Answered 2026-12-02 (owner-questions A7):** project a copy and refuse; issue #215,
+   contract `docs/contracts/1.8b-refuse-unprojectable-updates.md`, ADR-0047.
 9. **Open, for Step 1.15: a never-published record can be left without a draft.** `POST
    /api/records` deletes its new row when `crdt-ws` cannot open the draft, but not when the
    request itself is cancelled between the two steps (client disconnect). Such a row
@@ -1466,3 +1468,45 @@ blocks the implementation.
    commit (chunks of 200 through the publish service) must call `check_bundle` first and then
    publish, which validates again. *Default: required for every caller; those steps may propose
    a variant that reuses the checked bundle when they are specified.*
+
+## Issue #215
+
+Contract `docs/contracts/1.8b-refuse-unprojectable-updates.md` (`crdt-ws` projects a copy of the
+draft before it persists an update and refuses one that would leave the draft unprojectable;
+ADR-0047). Each item has a default the contract follows; none blocks the implementation.
+
+1. **Large records: the room's ceiling roughly halves.** The check projects the whole draft on
+   every update: 0.05 ms for the median corpus record, 8.6 ms for the largest LUX record (860
+   nested nodes). Measured on a loaded development machine, one room on that record went from
+   about 49 to 28 updates per second, and the check runs on the one event loop that serves every
+   room. Three people typing fast produce about 30 per second; beyond the ceiling, updates wait
+   and nothing is lost. A check of only what each update changed would cost about 0.01 ms and is
+   equivalent in principle, but its correctness rests on `pycrdt` reporting every change as an
+   event (contract §5.3). *Default: the full projection now; revisit with the throughput work of
+   #179, or if the implementation misses the contract's threshold (it then stops for your
+   decision).*
+2. **A new limit: a draft may nest at most 64 levels.** Found while measuring: one small update
+   can nest the draft so deep that its snapshot cannot be read by the api (above 198 levels) or
+   projected at all (above 494). The deepest corpus record nests 13 levels. The limit applies to
+   updates only; importing or creating a record deeper than that still works, after which every
+   edit to its draft is refused. *Default: 64 for updates; no limit at hydration or import for
+   now.*
+3. **A refused client loses its unsent edits.** Its document already contains the refused update,
+   and so does its browser storage, so the editor deletes that storage and reloads the draft as
+   the server has it. Edits the server had not received, including offline edits sent in the
+   same batch, are lost; the dialog says so. Only a faulty or hostile client sends such an update
+   (or the victim in item 4). *Default: discard, no attempt to salvage.*
+4. **A hostile editor can get a co-editor's harmless update refused.** An update can be built to
+   wait for another client's next edit and break the draft only when that edit arrives. The
+   server then refuses the co-editor's edit, which releases it; the co-editor reloads under a new
+   client id, which defuses that trap. The log records it (`released_pending`). Blaming the right
+   client would mean holding incomplete updates, unsaved, until they are complete.
+   *Default: accept; the sender needs `edit_draft` and could damage the draft in other ways.*
+5. **Drafts that are already unprojectable get no migration.** They are logged when their room
+   loads, accept only an update that repairs them, and can be discarded as today. *Default: no
+   migration and no automatic discard.*
+6. **Two tabs on one draft in one browser share its storage.** If one is refused, deleting the
+   storage waits until the other tab closes; the reload goes ahead after 3 s. Depending on the
+   browser, the reloaded tab (or the other tab, which reads the shared storage now and then) may
+   pick up the refused update and be refused too, until the storage is gone. *Default: accept;
+   it needs a refusal and a second tab on the same draft, and each refusal only costs a reload.*
