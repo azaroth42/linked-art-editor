@@ -2014,3 +2014,39 @@ refused. ADR-0049 was not turned into a contract. None of the following blocks t
 18. **A Set or a search with more than 10,000 records cannot be opened in the Grid** (409
     `LAE-BATCH-003`): the Grid's rows come from the batch selector, with the batch's limit.
     *Default: accept; narrow the selection.*
+
+## Step 2.9
+
+Comments, watchlists, notifications and the Review Inbox (migration `0013`; contract
+`docs/contracts/2.9-collab-hooks.md`, ADR-0050). None blocks the step; each default is what the
+contract specifies.
+
+1. **Batches notify once per batch** (`batch_committed` / `batch_reverted`, to watchers of any
+   written record and of the selector's Set), not once per record, and batch versions produce no
+   `record_published`. *Default: as the contract says.*
+2. **Merge and unmerge notify the watchers of the source and the target only**; the watchers of
+   referrers whose references were rewritten are not told. *Default: as the contract says.*
+3. **A comment notifies only the users it mentions**, not the record's watchers or the thread's
+   earlier participants; nobody is watched automatically (on edit, comment or publish).
+   *Default: as the contract says.*
+4. **Agents get no notifications in Phase 2**; an `@agent` mention is stored and not notified
+   (Phase 3 turns it into a chat turn). *Default: as the contract says.*
+5. **`draft_started` is best effort**: emitted after the update commits, at most once per draft
+   epoch, lost if `crdt-ws` stops in between. Every other notification commits with its write.
+   *Default: accept.*
+6. **"Refreshed on each room save" is read as "made stale by each save"**: a scheduler job
+   re-checks quiet drafts (30 s quiet, every 60 s, 200 per run, oldest first) with publish's
+   `check_bundle`; until then the inbox shows the draft as unchecked, never with an older
+   result. *Default: as the contract says.*
+7. **The inbox filters (`contributor`, `validation`, `expires_within`) are Editor-only**: a
+   Collaborator who sends one gets 403. The `validation` field of each entry is shown to anyone
+   who may list the draft. `contributor` takes `human`, `agent` (spec §4, "human vs. AI agent")
+   or a user id. *Default: as the contract says.*
+8. **Set watches** cover the Set record itself and records whose data names the Set in
+   `member_of` (publish, delete); **Value Set watches** are stored but no Step 2.9 event reaches
+   them; discards (by a person or the reaper) notify nobody. *Default: as the contract says;
+   vocabulary events with the Vocabulary Manager's next change.*
+9. **Mention picker.** The comment box needs to find users by name; `/api/users/*` is kept free
+   for the Phase 4 directory (decision E14). *Default: `GET /api/mentions/users?q=` returning
+   `{id, display_name}` of active human users holding `edit_draft`, at most 20.*
+10. **Notifications are kept indefinitely** in this step. *Default: a pruning job later.*
