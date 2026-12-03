@@ -56,6 +56,7 @@ from tests.publish.conftest import (
     person,
     publish,
     stored,
+    validated_states,
 )
 
 WAITING_FOR_A_LOCK = text(
@@ -254,9 +255,10 @@ async def test_an_edit_after_the_snapshot_fails_the_publish_and_stays_in_the_dra
     typist = await caller(db_engine, "Collaborator")
     record_id, _ = await new_draft(served, editor, "Person", person("Ada"))
 
+    states = await validated_states(served, editor, record_id)  # before the hook is armed
     with monkeypatch.context() as patched:
         edit_after_validation(patched, network, record_id, typist, "Typed during the publish")
-        response = await publish(served, editor, record_id)
+        response = await publish(served, editor, record_id, draft_states=states)
 
     assert outcome(response) == (409, errors.DRAFT_CHANGED)
     assert response.json()["params"] == {"id": str(record_id)}
@@ -286,9 +288,10 @@ async def test_an_edit_of_a_bundled_stub_fails_the_publish_of_the_whole_bundle(
     maker_id, maker_uri = await new_draft(served, editor, "Person", person("Ada"))
     object_id, _ = await new_draft(served, editor, "HumanMadeObject", painting("Engine", maker_uri))
 
+    states = await validated_states(served, editor, object_id)  # before the hook is armed
     with monkeypatch.context() as patched:
         edit_after_validation(patched, network, maker_id, editor, "Typed during the publish")
-        response = await publish(served, editor, object_id, NO_PRIMARY_NAME)
+        response = await publish(served, editor, object_id, NO_PRIMARY_NAME, draft_states=states)
 
     assert outcome(response) == (409, errors.DRAFT_CHANGED)
     assert response.json()["params"] == {"id": str(maker_id)}
@@ -298,6 +301,89 @@ async def test_an_edit_of_a_bundled_stub_fails_the_publish_of_the_whole_bundle(
         "Ada",
         "Typed during the publish",
     ]
+
+
+# -- the validated state and the locks (issue #214, contract 1.10b item 9) ------------------------
+
+
+async def test_an_edit_after_the_state_was_compared_and_before_the_locks_refuses_the_publish(
+    served: Served, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second link: an edit the state comparison could not see is caught under the locks."""
+    editor = await caller(db_engine)
+    record_id, _ = await new_draft(served, editor, "Person", person("Ada"))
+    states = await validated_states(served, editor, record_id)
+    compared, release = asyncio.Event(), asyncio.Event()
+    check = service._check_diagnostics
+
+    def parked_check(*args: Any, **kwargs: Any) -> None:
+        check(*args, **kwargs)
+        compared.set()
+
+    async def parked_write(*args: Any, **kwargs: Any) -> Any:
+        await release.wait()
+        return await write(*args, **kwargs)
+
+    write = service._write_bundle
+    monkeypatch.setattr(service, "_check_diagnostics", parked_check)
+    monkeypatch.setattr(service, "_write_bundle", parked_write)
+    publishing = asyncio.create_task(publish(served, editor, record_id, draft_states=states))
+    await asyncio.wait_for(compared.wait(), 10)
+    await edit(network, record_id, editor.id, add_name("Typed after the comparison"))
+    assert (await stored(db_engine, record_id)).counts == (0, 0, 0, 1, 1)  # committed
+    release.set()
+
+    response = await asyncio.wait_for(publishing, 20)
+    assert outcome(response) == (409, errors.DRAFT_CHANGED)
+    assert response.json()["params"] == {"id": str(record_id)}
+    after = await stored(db_engine, record_id)
+    assert after.counts == (0, 0, 0, 1, 1)
+    assert after.record is not None and after.record.version == 0
+    assert names((await network.rooms.snapshot(record_id)).jsonld) == [
+        "Ada",
+        "Typed after the comparison",
+    ]
+
+
+async def test_an_edit_of_a_stub_while_the_publish_holds_its_locks_waits_and_is_refused(
+    served: Served, network: Network, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The third link, on a stub: its draft row is locked from ``draft_unchanged`` to the commit."""
+    editor = await caller(db_engine)
+    maker_id, maker_uri = await new_draft(served, editor, "Person", person("Ada"))
+    object_id, _ = await new_draft(served, editor, "HumanMadeObject", painting("Engine", maker_uri))
+    last = max(object_id, maker_id)
+    states = await validated_states(served, editor, object_id)
+    locked, release = asyncio.Event(), asyncio.Event()
+    unchanged = store.draft_unchanged
+
+    async def parked_unchanged(session: Any, record_id: UUID, *args: Any) -> bool:
+        found = await unchanged(session, record_id, *args)
+        if record_id == last:
+            locked.set()
+            await release.wait()
+        return found
+
+    monkeypatch.setattr(service.store, "draft_unchanged", parked_unchanged)
+    publishing = asyncio.create_task(
+        publish(served, editor, object_id, NO_PRIMARY_NAME, draft_states=states)
+    )
+    try:
+        await asyncio.wait_for(locked.wait(), 10)
+        late = asyncio.create_task(edit(network, maker_id, editor.id, add_name("Too late")))
+        await eventually(waiting(db_engine, 1), what="the stub's update waits for the publish")
+        assert not late.done()
+    finally:
+        release.set()
+
+    response = await asyncio.wait_for(publishing, 20)
+    assert response.status_code == 200, response.text
+    assert response.json()["published"] == [str(object_id), str(maker_id)]
+    with pytest.raises(DraftSupersededError):
+        await late
+    maker = await stored(db_engine, maker_id)
+    assert maker.counts == (1, 1, 1, 0, 0)
+    assert maker.record is not None and names(maker.record.data) == ["Ada"]
 
 
 async def test_an_edit_that_arrives_during_the_transaction_waits_and_is_refused(

@@ -237,7 +237,7 @@
     "submit": "Publish",
     "publishing": "Publishing…",
     "cancel": "Cancel",
-    "check_again": "Check the draft again",
+    "checked_again": "The draft changed after it was checked, so nothing was published. It has been checked again: review the findings, confirm each warning again, and publish.",
     "failed": "The record could not be published. Please try again.",
     "done": "Published version {version}.",
     "view": "View version {version} (opens in a new tab)",

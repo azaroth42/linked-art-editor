@@ -34,7 +34,15 @@ from tests.api.conftest import (
     titled_record,
 )
 from tests.auth.conftest import Served
-from tests.publish.conftest import BeforeClose, caller, edit, open_draft, publish, stored
+from tests.publish.conftest import (
+    BeforeClose,
+    caller,
+    edit,
+    open_draft,
+    publish,
+    stored,
+    validated_states,
+)
 
 
 def add_name(content: str) -> Any:
@@ -431,9 +439,11 @@ async def test_draft_diff_is_not_fooled_by_a_publish_between_its_reads(
     """Issue #154: the row is read before the publish, the draft after it."""
     record_id, who = await published_versions(served, network, db_engine)
     await edit(network, record_id, who.id, add_name("Fourth"))
+    states = await validated_states(served, who, record_id)  # before snapshots are counted
 
     async def publish_and_reconnect() -> None:
-        assert (await publish(served, who, record_id)).json()["version"] == 4
+        published = await publish(served, who, record_id, draft_states=states)
+        assert published.json()["version"] == 4
         await open_draft(network, record_id)  # an editor's socket reconnects
 
     racing = PublishBeforeSnapshot(network, publish_and_reconnect)

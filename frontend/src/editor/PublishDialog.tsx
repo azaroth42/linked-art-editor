@@ -6,6 +6,7 @@ import type { UiProfile } from "../api/hooks/editing.ts";
 import {
   type AcceptedWarning,
   type Diagnostic,
+  type DraftReview,
   type PublishResult,
   SUMMARY_MAX_LENGTH,
   useDraftReview,
@@ -80,6 +81,31 @@ function unique(items: BundleDiagnostic[]): BundleDiagnostic[] {
 /** The publish error codes the dialog explains with the review it already shows. */
 const REVIEW_CODES = new Set(["LAE-PUB-002", "LAE-PUB-003"]);
 
+/** `LAE-PUB-004`: a draft of the bundle is not in the state that was checked (issue #214). */
+const DRAFT_CHANGED = "LAE-PUB-004";
+
+const NO_TICKS: ReadonlySet<string> = new Set();
+
+/** Something that belongs to one check of the draft (one `DraftReview`) and to no other. */
+interface OfReview<T> {
+  of: DraftReview | undefined;
+  value: T;
+}
+
+/** The record's own diagnostics, then those of each new record it refers to, by record id. */
+function reviewDiagnostics(data: DraftReview | undefined): BundleDiagnostic[] {
+  if (data === undefined) {
+    return [];
+  }
+  const own = data.diagnostics.map((diagnostic) => ({ recordId: null, diagnostic }));
+  const stubs = Object.keys(data.stubs)
+    .sort()
+    .flatMap((id) =>
+      (data.stubs[id]?.items ?? []).map((diagnostic) => ({ recordId: id, diagnostic })),
+    );
+  return [...own, ...stubs];
+}
+
 interface PublishDialogProps {
   recordId: string;
   recordUri: string;
@@ -93,19 +119,23 @@ interface PublishDialogProps {
 }
 
 /**
- * The Publish dialog (Step 1.19; spec §4.1, contract 1.10). Opening it validates the live draft
- * on the server and fetches its semantic diff (`POST …/draft/validate`, `POST …/draft/diff`).
+ * The Publish dialog (Step 1.19; spec §4.1, contracts 1.10 and 1.10b). Opening it validates the
+ * live draft on the server, as publish will (with the new records it refers to), and fetches its
+ * semantic diff (`POST …/draft/validate`, `POST …/draft/diff`).
  *
  * - The changes since the published version are listed by kind (`diff/ChangeList.tsx`).
- * - Violations are listed with a way to their fields; Publish stays disabled while any exists.
+ * - Violations, the record's and those of the new records it refers to (validate's `stubs`), are
+ *   listed with a way to the record's own fields; Publish stays disabled while any exists.
  * - Every warning has its own checkbox; Publish stays disabled until each is ticked, and exactly
  *   the ticked warnings are sent as `accepted_warnings` (a warning of a new record the draft
  *   refers to with that record's id). Warnings never shown cannot be accepted.
+ * - The publish sends the `draft_states` of the check on screen, unchanged. Ticks belong to one
+ *   check: every new check clears them, so a warning is accepted only while it was shown.
  * - The answers of the publish request are handled by code: `LAE-PUB-002` and `-003` add the
- *   warnings and violations they name (also those of bundled stubs) to the review;
- *   `LAE-PUB-004` (the draft changed after the check: conflict) offers to check again;
- *   `LAE-PUB-006` (the draft is based on an older version: stale) and the others explain why
- *   nothing was published.
+ *   warnings and violations they name to the review; `LAE-PUB-004` (a draft is not in the state
+ *   that was checked: someone changed it) checks again at once, says so, and waits for every
+ *   warning to be ticked again and a new press of Publish; `LAE-PUB-006` (the draft is based on
+ *   an older version: stale) and the others explain why nothing was published.
  */
 export function PublishDialog({
   recordId,
@@ -124,8 +154,17 @@ export function PublishDialog({
   const publish = usePublish(recordId);
   const message = useDiagnosticMessage();
   const [summary, setSummary] = useState("");
-  const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
-  const [reported, setReported] = useState<BundleDiagnostic[]>([]);
+  // Ticks, and the findings a refused publish added, belong to the check they were given for.
+  const [ticks, setTicks] = useState<OfReview<ReadonlySet<string>>>({
+    of: undefined,
+    value: NO_TICKS,
+  });
+  const [reportedFor, setReported] = useState<OfReview<BundleDiagnostic[]>>({
+    of: undefined,
+    value: [],
+  });
+  // The check a LAE-PUB-004 refused: Publish waits for a new one.
+  const [refusedCheck, setRefusedCheck] = useState<DraftReview | undefined>(undefined);
   const [document, setDocument] = useState<JsonObject>({});
   // Escape must not close the dialog while a publish is under way: its answer is handled here.
   const pending = useRef(false);
@@ -161,10 +200,10 @@ export function PublishDialog({
     }
   }, [reviewedAt, snapshot]);
 
-  const checked: BundleDiagnostic[] = useMemo(
-    () => (review.data?.diagnostics ?? []).map((diagnostic) => ({ recordId: null, diagnostic })),
-    [review.data],
-  );
+  const current = review.data;
+  const checked: BundleDiagnostic[] = useMemo(() => reviewDiagnostics(current), [current]);
+  const accepted = ticks.of === current ? ticks.value : NO_TICKS;
+  const reported = reportedFor.of === current ? reportedFor.value : [];
   const all = unique([...checked, ...reported]);
   const violations = all.filter((item) => item.diagnostic.severity === "violation");
   const warnings = all.filter((item) => item.diagnostic.severity === "warning");
@@ -179,13 +218,10 @@ export function PublishDialog({
           : null,
     }));
 
-  const recheck = () => {
-    publish.reset();
-    setReported([]);
-    void review.refetch();
-  };
-
   const submit = () => {
+    if (current === undefined) {
+      return;
+    }
     const acceptedWarnings: AcceptedWarning[] = warnings
       .filter((item) => accepted.has(warningKey(item)))
       .map(({ recordId: owner, diagnostic }) => ({
@@ -194,12 +230,23 @@ export function PublishDialog({
         ...(owner === null ? {} : { record_id: owner }),
       }));
     publish.mutate(
-      { summary, accepted_warnings: acceptedWarnings },
+      { summary, accepted_warnings: acceptedWarnings, draft_states: current.draftStates },
       {
         onSuccess: (result) => onPublished(result),
         onError: (error) => {
-          if (error instanceof ApiError && REVIEW_CODES.has(error.code)) {
-            setReported((before) => [...before, ...bundleDiagnostics(error.params, recordId)]);
+          if (!(error instanceof ApiError)) {
+            return;
+          }
+          if (REVIEW_CODES.has(error.code)) {
+            const found = bundleDiagnostics(error.params, recordId);
+            setReported((before) => ({
+              of: current,
+              value: [...(before.of === current ? before.value : []), ...found],
+            }));
+          } else if (error.code === DRAFT_CHANGED) {
+            // Check again at once; the new check clears every tick (contract 1.10b item 14).
+            setRefusedCheck(current);
+            void review.refetch();
           }
         },
       },
@@ -211,10 +258,11 @@ export function PublishDialog({
   const canPublish =
     review.isSuccess &&
     !review.isFetching &&
+    current !== undefined &&
+    current !== refusedCheck &&
     violations.length === 0 &&
     unaccepted.length === 0 &&
-    !publish.isPending &&
-    errorCode !== "LAE-PUB-004";
+    !publish.isPending;
 
   return (
     <dialog
@@ -291,7 +339,7 @@ export function PublishDialog({
                           } else {
                             next.delete(key);
                           }
-                          setAccepted(next);
+                          setTicks({ of: current, value: next });
                         }}
                       />
                       <span>
@@ -324,16 +372,13 @@ export function PublishDialog({
         )}
         {error !== null && (
           <div className="flex flex-col items-start gap-2" data-testid="publish-error">
-            <p className={ERROR}>
-              {errorCode !== null && errorCode.startsWith("LAE-")
-                ? t(`errors:${errorCode}`, (error as ApiError).params)
-                : t("editor:publish.failed")}
+            <p className={ERROR} role={errorCode === DRAFT_CHANGED ? "status" : undefined}>
+              {errorCode === DRAFT_CHANGED
+                ? t("editor:publish.checked_again")
+                : errorCode !== null && errorCode.startsWith("LAE-")
+                  ? t(`errors:${errorCode}`, (error as ApiError).params)
+                  : t("editor:publish.failed")}
             </p>
-            {errorCode === "LAE-PUB-004" && (
-              <button type="button" className={SECONDARY_BUTTON} onClick={recheck}>
-                {t("editor:publish.check_again")}
-              </button>
-            )}
           </div>
         )}
         {review.isSuccess && violations.length === 0 && unaccepted.length > 0 && (

@@ -26,6 +26,11 @@ const SEVERITY_ORDER: Record<Diagnostic["severity"], number> = {
 interface Findings {
   items: Diagnostic[];
   document: JsonObject;
+  /**
+   * The server's findings in the new records the draft refers to, by record id (validate's
+   * `stubs`, issue #214). Their pointers are into those records, not this draft.
+   */
+  stubs?: Record<string, Diagnostic[]>;
 }
 
 /** Counts of a validation result, for its announced summary. */
@@ -37,10 +42,23 @@ export function countSeverities(items: readonly Diagnostic[]) {
   };
 }
 
+/** Every diagnostic of a server answer: the record's own, then each new record's, by id. */
+export function allServerItems(findings: Findings): Diagnostic[] {
+  const stubs = findings.stubs ?? {};
+  return [
+    ...findings.items,
+    ...Object.keys(stubs)
+      .sort()
+      .flatMap((id) => stubs[id] ?? []),
+  ];
+}
+
 /**
  * The findings to list: the browser's schema findings (always current) and the last server
  * result. While the browser check works, the server's own `LAE-SCHEMA-*` findings are left out:
- * they are the same check on an older state of the draft.
+ * they are the same check on an older state of the draft. The server's findings in new records
+ * the draft refers to are listed with their record and without a way to a field (the form
+ * edits this record only).
  */
 export function mergeFindings(
   live: Findings | null,
@@ -53,6 +71,7 @@ export function mergeFindings(
       located.push({
         diagnostic,
         slot: profile === null ? null : slotForDiagnostic(profile, findings.document, diagnostic),
+        recordId: null,
         order: located.length,
       });
     }
@@ -62,6 +81,12 @@ export function mergeFindings(
   }
   if (server !== null) {
     add(server, (item) => live === null || !item.code.startsWith("LAE-SCHEMA-"));
+    const stubs = server.stubs ?? {};
+    for (const id of Object.keys(stubs).sort()) {
+      for (const diagnostic of stubs[id] ?? []) {
+        located.push({ diagnostic, slot: null, recordId: id, order: located.length });
+      }
+    }
   }
   const seen = new Set<string>();
   return located
@@ -70,15 +95,15 @@ export function mergeFindings(
         SEVERITY_ORDER[a.diagnostic.severity] - SEVERITY_ORDER[b.diagnostic.severity] ||
         a.order - b.order,
     )
-    .filter(({ diagnostic }) => {
-      const key = JSON.stringify([diagnostic.code, diagnostic.path]);
+    .filter(({ diagnostic, recordId }) => {
+      const key = JSON.stringify([recordId, diagnostic.code, diagnostic.path]);
       if (seen.has(key)) {
         return false;
       }
       seen.add(key);
       return true;
     })
-    .map(({ diagnostic, slot }) => ({ diagnostic, slot }));
+    .map(({ diagnostic, slot, recordId }) => ({ diagnostic, slot, recordId }));
 }
 
 type Live = { findings: Findings } | { error: string } | null;
@@ -120,7 +145,8 @@ interface ValidationDrawerProps {
  *   (`schemaCheck.ts`), {@link LIVE_CHECK_DELAY} after the last change of anyone's.
  * - "Validate" runs every check on the server (`POST /api/records/{id}/draft/validate`: schema,
  *   rules, SHACL, RDF) and announces the summary. The result is kept, and marked as out of date
- *   when the draft changes afterwards.
+ *   when the draft changes afterwards. The server checks the draft as publish will, with the new
+ *   records it refers to; their findings are listed with the record they are in (issue #214).
  * - Messages are the `errors` namespace entries of the codes, with `params` (ICU). A finding
  *   about a field has a button that scrolls to the field and focuses it (`locate.ts`).
  */
@@ -197,8 +223,15 @@ export function ValidationDrawer({
     setStale(false);
     try {
       const result = await validateDraft(recordId);
-      setServer({ items: result.items, document });
-      onAnnounce(t("editor:validation.summary", countSeverities(result.items)));
+      const found: Findings = {
+        items: result.items,
+        document,
+        stubs: Object.fromEntries(
+          Object.entries(result.stubs).map(([id, diagnostics]) => [id, diagnostics.items]),
+        ),
+      };
+      setServer(found);
+      onAnnounce(t("editor:validation.summary", countSeverities(allServerItems(found))));
     } catch (error) {
       setFailure(
         error instanceof ApiError && error.code.startsWith("LAE-")

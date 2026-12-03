@@ -477,7 +477,7 @@ export interface paths {
         put?: never;
         /**
          * Validate Draft
-         * @description Validate the live draft of a record and return its diagnostics.
+         * @description Validate the live draft of a record, with the bundle publish would publish.
          */
         post: operations["validate_draft_api_records__record_id__draft_validate_post"];
         delete?: never;
@@ -1348,6 +1348,26 @@ export interface components {
             kind: components["schemas"]["UserKind"] | null;
         };
         /**
+         * DraftState
+         * @description The state of one bundle member's draft that was validated (issue #214, ADR-0046).
+         *
+         *     ``(draft_epoch, last_update_id)`` names one content of a record's draft: every change
+         *     appends an update and advances ``last_update_id`` (ADR-0027 item 5), and a new draft always
+         *     has a new epoch. ``POST /api/records/{id}/draft/validate`` answers one per member; publish
+         *     requires them back, unchanged.
+         */
+        DraftState: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Draft Epoch */
+            draft_epoch: number;
+            /** Last Update Id */
+            last_update_id: number;
+        };
+        /**
          * DraftSummary
          * @description One open draft (an entry of ``GET /api/drafts``).
          */
@@ -1383,6 +1403,28 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /**
+         * DraftValidation
+         * @description Answer of ``POST /api/records/{id}/draft/validate``.
+         *
+         *     ``items`` and ``ok`` are the record's own document, as before. A draft is publishable
+         *     without violations iff ``ok`` and every ``stubs[*].ok``.
+         */
+        DraftValidation: {
+            /** Items */
+            items: components["schemas"]["Diagnostic"][];
+            /** Stubs */
+            stubs: {
+                [key: string]: components["schemas"]["Diagnostics"];
+            };
+            /** Draft States */
+            draft_states: components["schemas"]["DraftState"][];
+            /**
+             * Ok
+             * @description True when no item has severity ``violation`` (warnings do not count).
+             */
+            readonly ok: boolean;
         };
         /**
          * EntityLabelFacts
@@ -1712,6 +1754,8 @@ export interface components {
              * @default []
              */
             accepted_warnings: components["schemas"]["AcceptedWarning"][];
+            /** Draft States */
+            draft_states?: components["schemas"]["DraftState"][] | null;
         };
         /**
          * PublishResult
@@ -3139,8 +3183,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Diagnostics"];
+                    "application/json": components["schemas"]["DraftValidation"];
                 };
+            };
+            /** @description LAE-VALID-002 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-PUB-001, LAE-PUB-005 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3150,6 +3208,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description LAE-VALID-001, LAE-CRDT-009 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3825,7 +3890,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-PUB-001, LAE-PUB-002, LAE-PUB-004, LAE-PUB-005, LAE-PUB-006 */
+            /** @description LAE-PUB-001, LAE-PUB-002, LAE-PUB-004, LAE-PUB-005, LAE-PUB-006, LAE-PUB-007 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3834,6 +3899,13 @@ export interface operations {
             };
             /** @description LAE-PUB-003 */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-PUB-008 */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

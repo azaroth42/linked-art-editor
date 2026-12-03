@@ -388,8 +388,9 @@ async def test_a_reference_must_agree_with_the_class_of_the_stub_it_names(
 ) -> None:
     """Once published, the stub's class is known; the bundle is validated as if it already were.
 
-    On its own the draft passes: a reference to a record without a label row is taken at its
-    word (ADR-0025, item 5). Published like that, the object would be invalid from then on.
+    A reference to a record without a label row would be taken at its word (ADR-0025, item 5);
+    published like that, the object would be invalid from then on. Validate checks the bundle
+    as publish does (issue #214), so it reports the violation too.
     """
     editor = await caller(db_engine)
     place_id, place_uri = await new_draft(served, editor, "Place", person("Somewhere"))
@@ -399,7 +400,7 @@ async def test_a_reference_must_agree_with_the_class_of_the_stub_it_names(
     alone = await served.client.post(
         f"/api/records/{record_id}/draft/validate", headers=editor.headers
     )
-    assert alone.json()["ok"] is True
+    assert alone.json()["ok"] is False
 
     response = await publish(served, editor, record_id, NO_PRIMARY_NAME)
 
@@ -898,6 +899,7 @@ async def test_publish_needs_the_publish_permission(
             principal,
             "",
             [],
+            draft_states=None,
             sessions=served.app.state.sessionmaker,
             crdt=CrdtWsClient.from_settings(
                 served.app.state.settings, served.app.state.http_client

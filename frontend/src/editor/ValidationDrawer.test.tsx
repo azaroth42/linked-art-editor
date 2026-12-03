@@ -128,6 +128,8 @@ describe("ValidationDrawer", () => {
             finding("LAE-RULE-003", "/identified_by/0/content"),
             finding("LAE-SHACL-002", "/identified_by", "warning"),
           ],
+          stubs: {},
+          draft_states: [{ record_id: ID, draft_epoch: 0, last_update_id: 3 }],
         }),
     });
     const doc = draft({ "@context": CONTEXT, _label: "A vase" });
@@ -163,6 +165,57 @@ describe("ValidationDrawer", () => {
         "The draft has changed since it was last validated. Validate again to update these results.",
       ),
     ).toBeTruthy();
+  });
+
+  it("lists the findings of new records the draft refers to", async () => {
+    const user = userEvent.setup();
+    const stub = "0192f0c1-7b1e-7c3a-9d2e-00000000e5b1";
+    let checks = 0;
+    stubFetch({
+      "GET /api/profiles/schema/HumanMadeObject": () =>
+        Response.json(servedSchema("HumanMadeObject")),
+      [`POST /api/records/${ID}/draft/validate`]: () => {
+        checks += 1;
+        const found =
+          checks === 1 ? [finding("LAE-RULE-003", "/identified_by/0/content")] : ([] as const);
+        return Response.json({
+          ok: true,
+          items: [],
+          stubs: { [stub]: { ok: found.length === 0, items: found } },
+          draft_states: [
+            { record_id: ID, draft_epoch: 0, last_update_id: 3 },
+            { record_id: stub, draft_epoch: 0, last_update_id: 1 },
+          ],
+        });
+      },
+    });
+    const doc = draft({ "@context": CONTEXT, _label: "A vase" });
+    act(() => {
+      addNode(doc, "identified_by[Name]", { content: "A vase" });
+    });
+    const { onAnnounce } = renderDrawer(doc);
+    const drawer = await screen.findByRole("complementary", { name: "Checks" });
+    await within(drawer).findByText("No structural problems. Validate to run every check.");
+
+    await user.click(within(drawer).getByRole("button", { name: "Validate" }));
+    await waitFor(() =>
+      expect(onAnnounce).toHaveBeenCalledWith(
+        "Validation finished: 1 error, no warnings, no notes.",
+      ),
+    );
+    const [item] = within(drawer).getAllByRole("listitem");
+    expect(item?.dataset.code).toBe("LAE-RULE-003");
+    expect(
+      within(item as HTMLElement).getByText(
+        `In the new record ${stub}, which this record refers to.`,
+      ),
+    ).toBeTruthy();
+    expect(within(item as HTMLElement).queryByRole("button", { name: /^Go to/ })).toBeNull();
+    expect(within(drawer).queryByText("No problems found.")).toBeNull();
+
+    // Once the new record has none either, there are no problems.
+    await user.click(within(drawer).getByRole("button", { name: "Validate" }));
+    expect(await within(drawer).findByText("No problems found.")).toBeTruthy();
   });
 
   it("says when the server cannot validate", async () => {

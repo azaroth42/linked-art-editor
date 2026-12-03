@@ -33,7 +33,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import lae
 from lae import api
 from lae.api.errors import ApiError, api_error_handler
-from lae.api.validation import SNAPSHOT_SOURCE_STATE
 from lae.auth.setup import install_auth
 from lae.crdt.client import CrdtWsClient
 from lae.db.session import create_engine, create_sessionmaker
@@ -179,6 +178,10 @@ def create_app(
         # (Step 1.21) and the UI Profiles (Step 1.18) are loaded now, so that a broken file stops
         # the start instead of failing the first request.
         from lae.api.profiles import warm_up as warm_up_profiles
+
+        # lae.api.validation imports lae.publish.service, which imports lae.api.records, which
+        # imports this module: imported here, not at the top.
+        from lae.api.validation import SNAPSHOT_SOURCE_STATE
         from lae.reader.render import warm_up as warm_up_reader
         from lae.validation import warm_up
 
@@ -190,7 +193,7 @@ def create_app(
         app.state.engine = engine
         app.state.sessionmaker = create_sessionmaker(engine)
         app.state.http_client = http_client
-        # Live drafts are read from crdt-ws (decision A4); validation's DraftSnapshotSource.
+        # Live drafts are read from crdt-ws (decision A4); validation's SnapshotReader.
         setattr(app.state, SNAPSHOT_SOURCE_STATE, CrdtWsClient.from_settings(settings, http_client))
         try:
             yield

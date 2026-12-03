@@ -1,23 +1,32 @@
-"""Validation endpoints (Phase 1 Step 1.9; spec §5).
+"""Validation endpoints (Phase 1 Step 1.9; spec §5; issue #214).
 
 - ``POST /api/validate`` body ``{jsonld, record_uri?}``: validate any Linked Art record, for the
   CLI, imports and agents. Any authenticated caller. ``record_uri`` defaults to the root ``id``.
-- ``POST /api/records/{id}/draft/validate``: validate the live draft of a record. Requires
-  ``edit_draft`` (drafts are not public).
+  Answers ``Diagnostics`` (``{items: [{code, path, severity, params, message_en}], ok}``).
+- ``POST /api/records/{id}/draft/validate``: validate the live draft of a record exactly as
+  publish will (ADR-0046). Requires ``edit_draft`` (drafts are not public). Answers
+  ``DraftValidation``: the record's own ``items`` and ``ok``, ``stubs`` (the diagnostics of
+  every never-published record the draft refers to, transitively: the other members of the
+  publish bundle) and ``draft_states`` (the state of every member's draft that was checked,
+  which a publish must send back).
 
-Both answer 200 with ``Diagnostics`` (``{items: [{code, path, severity, params, message_en}],
-ok}``) whatever the findings: an invalid document is a result, not an error.
+Both answer 200 whatever the findings: an invalid document is a result, not an error.
 
-The draft comes from a ``DraftSnapshotSource``: the object on ``app.state.draft_snapshot_source``
-that returns the projected JSON-LD of a record's draft, with its internal node IRIs. That is the
-shape of ``lae.crdt.client.CrdtWsClient.snapshot`` (Step 1.8, the internal RPC to ``crdt-ws``,
-decision A4); the application factory sets it once that client exists. Until then the endpoint
-answers 503 ``LAE-VALID-001``, and the tests install a fake source.
+The draft validate endpoint builds the bundle with ``lae.publish.service.check_bundle``, the
+function publish itself calls, and nothing else: aliases and merged records are resolved,
+references to bundle members are checked against their drafts, inline metatypes of every member
+count, and the record URI is ``records.uri``. It reads drafts from a ``SnapshotReader``: the
+object on ``app.state.draft_snapshot_source`` (the application factory installs its
+``lae.crdt.client.CrdtWsClient``; tests may install a fake). Without one it answers 503
+``LAE-VALID-001``. A record that does not exist or has no draft is 404 ``LAE-VALID-002``; every
+other refusal of ``check_bundle`` passes through unchanged (409 ``LAE-PUB-001`` naming a stub
+without a draft, 409 ``LAE-PUB-005`` for a deleted or merged record, the ``LAE-CRDT-*`` errors
+of the RPC).
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Final, Protocol
+from typing import Annotated, Any, Final
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
@@ -25,10 +34,13 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.errors import ApiError
+from lae.api.records import RECORD_NOT_FOUND
 from lae.auth.permissions import CurrentUser, current_user, require
 from lae.db.session import get_session
-from lae.ids import record_uri
-from lae.logging import bind_log_context
+from lae.logging import bind_log_context, get_logger
+from lae.publish import errors as publish_errors
+from lae.publish import service as publish_service
+from lae.publish.service import DraftState, SnapshotReader
 from lae.settings import Settings
 from lae.validation import Diagnostics, validate
 
@@ -42,26 +54,26 @@ VALIDATION_API_CODES: Final = (DRAFTS_UNAVAILABLE, DRAFT_NOT_FOUND)
 """Every error code these endpoints emit themselves (diagnostics are ``lae.validation``'s)."""
 
 SNAPSHOT_SOURCE_STATE: Final = "draft_snapshot_source"
-"""Name of the ``app.state`` attribute holding the ``DraftSnapshotSource``."""
+"""Name of the ``app.state`` attribute holding the ``SnapshotReader`` drafts are read from."""
 
 router = APIRouter(prefix="/api", tags=["validation"])
 
-
-class DraftSnapshot(Protocol):
-    """What validation needs from a draft snapshot (Step 1.8's ``Snapshot`` has more)."""
-
-    @property
-    def jsonld(self) -> dict[str, Any]:
-        """The draft projected to JSON-LD, internal node IRIs kept."""
-        ...
+logger = get_logger(__name__)
 
 
-class DraftSnapshotSource(Protocol):
-    """Where the live draft of a record is read from."""
+class DraftValidation(Diagnostics):
+    """Answer of ``POST /api/records/{id}/draft/validate``.
 
-    async def snapshot(self, record_id: UUID) -> DraftSnapshot | None:
-        """Return the draft of ``record_id``; ``None`` (or ``LookupError``) if there is none."""
-        ...
+    ``items`` and ``ok`` are the record's own document, as before. A draft is publishable
+    without violations iff ``ok`` and every ``stubs[*].ok``.
+    """
+
+    stubs: dict[UUID, Diagnostics]
+    """Every other member of the bundle (never-published records the draft refers to,
+    transitively) → its diagnostics; ``{}`` if there is none."""
+    draft_states: list[DraftState]
+    """The state of every member's draft that was checked, the record included, ascending
+    ``record_id``. Send it back unchanged as the publish request's ``draft_states``."""
 
 
 class ValidateRequest(BaseModel):
@@ -71,9 +83,9 @@ class ValidateRequest(BaseModel):
     record_uri: str | None = None
 
 
-def get_draft_snapshot_source(request: Request) -> DraftSnapshotSource:
-    """FastAPI dependency: the configured ``DraftSnapshotSource``; 503 if there is none."""
-    source: DraftSnapshotSource | None = getattr(request.app.state, SNAPSHOT_SOURCE_STATE, None)
+def get_draft_snapshot_source(request: Request) -> SnapshotReader:
+    """FastAPI dependency: the configured ``SnapshotReader``; 503 if there is none."""
+    source: SnapshotReader | None = getattr(request.app.state, SNAPSHOT_SOURCE_STATE, None)
     if source is None:
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, DRAFTS_UNAVAILABLE)
     return source
@@ -93,22 +105,53 @@ async def validate_jsonld(
     )
 
 
-@router.post("/records/{record_id}/draft/validate")
+def _is_missing_draft(error: ApiError, record_id: UUID) -> bool:
+    """True when ``check_bundle`` refused because the record is unknown or has no draft."""
+    return error.code == RECORD_NOT_FOUND or (
+        error.code == publish_errors.NO_DRAFT and error.params.get("id") == str(record_id)
+    )
+
+
+@router.post(
+    "/records/{record_id}/draft/validate",
+    responses={
+        status.HTTP_404_NOT_FOUND: {"description": "LAE-VALID-002"},
+        status.HTTP_409_CONFLICT: {"description": "LAE-PUB-001, LAE-PUB-005"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "LAE-VALID-001, LAE-CRDT-009"},
+    },
+)
 async def validate_draft(
     record_id: UUID,
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
     session: Annotated[AsyncSession, Depends(get_session)],
-    source: Annotated[DraftSnapshotSource, Depends(get_draft_snapshot_source)],
+    source: Annotated[SnapshotReader, Depends(get_draft_snapshot_source)],
     request: Request,
-) -> Diagnostics:
-    """Validate the live draft of a record and return its diagnostics."""
+) -> DraftValidation:
+    """Validate the live draft of a record, with the bundle publish would publish."""
     bind_log_context(record_id=record_id)
     settings: Settings = request.app.state.settings
     try:
-        snapshot = await source.snapshot(record_id)
-    except LookupError:
-        snapshot = None
-    if snapshot is None:
-        raise ApiError(status.HTTP_404_NOT_FOUND, DRAFT_NOT_FOUND, {"id": str(record_id)})
-    uri = record_uri(record_id, base_uri=settings.base_uri)
-    return await validate(snapshot.jsonld, uri, session, context_version=settings.context_version)
+        # Looked up on the module, so that what replaces it there replaces it for publish too.
+        checked = await publish_service.check_bundle(
+            record_id,
+            session=session,
+            snapshots=source,
+            context_version=settings.context_version,
+        )
+    except ApiError as error:
+        if _is_missing_draft(error, record_id):
+            raise ApiError(
+                status.HTTP_404_NOT_FOUND, DRAFT_NOT_FOUND, {"id": str(record_id)}
+            ) from error
+        raise
+    logger.info("draft_validated", bundle_size=len(checked.documents))
+    own = checked.diagnostics(record_id)
+    return DraftValidation(
+        items=own.items,
+        stubs={
+            member: checked.diagnostics(member)
+            for member in sorted(checked.documents)
+            if member != record_id
+        },
+        draft_states=checked.draft_states(),
+    )
