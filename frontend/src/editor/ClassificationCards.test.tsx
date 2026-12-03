@@ -176,23 +176,37 @@ describe("ClassificationCards", () => {
     expect(screen.queryByRole("group", { name: "Other classifications" })).toBeNull();
   });
 
-  it("routes a material by membership, not by its class (ADR-0041)", async () => {
+  it("shows every value of a single-binding path on its card (ADR-0048)", async () => {
     const user = userEvent.setup();
-    stubFetch({ [FACTS]: factsHandler([facts(POPLAR, { type: "Material", label: "poplar" })]) });
-    const doc = draft({ made_of: [{ id: POPLAR, type: "Material" }] });
+    stubFetch({
+      [FACTS]: factsHandler([
+        facts(POPLAR, { type: "Material", label: "poplar" }),
+        facts(PAINTING, { type: "Type", label: "painting" }),
+      ]),
+    });
+    // Poplar is not (yet) a member of vocab:material, and painting is a Type: made_of has the
+    // single binding vocab:material, which claims both, as validation flags both there.
+    const doc = draft({
+      made_of: [
+        { id: POPLAR, type: "Material" },
+        { id: PAINTING, type: "Material" },
+      ],
+    });
     renderWidget(<ClassificationCards slot={MATERIALS_SLOT} base={null} />, doc, {
       classificationGroups: GROUPS,
     });
-    const other = await screen.findByRole("group", { name: "Other classifications" });
-    expect(within(other).getByRole("button", { name: "Remove poplar" })).toBeTruthy();
+    const card = await screen.findByRole("group", { name: "Materials" });
+    expect(await within(card).findByRole("button", { name: "Remove poplar" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Remove painting" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Other classifications" })).toBeNull();
     const input = screen.getByRole("combobox", { name: "Search terms for Materials" });
     await user.type(input, "can");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(projected(doc).made_of).toEqual([
       { id: POPLAR, type: "Material" },
+      { id: PAINTING, type: "Material" },
       { id: CANVAS, type: "Material" },
     ]);
-    const card = screen.getByRole("group", { name: "Materials" });
     expect(within(card).getByRole("button", { name: "Remove canvas" })).toBeTruthy();
   });
 });

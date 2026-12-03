@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from lae.profiles.paths import parse_path
 from lae.publish import errors
 from lae.validation import validate, validate_document
 from lae.validation.engine import ReferenceFacts, load_reference_facts
@@ -22,15 +23,17 @@ from lae.validation.vocab_rules import (
     Rule,
     compile_bindings,
     current_rules,
+    paths_overlap,
     validate_vocab,
 )
-from lae.vocab.loader import ImportSummary
+from lae.vocab.loader import VOCAB_DIR, ImportSummary, read_vocab_dir
 from lae.vocab.membership import refresh_membership
-from lae.vocab.service import VocabBundle
+from lae.vocab.service import BundleRule, BundleVocabulary, VocabBundle
 from tests.api.conftest import Network
 from tests.auth.conftest import Served
 from tests.publish.conftest import caller, new_draft, publish
 from tests.validation.vocab_bundles import (
+    AAT,
     FAMILY_NAME,
     FEMALE,
     GENDER,
@@ -46,6 +49,7 @@ from tests.validation.vocab_bundles import (
     person_bundle,
     ref,
     rule_set,
+    term,
 )
 from tests.vocab.conftest import Labels, fresh_uri
 
@@ -231,20 +235,229 @@ def test_enumerated_sets_on_a_shared_path_claim_nothing() -> None:
     assert check(person(ref(UNKNOWN, GENDER)), bundle) == [gender_finding("violation")]
 
 
-def test_a_rule_set_without_metatypes_claims_nothing() -> None:
-    material = rule_set("vocab:material", [], classes=["Material"], enforcement="strict")
-    bundle = VocabBundle(
-        version="x",
-        vocabularies=[material],
-        bindings=[binding("HumanMadeObject", "made_of", material)],
-    )
-    document = {
+# --- a single binding claims every value on its path (ADR-0048, issue #212) ---------------------
+
+MATERIAL_TYPE = f"{AAT}300010358"
+OAK = f"{AAT}300012264"
+POPLAR = f"{AAT}300012363"
+
+
+def material_set(enforcement: Any = "extensible", pinned: tuple[str, ...] = (OAK,)) -> Any:
+    """``vocab:material``: a class-only rule set (no metatypes, class ``Material``)."""
+    return rule_set("vocab:material", [], pinned, enforcement, classes=["Material"])
+
+
+def object_with(*made_of: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "@context": "https://linked.art/ns/v1/linked-art.json",
         "id": "https://data.test/object/1",
         "type": "HumanMadeObject",
         "_label": "x",
-        "made_of": [{"id": UNKNOWN, "type": "Material", "_label": "stuff"}],
+        "made_of": list(made_of),
     }
-    assert check(document, bundle, metatypes={UNKNOWN: frozenset({GENDER})}) == []
+
+
+def material(uri: str, kind: str = "Material") -> dict[str, Any]:
+    return {"id": uri, "type": kind, "_label": uri.rsplit("/", 1)[-1]}
+
+
+def bundle_of(*bound: tuple[str, str, Any]) -> VocabBundle:
+    """A registry binding each ``(class, path, Value Set)``."""
+    sets = {vocabulary.id: vocabulary for _, _, vocabulary in bound}
+    return VocabBundle(
+        version="x",
+        vocabularies=list(sets.values()),
+        bindings=[binding(cls, path, vocabulary) for cls, path, vocabulary in bound],
+    )
+
+
+def material_finding(severity: str, uri: str = UNKNOWN, index: int = 0) -> tuple[Any, ...]:
+    params = {"vocabulary_id": "vocab:material", "uri": uri, "path": "made_of"}
+    return (VOCAB_NOT_IN_VALUE_SET, f"/made_of/{index}", severity, params)
+
+
+@pytest.mark.parametrize(
+    ("enforcement", "severity"),
+    [("strict", "violation"), ("extensible", "warning"), ("advisory", "info")],
+)
+def test_a_material_outside_the_membership_on_made_of_is_flagged(
+    enforcement: Any, severity: str
+) -> None:
+    bundle = bundle_of(("HumanMadeObject", "made_of", material_set(enforcement)))
+    (rule,) = compile_bindings(bundle)
+    assert rule.single_binding and rule.claims_all and not rule.all_enumerated
+    assert check(object_with(material(UNKNOWN)), bundle) == [material_finding(severity)]
+
+
+def test_members_and_pinned_terms_of_the_single_binding_are_fine() -> None:
+    bundle = bundle_of(("HumanMadeObject", "made_of", material_set()))
+    document = object_with(material(OAK), material(POPLAR), material(UNKNOWN))
+    found = check(document, bundle, members={POPLAR: frozenset({"vocab:material"})})
+    assert found == [material_finding("warning", UNKNOWN, 2)]
+
+
+def test_a_type_on_made_of_is_flagged() -> None:
+    """A concept that is not a Material (here the AAT concept "materials", a ``Type``) is outside
+    the membership, so it is flagged whatever class the reference declares."""
+    bundle = bundle_of(("HumanMadeObject", "made_of", material_set("strict")))
+    found = check(object_with(material(MATERIAL_TYPE)), bundle)
+    assert found == [material_finding("violation", MATERIAL_TYPE)]
+    # The JSON Schema already refuses a reference typed `Type` on made_of; the rule flags it too.
+    rules = compile_bindings(bundle)
+    typed = validate_vocab(object_with(material(MATERIAL_TYPE, "Type")), rules, {}, {})
+    assert [(item.path, item.severity) for item in typed] == [("/made_of/0", "violation")]
+
+
+def test_a_single_rule_set_with_metatypes_claims_values_without_them() -> None:
+    gender = rule_set("vocab:gender", [GENDER], [FEMALE], "strict")
+    bundle = bundle_of(("Person", "classified_as", gender))
+    assert check(person(ref(FEMALE)), bundle) == []
+    assert check(person(ref(UNKNOWN)), bundle) == [gender_finding("violation")]
+    assert check(person(ref(UNKNOWN, OCCUPATION)), bundle) == [gender_finding("violation")]
+
+
+def test_a_shared_path_still_claims_by_metatype() -> None:
+    """Two bindings on ``made_of``: neither is single, so the class-only rule claims nothing."""
+    techniques = rule_set("vocab:technique", [OCCUPATION], [], "strict")
+    bundle = bundle_of(
+        ("HumanMadeObject", "made_of", material_set("strict")),
+        ("HumanMadeObject", "made_of", techniques),
+    )
+    (rule,) = compile_bindings(bundle)
+    assert not rule.single_binding and not rule.claims_all
+    assert check(object_with(material(UNKNOWN)), bundle) == []
+    assert check(object_with(material(MATERIAL_TYPE)), bundle) == []
+    typed = check(
+        object_with(material(UNKNOWN)), bundle, metatypes={UNKNOWN: frozenset({OCCUPATION})}
+    )
+    assert [finding[3]["vocabulary_id"] for finding in typed] == ["vocab:technique"]
+
+
+def test_the_seed_person_classified_as_is_unchanged() -> None:
+    """Gender, Occupation and Nationality share ``Person`` ``classified_as``."""
+    shared, parts = compile_bindings(person_bundle())
+    assert not shared.single_binding and parts.single_binding
+    assert check(person(ref(UNKNOWN))) == []
+
+
+def test_a_path_is_per_record_class() -> None:
+    """The same path on two record classes, each with its own single binding."""
+    other = rule_set("vocab:other", [], [], "strict")
+    bundle = bundle_of(
+        ("HumanMadeObject", "made_of", material_set("strict")),
+        ("Person", "made_of", other),
+    )
+    assert [rule.single_binding for rule in compile_bindings(bundle)] == [True, True]
+    assert check(object_with(material(UNKNOWN)), bundle) == [material_finding("violation")]
+
+
+def test_the_same_set_bound_on_overlapping_paths_is_one_binding() -> None:
+    bundle = bundle_of(
+        ("HumanMadeObject", "made_of", material_set()),
+        ("HumanMadeObject", "made_of[Material]", material_set()),
+    )
+    assert [rule.single_binding for rule in compile_bindings(bundle)] == [True, True]
+
+
+def test_paths_differing_only_by_a_class_filter_overlap() -> None:
+    """``made_of`` and ``made_of[Material]`` reach the same Materials: two bindings, no claim."""
+    other = rule_set("vocab:other", [], [], "strict")
+    bundle = bundle_of(
+        ("HumanMadeObject", "made_of", material_set("strict")),
+        ("HumanMadeObject", "made_of[Material]", other),
+    )
+    assert [rule.single_binding for rule in compile_bindings(bundle)] == [False, False]
+    assert check(object_with(material(UNKNOWN)), bundle) == []
+
+
+def test_paths_with_different_class_filters_do_not_overlap() -> None:
+    """``made_of[Material]`` and ``made_of[Type]`` select different values: one binding each."""
+    other = rule_set("vocab:other", [], [], "advisory")
+    bundle = bundle_of(
+        ("HumanMadeObject", "made_of[Material]", material_set("strict")),
+        ("HumanMadeObject", "made_of[Type]", other),
+    )
+    assert [rule.single_binding for rule in compile_bindings(bundle)] == [True, True]
+    document = object_with(material(UNKNOWN), material(MATERIAL_TYPE, "Type"))
+    found = validate_vocab(document, compile_bindings(bundle), {}, {})
+    assert [(item.path, item.severity, item.params["path"]) for item in found] == [
+        ("/made_of/0", "violation", "made_of[Material]"),
+        ("/made_of/1", "info", "made_of[Type]"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "overlap"),
+    [
+        ("made_of", "made_of", True),
+        ("made_of", "made_of[Material]", True),
+        ("made_of[Material]", "made_of[Type]", False),
+        ("identified_by[Name].classified_as", "identified_by.classified_as", True),
+        ("identified_by[Name].classified_as", "identified_by[Identifier].classified_as", False),
+        ("dimension", "dimension.unit", False),
+        ("classified_as", "made_of", False),
+    ],
+)
+def test_paths_overlap(first: str, second: str, overlap: bool) -> None:
+    assert paths_overlap(parse_path(first), parse_path(second)) is overlap
+    assert paths_overlap(parse_path(second), parse_path(first)) is overlap
+
+
+def test_single_binding_paths_of_the_seed_registry() -> None:
+    """``made_of`` is the one seed path where the change claims new values: every other single
+    binding is enumerated (it claimed every value already)."""
+    config, _ = read_vocab_dir(VOCAB_DIR)
+    vocabularies = {
+        value_set.id: BundleVocabulary(
+            id=value_set.id,
+            version=value_set.version,
+            label=value_set.label,
+            mode=value_set.mode,
+            enforcement=value_set.enforcement,
+            rule=None
+            if value_set.rule is None
+            else BundleRule(
+                metatype_uris=value_set.rule.get("metatype_uris", []),
+                broader_roots=value_set.rule.get("broader_roots", []),
+                exclusions=value_set.rule.get("exclusions", []),
+                classes=value_set.rule.get("classes", []),
+            ),
+            terms=[term(item.uri) for item in value_set.terms],
+        )
+        for value_set in config.value_sets
+    }
+    bundle = VocabBundle(
+        version="seed",
+        vocabularies=list(vocabularies.values()),
+        bindings=[
+            binding(item.entity_class, item.property_path, vocabularies[item.vocabulary_id])
+            for item in config.bindings
+        ],
+    )
+    rules = compile_bindings(bundle)
+    single = {(rule.entity_class, rule.property_path) for rule in rules if rule.single_binding}
+    assert single == {
+        ("HumanMadeObject", "dimension.classified_as"),
+        ("HumanMadeObject", "dimension.unit"),
+        ("HumanMadeObject", "identified_by[Identifier].classified_as"),
+        ("HumanMadeObject", "identified_by[Name].classified_as"),
+        ("HumanMadeObject", "made_of"),
+        ("HumanMadeObject", "referred_to_by[LinguisticObject].classified_as"),
+        ("LinguisticObject", "identified_by[Name].classified_as"),
+        ("Person", "identified_by[Name].part[Name].classified_as"),
+        ("VisualItem", "identified_by[Name].classified_as"),
+    }
+    newly = [rule for rule in rules if rule.single_binding and not rule.all_enumerated]
+    assert [(rule.entity_class, rule.property_path) for rule in newly] == [
+        ("HumanMadeObject", "made_of")
+    ]
+    shared = {(rule.entity_class, rule.property_path) for rule in rules if not rule.claims_all}
+    assert shared == {
+        ("HumanMadeObject", "classified_as"),
+        ("LinguisticObject", "classified_as"),
+        ("Person", "classified_as"),
+        ("VisualItem", "classified_as"),
+    }
 
 
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:

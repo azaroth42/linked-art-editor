@@ -9,22 +9,34 @@ Several Value Sets may share a path: Gender, Occupation and Nationality all bind
 1. **Member.** If any Value Set bound on the path contains the URI, it is fine. An enumerated set
    contains its terms; a rule set contains its ``vocabulary_membership`` rows (looked up for the
    document's references by ``load_vocab_members``) and its pinned terms.
-2. **Claim.** Otherwise the bindings that *claim* the value are found. A ``rule`` Value Set claims
-   a value whose metatypes meet its ``rule.metatype_uris``: a concept typed as a Nationality is
-   claimed by ``vocab:nationality`` even when it is outside that set's ``broader_roots``. The
-   metatypes of a value are its ``entity_labels.metatype_uris`` (which hold the metatypes records
-   state inline, ADR-0032) together with those the validated document itself states inline on
-   the reference (``lae.vocab.metatypes.inline_metatypes``), so a draft's new inline typing
-   counts before it is published. When every binding on the path is ``enumerated`` (a
-   single-purpose path such as ``identified_by[Name].classified_as``), every binding claims it.
+2. **Claim.** Otherwise the bindings that *claim* the value are found. On a path where every
+   binding claims every value (``Rule.claims_all``, below), every binding claims it. Otherwise a
+   ``rule`` Value Set claims a value whose metatypes meet its ``rule.metatype_uris``: a concept
+   typed as a Nationality is claimed by ``vocab:nationality`` even when it is outside that set's
+   ``broader_roots``. The metatypes of a value are its ``entity_labels.metatype_uris`` (which
+   hold the metatypes records state inline, ADR-0032) together with those the validated document
+   itself states inline on the reference (``lae.vocab.metatypes.inline_metatypes``), so a
+   draft's new inline typing counts before it is published.
 3. **Unclaimed.** No claiming binding: no diagnostic. The editor shows the value under Other
    Classifications (decision C5).
 4. **Claimed.** ``LAE-VOCAB-002`` at the value, its severity from the strictest claiming binding
    (``strict`` → violation, ``extensible`` → warning, ``advisory`` → info), with params
    ``vocabulary_id`` (that binding's Value Set), ``uri`` and ``path`` (the binding path).
 
-So a strict Gender binding never flags an Occupation on the same ``classified_as`` array, and a
-rule Value Set without metatypes (``vocab:material`` selects by class only) never claims anything.
+**Every binding claims every value** on a path (ADR-0048) when
+
+- the path has a **single binding**: exactly one Value Set is bound, for the record class, on
+  the path or on any path that overlaps it (``paths_overlap``: the same keys, segment by
+  segment, with class filters that are equal or absent on one side, so ``made_of`` and
+  ``made_of[Material]`` overlap, ``identified_by[Name]`` and ``identified_by[Identifier]`` do
+  not); the set's mode and metatypes do not matter (``made_of``, bound only to the class-only
+  ``vocab:material``, flags a Material outside the membership and a ``Type`` alike); or
+- every binding on the path is ``enumerated`` (a single-purpose path such as
+  ``identified_by[Name].classified_as``).
+
+So a strict Gender binding never flags an Occupation on the same ``classified_as`` array, while a
+single-binding path checks every value at it. The editor's cards route values the same way
+(``routeClassification``, ``frontend/src/vocab/useVocabBundle.ts``).
 
 A binding's effective enforcement is its own, else its Value Set's (``BundleBinding``). Rules are
 recompiled when the registry version (``max(vocabularies.updated_at)`` with the number of Value
@@ -38,7 +50,7 @@ The same policy is written as SHACL for RDF and MCP consumers by ``lae.vocab.sha
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -97,11 +109,18 @@ class Rule:
     segments: tuple[PathSegment, ...]
     value_sets: tuple[BoundValueSet, ...]
     """Sorted by Value Set id."""
+    single_binding: bool = False
+    """One Value Set is bound on the path and on every path of the class that overlaps it."""
 
     @property
     def all_enumerated(self) -> bool:
-        """Every binding on the path is enumerated, so every binding claims every value."""
+        """Every binding on the path is enumerated."""
         return all(value_set.mode == "enumerated" for value_set in self.value_sets)
+
+    @property
+    def claims_all(self) -> bool:
+        """Every binding claims every value at the path: a single binding, or all enumerated."""
+        return self.single_binding or self.all_enumerated
 
     def applies_to(self, document: Mapping[str, Any]) -> bool:
         """Whether the document is a record of the rule's class."""
@@ -134,7 +153,7 @@ class Rule:
 
     def claiming(self, metatypes: Collection[str]) -> list[BoundValueSet]:
         """The Value Sets that claim a value with ``metatypes`` (see the module docstring)."""
-        if self.all_enumerated:
+        if self.claims_all:
             return list(self.value_sets)
         return [
             value_set
@@ -168,6 +187,16 @@ class Rule:
             yield diagnostic(VOCAB_NOT_IN_VALUE_SET, pointer, severity, params)
 
 
+def paths_overlap(first: Sequence[PathSegment], second: Sequence[PathSegment]) -> bool:
+    """Whether two paths of one record class can reach the same value: the same keys, segment by
+    segment, with class filters that are equal or absent on one side."""
+    return len(first) == len(second) and all(
+        a.key == b.key
+        and (a.type_filter is None or b.type_filter is None or a.type_filter == b.type_filter)
+        for a, b in zip(first, second, strict=True)
+    )
+
+
 def compile_bindings(bundle: VocabBundle) -> list[Rule]:
     """One ``Rule`` per bound ``(entity_class, property_path)`` of the registry, sorted."""
     vocabularies = {vocabulary.id: vocabulary for vocabulary in bundle.vocabularies}
@@ -185,12 +214,25 @@ def compile_bindings(bundle: VocabBundle) -> list[Rule]:
                 else frozenset(),
             )
         )
+    segments = {key: parse_path(key[1]) for key in grouped}
+
+    def bound_ids(entity_class: str, path: str) -> set[str]:
+        """The Value Sets bound for the class on ``path`` or on a path that overlaps it."""
+        return {
+            value_set.vocabulary_id
+            for (other_class, other_path), value_sets in grouped.items()
+            if other_class == entity_class
+            and paths_overlap(segments[(entity_class, path)], segments[(other_class, other_path)])
+            for value_set in value_sets
+        }
+
     return [
         Rule(
             entity_class=entity_class,
             property_path=path,
-            segments=parse_path(path),
+            segments=segments[(entity_class, path)],
             value_sets=tuple(sorted(value_sets, key=lambda v: v.vocabulary_id)),
+            single_binding=len(bound_ids(entity_class, path)) == 1,
         )
         for (entity_class, path), value_sets in sorted(grouped.items())
     ]

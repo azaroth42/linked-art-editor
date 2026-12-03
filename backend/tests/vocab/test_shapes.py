@@ -18,7 +18,7 @@ from lae.rdf.canonical import canonical_ntriples
 from lae.rdf.expand import expand_to_ntriples
 from lae.validation.shacl import load_shapes
 from lae.validation.vocab_rules import compile_bindings, validate_vocab
-from lae.vocab.service import VocabBundle
+from lae.vocab.service import BundleVocabulary, VocabBundle
 from lae.vocab.shapes import (
     HAS_TYPE,
     SH,
@@ -35,9 +35,11 @@ from tests.validation.vocab_bundles import (
     OCCUPATION,
     PAINTER,
     UNKNOWN,
+    binding,
     person,
     person_bundle,
     ref,
+    rule_set,
 )
 
 SEVERITY = {SH.Violation: "violation", SH.Warning: "warning", SH.Info: "info"}
@@ -96,6 +98,52 @@ def test_the_shapes_say_what_the_python_rules_say(
     document: dict[str, Any], metatypes: dict[str, list[str]], expected: str | None
 ) -> None:
     bundle = person_bundle()
+    shapes = build_shapes_graph(compile_bindings(bundle), {}, 1)
+    assert python_worst(bundle, document, metatypes) == expected
+    assert shacl_worst(shapes, data_graph(document, metatypes)) == expected
+
+
+MATERIAL_TYPE = "http://vocab.getty.edu/aat/300010358"
+OAK = "http://vocab.getty.edu/aat/300012264"
+
+
+def object_with(*uris: str) -> dict[str, Any]:
+    return {
+        "@context": "https://linked.art/ns/v1/linked-art.json",
+        "id": RECORD,
+        "type": "HumanMadeObject",
+        "_label": "x",
+        "made_of": [{"id": uri, "type": "Material", "_label": "m"} for uri in uris],
+    }
+
+
+def material_bundle(*extra: BundleVocabulary) -> VocabBundle:
+    """``vocab:material`` (class-only, strict) on ``made_of``, with ``extra`` sets there too."""
+    sets = [rule_set("vocab:material", [], [OAK], "strict", classes=["Material"]), *extra]
+    bindings = [binding("HumanMadeObject", "made_of", vocabulary) for vocabulary in sets]
+    return VocabBundle(version="test", vocabularies=sets, bindings=bindings)
+
+
+@pytest.mark.parametrize(
+    ("bundle", "uris", "metatypes", "expected"),
+    [
+        (material_bundle(), [OAK], {}, None),
+        (material_bundle(), [UNKNOWN], {}, "violation"),
+        (material_bundle(), [MATERIAL_TYPE], {MATERIAL_TYPE: [GENDER]}, "violation"),
+        (material_bundle(rule_set("vocab:other", [OCCUPATION])), [UNKNOWN], {}, None),
+        (
+            material_bundle(rule_set("vocab:other", [OCCUPATION])),
+            [UNKNOWN],
+            {UNKNOWN: [OCCUPATION]},
+            "warning",
+        ),
+    ],
+    ids=["a pinned material", "single binding", "with any metatype", "shared", "shared, typed"],
+)
+def test_a_single_binding_claims_every_value_in_the_shapes_too(
+    bundle: VocabBundle, uris: list[str], metatypes: dict[str, list[str]], expected: str | None
+) -> None:
+    document = object_with(*uris)
     shapes = build_shapes_graph(compile_bindings(bundle), {}, 1)
     assert python_worst(bundle, document, metatypes) == expected
     assert shacl_worst(shapes, data_graph(document, metatypes)) == expected

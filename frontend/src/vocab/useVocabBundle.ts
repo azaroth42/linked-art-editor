@@ -17,11 +17,17 @@
  *    draft states inline on the reference) is one of the rule's, and `uri` is not excluded.
  *    This is how Step 2.2's validation claims a value for a rule set (ADR-0040 items 3–4), so a
  *    value the validation flags for a Value Set is shown on that set's card.
+ * 4. **The path claims every value** (`claimsEveryValue`, ADR-0048): when the path has a single
+ *    binding (one Value Set bound for the class on the path or on any path that overlaps it,
+ *    `pathsOverlap`), or every binding on it is enumerated, the first candidate bound on the
+ *    path takes every other value, as validation claims every value there
+ *    (`lae.validation.vocab_rules`, `Rule.claims_all`).
  *
- * A rule set with neither metatypes nor members (e.g. `vocab:material` before its membership is
- * refreshed) therefore routes only its members and its pinned terms, as the validation claims
- * nothing for it (ADR-0040 item 4): a reference merely of class `Material` is not routed by its
- * class (ADR-0041).
+ * So on `made_of`, bound only to the class-only `vocab:material`, every value is on the
+ * Materials card, members or not: a Material outside the membership (e.g. the Mona Lisa's
+ * poplar before `refresh_membership` has run) and a `Type` alike, which validation flags there.
+ * Shared paths such as `classified_as` still leave a value no set claims to Other
+ * Classifications; there is no routing by class (ADR-0041).
  *
  * The "slot id" the guide names is the Value Set id: a slot binding is `(class, path, Value Set)`
  * and binds each Value Set at most once per path, so the id names the card.
@@ -30,6 +36,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { api, type Schemas, unwrap } from "../api/client.ts";
+import { type PathSegment, parsePath } from "../crdt/pathSyntax.ts";
 
 export type VocabBundle = Schemas["VocabBundle"];
 export type BundleVocabulary = Schemas["BundleVocabulary"];
@@ -92,6 +99,50 @@ function claimsByMetatype(
   return metatypes.some((metatype) => rule.metatype_uris.includes(metatype));
 }
 
+/**
+ * Whether two paths of one record class can reach the same value: the same keys, segment by
+ * segment, with class filters that are equal or absent on one side (`made_of` and
+ * `made_of[Material]` overlap, `identified_by[Name]` and `identified_by[Identifier]` do not).
+ * Mirrors `paths_overlap` in `lae.validation.vocab_rules`.
+ */
+export function pathsOverlap(first: readonly PathSegment[], second: readonly PathSegment[]) {
+  return (
+    first.length === second.length &&
+    first.every((segment, index) => {
+      const other = second[index] as PathSegment;
+      return (
+        segment.key === other.key &&
+        (segment.typeFilter === null ||
+          other.typeFilter === null ||
+          segment.typeFilter === other.typeFilter)
+      );
+    })
+  );
+}
+
+/**
+ * Whether every Value Set bound to `(cls, path)` claims every value there (ADR-0048): the path
+ * has a single binding (one Value Set bound for `cls` on `path` or on a path overlapping it),
+ * or every binding on it is enumerated. Mirrors `Rule.claims_all` in
+ * `lae.validation.vocab_rules`.
+ */
+export function claimsEveryValue(bundle: VocabBundle | null, cls: string, path: string): boolean {
+  const bound = getBindings(bundle, cls, path);
+  if (bound.length === 0) {
+    return false;
+  }
+  const segments = parsePath(path);
+  const overlapping = new Set(
+    getBindings(bundle, cls)
+      .filter((binding) => pathsOverlap(segments, parsePath(binding.property_path)))
+      .map((binding) => binding.vocabulary_id),
+  );
+  return (
+    overlapping.size === 1 ||
+    bound.every((binding) => getVocabulary(bundle, binding.vocabulary_id)?.mode === "enumerated")
+  );
+}
+
 /** The id of the Value Set (card) that `uri` is routed to, or `null` (see the module comment). */
 export function routeClassification(
   bundle: VocabBundle | null,
@@ -112,7 +163,12 @@ export function routeClassification(
     vocabularies.find((vocabulary) => vocabulary.terms.some((term) => term.uri === uri)) ??
     vocabularies.find((vocabulary) =>
       claimsByMetatype(vocabulary, uri, entityLabel?.metatype_uris ?? []),
-    );
+    ) ??
+    (claimsEveryValue(bundle, cls, path)
+      ? vocabularies.find((vocabulary) =>
+          getBindings(bundle, cls, path).some((binding) => binding.vocabulary_id === vocabulary.id),
+        )
+      : undefined);
   return found?.id ?? null;
 }
 
