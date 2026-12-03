@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:concept_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:concept_types
+    version: 1
+    label:
+      en: Concept types
+    scope_note:
+      en: 'The classification of a concept record: its metatype, the kind of type it is (Linked Art required
+        classification types).'
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300435443
+        label:
+          en: Type of Work
+        scope_note:
+          en: The concept is a type of work, such as Painting.
+      - uri: http://vocab.getty.edu/aat/300015646
+        label:
+          en: Style
+        scope_note:
+          en: The concept is a style, such as Baroque.
+      - uri: http://vocab.getty.edu/aat/300056273
+        label:
+          en: Shape
+        scope_note:
+          en: The concept is a shape, such as rectangular.
+      - uri: http://vocab.getty.edu/aat/300418049
+        label:
+          en: Statement
+        scope_note:
+          en: The concept is a type of statement (brief text), such as Materials Statement.
+      - uri: http://vocab.getty.edu/aat/300263369
+        label:
+          en: Occupation
+        scope_note:
+          en: The concept is an occupation, such as painter.
+      - uri: http://vocab.getty.edu/aat/300379842
+        label:
+          en: Nationality
+        scope_note:
+          en: The concept is a nationality, such as Dutch.
+      - uri: http://vocab.getty.edu/aat/300055147
+        label:
+          en: Gender
+        scope_note:
+          en: The concept is a gender.
+bindings:
+  - class: Type
+    path: classified_as
+    value_set: vocab:concept_types

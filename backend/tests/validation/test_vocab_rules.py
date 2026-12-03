@@ -403,9 +403,8 @@ def test_paths_overlap(first: str, second: str, overlap: bool) -> None:
     assert paths_overlap(parse_path(second), parse_path(first)) is overlap
 
 
-def test_single_binding_paths_of_the_seed_registry() -> None:
-    """``made_of`` is the one seed path where the change claims new values: every other single
-    binding is enumerated (it claimed every value already)."""
+def seed_bundle() -> VocabBundle:
+    """The registry of ``profiles/vocab/`` as a bundle, without a database."""
     config, _ = read_vocab_dir(VOCAB_DIR)
     vocabularies = {
         value_set.id: BundleVocabulary(
@@ -426,7 +425,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         )
         for value_set in config.value_sets
     }
-    bundle = VocabBundle(
+    return VocabBundle(
         version="seed",
         vocabularies=list(vocabularies.values()),
         bindings=[
@@ -434,7 +433,45 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
             for item in config.bindings
         ],
     )
-    rules = compile_bindings(bundle)
+
+
+DIGITAL_PATHS: tuple[str, ...] = (
+    "representation[VisualItem].digitally_shown_by[DigitalObject].classified_as",
+    "subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as",
+)
+ACTIVITY_PATHS: tuple[tuple[str, str], ...] = (
+    ("Activity", "classified_as"),
+    ("HumanMadeObject", "used_for[Activity].classified_as"),
+    *(
+        (cls, f"{key}[Activity].classified_as")
+        for cls in ("Group", "Person")
+        for key in ("carried_out", "participated_in")
+    ),
+)
+ISSUE_213_SINGLE: tuple[tuple[str, str, str], ...] = (
+    *(
+        (cls, path, "vocab:digital_types")
+        for cls in ("Group", "HumanMadeObject", "Person", "Place", "Type")
+        for path in DIGITAL_PATHS
+    ),
+    ("Place", "classified_as", "vocab:place_types"),
+    ("Type", "classified_as", "vocab:concept_types"),
+)
+"""The bindings of issue #213 that are the only one on their path (ADR-0048): real data puts
+nothing but these types there."""
+ISSUE_213_SHARED: frozenset[tuple[str, str]] = frozenset(
+    {("Group", "classified_as"), *ACTIVITY_PATHS}
+)
+"""Paths of issue #213 shared with a rule set with metatypes (``vocab:nationality`` on Group,
+``vocab:occupation`` on activities), so claims there go by metatype, as on Person."""
+NATIONALITY_BRITISH = f"{AAT}300111159"
+COLLECTION_ITEM = f"{AAT}300404024"
+
+
+def test_single_binding_paths_of_the_seed_registry() -> None:
+    """``made_of`` is the one seed path where the change claims new values: every other single
+    binding is enumerated (it claimed every value already)."""
+    rules = compile_bindings(seed_bundle())
     single = {(rule.entity_class, rule.property_path) for rule in rules if rule.single_binding}
     assert single == {
         ("HumanMadeObject", "dimension.classified_as"),
@@ -446,6 +483,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("LinguisticObject", "identified_by[Name].classified_as"),
         ("Person", "identified_by[Name].part[Name].classified_as"),
         ("VisualItem", "identified_by[Name].classified_as"),
+        *((cls, path) for cls, path, _ in ISSUE_213_SINGLE),
     }
     newly = [rule for rule in rules if rule.single_binding and not rule.all_enumerated]
     assert [(rule.entity_class, rule.property_path) for rule in newly] == [
@@ -457,7 +495,117 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("LinguisticObject", "classified_as"),
         ("Person", "classified_as"),
         ("VisualItem", "classified_as"),
+        *ISSUE_213_SHARED,
     }
+    # Set `classified_as`: three enumerated sets, so every one claims every value there.
+    (sets,) = [r for r in rules if (r.entity_class, r.property_path) == ("Set", "classified_as")]
+    assert sets.all_enumerated and not sets.single_binding
+    assert [v.vocabulary_id for v in sets.value_sets] == [
+        "vocab:activity_types",
+        "vocab:item_flags",
+        "vocab:set_types",
+    ]
+
+
+def at_path(record_class: str, path: str, value: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """A ``record_class`` record holding ``value`` at ``path`` (one node per segment), and the
+    JSON Pointer of the value."""
+    segments = parse_path(path)
+    root: dict[str, Any] = {"id": "https://data.test/record/1", "type": record_class}
+    node, pointer = root, ""
+    for segment in segments[:-1]:
+        child_node: dict[str, Any] = {"type": segment.type_filter or "Activity"}
+        node[segment.key] = [child_node]
+        node, pointer = child_node, f"{pointer}/{segment.key}/0"
+    node[segments[-1].key] = [value]
+    return root, f"{pointer}/{segments[-1].key}/0"
+
+
+def findings(
+    document: dict[str, Any],
+    members: Mapping[str, frozenset[str]] | None = None,
+    metatypes: Mapping[str, frozenset[str]] | None = None,
+) -> list[tuple[str, str, str, str]]:
+    """``(code, path, severity, vocabulary_id)`` of the seed registry's diagnostics."""
+    rules = compile_bindings(seed_bundle())
+    found = validate_vocab(document, rules, members or {}, metatypes or {})
+    return [(i.code, i.path, i.severity, i.params["vocabulary_id"]) for i in found]
+
+
+@pytest.mark.parametrize(("record_class", "path", "vocabulary_id"), ISSUE_213_SINGLE)
+def test_issue_213_single_bindings_flag_a_value_outside_the_set(
+    record_class: str, path: str, vocabulary_id: str
+) -> None:
+    """A single binding claims every value on its path: a term of the set is fine, anything
+    else is ``LAE-VOCAB-002`` at the set's level (``extensible``: warning)."""
+    bundle = seed_bundle()
+    vocabulary = next(v for v in bundle.vocabularies if v.id == vocabulary_id)
+    assert vocabulary.mode == "enumerated" and vocabulary.enforcement == "extensible"
+    rules = compile_bindings(bundle)
+    for term_ in vocabulary.terms:
+        member, _ = at_path(record_class, path, ref(term_.uri))
+        assert validate_vocab(member, rules, {}, {}) == []
+    outside, pointer = at_path(record_class, path, ref(UNKNOWN))
+    found = validate_vocab(outside, rules, {}, {})
+    params = {"vocabulary_id": vocabulary_id, "uri": UNKNOWN, "path": path}
+    assert [(i.code, i.path, i.severity, i.params) for i in found] == [
+        (VOCAB_NOT_IN_VALUE_SET, pointer, "warning", params)
+    ]
+
+
+def test_issue_213_digital_types_are_the_linked_art_digital_types() -> None:
+    bundle = seed_bundle()
+    digital = next(v for v in bundle.vocabularies if v.id == "vocab:digital_types")
+    assert [term.uri for term in digital.terms] == [f"{AAT}300215302", f"{AAT}300264578"]
+    # A web page typed on an image's digital object is in the set: the set does not say which
+    # slot a term belongs to.
+    image, _ = at_path("HumanMadeObject", DIGITAL_PATHS[0], ref(f"{AAT}300264578"))
+    assert validate_vocab(image, compile_bindings(bundle), {}, {}) == []
+
+
+def test_a_nationality_on_a_group_is_not_flagged() -> None:
+    """Group ``classified_as`` also binds ``vocab:nationality`` (LUX and YCBA put nationalities
+    on groups), so claims there go by metatype: a pinned nationality, a value with no metatype on
+    record and a group type are all fine; a nationality outside the set is flagged by
+    ``vocab:nationality``, as on Person."""
+    museum = f"{AAT}300312281"
+    for value in (ref(NATIONALITY_BRITISH), ref(UNKNOWN), ref(museum)):
+        assert findings(at_path("Group", "classified_as", value)[0]) == []
+    typed, pointer = at_path("Group", "classified_as", ref(UNKNOWN, NATIONALITY))
+    found = findings(typed, metatypes={UNKNOWN: frozenset({NATIONALITY})})
+    assert found == [(VOCAB_NOT_IN_VALUE_SET, pointer, "warning", "vocab:nationality")]
+
+
+def test_an_off_list_group_type_is_no_longer_flagged() -> None:
+    """The cost of the shared path (ADR-0048 item 4): ``vocab:group_types`` is enumerated and has
+    no metatype, so it claims nothing it does not list; an off-list group type goes to Other
+    Classifications without a warning, as an off-list type does on Person."""
+    society, _ = at_path("Group", "classified_as", ref(f"{AAT}300026009"))
+    assert findings(society) == []
+
+
+@pytest.mark.parametrize(("record_class", "path"), ACTIVITY_PATHS)
+def test_an_occupation_on_an_activity_is_not_flagged(record_class: str, path: str) -> None:
+    """``vocab:occupation`` is bound on every activity path too (linked.art actor model: a
+    professional activity may also carry the occupation, e.g. Painter)."""
+    professional = f"{AAT}300393177"
+    assert findings(at_path(record_class, path, ref(professional))[0]) == []
+    assert findings(at_path(record_class, path, ref(PAINTER))[0]) == []
+    typed, _ = at_path(record_class, path, ref(PAINTER, OCCUPATION))
+    members = {PAINTER: frozenset({"vocab:occupation"})}
+    assert findings(typed, members, {PAINTER: frozenset({OCCUPATION})}) == []
+
+
+def test_set_classified_as_accepts_set_types_flags_and_exhibitions() -> None:
+    """Set ``classified_as`` binds three enumerated sets, so each claims every value: Collection
+    Item (``vocab:item_flags``), Exhibition (``vocab:activity_types``, as YCBA types exhibition
+    sets) and the set types are fine; anything else is flagged."""
+    for uri in (COLLECTION_ITEM, f"{AAT}300054766", f"{AAT}300378926", f"{AAT}300025976"):
+        assert findings(at_path("Set", "classified_as", ref(uri))[0]) == []
+    outside, pointer = at_path("Set", "classified_as", ref(UNKNOWN))
+    assert findings(outside) == [
+        (VOCAB_NOT_IN_VALUE_SET, pointer, "warning", "vocab:activity_types")
+    ]
 
 
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:
@@ -539,7 +687,7 @@ async def test_rules_are_compiled_once_per_registry_version(
     async with AsyncSession(db_engine) as session:
         first = await current_rules(session)
         assert await current_rules(session) is first
-        assert len(first) == 13  # the seed bindings' distinct (class, path) pairs
+        assert len(first) == 33  # the seed bindings' distinct (class, path) pairs
     await set_gender(db_engine, "strict")
     async with AsyncSession(db_engine) as session:
         second = await current_rules(session)

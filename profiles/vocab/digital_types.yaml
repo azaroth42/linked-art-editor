@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:digital_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:digital_types
+    version: 1
+    label:
+      en: Digital object types
+    scope_note:
+      en: What kind of digital object an image or web page is (Linked Art recommended digital types).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300215302
+        label:
+          en: Digital Image
+        scope_note:
+          en: The digital object is an image.
+      - uri: http://vocab.getty.edu/aat/300264578
+        label:
+          en: Web Page
+        scope_note:
+          en: The digital object is a web page.
+bindings:
+  - class: Group
+    path: representation[VisualItem].digitally_shown_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Group
+    path: subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: HumanMadeObject
+    path: representation[VisualItem].digitally_shown_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: HumanMadeObject
+    path: subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Person
+    path: representation[VisualItem].digitally_shown_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Person
+    path: subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Place
+    path: representation[VisualItem].digitally_shown_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Place
+    path: subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Type
+    path: representation[VisualItem].digitally_shown_by[DigitalObject].classified_as
+    value_set: vocab:digital_types
+  - class: Type
+    path: subject_of[LinguisticObject].digitally_carried_by[DigitalObject].classified_as
+    value_set: vocab:digital_types

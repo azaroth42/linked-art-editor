@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:set_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:set_types
+    version: 1
+    label:
+      en: Set types
+    scope_note:
+      en: What kind of set a Set is (Linked Art recommended set types and the auction lot of the provenance
+        model).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300025976
+        label:
+          en: Collection
+        scope_note:
+          en: A collection of things, typically physical objects managed by an organization.
+      - uri: http://vocab.getty.edu/aat/300375748
+        label:
+          en: Archive
+        scope_note:
+          en: A top-level archive.
+      - uri: http://vocab.getty.edu/aat/300404022
+        label:
+          en: Archival Grouping
+        scope_note:
+          en: A grouping within an archive.
+      - uri: http://vocab.getty.edu/aat/300404023
+        label:
+          en: Archival Sub-Grouping
+        scope_note:
+          en: A grouping within an archival grouping.
+      - uri: http://vocab.getty.edu/aat/300378926
+        label:
+          en: Exhibition Collection
+        scope_note:
+          en: The objects shown in an exhibition.
+      - uri: http://vocab.getty.edu/aat/300411307
+        label:
+          en: Auction Lot
+        scope_note:
+          en: The set of objects auctioned in an auction of lot.
+bindings:
+  - class: Set
+    path: classified_as
+    value_set: vocab:set_types

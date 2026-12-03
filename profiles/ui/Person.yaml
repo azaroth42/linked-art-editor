@@ -2,7 +2,7 @@
 # UI Profile for Person. Path syntax and the per-widget path contract are in profiles/README.md;
 # property names follow the Linked Art model (linked.art docs/model/actor/).
 class: Person
-version: 2
+version: 3
 sections:
   - id: identification
     label:
@@ -139,6 +139,7 @@ sections:
           en: "Images of the person, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
         path: representation[VisualItem]
         widget: digital_object
+        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -149,6 +150,7 @@ sections:
           en: Web pages, IIIF manifests and other online documents about the person, by URL.
         path: subject_of[LinguisticObject]
         widget: digital_object
+        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -227,6 +229,7 @@ sections:
           en: Activities the person carried out, for example an expedition or a commission.
         path: carried_out[Activity]
         widget: event
+        value_set: vocab:activity_types
         multiple: true
         required: false
         advanced: false
@@ -237,6 +240,7 @@ sections:
           en: Activities the person took part in without carrying them out, for example an exhibition.
         path: participated_in[Activity]
         widget: event
+        value_set: vocab:activity_types
         multiple: true
         required: false
         advanced: false

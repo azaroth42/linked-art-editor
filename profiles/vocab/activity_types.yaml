@@ -1,0 +1,101 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:activity_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:activity_types
+    version: 1
+    label:
+      en: Activity types
+    scope_note:
+      en: What kind of activity an Activity is (Linked Art required activity types and the activity types
+        of the provenance and collection models).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300393177
+        label:
+          en: Professional Activity
+        scope_note:
+          en: The time an actor carried out their professional work.
+      - uri: http://vocab.getty.edu/aat/300054766
+        label:
+          en: Exhibition
+        scope_note:
+          en: The exhibiting of objects.
+      - uri: http://vocab.getty.edu/aat/300054773
+        label:
+          en: Exhibition at Several Venues
+        scope_note:
+          en: An exhibition shown at different venues over time.
+      - uri: http://vocab.getty.edu/aat/300054686
+        label:
+          en: Publishing
+        scope_note:
+          en: The publication of a work.
+      - uri: http://vocab.getty.edu/aat/300054700
+        label:
+          en: Editing
+        scope_note:
+          en: The editing of a work.
+      - uri: http://vocab.getty.edu/aat/300054277
+        label:
+          en: Curating
+        scope_note:
+          en: The curation of a collection.
+      - uri: http://vocab.getty.edu/aat/300404519
+        label:
+          en: Conservation
+        scope_note:
+          en: Treatment to preserve or restore an object.
+      - uri: http://vocab.getty.edu/aat/300055863
+        label:
+          en: Provenance Activity
+        scope_note:
+          en: A provenance entry, grouping the events of one change in ownership or custody.
+      - uri: http://vocab.getty.edu/aat/300054751
+        label:
+          en: Auction
+        scope_note:
+          en: An auction, which may consist of several auctions of lots.
+      - uri: http://vocab.getty.edu/aat/300420001
+        label:
+          en: Auction of Lot
+        scope_note:
+          en: The auctioning of a single lot.
+      - uri: http://vocab.getty.edu/aat/300417637
+        label:
+          en: Gift
+        scope_note:
+          en: A provenance activity that is a gift.
+      - uri: http://vocab.getty.edu/aat/300393199
+        label:
+          en: Commissioning
+        scope_note:
+          en: The commissioning of a work.
+      - uri: http://vocab.getty.edu/aat/300435599
+        label:
+          en: Promise
+        scope_note:
+          en: A promise that some future activity will be carried out.
+bindings:
+  - class: Activity
+    path: classified_as
+    value_set: vocab:activity_types
+  - class: Group
+    path: carried_out[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: Group
+    path: participated_in[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: HumanMadeObject
+    path: used_for[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: Person
+    path: carried_out[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: Person
+    path: participated_in[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: Set
+    path: classified_as
+    value_set: vocab:activity_types

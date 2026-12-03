@@ -2,11 +2,13 @@ import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { BundleVocabulary, VocabBundle } from "../api/hooks/editing.ts";
+import { stubFetch } from "../api/testing.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { eventClass, eventFields } from "./events.ts";
 import { EventWidget } from "./EventWidget.tsx";
 import { ProductionWidget } from "./ProductionWidget.tsx";
-import { draft, projected, renderWidget, slot } from "./testing.tsx";
+import { AAT, BUNDLE, draft, projected, renderWidget, slot } from "./testing.tsx";
 
 const ACQUISITIONS = slot({
   id: "acquisitions",
@@ -29,6 +31,48 @@ const RELATIONSHIPS = slot({
   path: "attributed_by[AttributeAssignment]",
   widget: "event",
 });
+
+const ACTIVITIES = slot({
+  id: "carried_out",
+  label: { en: "Activities Carried Out" },
+  path: "carried_out[Activity]",
+  widget: "event",
+});
+const PROFESSIONAL = `${AAT}300393177`;
+const EXHIBITION = `${AAT}300054766`;
+const PAINTER = `${AAT}300025136`;
+const OCCUPATION = `${AAT}300263369`;
+const ACTIVITY_TYPES: BundleVocabulary = {
+  id: "vocab:activity_types",
+  version: 1,
+  label: { en: "Activity types" },
+  mode: "enumerated",
+  enforcement: "extensible",
+  terms: [
+    [PROFESSIONAL, "Professional Activity"],
+    [EXHIBITION, "Exhibition"],
+  ].map(([uri = "", label = ""]) => ({
+    uri,
+    label: { en: label },
+    default_label: label,
+    is_default: false,
+    deprecated: false,
+  })),
+};
+const ACTIVITY_BUNDLE: VocabBundle = {
+  ...BUNDLE,
+  vocabularies: [...BUNDLE.vocabularies, ACTIVITY_TYPES],
+  bindings: [
+    ...BUNDLE.bindings,
+    {
+      entity_class: "Person",
+      property_path: "carried_out[Activity].classified_as",
+      vocabulary_id: ACTIVITY_TYPES.id,
+      enforcement: null,
+      effective_enforcement: "extensible",
+    },
+  ],
+};
 
 const PRODUCTION = slot({
   id: "production",
@@ -115,6 +159,111 @@ describe("EventWidget", () => {
     ]);
     expect(
       screen.getByRole("combobox", { name: "Search to add to Related to (Other Relationships 1)" }),
+    ).toBeTruthy();
+  });
+
+  it("shows an Occupation card next to the activity types when occupation is bound too", async () => {
+    // Issue #213 as seeded: `vocab:occupation` shares the path, so an occupation typed as one
+    // is on the Occupation card and an unknown value under Other classifications.
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const occupation: BundleVocabulary = {
+      id: "vocab:occupation",
+      version: 1,
+      label: { en: "Occupation" },
+      mode: "rule",
+      enforcement: "extensible",
+      rule: { metatype_uris: [OCCUPATION], broader_roots: [], exclusions: [], classes: [] },
+      terms: [],
+    };
+    const bundle: VocabBundle = {
+      ...ACTIVITY_BUNDLE,
+      vocabularies: [...ACTIVITY_BUNDLE.vocabularies, occupation],
+      bindings: [
+        ...ACTIVITY_BUNDLE.bindings,
+        {
+          entity_class: "Person",
+          property_path: "carried_out[Activity].classified_as",
+          vocabulary_id: occupation.id,
+          enforcement: null,
+          effective_enforcement: "extensible",
+        },
+      ],
+    };
+    const unknown = "https://example.org/concept/unknown";
+    const doc = draft({
+      type: "Person",
+      carried_out: [
+        {
+          type: "Activity",
+          classified_as: [
+            { id: PROFESSIONAL, type: "Type" },
+            { id: PAINTER, type: "Type", classified_as: [{ id: OCCUPATION, type: "Type" }] },
+            { id: unknown, type: "Type" },
+          ],
+        },
+      ],
+    });
+    renderWidget(<EventWidget slot={ACTIVITIES} base={null} />, doc, {
+      bundle,
+      recordClass: "Person",
+    });
+    const name = "Activities Carried Out 1";
+    const type = await screen.findByRole("group", { name: `Type (${name})` });
+    expect(within(type).getByRole("button", { name: "Professional Activity" })).toHaveProperty(
+      "ariaPressed",
+      "true",
+    );
+    const card = screen.getByRole("group", { name: "Occupation" });
+    expect(await within(card).findByRole("button", { name: `Remove ${PAINTER}` })).toBeTruthy();
+    const other = await screen.findByRole("group", { name: "Other classifications" });
+    expect(within(other).getByRole("button", { name: `Remove ${unknown}` })).toBeTruthy();
+  });
+
+  it("offers the activity types bound to the node's type, not a concept search", async () => {
+    // `vocab:activity_types` alone on Person `carried_out[Activity].classified_as` claims every
+    // value there (ADR-0048).
+    const requests = stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const user = userEvent.setup();
+    const doc = draft({
+      type: "Person",
+      carried_out: [{ type: "Activity", classified_as: [{ id: PAINTER, type: "Type" }] }],
+    });
+    renderWidget(<EventWidget slot={ACTIVITIES} base={null} />, doc, {
+      bundle: ACTIVITY_BUNDLE,
+      recordClass: "Person",
+    });
+    const name = "Activities Carried Out 1";
+    const card = await screen.findByRole("group", { name: `Type (${name})` });
+    expect(screen.queryByRole("combobox", { name: `Search to add to Type (${name})` })).toBeNull();
+    // A value outside the set is on the set's card (validation flags it there), not elsewhere.
+    expect(await within(card).findByRole("button", { name: PAINTER })).toHaveProperty(
+      "ariaPressed",
+      "true",
+    );
+    expect(screen.queryByRole("group", { name: "Other classifications" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Professional Activity" }));
+    expect(projected(doc).carried_out).toEqual([
+      {
+        type: "Activity",
+        id: "<node>",
+        classified_as: [
+          { id: PAINTER, type: "Type" },
+          { id: PROFESSIONAL, type: "Type" },
+        ],
+      },
+    ]);
+    expect(requests.some((request) => request.url.includes(encodeURIComponent(PAINTER)))).toBe(
+      true,
+    );
+  });
+
+  it("keeps a concept search for an event type without a Value Set", async () => {
+    const doc = draft({ type: "Person", carried_out: [{ type: "Activity" }] });
+    renderWidget(<EventWidget slot={ACTIVITIES} base={null} />, doc, { recordClass: "Person" });
+    expect(
+      await screen.findByRole("combobox", {
+        name: "Search to add to Type (Activities Carried Out 1)",
+      }),
     ).toBeTruthy();
   });
 

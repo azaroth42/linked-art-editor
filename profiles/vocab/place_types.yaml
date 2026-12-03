@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:place_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:place_types
+    version: 1
+    label:
+      en: Place types
+    scope_note:
+      en: What kind of place a Place is (Linked Art recommended and optional place types).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300128176
+        label:
+          en: Continent
+        scope_note:
+          en: A continent, such as Europe or Asia.
+      - uri: http://vocab.getty.edu/aat/300128207
+        label:
+          en: Country
+        scope_note:
+          en: A country or nation, such as France or Japan.
+      - uri: http://vocab.getty.edu/aat/300000776
+        label:
+          en: State
+        scope_note:
+          en: A state, such as New York or California.
+      - uri: http://vocab.getty.edu/aat/300000774
+        label:
+          en: Province
+        scope_note:
+          en: A province or similar region, such as Ontario or Yorkshire.
+      - uri: http://vocab.getty.edu/aat/300000771
+        label:
+          en: County
+        scope_note:
+          en: A county, such as New Haven County.
+      - uri: http://vocab.getty.edu/aat/300000792
+        label:
+          en: Township
+        scope_note:
+          en: A subdivision of a county with some self-government.
+      - uri: http://vocab.getty.edu/aat/300008389
+        label:
+          en: City
+        scope_note:
+          en: A city, such as Paris, Chicago or Tokyo.
+      - uri: http://vocab.getty.edu/aat/300008077
+        label:
+          en: City Block
+        scope_note:
+          en: An area of a city enclosed by streets.
+      - uri: http://vocab.getty.edu/aat/300005768
+        label:
+          en: Museum (as Place)
+        scope_note:
+          en: The location of a museum.
+      - uri: http://vocab.getty.edu/aat/300240057
+        label:
+          en: Gallery
+        scope_note:
+          en: A room in which art is displayed.
+      - uri: http://vocab.getty.edu/aat/300150151
+        label:
+          en: Storage Place
+        scope_note:
+          en: A place for storing objects or materials.
+      - uri: http://vocab.getty.edu/aat/300005234
+        label:
+          en: Auction House (Premises)
+        scope_note:
+          en: The premises of an auction house.
+      - uri: http://vocab.getty.edu/aat/300008687
+        label:
+          en: Ocean
+        scope_note:
+          en: An ocean.
+      - uri: http://vocab.getty.edu/aat/300008694
+        label:
+          en: Sea
+        scope_note:
+          en: A sea, smaller than an ocean and partly enclosed by land.
+      - uri: http://vocab.getty.edu/aat/300132316
+        label:
+          en: Bay
+        scope_note:
+          en: An inlet of the sea where the land curves inward.
+bindings:
+  - class: Place
+    path: classified_as
+    value_set: vocab:place_types

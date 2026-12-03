@@ -5,7 +5,7 @@ import { addReference } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { useEntityLabels, useRememberMembership } from "../vocab/useEntityLabels.ts";
 import { type BundleVocabulary, vocabIndex } from "../vocab/useVocabBundle.ts";
-import { partitionClassifications } from "../widgets/classifications.ts";
+import { bindingGroup, partitionClassifications } from "../widgets/classifications.ts";
 import { referencesAt, removeReference } from "../widgets/edits.ts";
 import {
   useLanguage,
@@ -21,6 +21,16 @@ import { localized, type Reference, referenceLabel, termLabel } from "../widgets
 
 /** A value at the path with its entry key (`null` for a single value). */
 type KeyedReference = Reference & { key: string | null };
+
+/** Props of {@link ClassificationCards}. */
+export interface ClassificationCardsProps extends WidgetProps {
+  /**
+   * The path from the record root that bindings and routing use when the slot path is relative
+   * to a node (`base`): an event's type passes `<event slot path>.classified_as`. Default: the
+   * slot path.
+   */
+  bindingPath?: string;
+}
 
 /** The class a new reference of `vocabulary` gets: the rule's one class, else `Type`. */
 function referenceClass(vocabulary: BundleVocabulary): string {
@@ -40,8 +50,12 @@ function referenceClass(vocabulary: BundleVocabulary): string {
  * Classifications** card with the values no card takes (decision C5): removable chips, never
  * dropped on save. A value whose facts are still being fetched waits rather than flashing under
  * Other Classifications.
+ *
+ * The type of a node inside another widget (an event's `classified_as`, issue #213) has no
+ * profile slot of its own: given a `bindingPath`, the cards are the slot's Value Set and then
+ * every other Value Set bound to `(class, bindingPath)` (`bindingGroup`).
  */
-export function ClassificationCards({ slot, base }: WidgetProps) {
+export function ClassificationCards({ slot, base, bindingPath }: ClassificationCardsProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const language = useLanguage();
@@ -62,9 +76,12 @@ export function ClassificationCards({ slot, base }: WidgetProps) {
   const labels = useEntityLabels(useMemo(() => values.map((value) => value.id), [values]));
   const remember = useRememberMembership();
   const vocabulary = index.getVocabulary(slot.value_set);
-  const group = env.classificationGroups.get(slot.path);
-  const cards = group?.vocabularies ?? (vocabulary === null ? [] : [vocabulary]);
-  const owner = group === undefined || group.ownerSlotId === slot.id;
+  const routePath = bindingPath ?? slot.path;
+  const group =
+    env.classificationGroups.get(routePath) ??
+    bindingGroup(env.bundle, env.recordClass, routePath, slot);
+  const cards = group.vocabularies;
+  const owner = group.ownerSlotId === slot.id;
 
   const partition = partitionClassifications(
     values,
@@ -78,7 +95,7 @@ export function ClassificationCards({ slot, base }: WidgetProps) {
           vocab_ids: facts?.vocab_ids ?? [],
           metatype_uris: [...(facts?.metatype_uris ?? []), ...value.metatypes],
         },
-        { path: slot.path, candidates: cards.map((card) => card.id) },
+        { path: routePath, candidates: cards.map((card) => card.id) },
       );
     },
     (value) => labels.isError || labels.known.has(value.id),
@@ -139,7 +156,7 @@ export function ClassificationCards({ slot, base }: WidgetProps) {
     <>
       {vocabulary !== null && card(vocabulary, label, help, slot.required)}
       {owner &&
-        (group?.unslotted ?? []).map((extra) =>
+        group.unslotted.map((extra) =>
           card(
             extra,
             localized(extra.label, language),
