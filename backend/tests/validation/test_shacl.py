@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 import structlog
-from rdflib import Graph
+from rdflib import Graph, URIRef
 
 from lae.ids import derived_node_iri
 from lae.validation import shacl
@@ -28,6 +28,15 @@ from tests.validation.conftest import SHAPE_CASES, apply, base, found, with_node
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"
 RETIRED_CODES = {"LAE-SHACL-009", "LAE-SHACL-010"}
+ACTIVITY_PARTS = [
+    "Acquisition",
+    "Activity",
+    "Encounter",
+    "Move",
+    "Payment",
+    "RightAcquisition",
+    "TransferOfCustody",
+]
 PREFIXES = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix crm: <http://www.cidoc-crm.org/cidoc-crm/> .
@@ -43,11 +52,15 @@ def run(doc: dict[str, Any], referenced_types: dict[str, str] | None = None) -> 
 # --- shapes ---------------------------------------------------------------------------------
 
 
-def test_every_targeted_shape_has_one_unique_code() -> None:
-    codes = shape_codes(shapes_graph())
-    assert len(codes) == 19
-    assert len(set(codes.values())) == len(codes)
-    assert set(codes.values()) == {f"LAE-SHACL-{n:03d}" for n in (*range(1, 9), *range(11, 22))}
+def test_every_targeted_shape_has_one_code_unique_unless_shared() -> None:
+    shapes = shapes_graph()
+    codes = shape_codes(shapes)
+    shared = {str(code) for code in shapes.objects(None, LAE.sharedCode)}
+    assert shared == {f"LAE-SHACL-{n:03d}" for n in range(22, 28)}
+    own = [code for code in codes.values() if code not in shared]
+    assert len(own) == len(set(own)) == 19
+    assert set(codes.values()) == {f"LAE-SHACL-{n:03d}" for n in (*range(1, 9), *range(11, 28))}
+    assert all(shacl.shape_params(shapes, shape) for shape, code in codes.items() if code in shared)
     assert not RETIRED_CODES & all_shape_codes()
     assert "LAE-SHACL-000" in all_shape_codes()
 
@@ -90,6 +103,22 @@ def test_cases_cover_every_code() -> None:
         ),
         ('laes:a sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-000" .', "already used"),
         ('[] sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-900" .', "blank node"),
+        (
+            'laes: lae:sharedCode "LAE-SHACL-900" .\n'
+            'laes:a sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-900" .',
+            "needs lae:params",
+        ),
+        (
+            'laes: lae:sharedCode "LAE-SHACL-900" .\n'
+            'laes:a sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-900" ;'
+            ' lae:params "[1, 2]" .',
+            "one JSON object",
+        ),
+        (
+            'laes:a sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-900" ;'
+            ' lae:params "{not json" .',
+            "one JSON object",
+        ),
     ],
 )
 def test_shapes_that_break_the_code_rules_are_refused(
@@ -98,6 +127,19 @@ def test_shapes_that_break_the_code_rules_are_refused(
     (tmp_path / "bad.ttl").write_text(PREFIXES + turtle)
     with pytest.raises(ShapesError, match=message):
         load_shapes(tmp_path)
+
+
+def test_a_shared_code_may_be_on_several_shapes_with_params(tmp_path: Path) -> None:
+    (tmp_path / "ok.ttl").write_text(
+        PREFIXES + 'laes: lae:sharedCode "LAE-SHACL-900" .\n'
+        'laes:a sh:targetClass crm:E21_Person ; lae:code "LAE-SHACL-900" ;'
+        ' lae:params "{\\"property\\": \\"born\\"}" .\n'
+        'laes:b sh:targetClass crm:E74_Group ; lae:code "LAE-SHACL-900" ;'
+        ' lae:params "{\\"property\\": \\"formed_by\\"}" .\n'
+    )
+    shapes = load_shapes(tmp_path)
+    assert set(shape_codes(shapes).values()) == {"LAE-SHACL-900"}
+    assert shacl.shape_params(shapes, URIRef("urn:lae:shape:b")) == {"property": "formed_by"}
 
 
 def test_untargeted_shapes_need_no_code(tmp_path: Path) -> None:
@@ -151,10 +193,65 @@ def test_internal_node_iris_never_appear_in_params() -> None:
         "LAE-SHACL-004",
         "LAE-SHACL-008",
         "LAE-SHACL-014",
+        "LAE-SHACL-022",  # the Activity's part is a Production
     }
-    assert all(item.params == {} for item in items), [item.params for item in items]
+    # A shared code has the property and the classes of its shape, and nothing about the node.
+    shared = {"property": "part", "expected": ACTIVITY_PARTS}
+    assert all(item.params == (shared if item.code == "LAE-SHACL-022" else {}) for item in items), [
+        item.params for item in items
+    ]
     assert "/node/" not in "".join(item.model_dump_json() for item in items)
     assert doc["id"] not in "".join(item.model_dump_json() for item in items)
+
+
+def test_a_shared_code_takes_its_params_from_the_shape() -> None:
+    doc = base(
+        "HumanMadeObject",
+        ["/current_owner", [{"id": "https://example.org/person/2", "type": "Person"}]],
+    )
+    (item,) = run(doc, {"https://example.org/person/2": "Place"})
+    assert (item.code, item.path) == ("LAE-SHACL-022", "/current_owner/0")
+    assert item.params == {
+        "property": "current_owner",
+        "expected": ["Group", "Person"],
+        "value": "https://example.org/person/2",
+    }
+    assert item.message_en == "current_owner must refer to: Group, Person."
+
+
+def test_class_unions_replace_an_or_of_classes_only() -> None:
+    shapes = Graph().parse(
+        data=PREFIXES
+        + """
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        laes:a sh:targetClass crm:E7_Activity ; sh:path crm:P14_carried_out_by ;
+            sh:or ( [ sh:class crm:E74_Group ] [ sh:class crm:E21_Person ] ) .
+        laes:b sh:targetClass crm:E7_Activity ; sh:path crm:P11_had_participant ;
+            sh:or ( [ sh:class crm:E21_Person ] [ sh:class crm:E74_Group ] ) .
+        laes:c sh:targetClass crm:E54_Dimension ; sh:path crm:P90_has_value ;
+            sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:double ] ) .
+        laes:d sh:targetClass crm:E7_Activity ; sh:path crm:P7_took_place_at ;
+            sh:or ( [ sh:class crm:E53_Place ; sh:message "x" ] ) .
+        """,
+        format="turtle",
+    )
+    run_shapes = shacl.class_unions(shapes)
+    union = run_shapes.graph.value(URIRef("urn:lae:shape:a"), SH["class"])
+    assert str(union).startswith(shacl.UNION_NAMESPACE)
+    assert run_shapes.graph.value(URIRef("urn:lae:shape:b"), SH["class"]) == union
+    assert run_shapes.graph.value(URIRef("urn:lae:shape:a"), SH["or"]) is None
+    for kept in ("c", "d"):
+        assert run_shapes.graph.value(URIRef(f"urn:lae:shape:{kept}"), SH["or"]) is not None
+    assert run_shapes.union_types == {
+        CRM + "E21_Person": (str(union),),
+        CRM + "E74_Group": (str(union),),
+    }
+    assert shapes.value(URIRef("urn:lae:shape:a"), SH["class"]) is None  # loaded graph unchanged
+    person = f"<https://example.org/p> <{shacl._RDF_TYPE}> <{CRM}E21_Person> ."
+    other = f"<https://example.org/x> <{shacl._RDF_TYPE}> <{CRM}E53_Place> ."
+    assert shacl.union_type_lines({person, other}, run_shapes.union_types) == {
+        f"<https://example.org/p> <{shacl._RDF_TYPE}> <{union}> ."
+    }
 
 
 def test_results_are_the_same_on_every_run() -> None:

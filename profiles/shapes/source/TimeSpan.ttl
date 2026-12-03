@@ -1,0 +1,34 @@
+# Hand-written recommendations for TimeSpan nodes, which neither the JSON Schema nor the ontology
+# states. scripts/generate_shapes.py copies the shapes below (without the @prefix lines) into
+# profiles/shapes/TimeSpan.ttl; edit them here, then regenerate. Codes: source/codes.json.
+
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix crm:  <http://www.cidoc-crm.org/cidoc-crm/> .
+@prefix aat:  <http://vocab.getty.edu/aat/> .
+@prefix lae:  <urn:lae:ns:> .
+@prefix laes: <urn:lae:shape:> .
+
+# 14. "The minimum information for a TimeSpan is the earliest possible beginning and the latest
+#     possible end": begin_of_the_begin and end_of_the_end. A warning: a span that is open at one
+#     end (a living person's activity, "after 1650") is legitimate.
+laes:TimeSpan-bounds
+    a sh:NodeShape ;
+    lae:code "LAE-SHACL-014" ;
+    sh:targetClass crm:E52_Time-Span ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A TimeSpan should have both begin_of_the_begin and end_of_the_end."@en ;
+        sh:prefixes laes: ;
+        sh:select """
+            SELECT $this
+            WHERE {
+                FILTER (
+                    NOT EXISTS { $this crm:P82a_begin_of_the_begin ?begin }
+                    || NOT EXISTS { $this crm:P82b_end_of_the_end ?end }
+                )
+            }
+            """ ;
+    ] .

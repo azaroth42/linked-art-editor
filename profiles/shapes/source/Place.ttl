@@ -1,0 +1,37 @@
+# Hand-written recommendations for Place nodes, which neither the JSON Schema nor the ontology
+# states. scripts/generate_shapes.py copies the shapes below (without the @prefix lines) into
+# profiles/shapes/Place.ttl; edit them here, then regenerate. Codes: source/codes.json.
+
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix crm:  <http://www.cidoc-crm.org/cidoc-crm/> .
+@prefix aat:  <http://vocab.getty.edu/aat/> .
+@prefix lae:  <urn:lae:ns:> .
+@prefix laes: <urn:lae:shape:> .
+
+# 18. "It is strongly RECOMMENDED that every entity ... have at least one specific name". A
+#     place that has nothing but a type and a label (a new draft) is not reported.
+laes:Place-name
+    a sh:NodeShape ;
+    lae:code "LAE-SHACL-018" ;
+    sh:targetClass crm:E53_Place ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "A place should have at least one Name in identified_by."@en ;
+        sh:prefixes laes: ;
+        sh:select """
+            SELECT $this (crm:P1_is_identified_by AS ?path)
+            WHERE {
+                FILTER NOT EXISTS {
+                    $this crm:P1_is_identified_by ?name .
+                    ?name a crm:E33_E41_Linguistic_Appellation .
+                }
+                FILTER EXISTS {
+                    $this ?property ?value .
+                    FILTER (?property NOT IN (rdf:type, rdfs:label))
+                }
+            }
+            """ ;
+    ] .

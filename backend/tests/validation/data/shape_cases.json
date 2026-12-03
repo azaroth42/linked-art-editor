@@ -98,6 +98,26 @@
       "_label": "Test Concept",
       "identified_by": [{"type": "Name", "content": "Test Concept"}],
       "broader": [{"id": "https://example.org/concept/0", "type": "Type", "_label": "Broader concept"}]
+    },
+    "Activity": {
+      "@context": "https://linked.art/ns/v1/linked-art.json",
+      "id": "https://example.org/activity/1",
+      "type": "Activity",
+      "_label": "Transfer of the Test Painting",
+      "classified_as": [
+        {"id": "http://vocab.getty.edu/aat/300055863", "type": "Type", "_label": "Provenance Activity"}
+      ],
+      "part": [
+        {
+          "type": "TransferOfCustody",
+          "transferred_custody_of": [
+            {"id": "https://example.org/object/1", "type": "HumanMadeObject", "_label": "Test Painting"}
+          ],
+          "transferred_custody_to": [
+            {"id": "https://example.org/person/1", "type": "Person", "_label": "Keeper"}
+          ]
+        }
+      ]
     }
   },
   "cases": [
@@ -141,7 +161,10 @@
       "name": "object-produced_by-not-a-production",
       "base": "HumanMadeObject",
       "set": [["/produced_by/type", "Activity"]],
-      "expect": [["LAE-SHACL-004", "violation", "/produced_by"]]
+      "expect": [
+        ["LAE-SHACL-004", "violation", "/produced_by"],
+        ["LAE-SHACL-022", "violation", "/produced_by/part/0"]
+      ]
     },
     {
       "name": "object-two-productions",
@@ -364,6 +387,116 @@
         ["/part_of", [{"id": "https://example.org/place/1", "type": "Place", "_label": "Somewhere"}]]
       ],
       "expect": [["LAE-SHACL-021", "violation", "/part_of/0"]]
+    },
+    {
+      "name": "object-current_owner-is-a-place-according-to-entity_labels",
+      "base": "HumanMadeObject",
+      "set": [
+        ["/current_owner", [{"id": "https://example.org/person/2", "type": "Person", "_label": "Owner"}]]
+      ],
+      "referenced_types": {"https://example.org/person/2": "Place"},
+      "expect": [["LAE-SHACL-022", "violation", "/current_owner/0"]]
+    },
+    {
+      "name": "object-current_owner-a-person-and-a-group",
+      "base": "HumanMadeObject",
+      "set": [
+        [
+          "/current_owner",
+          [
+            {"id": "https://example.org/person/2", "type": "Person", "_label": "Owner"},
+            {"id": "https://example.org/group/2", "type": "Group", "_label": "Museum"}
+          ]
+        ]
+      ],
+      "expect": []
+    },
+    {
+      "name": "object-two-parents",
+      "base": "HumanMadeObject",
+      "set": [
+        [
+          "/part_of",
+          [
+            {"id": "https://example.org/object/0", "type": "HumanMadeObject", "_label": "Parent"},
+            {"id": "https://example.org/object/9", "type": "HumanMadeObject", "_label": "Other"}
+          ]
+        ]
+      ],
+      "expect": [["LAE-SHACL-023", "violation", "/part_of"]]
+    },
+    {
+      "name": "object-dimension-lower-limit-not-numeric",
+      "base": "HumanMadeObject",
+      "set": [["/dimension/0/lower_value_limit", "small"]],
+      "expect": [["LAE-SHACL-025", "violation", "/dimension/0/lower_value_limit"]]
+    },
+    {
+      "name": "object-two-permanent-custodians",
+      "base": "HumanMadeObject",
+      "set": [
+        [
+          "/current_permanent_custodian",
+          [
+            {"id": "https://example.org/group/1", "type": "Group", "_label": "Museum"},
+            {"id": "https://example.org/group/2", "type": "Group", "_label": "Other museum"}
+          ]
+        ]
+      ],
+      "expect": [["LAE-SHACL-027", "warning", "/current_permanent_custodian"]]
+    },
+    {"name": "activity-valid", "base": "Activity", "set": [], "expect": []},
+    {
+      "name": "activity-transfer-of-custody-of-nothing",
+      "base": "Activity",
+      "set": [["/part/0/transferred_custody_of", null]],
+      "expect": [["LAE-SHACL-024", "violation", "/part/0/transferred_custody_of"]]
+    },
+    {
+      "name": "activity-right-acquisition-establishes-a-type",
+      "base": "Activity",
+      "set": [
+        [
+          "/part/0",
+          {
+            "type": "RightAcquisition",
+            "establishes": [
+              {"id": "https://example.org/concept/1", "type": "Type", "_label": "Copyright"}
+            ]
+          }
+        ]
+      ],
+      "expect": [["LAE-SHACL-026", "warning", "/part/0/establishes/0"]]
+    },
+    {
+      "name": "period-equivalent-of-its-own-class",
+      "base": "Activity",
+      "set": [
+        ["/type", "Period"],
+        ["/classified_as", null],
+        ["/part", null],
+        ["/equivalent", [{"id": "https://example.org/period/2", "type": "Period", "_label": "Bronze Age"}]]
+      ],
+      "expect": []
+    },
+    {
+      "name": "object-statement-with-an-id-of-its-own",
+      "base": "HumanMadeObject",
+      "set": [
+        ["/referred_to_by", [{"id": "https://elsewhere.test/statement/1", "type": "LinguisticObject", "content": "A statement from elsewhere"}]]
+      ],
+      "expect": []
+    },
+    {
+      "name": "period-equivalent-of-another-class",
+      "base": "Activity",
+      "set": [
+        ["/type", "Period"],
+        ["/classified_as", null],
+        ["/part", null],
+        ["/equivalent", [{"id": "https://example.org/object/2", "type": "HumanMadeObject", "_label": "A thing"}]]
+      ],
+      "expect": [["LAE-SHACL-022", "violation", "/equivalent/0"]]
     }
   ]
 }
