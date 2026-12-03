@@ -28,6 +28,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@tanstack/react-query": "^5.108.2",
+    "@tanstack/react-table": "^8.21.3",
     "ajv": "^8.20.0",
     "edtf": "4.12.0",
     "i18next": "^27.2.3",

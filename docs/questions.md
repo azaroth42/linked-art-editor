@@ -1708,3 +1708,51 @@ ADR-0048). Choices made, each for the owner to overturn if wanted:
    never routes an exclusion (ADR-0041), so it shows under Other Classifications. Either
    validation should not claim an excluded concept, or the card should show it. On a
    single-binding path the two agree: the card shows it and validation flags it.
+
+## Step 2.8
+
+Grid view, batch find-and-replace, fill-down, batch publish, Replace Across Records (migration
+`0012`, `lae/batch/`, `/api/batches`, `frontend/src/grid/`; ADR-0049). None blocks the step.
+
+1. **No contract.** Conventions §10 asks for a contract before a step rewrites other records. The
+   orchestrator had this step implemented on the publish and merge machinery instead (ADR-0049
+   lists what is reused); the reviewer may turn ADR-0049 into a contract. *Default: as built.*
+2. **A row that would gain a warning is refused** (`LAE-BATCH-009`), not written with the warning
+   accepted on the committer's behalf; warnings the record already had are accepted again.
+   *Default: refuse; make the change in the editor.*
+3. **A draft without edits is discarded** when the batch writes its record (merge's referrer
+   rule); a draft with edits refuses the row (`LAE-BATCH-006`), listed at staging and in the
+   commit report. *Default: as built.*
+4. **Revert restores only records nobody changed since the commit** (unmerge's rule; a later
+   merge's rewrite does not count as a change). Others are left and reported (`LAE-BATCH-006`,
+   `-007`, `-008`, or the validation code when the restored data no longer validates). There is
+   no "force" revert. *Default: as built.*
+5. **Commit writes a record only at the version it was staged against** (`version_before`); a
+   record published again in between is refused (`LAE-BATCH-007`), and staging again picks it
+   up. *Default: as built.*
+6. **The search selector sees only what QLever has indexed** (like search itself, Step 2.7 item
+   1); the `facet.status` filter is not part of it, and "Open in Grid" drops it. The Set selector
+   and the `uses` selector also see the records not yet synced (ADR-0044's referrer check).
+   *Default: accept.*
+7. **Revision kind stays `publish`** with the summary `batch:<id>` / `batch_revert:<id>`, and every
+   outbox event carries `edit_batch_id`; no new revision kinds. *Default: as built.*
+8. **Additions to the guide:** `edit_batches` also has `committed_by`, `reverted_by`,
+   `commit_report` and `revert_report` (a commit that stops half way resumes from its report);
+   `POST /api/batches/fill-down` and `POST /api/batches/selection` (the Grid's rows) are extra
+   endpoints; the selector also takes `ids` and `uses`; at most `LAE_BATCH_RECORD_LIMIT` (10,000)
+   records per batch. *Default: as built.*
+9. **Fill-down** stages a batch for the selected rows of the page (it never edits drafts), adds
+   the copied reference where a row's column lacks it, and replaces what the rows showed only
+   when "Replace the values the rows have" is ticked. Only top-level reference columns
+   (`classification`, `entity_ref`) fill down. *Default: as built.*
+10. **Batch publish** checks each selected row's draft and publishes it in turn; rows with errors
+    are not published, rows with only warnings only when "Publish drafts that have only warnings"
+    is ticked, rows without changes are skipped. *Default: as built.*
+11. **Grid columns** are the profile's `grid_columns` (every non-advanced slot when absent) for the
+    class most rows on the page have; `slotsFor` lives in `editor/profileSlots.ts`, not in
+    `ProfileRenderer.tsx` (the guide says it already exists there; it did not). `/grid?ids=` was
+    added next to `?set=` and `?search=`, for links and for the e2e stack, which has no QLever.
+    *Default: as built.*
+12. **Replace Across Records needs `publish`** (it writes published versions), besides
+    `manage_vocabularies`; the replacement is another term of the Value Set or any URI.
+    *Default: as built.*
