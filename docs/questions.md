@@ -1756,3 +1756,40 @@ Grid view, batch find-and-replace, fill-down, batch publish, Replace Across Reco
 12. **Replace Across Records needs `publish`** (it writes published versions), besides
     `manage_vocabularies`; the replacement is another term of the Value Set or any URI.
     *Default: as built.*
+
+### Review of Step 2.8 (PR #233)
+
+The review stood in for the contract (item 1). It tried the batch against a draft edited, a
+version published, a record deleted and a target deleted or merged between the batch's check
+and its locks, two commits and two reverts at once, a revert during a commit, interrupted
+commits and reverts, and reverts after a later batch, merge or delete
+(`backend/tests/batch/test_batch_races.py`); the write path held. One defect was fixed: a row
+refused with `LAE-PUB-003` carried its diagnostics under `diagnostics`, not under `records` as
+publish does and as the review dialog reads them, so the dialog never showed why a row was
+refused. ADR-0049 was not turned into a contract. None of the following blocks the step.
+
+13. **A revert ends the batch whatever it restored.** A batch whose revert restored nothing
+    (every record changed since, or has a draft with edits) is `reverted` all the same, and a
+    record left by a revert cannot be reverted later: there is no second revert. The same holds
+    for a commit whose every row was refused. *Default: as built (item 4); restore such a
+    record from its revision list.*
+14. **A committed batch can be reverted only from the dialog that committed it**, or through the
+    API: nothing lists batches. *Default: a list of batches with Revert as a separate issue.*
+15. **Find-and-replace repoints references between records with `publish` alone.** Replacing
+    one record's URI by another's, anywhere, in up to 10,000 records is what a merge's referrer
+    rewrite does, which needs `merge`; and the server lets `kind = vocab_migrate` be staged
+    without `manage_vocabularies` (only the Vocabulary Manager's page asks for it). Every row
+    is still validated as a publish. *Default: as built; `publish` is the permission to change
+    any record.*
+16. **A replaced reference keeps the other keys of the reference it replaces**, among them an
+    inline `classified_as` (its metatypes). Publish harvests those onto the new URI
+    (ADR-0032), so replacing a term by a URI of another kind states the old term's metatypes
+    for it. *Default: as built; the replacement takes the old term's place. Replace Across
+    Records could later refuse a replacement outside the Value Set.*
+17. **Commit and revert are one request each.** With 10,000 records, each validated, the request
+    can outlast a proxy's timeout; the batch then stays `staged` with part of it written,
+    committing again resumes it, and until it is finished it cannot be reverted. *Default: as
+    built; a background job with progress later.*
+18. **A Set or a search with more than 10,000 records cannot be opened in the Grid** (409
+    `LAE-BATCH-003`): the Grid's rows come from the batch selector, with the batch's limit.
+    *Default: accept; narrow the selection.*

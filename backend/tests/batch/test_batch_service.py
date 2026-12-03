@@ -205,7 +205,8 @@ async def test_a_row_that_does_not_validate_is_refused_and_never_written(
 
     assert refused(deleted) == {to_deleted: VALIDATION_FAILED}
     assert any(
-        item["code"] == "LAE-RULE-004" for item in deleted["refused"][0]["params"]["diagnostics"]
+        item["code"] == "LAE-RULE-004"
+        for item in deleted["refused"][0]["params"]["records"][str(to_deleted)]
     )
     assert refused(stub) == {to_stub: NO_DRAFT}
     assert refused(warned) == {named[0]: NEW_WARNINGS}

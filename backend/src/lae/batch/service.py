@@ -527,6 +527,13 @@ def _outcome(
     )
 
 
+def _violations(record_id: UUID, version: int, items: list[Diagnostic]) -> RowOutcome:
+    """A row refused with ``LAE-PUB-003``, with the params publish gives that code (``records``:
+    record id → the record's diagnostics), so one reader shows both."""
+    refusal = publish_errors.validation_failed({record_id: items})
+    return _outcome(record_id, version, refusal.code, refusal.params)
+
+
 def _warning_keys(items: Iterable[Diagnostic]) -> set[tuple[str, str]]:
     return {(item.code, item.path) for item in items if item.severity == "warning"}
 
@@ -565,12 +572,7 @@ async def _check(
         return _outcome(record.id, version_before, error.code, error.params)
     diagnostics = checked.diagnostics(record.id)
     if not diagnostics.ok:
-        return _outcome(
-            record.id,
-            version_before,
-            publish_errors.VALIDATION_FAILED,
-            {"diagnostics": [item.model_dump(mode="json") for item in diagnostics.items]},
-        )
+        return _violations(record.id, version_before, diagnostics.items)
     found = _warning_keys(diagnostics.items)
     if found and baseline is not None:
         try:
@@ -658,15 +660,8 @@ async def _recheck_targets(
             gone.add(row_uri)
     if gone:
         refused = _deleted_target_diagnostics({candidate.record_id: document}, gone)
-        return _outcome(
-            candidate.record_id,
-            candidate.version_before,
-            publish_errors.VALIDATION_FAILED,
-            {
-                "diagnostics": [
-                    item.model_dump(mode="json") for item in refused[candidate.record_id]
-                ]
-            },
+        return _violations(
+            candidate.record_id, candidate.version_before, refused[candidate.record_id]
         )
     return None
 
@@ -700,15 +695,8 @@ async def _write_version(
     try:
         rendered = await asyncio.to_thread(_render, data, record.uri, settings.context_version)
     except ExpansionError as error:
-        return _outcome(
-            record.id,
-            candidate.version_before,
-            publish_errors.VALIDATION_FAILED,
-            {
-                "diagnostics": [
-                    expansion_diagnostic(error, data, record.uri).model_dump(mode="json")
-                ]
-            },
+        return _violations(
+            record.id, candidate.version_before, [expansion_diagnostic(error, data, record.uri)]
         )
     drift_check = await _back_fill(session, record, settings.context_version)
     previous = record.version
