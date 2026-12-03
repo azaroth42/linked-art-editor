@@ -42,6 +42,24 @@ value_sets:
         label:
           en: publisher
 bindings:
+  - class: Activity
+    path: classified_as
+    value_set: vocab:occupation
+  - class: Group
+    path: carried_out[Activity].classified_as
+    value_set: vocab:occupation
+  - class: Group
+    path: participated_in[Activity].classified_as
+    value_set: vocab:occupation
+  - class: HumanMadeObject
+    path: used_for[Activity].classified_as
+    value_set: vocab:occupation
+  - class: Person
+    path: carried_out[Activity].classified_as
+    value_set: vocab:occupation
   - class: Person
     path: classified_as
+    value_set: vocab:occupation
+  - class: Person
+    path: participated_in[Activity].classified_as
     value_set: vocab:occupation

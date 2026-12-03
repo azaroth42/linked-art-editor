@@ -105,6 +105,9 @@ value_sets:
         label:
           en: Swiss
 bindings:
+  - class: Group
+    path: classified_as
+    value_set: vocab:nationality
   - class: Person
     path: classified_as
     value_set: vocab:nationality

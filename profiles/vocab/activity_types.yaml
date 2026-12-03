@@ -22,6 +22,11 @@ value_sets:
           en: Exhibition
         scope_note:
           en: The exhibiting of objects.
+      - uri: http://vocab.getty.edu/aat/300054773
+        label:
+          en: Exhibition at Several Venues
+        scope_note:
+          en: An exhibition shown at different venues over time.
       - uri: http://vocab.getty.edu/aat/300054686
         label:
           en: Publishing
@@ -90,4 +95,7 @@ bindings:
     value_set: vocab:activity_types
   - class: Person
     path: participated_in[Activity].classified_as
+    value_set: vocab:activity_types
+  - class: Set
+    path: classified_as
     value_set: vocab:activity_types

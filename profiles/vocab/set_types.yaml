@@ -32,6 +32,11 @@ value_sets:
           en: Archival Sub-Grouping
         scope_note:
           en: A grouping within an archival grouping.
+      - uri: http://vocab.getty.edu/aat/300378926
+        label:
+          en: Exhibition Collection
+        scope_note:
+          en: The objects shown in an exhibition.
       - uri: http://vocab.getty.edu/aat/300411307
         label:
           en: Auction Lot

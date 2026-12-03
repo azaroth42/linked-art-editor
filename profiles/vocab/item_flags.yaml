@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:item_flags and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:item_flags
+    version: 1
+    label:
+      en: Item flags
+    scope_note:
+      en: Flags that may classify any entity (Linked Art required object and item flags).
+    mode: enumerated
+    enforcement: extensible
+    terms:
+      - uri: http://vocab.getty.edu/aat/300404024
+        label:
+          en: Collection Item
+        scope_note:
+          en: The entity is part of a cultural heritage collection.
+      - uri: http://vocab.getty.edu/aat/300133025
+        label:
+          en: Artwork
+        scope_note:
+          en: The entity is an artwork.
+bindings:
+  - class: Set
+    path: classified_as
+    value_set: vocab:item_flags

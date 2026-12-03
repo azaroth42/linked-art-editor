@@ -41,6 +41,7 @@ const ACTIVITIES = slot({
 const PROFESSIONAL = `${AAT}300393177`;
 const EXHIBITION = `${AAT}300054766`;
 const PAINTER = `${AAT}300025136`;
+const OCCUPATION = `${AAT}300263369`;
 const ACTIVITY_TYPES: BundleVocabulary = {
   id: "vocab:activity_types",
   version: 1,
@@ -161,9 +162,66 @@ describe("EventWidget", () => {
     ).toBeTruthy();
   });
 
+  it("shows an Occupation card next to the activity types when occupation is bound too", async () => {
+    // Issue #213 as seeded: `vocab:occupation` shares the path, so an occupation typed as one
+    // is on the Occupation card and an unknown value under Other classifications.
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const occupation: BundleVocabulary = {
+      id: "vocab:occupation",
+      version: 1,
+      label: { en: "Occupation" },
+      mode: "rule",
+      enforcement: "extensible",
+      rule: { metatype_uris: [OCCUPATION], broader_roots: [], exclusions: [], classes: [] },
+      terms: [],
+    };
+    const bundle: VocabBundle = {
+      ...ACTIVITY_BUNDLE,
+      vocabularies: [...ACTIVITY_BUNDLE.vocabularies, occupation],
+      bindings: [
+        ...ACTIVITY_BUNDLE.bindings,
+        {
+          entity_class: "Person",
+          property_path: "carried_out[Activity].classified_as",
+          vocabulary_id: occupation.id,
+          enforcement: null,
+          effective_enforcement: "extensible",
+        },
+      ],
+    };
+    const unknown = "https://example.org/concept/unknown";
+    const doc = draft({
+      type: "Person",
+      carried_out: [
+        {
+          type: "Activity",
+          classified_as: [
+            { id: PROFESSIONAL, type: "Type" },
+            { id: PAINTER, type: "Type", classified_as: [{ id: OCCUPATION, type: "Type" }] },
+            { id: unknown, type: "Type" },
+          ],
+        },
+      ],
+    });
+    renderWidget(<EventWidget slot={ACTIVITIES} base={null} />, doc, {
+      bundle,
+      recordClass: "Person",
+    });
+    const name = "Activities Carried Out 1";
+    const type = await screen.findByRole("group", { name: `Type (${name})` });
+    expect(within(type).getByRole("button", { name: "Professional Activity" })).toHaveProperty(
+      "ariaPressed",
+      "true",
+    );
+    const card = screen.getByRole("group", { name: "Occupation" });
+    expect(await within(card).findByRole("button", { name: `Remove ${PAINTER}` })).toBeTruthy();
+    const other = await screen.findByRole("group", { name: "Other classifications" });
+    expect(within(other).getByRole("button", { name: `Remove ${unknown}` })).toBeTruthy();
+  });
+
   it("offers the activity types bound to the node's type, not a concept search", async () => {
-    // Issue #213: `vocab:activity_types` is the only binding of Person
-    // `carried_out[Activity].classified_as`, so it claims every value there (ADR-0048).
+    // `vocab:activity_types` alone on Person `carried_out[Activity].classified_as` claims every
+    // value there (ADR-0048).
     const requests = stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
     const user = userEvent.setup();
     const doc = draft({

@@ -9,6 +9,8 @@ import { expectNoAxeViolations } from "./axe.ts";
 // publish checks and publishes each selected row's draft.
 
 const PAINTING = "http://vocab.getty.edu/aat/300033618";
+const MUSEUM = "http://vocab.getty.edu/aat/300312281";
+const BRITISH = "http://vocab.getty.edu/aat/300111159";
 
 interface Diagnostic {
   code: string;
@@ -45,6 +47,25 @@ async function published(browser: Browser, title: string, types: string[] = []):
   }
   const created = await context.request.post("/api/records", {
     data: { type: "HumanMadeObject", template },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  await publishDraft(context.request, id);
+  await context.close();
+  return id;
+}
+
+/** Create and publish a Group named `name`, classified as `types`; its id. */
+async function publishedGroup(browser: Browser, name: string, types: string[]): Promise<string> {
+  const context = await browser.newContext();
+  const created = await context.request.post("/api/records", {
+    data: {
+      type: "Group",
+      template: {
+        identified_by: [{ type: "Name", content: name }],
+        classified_as: types.map((id) => ({ id, type: "Type" })),
+      },
+    },
   });
   expect(created.status()).toBe(201);
   const { id } = (await created.json()) as { id: string };
@@ -161,5 +182,42 @@ test("a row opened in the Grid is edited in place and batch published", async ({
   const { data } = await recordOf(api.request, ids[0] ?? "");
   const names = (data.identified_by ?? []) as { content?: string }[];
   expect(names.map((name) => name.content)).toContain("Grid edit one, renamed");
+  await api.close();
+});
+
+test("a Group's Type of Group column shows its type and picks one from the Value Set", async ({
+  browser,
+}) => {
+  // Issue #213: Group `classified_as` is a `classification` slot of `vocab:group_types` (with
+  // `vocab:nationality` on the same path), and the Group profile's grid columns include it.
+  const ids = [
+    await publishedGroup(browser, "Grid museum", [MUSEUM, BRITISH]),
+    await publishedGroup(browser, "Grid family", []),
+  ];
+  const page = await (await browser.newContext()).newPage();
+  await login(page, `/grid?ids=${ids.join(",")}`);
+  const row = (n: number) => page.locator(`tr[data-record="${ids[n] ?? ""}"]`);
+  await expect(row(0).locator('[data-column="group_type"]')).toContainText("Museum");
+  await expect(
+    row(0).getByRole("button", { name: /^Fill down Type of Group from Grid museum/ }),
+  ).toBeVisible();
+
+  await row(1).getByRole("button", { name: "Open Grid family for editing" }).click();
+  await expect(row(1).getByText("Editing the draft")).toBeVisible();
+  const cell = row(1).locator('[data-slot="group_type"]');
+  const search = cell.getByRole("combobox", { name: "Search terms for Type of Group" });
+  await search.fill("Fam");
+  await cell.getByRole("option", { name: "Family", exact: true }).click();
+  await expect(cell.getByRole("button", { name: "Remove Family" })).toBeVisible();
+  await expect(cell.getByRole("group", { name: "Nationality" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  const api = await browser.newContext();
+  await expect
+    .poll(async () => {
+      const diff = await api.request.post(`/api/records/${ids[1] ?? ""}/draft/diff`);
+      return ((await diff.json()) as { changes: unknown[] }).changes.length;
+    })
+    .toBeGreaterThan(0);
   await api.close();
 });

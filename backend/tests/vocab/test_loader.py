@@ -49,6 +49,7 @@ SEED_SETS = {
     "vocab:concept_types",
     "vocab:activity_types",
     "vocab:set_types",
+    "vocab:item_flags",
 }
 
 
@@ -255,7 +256,7 @@ async def test_a_binding_may_name_a_value_set_only_in_the_database(
     directory = tmp_path / "bindings"
     directory.mkdir()
     (directory / "extra.yaml").write_text(
-        "bindings:\n  - class: Group\n    path: classified_as\n    value_set: vocab:nationality\n"
+        "bindings:\n  - class: Period\n    path: classified_as\n    value_set: vocab:nationality\n"
     )
     summary = await load_from_yaml(db_session, directory)
     assert (summary.value_sets, summary.bindings_created) == (0, 1)
