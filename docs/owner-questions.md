@@ -79,12 +79,7 @@ contract 1.8b, ADR-0047). These defaults will be implemented:
    **Adopted 2026-12-03** (contract 1.8b amended, ADR-0047 item 4); PR #225 reworked. Item 4
    is moot with it. Drafts saved before this change that do not reload completely become
    read-only until published or discarded (none exist outside development databases).
-9. **Blocking, from the second review of PR #225:** one crafted update (bytes no browser
-   produces; the sender needs edit rights) is accepted and still leaves the draft unreadable
-   after the next compaction and reload, or makes the room refuse every later edit. Rebuilding
-   a document from its exported state is not always the same document. Default: do not merge;
-   amend the contract so the server only ever replays the stored updates in their order, and
-   compacts when a room is loaded or leaves memory, after checking the result reads the same.
+9. *(Answered 2026-12-03: merged as is; the crafted-update gap is fixed in #226.)*
 
 ## C. Technical questions waiting on a yes/no
 

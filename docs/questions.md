@@ -1596,7 +1596,10 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
    the second case only. The differential fuzz of test 33 does not find either case: its byte
    mutations almost never produce a well-formed item with chosen origins.
 
-   *Default: PR #225 is not merged as it is. The contract is amended to **one lineage**: the
+   **Owner decision, 2026-12-03:** merge PR #225 as it is; the gap stays open, tracked by the
+   three strict-xfail tests, and is fixed in #226 (the one-lineage design below).
+
+   *Default (proposed before the decision): PR #225 is not merged as it is. The contract is amended to **one lineage**: the
    room's document, its shadow and every reload are built by the same calls in the same order
    (`crdt_drafts.state`, then the epoch's rows by id), and nothing is ever rebuilt from
    `get_update()` while it is in use. Concretely: (a) the shadow is rebuilt by replaying the
