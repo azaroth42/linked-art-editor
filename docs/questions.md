@@ -2051,6 +2051,34 @@ contract specifies.
    `{id, display_name}` of active human users holding `edit_draft`, at most 20.*
 10. **Notifications are kept indefinitely** in this step. *Default: a pruning job later.*
 
+Found while implementing (PR for issue #45):
+
+11. **Which form entries can carry a comment.** The guide says `ProfileRenderer` "already renders"
+    `data-anchor-iri`; it did not. This step renders it on the record's form (the record URI) and
+    on each Dimension entry (its node IRI), with a "Comment on …" button on the entry; the API
+    accepts any node IRI of the record. *Default: Dimensions and the record now; other entry
+    widgets gain the attribute and the button as they are touched (each is a one-line change).*
+12. **A Set watch also hears of the Set record itself** for every event about that record
+    (`draft_started` included), as item 8 reads; contract §3.2 item 11 names only the record
+    watchers for `draft_started`. *Default: both (a Set watch is a watch of the Set record).*
+13. **The Watch toggle needs to know whether the record is watched**, which the contract's
+    endpoints do not say: `GET /api/watch?kind=&id=` (the caller's own watches, optionally of one
+    target) was added. *Default: keep it.*
+
+Found in review (PR #241):
+
+14. **`draft_expiring` is sent once per draft epoch** (`ux_notifications_draft_once`, as the
+    contract says). Extend TTL and further edits keep the epoch, so a draft that was warned
+    about, then extended or edited, expires the next time without a second warning. *Default:
+    accept for now; later key the uniqueness of `draft_expiring` on `expires_at`'s date too.*
+15. **A draft whose check keeps failing** (an error of `check_bundle` other than `blocked`) is
+    retried by `refresh_draft_validations` every run, first in line (oldest activity first). The
+    cost is bounded by the batch (200 per run), but 200 such drafts would hold back the others.
+    None is known to exist. *Default: accept; add a back-off if `failed` ever stays above zero
+    in the job's result.*
+16. **First-edit tasks in `crdt-ws` are not capped in number.** There is one short task (one
+    statement) per draft epoch, drained on stop, so a cap seems unnecessary. *Default: no cap.*
+
 ## Issue #236
 
 The production / creation widget (pattern ranking Wave 1 item 1; ADR-0051). Every contributor

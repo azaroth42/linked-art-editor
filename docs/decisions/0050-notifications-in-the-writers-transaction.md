@@ -1,6 +1,6 @@
 # ADR-0050: Notifications are written in the writer's transaction; first edits are emitted after the commit; draft validation summaries come from the scheduler
 
-**Status:** Proposed with `docs/contracts/2.9-collab-hooks.md`; accepted when that contract merges · **Date:** 2026-12-03 · **Decided by:** contract 2.9 (Claude Opus 5.5) under the orchestrator's brief for issue #45; Rob Sanderson may override (`docs/questions.md` "Step 2.9") · **Recorded by:** Claude
+**Status:** Accepted · **Date:** 2026-12-03 · **Decided by:** contract 2.9 (`docs/contracts/2.9-collab-hooks.md`) and the Step 2.9 implementation (Claude Opus 5.5) under the orchestrator's brief for issue #45; Rob Sanderson may override (`docs/questions.md` "Step 2.9") · **Recorded by:** Claude
 
 ## Context
 Step 2.9 asks for `notify.emit` to be called from publish, merge, delete, comment-with-mention and the first edit of a draft (through a `RoomManager` hook), and for `GET /api/drafts` to filter on "a cached validation summary refreshed on each room save". Publish, merge, delete and batches are multi-row transactions with a fixed lock order (ADR-0044) and deadlock retries. `crdt-ws` persists each update before it applies it, under `Room.lock`, after a shadow projection that already costs up to ~9 ms on the largest records (ADR-0047). Validation of a draft as publish does it (`check_bundle`, ADR-0046) costs a snapshot per bundle member and a full pipeline run. None of this can be slowed or made to fail by notifications, and no notification may be sent for a write that rolled back.

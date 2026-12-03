@@ -20,6 +20,8 @@ checks the ``delete`` permission itself and owns its transactions.
 8. The record's ``entity_labels`` row is deleted (no autocomplete, no transclusion).
 9. Its draft is deleted through ``lae.crdt.store.delete_draft`` (ADR-0027).
 10. The audit entry ``record.delete``.
+11. The ``record_deleted`` notifications (``lae.collab.notify.emit``, in a savepoint whose
+    failure is only logged; contract 2.9 §3.1, ADR-0050).
 
 Any exception rolls all of it back; a deadlock (``40P01``) repeats the whole transaction,
 ``WRITE_ATTEMPTS`` times in all. After the commit the room is closed (best effort).
@@ -58,6 +60,7 @@ from lae.api.records import (
 )
 from lae.auth import CurrentUser
 from lae.auth.errors import permission_denied
+from lae.collab.notify import Notice, RecordDeleted, emit, member_of_uris, record_targets
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
 from lae.curation.referrers import ReferrersUnavailable, find_referrers
@@ -120,15 +123,26 @@ def referrers_unavailable(reason: str) -> ApiError:
 
 async def _first_read(
     sessions: async_sessionmaker[AsyncSession], record_id: UUID
-) -> tuple[str, int, int] | None:
-    """``(uri, version, draft_epoch)`` as committed now (no lock); ``None``: no row."""
+) -> tuple[str, int, int, list[str]] | None:
+    """``(uri, version, draft_epoch, member_of)`` as committed now (no lock); ``None``: no row.
+
+    ``member_of`` are the Set URIs of ``records.data`` (``lae.collab.notify.member_of_uris``),
+    the Sets whose watchers a delete of a never-published record tells.
+    """
     async with sessions() as session:
         row = (
             await session.execute(
-                select(Record.uri, Record.version, Record.draft_epoch).where(Record.id == record_id)
+                select(
+                    Record.uri,
+                    Record.version,
+                    Record.draft_epoch,
+                    Record.data["member_of"].label("member_of"),
+                ).where(Record.id == record_id)
             )
         ).one_or_none()
-    return None if row is None else (row[0], row[1], row[2])
+    if row is None:
+        return None
+    return row[0], row[1], row[2], member_of_uris({"member_of": row[3]})
 
 
 async def _refuse_status(session: AsyncSession, record: Record) -> None:
@@ -254,6 +268,17 @@ async def _delete_published(
         before={"uri": record.uri, "version": previous, "status": RecordStatus.ACTIVE.value},
         after={"version": previous + 1, "status": RecordStatus.DELETED.value},
     )
+    # Last, in the delete's transaction (contract 2.9 §3.1 item 4; a failure only logs).
+    await emit(
+        session,
+        [
+            Notice(
+                RecordDeleted(actor_id=user.id, record_id=record_id, version=previous + 1),
+                watched=record_targets(record_id),
+                member_of=member_of_uris(record.data),
+            )
+        ],
+    )
     return previous + 1, epoch
 
 
@@ -263,6 +288,7 @@ async def _delete_never_published(
     epoch: int,
     user: CurrentUser,
     *,
+    member_of: list[str],
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     draft_epoch: int | None,
@@ -287,6 +313,18 @@ async def _delete_never_published(
             target=str(record_id),
             before={"uri": uri, "version": 0},
             after=None,
+        )
+        # The record row is gone already: the notice shares the audit entry's transaction
+        # (contract 2.9 §3.1 item 6).
+        await emit(
+            session,
+            [
+                Notice(
+                    RecordDeleted(actor_id=user.id, record_id=record_id, version=None),
+                    watched=record_targets(record_id),
+                    member_of=member_of,
+                )
+            ],
         )
     logger.info("record_deleted", version=None, tombstone=False)
     return DeleteResult(id=record_id, tombstone=False, version=None)
@@ -319,13 +357,14 @@ async def delete_record(
     found = await _first_read(sessions, record_id)
     if found is None:
         raise not_found()
-    uri, version, epoch = found
+    uri, version, epoch, member_of = found
     if version == 0:
         return await _delete_never_published(
             record_id,
             uri,
             epoch,
             user,
+            member_of=member_of,
             sessions=sessions,
             crdt=crdt,
             draft_epoch=draft_epoch,

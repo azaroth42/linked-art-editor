@@ -369,5 +369,37 @@
     "confirm": "Undo merge",
     "cancel": "Cancel",
     "failed": "The merge could not be undone. Please try again."
+  },
+  "watch": {
+    "watch": "Watch",
+    "failed": "The watch could not be changed. Try again."
+  },
+  "comments": {
+    "heading": "Comments",
+    "comment_on": "Comment on {name}",
+    "comment_on_record": "Comment on the record",
+    "the_record": "the record",
+    "new_on": "New comment on {name}",
+    "start": "Post comment",
+    "reply": "Reply",
+    "send_reply": "Post reply",
+    "cancel": "Cancel",
+    "resolve": "Resolve",
+    "open": "open",
+    "resolved": "resolved",
+    "resolved_by": "Resolved by {name}.",
+    "on_record": "On the record",
+    "on_node": "On a part of the record",
+    "show_anchor": "Show in the form",
+    "byline": "{author}, {when}",
+    "someone": "A former user",
+    "none": "No comments yet.",
+    "load_error": "The comments could not be loaded.",
+    "failed": "The comment could not be saved. Try again.",
+    "mention_search": "Mention someone (search by name)",
+    "mention_none": "Nobody found.",
+    "mention_add": "Mention {name}",
+    "mention_remove": "Remove {name}",
+    "mentioned": "Mentioned:"
   }
 }

@@ -36,7 +36,10 @@ was staged against (``version_before``); one that changed since is refused (``LA
 so the batch never overwrites an edit it did not see and revert can restore ``version_before``.
 Each chunk's transaction also adds its rows' outcomes to ``edit_batches.commit_report``, so a
 commit that stops half way (a crash, a 500) resumes where it stopped when called again; the
-batch becomes ``committed`` once every record has an outcome.
+batch becomes ``committed`` once every record has an outcome. That status change (``_finish``,
+one transaction, run once) also writes the batch's one ``batch_committed`` (or
+``batch_reverted``) notification per recipient; the chunks notify nothing, and batch versions
+never produce ``record_published`` (contract 2.9 §3.1 item 5, ADR-0050).
 
 **Revert** (``revert``) restores ``version_before`` of every record the commit wrote, as a new
 forward version, following unmerge's rule (contract 2.6 §3.5 item 31): a record is restored only
@@ -69,6 +72,7 @@ from lae.auth.errors import permission_denied
 from lae.batch import errors
 from lae.batch.operation import NewReference, Operation, apply_operation
 from lae.batch.selection import BatchSelector, is_member, resolve_selector
+from lae.collab.notify import BatchFinished, Notice, WatchTarget, emit, record_targets
 from lae.crdt.client import CrdtWsClient
 from lae.crdt.rooms import Snapshot
 from lae.curation.merge import (
@@ -94,6 +98,7 @@ from lae.db.models import (
     RecordRevision,
     RecordStatus,
     RevisionKind,
+    WatchTargetKind,
 )
 from lae.ids import NODE_PATH
 from lae.labels.normalize import known_reference_ids, normalize_refs
@@ -962,6 +967,30 @@ async def _prepare_commit(
     return candidates, early
 
 
+def _finished_notice(
+    batch: EditBatch, user: CurrentUser, *, revert: bool, report: Mapping[UUID, RowOutcome]
+) -> Notice:
+    """``batch_committed`` / ``batch_reverted``: the watchers of every record written and of
+    the Set of a ``set`` selector (contract 2.9 §3.4)."""
+    written = sorted(row.record_id for row in report.values() if row.version_after is not None)
+    watched: list[WatchTarget] = [
+        target for record_id in written for target in record_targets(record_id)
+    ]
+    selected_set = batch.manifest.get("selector", {}).get("set")
+    if isinstance(selected_set, str):
+        watched.append((WatchTargetKind.SET, selected_set))
+    return Notice(
+        BatchFinished(
+            actor_id=user.id,
+            batch_id=batch.id,
+            batch_kind=batch.kind,
+            reverted=revert,
+            written=len(written),
+        ),
+        watched=watched,
+    )
+
+
 async def _finish(
     sessions: async_sessionmaker[AsyncSession],
     batch_id: UUID,
@@ -998,6 +1027,9 @@ async def _finish(
                     "refused": len(report) - written,
                 },
             )
+            # Once per batch, in the one transaction that flips its status: a resumed commit
+            # or revert still notifies once; the chunks notify nothing (contract 2.9 §3.1).
+            await emit(session, [_finished_notice(batch, user, revert=revert, report=report)])
         await session.flush()
         session.expunge(batch)
         return batch

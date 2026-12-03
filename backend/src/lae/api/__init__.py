@@ -14,6 +14,7 @@ def routers() -> list[APIRouter]:
     """Return every HTTP API router, in registration order."""
     from lae.api import (
         batches,
+        collab,
         curation,
         drafts,
         merge,
@@ -49,4 +50,5 @@ def routers() -> list[APIRouter]:
         merge.batches_router,
         users.router,
         batches.router,
+        collab.threads_router,
     ]

@@ -39,7 +39,9 @@ What ``publish`` does, in order:
    revision of a bulk-loaded previous version if it has none, ``records``, the new revision,
    the outbox event, ``entity_labels`` (with the metatype harvest of ADR-0032), the
    resolution of the record's open ``LAE-SCHEMA-*`` QA findings (ADR-0030), and the deletion
-   of the draft.
+   of the draft. Last, in the same transaction, the ``record_published`` notifications of
+   every member (``lae.collab.notify.emit``, in a savepoint whose failure is only logged;
+   contract 2.9 §3.1, ADR-0050): a retried attempt emits afresh, a rolled-back one leaves none.
 4. **Close** the rooms in ``crdt-ws`` (best effort, after the commit).
 
 ``discard`` never discards a draft it was not asked about (issue #178). It reads
@@ -147,6 +149,7 @@ from lae.api.records import RECORD_NOT_FOUND, record_etag
 from lae.auth import CurrentUser
 from lae.auth.errors import permission_denied
 from lae.bootstrap.common import BOOTSTRAP_CONTEXT_VERSION, BOOTSTRAP_EXPANDER_VERSION
+from lae.collab.notify import Notice, RecordPublished, emit, member_of_uris, record_targets
 from lae.crdt import errors as crdt_errors
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
@@ -893,6 +896,22 @@ async def base_tolerated(
     )
 
 
+def _published_notices(
+    bundle: Mapping[UUID, _Document], records: Mapping[UUID, Record], user: CurrentUser
+) -> list[Notice]:
+    """One ``record_published`` per bundle member: its watchers, the watchers of the Sets its
+    published data is a member of, and the draft's contributors (contract 2.9 §3.4)."""
+    return [
+        Notice(
+            RecordPublished(actor_id=user.id, record_id=member, version=records[member].version),
+            watched=record_targets(member),
+            member_of=member_of_uris(records[member].data),
+            users=bundle[member].snapshot.contributors,
+        )
+        for member in sorted(bundle)
+    ]
+
+
 def _is_deadlock(error: DBAPIError) -> bool:
     return getattr(error.orig, "sqlstate", None) == DEADLOCK_DETECTED
 
@@ -952,6 +971,9 @@ async def publish(
                     context_version=settings.context_version,
                     label_language=settings.label_language,
                 )
+                # In this attempt's transaction, after its last write: committed with the
+                # versions or with nothing (contract 2.9 §3.1; a failure only logs).
+                await emit(session, _published_notices(bundle, records, user))
                 version = records[record_id].version
                 draft_epoch = records[record_id].draft_epoch
             break
