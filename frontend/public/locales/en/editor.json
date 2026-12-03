@@ -383,6 +383,12 @@
     "watch": "Watch",
     "failed": "The watch could not be changed. Try again."
   },
+  "create_similar": {
+    "button": "Create similar",
+    "help": "Opens a new record copied from the published version of this one, without its accession and other unique numbers.",
+    "pending": "Creating the new record…",
+    "failed": "The new record could not be created. Try again."
+  },
   "comments": {
     "heading": "Comments",
     "comment_on": "Comment on {name}",

@@ -1,0 +1,129 @@
+{
+  "label": {
+    "en": "Print"
+  },
+  "description": {
+    "en": "A print on paper: title, accession number, printmaker, material, and sheet height and width in centimeters."
+  },
+  "records": [
+    {
+      "type": "HumanMadeObject",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        },
+        {
+          "type": "Identifier",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300312355",
+              "type": "Type",
+              "_label": "Accession Number"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300041273",
+          "type": "Type",
+          "_label": "Print",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300435443",
+              "type": "Type",
+              "_label": "Type of Work"
+            }
+          ]
+        }
+      ],
+      "produced_by": {
+        "type": "Production",
+        "part": [
+          {
+            "type": "Production",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300025164",
+                "type": "Type",
+                "_label": "Printmaker"
+              }
+            ]
+          }
+        ]
+      },
+      "made_of": [
+        {
+          "id": "http://vocab.getty.edu/aat/300014109",
+          "type": "Material",
+          "_label": "paper"
+        }
+      ],
+      "dimension": [
+        {
+          "type": "Dimension",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300055644",
+              "type": "Type",
+              "_label": "Height"
+            }
+          ],
+          "unit": {
+            "id": "http://vocab.getty.edu/aat/300379098",
+            "type": "MeasurementUnit",
+            "_label": "centimeters"
+          },
+          "assigned_by": [
+            {
+              "type": "AttributeAssignment",
+              "classified_as": [
+                {
+                  "id": "http://vocab.getty.edu/aat/300189648",
+                  "type": "Type",
+                  "_label": "Sheet"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "Dimension",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300055647",
+              "type": "Type",
+              "_label": "Width"
+            }
+          ],
+          "unit": {
+            "id": "http://vocab.getty.edu/aat/300379098",
+            "type": "MeasurementUnit",
+            "_label": "centimeters"
+          },
+          "assigned_by": [
+            {
+              "type": "AttributeAssignment",
+              "classified_as": [
+                {
+                  "id": "http://vocab.getty.edu/aat/300189648",
+                  "type": "Type",
+                  "_label": "Sheet"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

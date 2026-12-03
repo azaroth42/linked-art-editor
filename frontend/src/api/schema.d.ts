@@ -228,6 +228,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/records/from-template/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create From Template
+         * @description Create the records of the starter template ``name``; answer the one to open, and all.
+         */
+        post: operations["create_from_template_api_records_from_template__name__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/records/{record_id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clone Record
+         * @description Create a never-published record like the published version of ``record_id``.
+         */
+        post: operations["clone_record_api_records__record_id__clone_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Templates
+         * @description The starter templates, sorted by name; with ``class``, only those of that class.
+         */
+        get: operations["list_templates_api_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/records": {
         parameters: {
             query?: never;
@@ -242,15 +302,7 @@ export interface paths {
          * @description Create a never-published record (``version = 0``) and return ``{id, uri, draft_epoch}``.
          *
          *     The row holds the skeleton ``{"@context", "id", "type"}``, plus the ``template``'s content
-         *     when one is given, with internal node IRIs assigned.
-         *
-         *     **Draft room (Step 1.8).** Once the row is committed the draft is opened in ``crdt-ws``
-         *     (``CrdtWsClient.open``): the room hydrates from ``records.data``, so the template becomes
-         *     the draft's content, and inserts the ``crdt_drafts`` row that makes the record readable
-         *     through ``GET /api/records/{id}``. ``draft_epoch`` is the room's; the editor passes it when
-         *     it connects to ``/ws/rooms/{id}``. If ``crdt-ws`` cannot open the draft, the new row is
-         *     deleted again and the error is passed on (503 ``LAE-CRDT-009`` when it is unreachable): a
-         *     never-published record without a draft would be invisible and never reaped.
+         *     when one is given, with internal node IRIs assigned (``create_draft_record``).
          */
         post: operations["create_record_api_records_post"];
         delete?: never;
@@ -2849,6 +2901,51 @@ export interface components {
             label: string | null;
         };
         /**
+         * TemplateCreated
+         * @description Answer of ``POST /api/records/from-template/{name}``: the record to open, and all.
+         */
+        TemplateCreated: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Uri */
+            uri: string;
+            /** Draft Epoch */
+            draft_epoch: number;
+            /** Records */
+            records: components["schemas"]["RecordCreated"][];
+        };
+        /**
+         * TemplateSummary
+         * @description One starter template, as the "New record" dialog lists it.
+         */
+        TemplateSummary: {
+            /** Name */
+            name: string;
+            /** Class */
+            class: string;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /** Description */
+            description?: {
+                [key: string]: string;
+            } | null;
+            /** Classes */
+            classes: string[];
+        };
+        /**
+         * TemplateUse
+         * @description Body of ``POST /api/records/from-template/{name}`` (optional).
+         */
+        TemplateUse: {
+            /** Title */
+            title?: string | null;
+        };
+        /**
          * TermBody
          * @description One term of a Value Set as the Vocabulary Manager edits it.
          */
@@ -3502,6 +3599,145 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_from_template_api_records_from_template__name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TemplateUse"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateCreated"];
+                };
+            };
+            /** @description LAE-TPL-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-CRDT-009 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    clone_record_api_records__record_id__clone_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCreated"];
+                };
+            };
+            /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-010 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-002 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-CRDT-009 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_templates_api_templates_get: {
+        parameters: {
+            query?: {
+                class?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSummary"][];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -190,7 +190,7 @@ async def test_a_changed_value_set_is_replaced_and_its_updated_at_moves(
     directory = copy_seeds(tmp_path, "identifier_types")
     path = directory / "identifier_types.yaml"
     text = path.read_text()
-    text = text.replace("version: 1", "version: 2").replace("Call Number", "Shelf Mark")
+    text = text.replace("version: 2", "version: 3").replace("Call Number", "Shelf Mark")
     text = text.replace(
         "      - uri: http://vocab.getty.edu/aat/300456575\n"
         "        label:\n"
@@ -214,6 +214,7 @@ async def test_a_changed_value_set_is_replaced_and_its_updated_at_moves(
     assert [t.position for t in terms] == [0, 1, 2, 3]
     assert terms[3].label_override == {"en": "Shelf Mark"}
     assert terms[0].flags == {"unique": True} and terms[0].is_default
+    assert terms[2].flags == {"unique": True}  # System Number (Step 2.10)
     members = await db_session.scalar(
         select(func.count()).where(VocabularyMembership.vocabulary_id == "vocab:identifier_types")
     )

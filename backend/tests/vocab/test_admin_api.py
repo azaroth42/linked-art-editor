@@ -183,9 +183,10 @@ async def test_a_value_set_is_read_with_its_curated_fields_and_bindings(
     response = await served.client.get(path("vocab:identifier_types"), headers=vocab_admin)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["mode"] == "enumerated" and body["version"] == 1 and body["rule"] is None
+    assert body["mode"] == "enumerated" and body["version"] == 2 and body["rule"] is None
     accession = body["terms"][0]
     assert accession["is_default"] and accession["flags"] == {"unique": True}
+    assert body["terms"][2]["flags"] == {"unique": True}  # System Number (Step 2.10)
     assert accession["label"]["en"] == accession["default_label"]
     assert body["members"] == len(body["terms"])
     assert {(b["entity_class"], b["property_path"]) for b in body["bindings"]} >= {

@@ -4,9 +4,15 @@ import { useNavigate } from "react-router";
 
 import { useAutocomplete, useProfileClasses } from "../api/hooks/editing.ts";
 import { useCreateRecord } from "../api/hooks/search.ts";
+import {
+  type TemplateSummary,
+  useCreateFromTemplate,
+  useTemplates,
+} from "../api/hooks/templates.ts";
 import { editorPath } from "../editor/links.ts";
 import { SEARCH_PATH, textSearchPath } from "../search/searchParams.ts";
 import { ERROR, HELP, INPUT, LABEL } from "../widgets/styles.ts";
+import { localized } from "../widgets/vocab.ts";
 import type { Permission } from "./permissions.ts";
 import { SECONDARY_BUTTON } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
@@ -33,7 +39,7 @@ export function isPaletteShortcut(event: {
 
 interface Option {
   key: string;
-  group: "actions" | "records" | "classes";
+  group: "actions" | "records" | "classes" | "templates";
   label: string;
   detail?: string;
   /** Not there yet (a later step builds it); listed, but does nothing. */
@@ -79,14 +85,22 @@ function matches(label: string, typed: string): boolean {
  * where it was. "New record" lists the classes that have a UI Profile and creates an empty record
  * of the chosen one (`POST /api/records`), then opens it. Inbox and Admin are listed but marked
  * unavailable until their steps exist.
+ *
+ * Step 2.10: "New record" also lists the starter templates of those classes (`GET
+ * /api/templates`), sorted by class, each with the classes of the records it creates. A template
+ * of one record creates it at once (`POST /api/records/from-template/{name}`). A composite (an
+ * object with its visual item) first asks for the title its records start with, since only the
+ * record that opens has a form; Escape goes back to the list.
  */
 export function CommandPalette() {
-  const { t } = useTranslation(["common", "editor"]);
+  const { t, i18n } = useTranslation(["common", "editor"]);
   const { can } = useAuth();
   const navigate = useNavigate();
   const errorMessage = useErrorMessage();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"main" | "new">("main");
+  const [mode, setMode] = useState<"main" | "new" | "title">("main");
+  /** The composite template whose title is being asked for (mode "title"). */
+  const [pending, setPending] = useState<TemplateSummary | null>(null);
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -100,6 +114,10 @@ export function CommandPalette() {
   const records = useAutocomplete(open && mode === "main" ? debounced : "", []);
   const profileClasses = useProfileClasses();
   const create = useCreateRecord();
+  const templates = useTemplates(open && mode !== "main" && can("edit_draft"));
+  const fromTemplate = useCreateFromTemplate();
+  const failure = create.error ?? fromTemplate.error;
+  const titleMode = mode === "title";
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -139,7 +157,9 @@ export function CommandPalette() {
     setMode("main");
     setText("");
     setActive(0);
+    setPending(null);
     create.reset();
+    fromTemplate.reset();
   }
 
   function go(path: string) {
@@ -147,13 +167,42 @@ export function CommandPalette() {
     void navigate(path);
   }
 
+  function className(recordClass: string): string {
+    return t(`editor:classes.${recordClass}`, { defaultValue: recordClass });
+  }
+
+  function chooseTemplate(template: TemplateSummary) {
+    if (template.classes.length > 1) {
+      setPending(template);
+      setMode("title");
+      setText("");
+      setActive(0);
+      return;
+    }
+    fromTemplate.mutate(
+      { name: template.name },
+      { onSuccess: (created) => go(editorPath(created.id)) },
+    );
+  }
+
+  function createPending() {
+    if (pending === null || typed === "" || fromTemplate.isPending) {
+      return;
+    }
+    fromTemplate.mutate(
+      { name: pending.name, title: typed },
+      { onSuccess: (created) => go(editorPath(created.id)) },
+    );
+  }
+
   function buildOptions(): Option[] {
+    if (mode === "title") {
+      return [];
+    }
     if (mode === "new") {
-      return [...(profileClasses.data ?? [])]
-        .map((recordClass) => ({
-          recordClass,
-          label: t(`editor:classes.${recordClass}`, { defaultValue: recordClass }),
-        }))
+      const classes = profileClasses.data ?? new Set<string>();
+      const classOptions: Option[] = [...classes]
+        .map((recordClass) => ({ recordClass, label: className(recordClass) }))
         .filter(({ label }) => matches(label, typed))
         .sort((a, b) => a.label.localeCompare(b.label))
         .map(({ recordClass, label }) => ({
@@ -165,6 +214,25 @@ export function CommandPalette() {
               onSuccess: (created) => go(editorPath(created.id)),
             }),
         }));
+      // Templates of the classes that have a form, by class, then by label.
+      const templateOptions: Option[] = (templates.data ?? [])
+        .filter((template) => classes.has(template.class))
+        .map((template) => ({
+          template,
+          group: className(template.class),
+          label: localized(template.label, i18n.language),
+          detail: template.classes.map(className).join(" + "),
+        }))
+        .filter(({ label, detail }) => matches(label, typed) || matches(detail, typed))
+        .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label))
+        .map(({ template, label, detail }) => ({
+          key: `template:${template.name}`,
+          group: "templates",
+          label,
+          detail,
+          run: () => chooseTemplate(template),
+        }));
+      return [...classOptions, ...templateOptions];
     }
     const found: Option[] = [];
     if (typed !== "") {
@@ -240,6 +308,9 @@ export function CommandPalette() {
       // <dialog> is not modal (and the keydown's default, the cancel, does not happen twice).
       event.preventDefault();
       onCancel(event);
+    } else if (event.key === "Enter" && titleMode) {
+      event.preventDefault();
+      createPending();
     } else if (event.key === "Enter") {
       event.preventDefault();
       const option = options[current];
@@ -251,17 +322,24 @@ export function CommandPalette() {
 
   function onCancel(event: { preventDefault: () => void }) {
     event.preventDefault();
-    if (mode === "new") {
+    if (mode === "title") {
+      setMode("new");
+      setPending(null);
+      setText("");
+      setActive(0);
+      fromTemplate.reset();
+    } else if (mode === "new") {
       setMode("main");
       setText("");
       setActive(0);
       create.reset();
+      fromTemplate.reset();
     } else {
       close();
     }
   }
 
-  const groups = (["classes", "actions", "records"] as const)
+  const groups = (["classes", "templates", "actions", "records"] as const)
     .map((group) => ({
       group,
       items: options
@@ -296,18 +374,26 @@ export function CommandPalette() {
         {open && (
           <div className="flex flex-col gap-2 p-4">
             <h2 id={titleId} className="text-lg font-semibold text-slate-900">
-              {mode === "new" ? t("palette.new_title") : t("palette.title")}
+              {titleMode && pending !== null
+                ? t("palette.title_heading", { template: localized(pending.label, i18n.language) })
+                : mode === "new"
+                  ? t("palette.new_title")
+                  : t("palette.title")}
             </h2>
             <label htmlFor={inputId} className={LABEL}>
-              {mode === "new" ? t("palette.class_label") : t("palette.input_label")}
+              {titleMode
+                ? t("palette.title_label")
+                : mode === "new"
+                  ? t("palette.class_label")
+                  : t("palette.input_label")}
             </label>
             <input
               id={inputId}
               type="text"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={options.length > 0}
-              aria-controls={listId}
+              role={titleMode ? undefined : "combobox"}
+              aria-autocomplete={titleMode ? undefined : "list"}
+              aria-expanded={titleMode ? undefined : options.length > 0}
+              aria-controls={titleMode ? undefined : listId}
               aria-activedescendant={options.length > 0 ? optionId(current) : undefined}
               aria-describedby={hintId}
               autoComplete="off"
@@ -321,12 +407,18 @@ export function CommandPalette() {
               onKeyDown={onKeyDown}
             />
             <p id={hintId} className={HELP}>
-              {mode === "new" ? t("palette.new_hint") : t("palette.hint")}
+              {titleMode
+                ? t("palette.title_hint")
+                : mode === "new"
+                  ? t("palette.new_hint")
+                  : t("palette.hint")}
             </p>
-            {create.isError && (
-              <p className={ERROR}>{errorMessage(create.error) ?? t("palette.create_failed")}</p>
+            {failure !== null && (
+              <p className={ERROR}>{errorMessage(failure) ?? t("palette.create_failed")}</p>
             )}
+            {fromTemplate.isPending && <p className={HELP}>{t("palette.creating")}</p>}
             <div
+              hidden={titleMode}
               id={listId}
               role="listbox"
               aria-label={t("palette.options")}

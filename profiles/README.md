@@ -7,6 +7,7 @@ Declarative configuration, versioned with the code and validated in CI.
 | `ui/` | UI Profiles: one `<Class>.yaml` per Linked Art record class (spec §6.1) | `ui/_schema.json` |
 | `vocab/` | Value Set definitions and slot bindings (spec §7) | `vocab/_schema.json` |
 | `shapes/` | SHACL shapes (Turtle), one file per record class; the `lae:` namespace, `lae:code`, and authoring rules are in [`shapes/README.md`](shapes/README.md) | — |
+| `templates/` | Starter templates: `<Class>-<slug>.json`, the content new records start with (Phase 2 Step 2.10; [Starter templates](#starter-templates)) | checked by `lae.profiles.templates` when the API starts |
 | `context/` | Pinned Linked Art `@context`, `v<N>.json` | — |
 | `schema/` | Linked Art JSON Schema, vendored from `linked-art/json-validator` | — |
 
@@ -202,5 +203,30 @@ A binding's `path` addresses the URI values being checked. For a `classification
 | `terms[]` list order | `vocabulary_terms.position` |
 | `terms[].uri`, `is_default`, `deprecated`, `scope_note` | `vocabulary_terms` columns of the same names |
 | `terms[].label` | `vocabulary_terms.label_override` |
-| `terms[].flags` | `vocabulary_terms.flags` (created by migration `0010`; Step 2.10 reads `unique`) |
+| `terms[].flags` | `vocabulary_terms.flags` (created by migration `0010`; Step 2.10 reads `unique`: a clone drops identifiers of those types) |
 | `bindings[].class`, `path`, `value_set`, `enforcement` | `slot_vocabulary_bindings.entity_class`, `property_path`, `vocabulary_id`, `enforcement` (absent = null = inherit) |
+
+## Starter templates
+
+`templates/<Class>-<slug>.json` (Phase 2 Step 2.10) is the content one or more new records start with, for repetitive cataloguing. The "New record" dialog lists them under their class (`GET /api/templates?class=`); choosing one creates its records with `POST /api/records/from-template/{name}`, each a never-published record with a draft, through the same code as `POST /api/records`. The name is the file name without `.json`: a record class, a hyphen, and lower-case words joined by hyphens.
+
+```json
+{
+  "label": {"en": "Object and its visual content"},
+  "description": {"en": "..."},
+  "records": [
+    {"type": "VisualItem", "identified_by": [{"type": "Name", "content": ""}]},
+    {
+      "type": "HumanMadeObject",
+      "identified_by": [{"type": "Name", "content": ""}],
+      "shows": [{"id": "lae-template:0", "type": "VisualItem"}]
+    }
+  ]
+}
+```
+
+- `label` (required) and `description` (optional) are LangMaps.
+- `records` are created in order. Each is Linked Art JSON-LD with a `type` that is a record class, and no `@context`, `id`, `_label` or node `id`s (creation writes them). The **last** record is the one the editor opens; its `type` is the file name's class.
+- `{"id": "lae-template:<n>", ...}` refers to the `n`-th record of the same template and becomes its new URI. The opened record refers to the others, so they are its dependent stubs and are published with it in one bundle.
+- A `Name` at the root of `identified_by` with `"content": ""` is a title to fill in: the request's optional `title` is written into every such name of every record. Other values left empty (an identifier's `content`, a dimension's `value`) are for the cataloguer to enter; validation shows them until they are entered. A template adds no other diagnostic: once its blanks are filled in, its records validate without any (`backend/tests/profiles/test_templates.py`).
+- The API checks every file when it starts and does not start with a bad one.

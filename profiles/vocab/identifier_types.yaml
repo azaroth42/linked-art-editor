@@ -3,7 +3,7 @@
 # `lae vocab import` (profiles/README.md, spec section 7).
 value_sets:
   - id: vocab:identifier_types
-    version: 1
+    version: 2
     label:
       en: Identifier types
     scope_note:
@@ -29,6 +29,8 @@ value_sets:
           en: System Number
         scope_note:
           en: A number assigned by an automated system.
+        flags:
+          unique: true
       - uri: http://vocab.getty.edu/aat/300311706
         label:
           en: Call Number

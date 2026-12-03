@@ -2179,3 +2179,69 @@ from the new set, every one `info`, and no new warning.
 8. **Grid.** A Dimensions column now shows "Height 33.5 cm (Sheet)" (types, value and unit, the
    parts measured) instead of "33.5 cm"; an Identifiers column still shows the content only, not
    the assigner. *Default: accept.*
+
+## Step 2.10
+
+Record cloning ("Create similar") and starter templates. Every record is created by
+`lae.api.records.create_draft_record`, the code of `POST /api/records` (extracted from it, not
+changed); no room, epoch or publish code was touched.
+
+1. **No migration.** The guide asks for a new column `vocabulary_terms.flags (JSONB)`; Step 2.1's
+   migration `0010` already created it, the loader and the Vocabulary Manager already read and
+   write it, and `profiles/vocab/identifier_types.yaml` already flagged Accession Number
+   `unique`. So no number of the Phase 2 range was used (the free ones are still `0018`, `0019`).
+2. **Unique identifier types: Accession Number (aat:300312355) and System Number
+   (aat:300435704)** (`vocab:identifier_types` version 2). They are the most common identifier
+   types of the corpus (accession numbers: 12 with the AAT type, 3 with LUX's own; system
+   numbers: 12 and 9) and by definition identify one object each. Local Number, Call Number and Sort Value stay non-unique:
+   a call number or a sort value is often shared (volumes of a set), and "local number" is too
+   loose a type to drop silently. *Default: those two; a Vocabulary Admin can flag more.*
+3. **What else a clone does not copy.** Besides the unique identifiers: (a) the identifiers are
+   removed at any depth, so a part's own accession number (1961.18.34.a) goes too; (b) a type
+   counts when it is the classification's `id` **or one of its inline `equivalent`s**, which is
+   how LUX classifies (its own "Accession Number" concept, `equivalent` aat:300312355); (c) the
+   root `equivalent` is removed: it says which other URIs name the same entity (after a bulk
+   load it holds the source's own alias, ADR-0030), never true of a copy. Everything else is
+   kept, `member_of` included (the series case). Node IRIs are re-minted consistently, so a
+   reference from one node of the record to another follows it. *Default: as built.*
+4. **Clone source.** "Create similar" copies the **published** version (`records.data`), not the
+   draft, as the guide says; a record never published answers 404 and the button is shown only
+   once a record has been published. A merged record answers 409 `LAE-REC-010` naming the record
+   it was merged into (not a 301, which a browser would follow with a GET). *Default: as built.*
+5. **Templates validate "cleanly" with blanks.** A starter template cannot carry an accession
+   number, a title or a dimension's value, which differ per object; those are left empty
+   (`""`, or no `value`), exactly as the widgets' "Add" leaves them, and validation shows them as
+   the fields to fill in (`LAE-RULE-003`, `LAE-SCHEMA-required`). The test
+   (`backend/tests/profiles/test_templates.py`) checks that a template gives **no other**
+   diagnostic and that, once its blanks are filled in, its records validate with **no**
+   diagnostic at all, the seed Value Sets enforced. *Default: as built. Alternative: sample
+   values that validate as they are (risks publishing "0 cm" or a fake number).*
+6. **No assigner in the shipped templates.** The identifier pattern (ADR-0052) puts the assigning
+   institution on `assigned_by.carried_out_by`; the shipped templates cannot know the
+   installation's institution, and owner decision 3 of `docs/pattern-ranking.md` says the
+   assigner is entered per identifier, with no default. An empty `AttributeAssignment` would be
+   the "empty node that says nothing" ADR-0052 rejects. So the templates' accession number has no
+   assignment; the identifier widget's "Assigned by" field is there to fill. An installation that
+   wants its museum prefilled adds `assigned_by` with its Group to its own templates. *Default:
+   as built.*
+7. **The templates** (`profiles/templates/`): `HumanMadeObject-painting` (Painting; Primary Name;
+   Accession Number; a production with one part, role Artist; oil paint and canvas; height and
+   width in cm, part measured Overall), `HumanMadeObject-print` (Print; Printmaker; paper; height
+   and width in cm, part measured Sheet), and the composite `HumanMadeObject-with-visual-item`
+   ("Object and its visual content": a VisualItem, then an object that `shows` it). All are
+   HumanMadeObject, the class with the richest profile; other classes can get theirs as files.
+8. **The composite's order and title.** The guide's "second record references the first": the
+   VisualItem is created first and the object, created second, `shows` it (the depiction
+   pattern, `docs/pattern-ranking.md` item 6), so the object is the record the editor opens and
+   its publish carries the VisualItem as a dependent stub in the same bundle. VisualItem has no
+   UI Profile yet (#205), so its name could not be typed anywhere: the dialog asks a composite
+   for a **title**, which fills the empty names of both records (LUX's visual items carry the
+   object's title too). `POST /api/records/from-template/{name}` takes it as an optional
+   `title`. If creating the second record fails, the first stays a never-published draft and
+   expires like any other. *Default: as built.*
+9. **"New record" dialog.** The command palette's "New record" list now shows, after the classes,
+   a "Templates" group: the templates of classes that have a form, sorted by class, each with the
+   classes it creates. `GET /api/templates` needs `edit_draft`, like creating.
+10. **Editor page remounts per record.** `/edit/:id` now remounts the editor when the id changes
+    (`EditorRoute`), so a "published" or "reverted" notice of the previous record is not shown
+    on the clone it opens.

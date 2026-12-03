@@ -175,19 +175,21 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Validation's schemas and shapes (Step 1.9), the Public Reader's template and strings
-        # (Step 1.21) and the UI Profiles (Step 1.18) are loaded now, so that a broken file stops
-        # the start instead of failing the first request.
+        # (Step 1.21), the UI Profiles (Step 1.18) and the starter templates (Step 2.10) are
+        # loaded now, so that a broken file stops the start instead of failing the first request.
         from lae.api.profiles import warm_up as warm_up_profiles
 
         # lae.api.validation imports lae.publish.service, which imports lae.api.records, which
         # imports this module: imported here, not at the top.
         from lae.api.validation import SNAPSHOT_SOURCE_STATE
+        from lae.profiles.templates import warm_up as warm_up_templates
         from lae.reader.render import warm_up as warm_up_reader
         from lae.validation import warm_up
 
         await asyncio.to_thread(warm_up)
         await asyncio.to_thread(warm_up_reader)
         await asyncio.to_thread(warm_up_profiles)
+        await asyncio.to_thread(warm_up_templates)
         engine = create_engine(settings.database_url)
         http_client = httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
         app.state.engine = engine

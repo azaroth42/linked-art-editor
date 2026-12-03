@@ -25,6 +25,7 @@ import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { CommentThreads, type PendingAnchor } from "./CommentThreads.tsx";
+import { CreateSimilarButton } from "./CreateSimilarButton.tsx";
 import { DeleteButton } from "./DeleteButton.tsx";
 import { DiscardButton } from "./DiscardButton.tsx";
 import { UnmergeButton } from "./UnmergeButton.tsx";
@@ -69,6 +70,9 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECT
  * Step 2.9: "Watch" in the record header, and the Comments panel (`CommentThreads`) for users
  * who may edit drafts; a form entry with a node IRI (`data-anchor-iri`, a Dimension) offers
  * "Comment on …", which opens a new thread on that node.
+ *
+ * Step 2.10: "Create similar" in the record header, for users who may edit drafts, on a record
+ * that has been published (`CreateSimilarButton`): it opens the new copy in the editor.
  */
 export function EditorPage() {
   const { t } = useTranslation(["editor", "errors"]);
@@ -227,7 +231,12 @@ export function EditorPage() {
     <div className="flex flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
       <p className="text-slate-700">{t("page.record_id", { id })}</p>
-      {!deleted && user !== null && <WatchButton id={id} />}
+      {!deleted && user !== null && (
+        <div className="flex flex-wrap items-start gap-2">
+          <WatchButton id={id} />
+          {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
+        </div>
+      )}
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
         {announcement}
       </div>
