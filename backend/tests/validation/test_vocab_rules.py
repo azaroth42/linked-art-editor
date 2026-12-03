@@ -474,6 +474,9 @@ ISSUE_236_ROLE_PATHS: tuple[tuple[str, str], ...] = (
 )
 """Where ``vocab:production_roles`` is bound (issue #236): the role of each contributor of a
 production or creation, the only binding there, ``advisory``."""
+ISSUE_240_PART_PATH = "dimension.assigned_by[AttributeAssignment].classified_as"
+"""Where ``vocab:dimension_parts`` is bound (issue #240): the type of a dimension's measuring
+assignment, the part measured, the only binding there, ``advisory``."""
 NATIONALITY_BRITISH = f"{AAT}300111159"
 COLLECTION_ITEM = f"{AAT}300404024"
 
@@ -495,6 +498,7 @@ def test_single_binding_paths_of_the_seed_registry() -> None:
         ("VisualItem", "identified_by[Name].classified_as"),
         *((cls, path) for cls, path, _ in ISSUE_213_SINGLE),
         *ISSUE_236_ROLE_PATHS,
+        ("HumanMadeObject", ISSUE_240_PART_PATH),
     }
     newly = [rule for rule in rules if rule.single_binding and not rule.all_enumerated]
     assert [(rule.entity_class, rule.property_path) for rule in newly] == [
@@ -657,6 +661,44 @@ def test_issue_236_the_corpus_gets_no_warning_from_the_roles() -> None:
     assert {f"{AAT}300386174", f"{AAT}300025574"} <= uris
 
 
+def test_issue_240_an_off_list_part_measured_is_only_information() -> None:
+    """The parts set is the single binding of its path, so it claims every part measured there;
+    it is ``advisory``, so LUX's and YUAG's own part concepts are ``LAE-VOCAB-002`` at ``info``
+    only. The dimension's own type (``dimension.classified_as``) is a different path: the two
+    bindings do not overlap (ADR-0048 item 2), so each stays the single binding of its path."""
+    bundle = seed_bundle()
+    parts = next(v for v in bundle.vocabularies if v.id == "vocab:dimension_parts")
+    assert parts.mode == "enumerated" and parts.enforcement == "advisory"
+    rules = compile_bindings(bundle)
+    for term_ in parts.terms:
+        member, _ = at_path("HumanMadeObject", ISSUE_240_PART_PATH, ref(term_.uri))
+        assert validate_vocab(member, rules, {}, {}) == []
+    outside, pointer = at_path("HumanMadeObject", ISSUE_240_PART_PATH, ref(UNKNOWN))
+    assert pointer == "/dimension/0/assigned_by/0/classified_as/0"
+    params = {"vocabulary_id": "vocab:dimension_parts", "uri": UNKNOWN, "path": ISSUE_240_PART_PATH}
+    assert [
+        (i.code, i.path, i.severity, i.params) for i in validate_vocab(outside, rules, {}, {})
+    ] == [(VOCAB_NOT_IN_VALUE_SET, pointer, "info", params)]
+    # The terms of the linked.art docs: Frame, and the parts of objects that are measured.
+    uris = {term_.uri for term_ in parts.terms}
+    assert {f"{AAT}300404391", f"{AAT}300014844", f"{AAT}300131087", f"{AAT}300001656"} <= uris
+
+
+def test_issue_240_the_corpus_gets_no_warning_from_the_parts() -> None:
+    """Every dimension of the golden corpus: YUAG's and LUX's own part concepts (overall, sheet,
+    coin/medal, duration) are information, never a warning; the linked.art examples put the
+    feature measured in ``technique`` (Physical, "Measurement of Object Features"), which is not
+    bound, and a Measuring assignment (aat:300053578), which is not in the set either."""
+    rules = compile_bindings(seed_bundle())
+    severities: dict[str, set[str]] = {}
+    for path, record in iter_corpus():
+        for item in validate_vocab(record, rules, {}, {}):
+            if item.params["vocabulary_id"] == "vocab:dimension_parts":
+                severities.setdefault(item.severity, set()).add(path.parent.name)
+    assert set(severities) == {"info"}
+    assert severities["info"] == {"institutional", "linkedart", "lux"}
+
+
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:
     rules = compile_bindings(person_bundle())
     group = {"type": "Group", "classified_as": [ref(UNKNOWN, GENDER)]}
@@ -736,7 +778,7 @@ async def test_rules_are_compiled_once_per_registry_version(
     async with AsyncSession(db_engine) as session:
         first = await current_rules(session)
         assert await current_rules(session) is first
-        assert len(first) == 37  # the seed bindings' distinct (class, path) pairs
+        assert len(first) == 38  # the seed bindings' distinct (class, path) pairs
     await set_gender(db_engine, "strict")
     async with AsyncSession(db_engine) as session:
         second = await current_rules(session)

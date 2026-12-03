@@ -1,0 +1,28 @@
+# ADR-0052: An identifier's assigner and a dimension's part measured, on the assignment they are `assigned_by`
+
+**Status:** Accepted · **Date:** 2026-12-03 · **Decided by:** Rob Sanderson (owner decisions on `docs/pattern-ranking.md`, 2026-12-03: the order of Wave 1, and no default assigner from an installation setting); the details below by Claude Opus 5.5 as implementer of issues #239 and #240 · **Recorded by:** Claude · **Amends:** ADR-0043 (the `identifier` and `dimension` widgets)
+
+## Context
+Wave 1 items 2 and 3 of `docs/pattern-ranking.md`. Real data records who assigned an identifier and which part of the object a dimension measures in the same way, on an `AttributeAssignment` the node is `assigned_by` (linked.art Assertions, "Assigned Value as Subject Entity"): `assigned_by.carried_out_by` (the museum or library, a Group, on 95% of art objects and 96–99% of texts, library objects and sets) and `assigned_by.classified_as` (overall, sheet, image, platemark, frame, …; 65% of art objects). The `identifier` and `dimension` widgets edited neither. Left to define: how the widgets create and remove the assignment, which measured parts are offered and how strictly, where the linked.art docs and the data differ, and whether the Dimensions statement is shown with the dimensions.
+
+## Decision
+1. **One assignment, edited through a path from the node.** "Assigned by" edits `assigned_by[AttributeAssignment].carried_out_by` of each `Identifier`, a reference search over Groups and Persons; "Part measured" edits `assigned_by[AttributeAssignment].classified_as` of each `Dimension`, a select. The first value creates the assignment (R21). Removing the last agent, or choosing no part, also removes the assignment when it holds nothing else (`id`, `type` and `_label` aside), in the same transaction and undo step; an assignment that holds anything else (LUX's `motivated_by` collection, who measured, a `technique`) is kept. A node with several assignments (none in the LUX sample) shows one field per assignment, each editing its own. `frontend/src/widgets/assignments.ts`, `AssignerField.tsx`, `PartMeasuredSelect.tsx`.
+2. **The assigner is entered per identifier** (owner decision 3): no default from an installation setting. It is offered on `identified_by` slots only; a contact point (`contact_point[Identifier]`) has no assigner.
+3. **The part measured is the assignment's `classified_as`,** as LUX and YUAG write it, not its `technique` as the linked.art Physical page proposes ("Measurement of Object Features"): no record of the LUX sample or the institutional corpus uses `technique` there. A `technique` is preserved and keeps the assignment alive. The assignment type Measuring (aat:300053578, which cromulent writes) is not a part: the select neither shows nor replaces it.
+4. **`vocab:dimension_parts`,** enumerated and **advisory**, bound on HumanMadeObject `dimension.assigned_by[AttributeAssignment].classified_as`: Overall, Sheet, Image, Platemark, Frame, Sight size, Mat, Mount, Support, Panel, Base (AAT ids checked in the local AAT dump of the LUX dataset). It is the only binding on its path, which does not overlap `dimension.classified_as` (ADR-0048 item 2), so it claims every value: the select shows LUX's own "sheet" concept as the current value and a choice replaces it. Advisory, because every part concept of LUX and YUAG is outside any AAT list (B21.3), so ordinary data gets `LAE-VOCAB-002` at `info` only, never a warning.
+5. **The Dimensions statements are shown below the dimensions.** The `dimension` widget lists the statements of the entity that has the dimensions (`referred_to_by[LinguisticObject]` of the slot path's parent) whose type is Dimensions statement (aat:300435430) or names it as an `equivalent` (LUX's own type does), with content, language and type; "Add" creates one typed Dimensions statement. They remain in the Statements slot too: one text, two places, so the measurements and the label text are checked together without the Statements slot hiding anything.
+6. **Grid.** A `dimension` column lists one line per dimension, "Height 33.5 cm (Sheet)": types, value and unit, and the parts measured. An `identifier` column still shows the content only.
+
+## Alternatives considered
+- **`technique` for the part measured** (the docs' pattern): no real record uses it, and LUX's 65% would show no part.
+- **An `extensible` parts set:** every LUX and YUAG dimension with a part would get a warning.
+- **Always keep the assignment** when its last value goes: leaves empty `{type: AttributeAssignment}` nodes that say nothing.
+- **A separate Dimensions statement slot in the profile:** a slot path cannot select statements by type, so it would list every statement.
+- **Default assigner from an installation setting:** declined by the owner.
+
+## Consequences
+- `vocab:dimension_parts` adds one Value Set, one binding and one generated shape (`sh:Info`).
+- Records keep any shape they have; only an edit of the assigner or the part writes, and only the assignment it edits.
+- A part measured on a dimension of another class (or of a `part`) needs its own binding of `<path>.assigned_by[AttributeAssignment].classified_as`; without one the select is not shown.
+
+Evidence: `frontend/src/widgets/IdentifierWidget.test.tsx`, `frontend/src/widgets/DimensionWidget.test.tsx`, `frontend/src/grid/cells.test.ts`, `backend/tests/projection/fixtures/identifier-assigner.json` and `dimension-part-measured.json` (Python `test_fixtures.py` and `frontend/src/crdt/fixtures.test.ts`), `backend/tests/validation/test_vocab_rules.py` (the parts are information only, on the whole corpus), `frontend/e2e/identifier-dimension.spec.ts`.

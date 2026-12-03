@@ -2125,3 +2125,57 @@ Attributed to, Circle of.
 7. **The Grid's Makers column** shows one line per contributor, "Rembrandt (artist)": a role's
    label is the first Value Set term with its URI, so Artist shows as vocab:occupation's
    lower-case "artist". *Default: accept.*
+
+## Issues #239/#240
+
+The identifier with its assigner and the dimension with the part measured (pattern ranking Wave 1
+items 2 and 3; ADR-0052). Both are written on an `AttributeAssignment` the node is
+`assigned_by`: `carried_out_by` for the assigner, `classified_as` for the part measured.
+
+**Evidence: every 300th line of all 24 files of the LUX dump** (146,716 records). Identifiers:
+131,350 have one assignment, none has two; 123,278 assignments hold one assigning Group (Yale
+University Library, OCLC, Library of Congress, YUAG, YCBA, …) and nothing else, 8,072 hold only
+`motivated_by` (a collection Set). Dimensions of HumanMadeObjects: 1,723 of 40,371 have one
+assignment (none has two), each with one `classified_as` and nothing else; 68% of the art
+objects (YUAG and YCBA, n = 958) have a part measured, 88% a Dimensions statement. The part
+concepts are LUX's own, with no `equivalent`: coin/medal 642, overall 280, sheet 240,
+numismatics 163, image 148, object 131, platemark 26, framed 19, support 14, other 14,
+with/without mounting 10 each, base 9, unframed 4, matted 4, sight size 4, with rollers 3,
+picture surface 2. Run through the seed rules, the sample gets 1,723 `LAE-VOCAB-002` findings
+from the new set, every one `info`, and no new warning.
+
+1. **The part measured is `classified_as`, not `technique`.** The linked.art Physical page
+   ("Measurement of Object Features") puts the feature measured in the assignment's `technique`
+   and expects local vocabularies; every real record (LUX, YUAG) uses `classified_as`, as the
+   issue says. The widget writes `classified_as` and leaves a `technique` alone. *Default: as
+   built. Should the docs or the data change?*
+   **Owner decision, 2026-12-03: keep `classified_as`** (matches the Yale data).
+2. **The parts Value Set, `vocab:dimension_parts`** (11 AAT terms, enumerated, advisory): Overall
+   (300404389), Sheet (300189648, sheets (paper artifacts)), Image (300264387, images (object
+   genre)), Platemark (300404390), Frame (300404391, the linked.art Frame), Sight size
+   (300264380), Mat (300236006), Mount (300131087), Support (300014844), Panel (300014657), Base
+   (300001656). The ids were checked in the local AAT dump of the LUX dataset
+   (`lux/dataset/dumps/aat`), not online. Left out: "coin/medal", "numismatics", "object" and
+   "other" (YUAG's categories of the measurement rather than parts), "unframed", "with rollers"
+   and "picture surface" (rare; no clear AAT term). "Image" is the AAT object genre, not an
+   "image area" term (AAT has none). *Default: as built; a Vocabulary Admin can add terms.*
+3. **Advisory.** The set is the only binding on its path, so it claims every value (ADR-0048) and
+   the select shows LUX's own "sheet" as the current value; every LUX and YUAG part concept is
+   off the list (B21.3), so anything stricter would warn on ordinary data. *Default: advisory.*
+4. **Measuring (aat:300053578)**, the type cromulent gives every measuring assignment (one
+   linked.art example has it), is not a part: the select neither shows nor replaces it, but
+   validation reports it as `info` like any off-list type. *Default: accept.*
+5. **The Dimensions statement is shown with the dimensions** (decision 2 of #240): the
+   `dimension` widget lists the record's statements typed Dimensions statement (aat:300435430,
+   or LUX's own type, whose `equivalent` is that) below the dimensions, and "Add" creates one.
+   The same statements stay in the Statements slot, so a statement is shown twice on the form.
+   *Default: as built. Alternative: hide them from the Statements slot.*
+6. **No assigner on contact points.** The `identifier` widget also edits Person and Group
+   `contact_point[Identifier]`; an address or e-mail has no assigning institution, so "Assigned
+   by" is offered on `identified_by` slots only. *Default: as built.*
+7. **Assigned by accepts several agents** (a joint assignment, as `carried_out_by` allows); real
+   data always has one. Picking a second adds it rather than replacing the first. *Default: as
+   built.*
+8. **Grid.** A Dimensions column now shows "Height 33.5 cm (Sheet)" (types, value and unit, the
+   parts measured) instead of "33.5 cm"; an Identifiers column still shows the content only, not
+   the assigner. *Default: accept.*

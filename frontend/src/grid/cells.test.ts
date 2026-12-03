@@ -7,6 +7,7 @@ import {
   cellReferences,
   cellTexts,
   contributorSummaries,
+  dimensionSummaries,
   dominantClass,
   isFillable,
   recordTitle,
@@ -99,6 +100,59 @@ describe("cells", () => {
     expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([
       { agents: ["Rembrandt"], after: [], roles: [] },
     ]);
+  });
+
+  it("summarises each dimension with its type and the part measured (issue #240)", () => {
+    const dimensions = slot({ id: "dimensions", path: "dimension", widget: "dimension" });
+    const cm = { id: `${AAT}300379098`, _label: "cm" };
+    const record = {
+      ...RECORD,
+      dimension: [
+        {
+          type: "Dimension",
+          value: 33.5,
+          unit: cm,
+          classified_as: [{ id: `${AAT}300055644`, _label: "Height" }],
+          assigned_by: [
+            { type: "AttributeAssignment", classified_as: [{ id: "x:sheet", _label: "sheet" }] },
+          ],
+        },
+        {
+          type: "Dimension",
+          value: 23.2,
+          unit: cm,
+          classified_as: [{ id: `${AAT}300055647`, _label: "Width" }],
+        },
+        { type: "Dimension", classified_as: [{ id: `${AAT}300055647`, _label: "Width" }] },
+      ],
+    };
+    expect(dimensionSummaries(record, dimensions, null, LABELS, "en")).toEqual([
+      { types: ["Height"], amount: "33.5 cm", parts: ["sheet"] },
+      { types: ["Width"], amount: "23.2 cm", parts: [] },
+    ]);
+    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, "en")).toEqual([
+      { types: [], amount: "363 cm", parts: [] },
+    ]);
+  });
+
+  it("reads an identifier's content, not its assigner (issue #239)", () => {
+    const record = {
+      ...RECORD,
+      identified_by: [
+        {
+          type: "Identifier",
+          content: "1991.77.3",
+          assigned_by: [
+            {
+              type: "AttributeAssignment",
+              carried_out_by: [{ id: "https://data.test/id/yuag", type: "Group" }],
+            },
+          ],
+        },
+      ],
+    };
+    const identifiers = slot({ id: "x", path: "identified_by[Identifier]", widget: "identifier" });
+    expect(cellTexts(record, identifiers, null, LABELS, "en")).toEqual(["1991.77.3"]);
   });
 
   it("titles a record by its name and finds the dominant class", () => {

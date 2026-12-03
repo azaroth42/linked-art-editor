@@ -1,0 +1,767 @@
+{
+  "description": "The dimension widget's 'Part measured' (issue #240) is the type of the dimension's measuring assignment, assigned_by[AttributeAssignment].classified_as, as LUX and YUAG write it. Client a sets it on a dimension without one (the assignment is created, R21), replaces LUX's own 'sheet' with Support on the second (the set claims every value there, ADR-0048), and clears it on the third, whose assignment also says who measured: the type goes, the assignment stays. Meanwhile client b adds a Dimensions statement to the record, as the widget's statement list does.",
+  "rules": [
+    "R7",
+    "R12",
+    "R14",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "HumanMadeObject",
+    "dimension": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Dimension",
+        "value": 33.5,
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055644",
+            "type": "Type"
+          }
+        ],
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        }
+      },
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "type": "Dimension",
+        "value": 23.25,
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055647",
+            "type": "Type"
+          }
+        ],
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        },
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003",
+            "type": "AttributeAssignment",
+            "classified_as": [
+              {
+                "id": "https://example.org/concept/sheet",
+                "type": "Type"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004",
+        "type": "Dimension",
+        "value": 43.5,
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055644",
+            "type": "Type"
+          }
+        ],
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        },
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005",
+            "type": "AttributeAssignment",
+            "classified_as": [
+              {
+                "id": "https://example.org/concept/overall",
+                "type": "Type"
+              }
+            ],
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/group-ycba",
+                "type": "Group"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "initial_update": "ATuekKujhLgNACgBBnJlY29yZAhAY29udGV4dAF3KGh0dHBzOi8vbGlua2VkLmFydC9ucy92MS9saW5rZWQtYXJ0Lmpzb24oAQZyZWNvcmQCaWQBdztodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1ZigBBnJlY29yZAR0eXBlAXcPSHVtYW5NYWRlT2JqZWN0JwEGcmVjb3JkdVsiZGltZW5zaW9uIiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiXQEoAJ6Qq6OEuA0DAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEoAJ6Qq6OEuA0DBHR5cGUBdwlEaW1lbnNpb24oAJ6Qq6OEuA0DBXZhbHVlAXxCBgAAJwCekKujhLgNAzhbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAwNTU2NDQiXQEoAJ6Qq6OEuA0HAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMDU1NjQ0KACekKujhLgNBwR0eXBlAXcEVHlwZSgAnpCro4S4DQcGX29yZGVyAXwAAAAAJwCekKujhLgNAwR1bml0ASgAnpCro4S4DQsCaWQBdyRodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAzNzkwOTgoAJ6Qq6OEuA0LBHR5cGUBdw9NZWFzdXJlbWVudFVuaXQoAJ6Qq6OEuA0DBl9vcmRlcgF8AAAAACcBBnJlY29yZHVbImRpbWVuc2lvbiIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAyIl0BKACekKujhLgNDwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAyKACekKujhLgNDwR0eXBlAXcJRGltZW5zaW9uKACekKujhLgNDwV2YWx1ZQF8QboAACcAnpCro4S4DQ84WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMDU1NjQ3Il0BKACekKujhLgNEwJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDA1NTY0NygAnpCro4S4DRMEdHlwZQF3BFR5cGUoAJ6Qq6OEuA0TBl9vcmRlcgF8AAAAACcAnpCro4S4DQ8EdW5pdAEoAJ6Qq6OEuA0XAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMzc5MDk4KACekKujhLgNFwR0eXBlAXcPTWVhc3VyZW1lbnRVbml0JwCekKujhLgND3dbImFzc2lnbmVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDMiXQEoAJ6Qq6OEuA0aAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDMoAJ6Qq6OEuA0aBHR5cGUBdxNBdHRyaWJ1dGVBc3NpZ25tZW50JwCekKujhLgNGjVbImNsYXNzaWZpZWRfYXMiLCJodHRwczovL2V4YW1wbGUub3JnL2NvbmNlcHQvc2hlZXQiXQEoAJ6Qq6OEuA0dAmlkAXchaHR0cHM6Ly9leGFtcGxlLm9yZy9jb25jZXB0L3NoZWV0KACekKujhLgNHQR0eXBlAXcEVHlwZSgAnpCro4S4DR0GX29yZGVyAXwAAAAAKACekKujhLgNGgZfb3JkZXIBfAAAAAAoAJ6Qq6OEuA0PBl9vcmRlcgF8P4AAACcBBnJlY29yZHVbImRpbWVuc2lvbiIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDA0Il0BKACekKujhLgNIwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDA0KACekKujhLgNIwR0eXBlAXcJRGltZW5zaW9uKACekKujhLgNIwV2YWx1ZQF8Qi4AACcAnpCro4S4DSM4WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMDU1NjQ0Il0BKACekKujhLgNJwJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDA1NTY0NCgAnpCro4S4DScEdHlwZQF3BFR5cGUoAJ6Qq6OEuA0nBl9vcmRlcgF8AAAAACcAnpCro4S4DSMEdW5pdAEoAJ6Qq6OEuA0rAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMzc5MDk4KACekKujhLgNKwR0eXBlAXcPTWVhc3VyZW1lbnRVbml0JwCekKujhLgNI3dbImFzc2lnbmVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDUiXQEoAJ6Qq6OEuA0uAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDUoAJ6Qq6OEuA0uBHR5cGUBdxNBdHRyaWJ1dGVBc3NpZ25tZW50JwCekKujhLgNLjdbImNsYXNzaWZpZWRfYXMiLCJodHRwczovL2V4YW1wbGUub3JnL2NvbmNlcHQvb3ZlcmFsbCJdASgAnpCro4S4DTECaWQBdyNodHRwczovL2V4YW1wbGUub3JnL2NvbmNlcHQvb3ZlcmFsbCgAnpCro4S4DTEEdHlwZQF3BFR5cGUoAJ6Qq6OEuA0xBl9vcmRlcgF8AAAAACcAnpCro4S4DS42WyJjYXJyaWVkX291dF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvZ3JvdXAteWNiYSJdASgAnpCro4S4DTUCaWQBdyFodHRwczovL2V4YW1wbGUub3JnL2lkL2dyb3VwLXljYmEoAJ6Qq6OEuA01BHR5cGUBdwVHcm91cCgAnpCro4S4DTUGX29yZGVyAXwAAAAAKACekKujhLgNLgZfb3JkZXIBfAAAAAAoAJ6Qq6OEuA0jBl9vcmRlcgF8QAAAAAA=",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055644\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055644"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 33.5
+          }
+        }
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+            "map": {
+              "[\"classified_as\",\"https://example.org/concept/sheet\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/concept/sheet"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055647\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055647"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 23.25
+          }
+        }
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/group-ycba\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/group-ycba"
+                  },
+                  "type": {
+                    "plain": "Group"
+                  }
+                }
+              },
+              "[\"classified_as\",\"https://example.org/concept/overall\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/concept/overall"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055644\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055644"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 2.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 43.5
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].classified_as",
+        "uri": "http://vocab.getty.edu/aat/300404391",
+        "type": "Type",
+        "base": [
+          {
+            "path": "dimension",
+            "key": "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300404391\"]"
+    },
+    {
+      "client": "a",
+      "op": "remove_entry",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].classified_as",
+        "key": "[\"classified_as\",\"https://example.org/concept/sheet\"]",
+        "base": [
+          {
+            "path": "dimension",
+            "key": "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]"
+          }
+        ]
+      },
+      "returns": true
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].classified_as",
+        "uri": "http://vocab.getty.edu/aat/300014844",
+        "type": "Type",
+        "base": [
+          {
+            "path": "dimension",
+            "key": "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]"
+          }
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300014844\"]"
+    },
+    {
+      "client": "a",
+      "op": "remove_entry",
+      "args": {
+        "path": "assigned_by[AttributeAssignment].classified_as",
+        "key": "[\"classified_as\",\"https://example.org/concept/overall\"]",
+        "base": [
+          {
+            "path": "dimension",
+            "key": "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]"
+          }
+        ]
+      },
+      "returns": true
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "referred_to_by[LinguisticObject]",
+        "node": {
+          "content": "33.5 × 23.25 cm",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300435430",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": "[\"referred_to_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "dimension.assigned_by[AttributeAssignment].classified_as"
+      },
+      "returns": [
+        {
+          "id": "http://vocab.getty.edu/aat/300404391",
+          "type": "Type"
+        },
+        {
+          "id": "http://vocab.getty.edu/aat/300014844",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "list_entries",
+      "args": {
+        "path": "assigned_by",
+        "base": [
+          {
+            "path": "dimension",
+            "key": "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]"
+          }
+        ]
+      },
+      "returns": [
+        "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005\"]"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "referred_to_by[LinguisticObject].content"
+      },
+      "returns": [
+        "33.5 × 23.25 cm"
+      ]
+    }
+  ],
+  "expected": {
+    "type": "HumanMadeObject",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "dimension": [
+      {
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        },
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "value": 33.5,
+        "type": "Dimension",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055644",
+            "type": "Type"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+            "type": "AttributeAssignment",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300404391",
+                "type": "Type"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        },
+        "type": "Dimension",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "value": 23.25,
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055647",
+            "type": "Type"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003",
+            "type": "AttributeAssignment",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300014844",
+                "type": "Type"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Dimension",
+        "value": 43.5,
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004",
+        "unit": {
+          "id": "http://vocab.getty.edu/aat/300379098",
+          "type": "MeasurementUnit"
+        },
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300055644",
+            "type": "Type"
+          }
+        ],
+        "assigned_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005",
+            "type": "AttributeAssignment",
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/group-ycba",
+                "type": "Group"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "referred_to_by": [
+      {
+        "type": "LinguisticObject",
+        "content": "33.5 × 23.25 cm",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300435430",
+            "type": "Type"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+            "map": {
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300404391\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300404391"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055644\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055644"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 33.5
+          }
+        }
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+            "map": {
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300014844\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300014844"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055647\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055647"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 23.25
+          }
+        }
+      },
+      "[\"dimension\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004\"]": {
+        "map": {
+          "[\"assigned_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/group-ycba\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/group-ycba"
+                  },
+                  "type": {
+                    "plain": "Group"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000005"
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300055644\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300055644"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 2.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000004"
+          },
+          "type": {
+            "plain": "Dimension"
+          },
+          "unit": {
+            "map": {
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300379098"
+              },
+              "type": {
+                "plain": "MeasurementUnit"
+              }
+            }
+          },
+          "value": {
+            "plain": 43.5
+          }
+        }
+      },
+      "[\"referred_to_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300435430\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300435430"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "33.5 × 23.25 cm"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+          },
+          "type": {
+            "plain": "LinguisticObject"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  }
+}

@@ -30,6 +30,8 @@ import {
   cellTexts,
   type ContributorSummary,
   contributorSummaries,
+  type DimensionSummary,
+  dimensionSummaries,
   dominantClass,
   isFillable,
   recordTitle,
@@ -170,6 +172,16 @@ export function GridView() {
       ? who
       : t("cell.contributor", { names: who, roles: names.format(contributor.roles) });
   };
+  /** A dimension of a `dimension` cell: "Height 33.5 centimeters (Sheet)". */
+  const dimensionText = (dimension: DimensionSummary): string => {
+    const measured =
+      dimension.types.length === 0
+        ? dimension.amount
+        : t("cell.dimension", { types: names.format(dimension.types), amount: dimension.amount });
+    return dimension.parts.length === 0
+      ? measured
+      : t("cell.dimension_part", { dimension: measured, parts: names.format(dimension.parts) });
+  };
 
   const fillDown = (source: GridRow, slot: GridColumnSlot["slot"]) => {
     if (source.record === null) {
@@ -257,12 +269,15 @@ export function GridView() {
         if (record === null) {
           return null;
         }
-        const texts =
-          slot.widget === "production"
-            ? contributorSummaries(record, slot, bundle, row.original.labels, language).map(
-                contributorText,
-              )
-            : cellTexts(record, slot, bundle, row.original.labels, language);
+        const labels = row.original.labels;
+        let texts: string[];
+        if (slot.widget === "production") {
+          texts = contributorSummaries(record, slot, bundle, labels, language).map(contributorText);
+        } else if (slot.widget === "dimension") {
+          texts = dimensionSummaries(record, slot, bundle, labels, language).map(dimensionText);
+        } else {
+          texts = cellTexts(record, slot, bundle, labels, language);
+        }
         const fillable = mayPublish && isFillable(slot) && cellReferences(record, slot).length > 0;
         const others = fillTargets - (rowSelection[row.original.id] === true ? 1 : 0);
         return (

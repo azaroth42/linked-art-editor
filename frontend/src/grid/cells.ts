@@ -122,6 +122,45 @@ export function cellTexts(
     .filter((text): text is string => text !== null && text !== "");
 }
 
+/** One dimension of a `dimension` cell: its types, its value with the unit, the parts measured. */
+export interface DimensionSummary {
+  types: string[];
+  amount: string;
+  parts: string[];
+}
+
+/**
+ * The dimensions of a `dimension` column's cell (issue #240), one per `Dimension` with a value:
+ * its types (`classified_as`), value and unit, and the parts measured (the `classified_as` of
+ * the assignments it is `assigned_by`), so that a sheet's height and an image's height differ.
+ */
+export function dimensionSummaries(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): DimensionSummary[] {
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  return valuesAt(record, slot.path)
+    .filter(isObject)
+    .flatMap((dimension) => {
+      const amount = nodeText(dimension, bundle, labels, language);
+      if (typeof dimension.value !== "number" || amount === null) {
+        return [];
+      }
+      return [
+        {
+          types: read(dimension.classified_as),
+          amount,
+          parts: asArray(dimension.assigned_by)
+            .filter(isObject)
+            .flatMap((assignment) => read(assignment.classified_as)),
+        },
+      ];
+    });
+}
+
 /** One contributor of a `production` cell: the labels of its people or groups, "after" and roles. */
 export interface ContributorSummary {
   agents: string[];

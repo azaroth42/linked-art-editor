@@ -52,6 +52,8 @@ SEED_SETS = {
     "vocab:item_flags",
     # Issue #236: the roles of the contributors of a production or creation.
     "vocab:production_roles",
+    # Issue #240: the part of the object a dimension measures.
+    "vocab:dimension_parts",
 }
 
 
