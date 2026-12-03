@@ -10,6 +10,7 @@ import {
   useRevisionDiff,
   useRevisions,
 } from "../api/hooks/revisions.ts";
+import { useUserNames } from "../api/hooks/users.ts";
 import { PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
@@ -43,6 +44,9 @@ export function defaultComparison(revisions: readonly RevisionSummary[]): Compar
  *
  * - Every published version, newest first, with its date, publisher and summary, a link to its
  *   public page (`/id/{uuid}?version=N`, new tab) and, for users with `publish`, "Revert".
+ *   The publisher is "You" for the caller's own versions, "Bulk import" for a version no one
+ *   published, and otherwise their display name (`GET /api/users/names`, one request for the
+ *   whole list; issue #216), or "Another user" while it loads or if the user no longer exists.
  * - Two radio groups choose the versions to compare, in either direction ("Swap" reverses it);
  *   the semantic diff (`GET …/revisions/{from}/diff/{to}`) is shown with the Publish dialog's
  *   change list, so a change reads the same in both places.
@@ -153,11 +157,21 @@ function RevisionTable({
   const name = useId();
   const current = revisions.at(-1)?.version;
 
+  // Everyone else who published a version, named in one request (issue #216).
+  const others = revisions.flatMap(({ published_by: by }) =>
+    by === null || by === user?.id ? [] : [by],
+  );
+  const names = useUserNames(others);
+
   const publisher = (revision: RevisionSummary) => {
-    if (revision.published_by === null) {
+    const by = revision.published_by;
+    if (by === null) {
       return t("history.by_import");
     }
-    return revision.published_by === user?.id ? t("history.by_you") : t("history.by_other");
+    if (by === user?.id) {
+      return t("history.by_you");
+    }
+    return names.data?.[by] ?? t("history.by_other");
   };
 
   return (

@@ -955,6 +955,7 @@ steps. Notes for the steps that meet it, and two choices the owner may want to c
    without a publisher (a bulk-loaded version 1). Naming people needs a small read endpoint (for
    example user ids → display names, signed in), which the contract does not provide; this step
    adds none (the admin UI's user directory may be a natural home for it).
+   **Owner decision (2026-12-02, A9): name them. Done in issue #216** (see "## Issue #216").
 
 ## Owner decision, 2026-11-23 (derived `_label`)
 
@@ -1646,3 +1647,28 @@ command palette. None blocks the step.
    editor, as `POST /api/records` does elsewhere. *Default: as built.*
 7. **`/` redirects to `/search`**, which replaces the old home page; autocomplete results now
    carry `record_id` (local active records) so the palette can open them. *Default: as built.*
+
+## Issue #216
+
+Publishers are named in the revision list (owner decision A9). `GET /api/users/names?ids=…`
+(any signed-in user) maps user ids to display names; the History page names everyone but the
+caller. Choices made, each for the owner to overturn if wanted; none blocks anything.
+
+1. **Path and shape.** `GET /api/users/names?ids=<uuid>&ids=<uuid>` answers a flat
+   `{"<id>": "<display name>" | null}`, every distinct id asked for once, in the order asked.
+   The route is a sub-path so that `GET /api/users` and `GET /api/users/{id}` stay free for the
+   Phase 4 user directory (#87), which can take over the module without moving the route or
+   changing its answer. The answer has no room for other attributes on purpose: only the
+   display name is given out.
+2. **Bound: 100 distinct ids per request** (a URL of about 4 KB; repeats count once). More is
+   refused with 422 `LAE-USER-001` (params `max`, `count`) and nothing is looked up; the browser
+   splits a longer list into several requests. A History page needs one request (or none when
+   the caller published every version).
+3. **"You" stays** for the caller's own versions: it reads faster in a list and the caller knows
+   their own name. "Bulk import" stays for a version without a publisher, and "Another user"
+   remains while names load, if the lookup fails, or for a user that no longer exists.
+4. **A deactivated user keeps their name**; only an id with no `users` row is `null`. People
+   who published a version stay named after they leave.
+5. **Nowhere else needed it.** Presence already shows display names (`crdt-ws`), the drafts list
+   names its contributors on the server, and neither the merge workbench nor "Undo merge" shows
+   who merged (`executed_by` / `reverted_by` are returned but not displayed).
