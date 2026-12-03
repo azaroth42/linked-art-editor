@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-02). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-03). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -9,11 +9,7 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A2. Which patterns get a widget first** (epic #197). A **draft ranking is in
-[`pattern-ranking.md`](pattern-ranking.md)**, built from the linked.art docs and a sample of
-146,716 LUX records. It ends with three questions: is the order right (and should provenance move
-up)? Should a single artist always be written as a `part`? Should identifiers get a default
-assigner from an installation setting?
+No open decisions.
 
 ## B. Implemented defaults to confirm or overturn
 

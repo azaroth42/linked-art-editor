@@ -1,6 +1,15 @@
-# Pattern widgets: proposed ranking (draft for owner question A2)
+# Pattern widgets: ranking (owner question A2)
 
-Draft, 2026-12-02. This proposes which linked.art patterns get a dedicated editor widget first
+**Owner decisions (2026-12-03):**
+1. **The order stands.** Provenance stays in Wave 3.
+2. **A single artist is always written as a `part`** of the production (or creation), even with
+   no role. This keeps adding a second artist or a role from restructuring the record. The
+   widget must still read the `produced_by.carried_out_by` shape that the Creator slot wrote
+   before.
+3. **No default assigner from an installation setting.** The assigning institution is entered
+   per identifier.
+
+Drafted 2026-12-02. This proposes which linked.art patterns get a dedicated editor widget first
 (epic #197, owner decision A1: curated pattern widgets first, then a schema-driven editor for the
 long tail). It is for discussion: reorder freely.
 
