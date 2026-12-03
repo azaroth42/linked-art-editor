@@ -277,50 +277,53 @@ async def test_viewer_is_read_only(db_url: str, db_engine: AsyncEngine) -> None:
         await lonely.close()
         assert await draft_row(db_engine, no_draft_id) is None
 
-        async with (
-            YClient(server.ws_url(record_id, token=editor_token, epoch=0)) as editor,
-            YClient(server.ws_url(record_id, token=viewer_token, epoch=0)) as viewer,
-            YClient(server.ws_url(record_id, token=unscoped_token, epoch=0)) as unscoped,
-        ):
+        # The editor's join creates the draft (the record has none yet). A read-only client
+        # may only join an existing draft, so it connects once the editor is synced: connected
+        # together, crdt-ws may open the viewer's room first and refuse it with 4404 (#243).
+        async with YClient(server.ws_url(record_id, token=editor_token, epoch=0)) as editor:
             await editor.wait_synced()
-            await viewer.wait_synced()
-            await unscoped.wait_synced()
-            assert names(viewer.project()) == ["First name"]  # a Viewer reads the draft
+            async with (
+                YClient(server.ws_url(record_id, token=viewer_token, epoch=0)) as viewer,
+                YClient(server.ws_url(record_id, token=unscoped_token, epoch=0)) as unscoped,
+            ):
+                await viewer.wait_synced()
+                await unscoped.wait_synced()
+                assert names(viewer.project()) == ["First name"]  # a Viewer reads the draft
 
-            add_name("By the editor")(editor.doc)
-            await eventually(
-                lambda: "By the editor" in names(viewer.project()), what="viewer sees edit"
-            )
+                add_name("By the editor")(editor.doc)
+                await eventually(
+                    lambda: "By the editor" in names(viewer.project()), what="viewer sees edit"
+                )
 
-            add_name("By the viewer")(viewer.doc)
-            add_name("By the unscoped token")(unscoped.doc)
-            add_name("Editor again")(editor.doc)  # a marker that arrives after the dropped ones
-            await eventually(lambda: "Editor again" in names(viewer.project()), what="marker")
-            server_names = names((await server.manager.snapshot(record_id)).jsonld)
-            assert server_names == ["First name", "By the editor", "Editor again"]
-            assert names(editor.project()) == server_names
-            assert await update_count(db_engine, record_id) == 2
-            assert (await server.manager.snapshot(record_id)).contributors != [viewer_id]
+                add_name("By the viewer")(viewer.doc)
+                add_name("By the unscoped token")(unscoped.doc)
+                add_name("Editor again")(editor.doc)  # a marker that arrives after the dropped ones
+                await eventually(lambda: "Editor again" in names(viewer.project()), what="marker")
+                server_names = names((await server.manager.snapshot(record_id)).jsonld)
+                assert server_names == ["First name", "By the editor", "Editor again"]
+                assert names(editor.project()) == server_names
+                assert await update_count(db_engine, record_id) == 2
+                assert (await server.manager.snapshot(record_id)).contributors != [viewer_id]
 
-            # The awareness flag: the server's state lists the read-only users.
-            def server_state(client: YClient) -> dict[str, Any]:
-                states = [s for s in client.presence.values() if s.get("kind") == "server"]
-                return states[-1] if states else {}
+                # The awareness flag: the server's state lists the read-only users.
+                def server_state(client: YClient) -> dict[str, Any]:
+                    states = [s for s in client.presence.values() if s.get("kind") == "server"]
+                    return states[-1] if states else {}
 
-            await eventually(
-                lambda: (
-                    sorted(server_state(viewer).get("read_only", []))
-                    == sorted([str(viewer_id), str(editor_id)])
-                ),
-                what="read_only flag at the viewer",
-            )
-            assert server_state(editor)["draft_epoch"] == 0
-            # ... and a read-only user's own presence is stamped read_only for its peers.
-            await viewer.set_presence({"cursor": 1})
-            await eventually(
-                lambda: any(s.get("read_only") is True for s in editor.presence.values()),
-                what="viewer presence at the editor",
-            )
+                await eventually(
+                    lambda: (
+                        sorted(server_state(viewer).get("read_only", []))
+                        == sorted([str(viewer_id), str(editor_id)])
+                    ),
+                    what="read_only flag at the viewer",
+                )
+                assert server_state(editor)["draft_epoch"] == 0
+                # ... and a read-only user's own presence is stamped read_only for its peers.
+                await viewer.set_presence({"cursor": 1})
+                await eventually(
+                    lambda: any(s.get("read_only") is True for s in editor.presence.values()),
+                    what="viewer presence at the editor",
+                )
 
 
 async def test_presence_is_stamped_sent_on_join_and_removed_on_drop(

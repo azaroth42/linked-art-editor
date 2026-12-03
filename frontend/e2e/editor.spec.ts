@@ -239,6 +239,9 @@ test("a corpus HumanMadeObject is edited through its profile", async ({ browser 
     form.locator('[data-slot="materials"]').getByRole("group", { name: "Other classifications" }),
   ).toHaveCount(0);
   await materials.getByRole("button", { name: "Remove oil paint" }).click();
+  // The focus moves to the next chip on the frame after the removal (ValueChips); typing before
+  // it has moved would lose the focus, and the search, to it.
+  await expect(materials.getByRole("button", { name: "Remove Poplar (wood)" })).toBeFocused();
   await materials.getByRole("combobox", { name: "Search terms for Materials" }).fill("canv");
   await materials.getByRole("option", { name: "canvas" }).click();
   await expect(materials.getByRole("button", { name: "Remove canvas" })).toBeVisible();
