@@ -517,3 +517,90 @@ async def row_data(engine: AsyncEngine, record_id: UUID) -> dict[str, Any]:
         data = await session.scalar(select(Record.data).where(Record.id == record_id))
     assert data is not None
     return dict(data)
+
+
+# -- review: a failing emit never fails any writer (contract §3.1 item 3, §4 row 1) -----------
+
+
+@pytest.mark.usefixtures("failing_notifications")
+async def test_a_failing_emit_never_fails_a_delete(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    published_id, _ = await published_person(curated, editor, "Ada")
+    draft_id, _ = await new_draft(curated.served, editor, "Person", person("Draft only"))
+    await sync(conn, curated.qlever)  # type: ignore[arg-type]
+    told = await watchers(db_engine, published_id, draft_id)
+
+    tombstone = await delete(curated, editor.headers, published_id)
+    removed = await delete(curated, editor.headers, draft_id)
+
+    assert tombstone.status_code == 200, tombstone.text
+    assert removed.status_code == 200, removed.text
+    after = await stored(db_engine, published_id)
+    assert after.record is not None and after.record.version == 2
+    assert (await stored(db_engine, draft_id)).record is None
+    assert await notes(db_engine, told.values()) == []
+
+
+@pytest.mark.usefixtures("failing_notifications")
+async def test_a_failing_emit_never_fails_a_merge_or_an_unmerge(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    source_id, source_uri = await published_person(curated, editor, "Ada")
+    target_id, _ = await published_person(curated, editor, "Augusta")
+    await published_referrer(curated, editor, source_uri)
+    await sync(conn, curated.qlever)  # type: ignore[arg-type]
+    told = await watchers(db_engine, source_id, target_id)
+
+    result = await merged(curated, editor, source_id, target_id)
+    undone = await unmerge(curated, editor, result["merge_batch_id"])
+
+    assert undone.status_code == 200, undone.text
+    assert await notes(db_engine, told.values()) == []
+
+
+@pytest.mark.usefixtures("failing_notifications")
+async def test_a_failing_emit_never_fails_a_batch(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    ids = await bulk_load(
+        db_engine, [thing(new_uri(), f"O {n}", types=[PAINTING]) for n in range(2)]
+    )
+    told = await watchers(db_engine, *ids)
+
+    batch_id = UUID(await staged_id(curated, editor, replacing(ids)))
+    done = await act(curated, editor, batch_id, "commit")
+    assert done.status_code == 200, done.text
+    reverted = await act(curated, editor, batch_id, "revert")
+
+    assert sorted(done.json()["written"]) == sorted(str(i) for i in ids)
+    assert reverted.status_code == 200, reverted.text
+    async with AsyncSession(db_engine) as session:
+        status = await session.scalar(
+            text("SELECT status::text FROM edit_batches WHERE id = :id"), {"id": batch_id}
+        )
+    assert status == "reverted"
+    assert await notes(db_engine, told.values()) == []
+
+
+async def test_finishing_a_finished_batch_again_notifies_nobody(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """Two commits racing to ``_finish``: the status flips once, so one notification."""
+    ids = await bulk_load(
+        db_engine, [thing(new_uri(), f"O {n}", types=[PAINTING]) for n in range(2)]
+    )
+    told = await watchers(db_engine, ids[0])
+    batch_id = UUID(await staged_id(curated, editor, replacing(ids)))
+    assert (await act(curated, editor, batch_id, "commit")).status_code == 200
+
+    again = await batch_service._finish(
+        services(curated).sessions,
+        batch_id,
+        current_user(editor),
+        revert=False,
+        expected_rows=ids,
+    )
+
+    assert again.status.value == "committed"
+    assert kinds(await notes(db_engine, told.values())) == [(told[ids[0]], "batch_committed")]

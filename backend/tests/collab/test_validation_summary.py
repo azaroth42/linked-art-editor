@@ -34,6 +34,7 @@ from tests.publish.conftest import (
     caller,
     edit,
     new_draft,
+    open_draft,
     painting,
     person,
     person_with_violation,
@@ -418,3 +419,33 @@ async def test_orphaned_summaries_are_pruned(
     assert await stored_summary(db_engine, published) is None
     assert await stored_summary(db_engine, discarded) is None
     assert await stored_summary(db_engine, kept) is not None
+
+
+# -- review: the join also needs the epoch ----------------------------------------------------
+
+
+async def test_a_summary_of_an_earlier_epoch_is_never_shown_for_the_next_draft(
+    served: Served,
+    network: Network,
+    db_engine: AsyncEngine,
+    sessions: Sessions,
+    crdt: CrdtWsClient,
+) -> None:
+    """A new draft starts at ``last_update_id = 0`` like the one before it: only the epoch
+    tells their summaries apart until the old one is pruned (contract §3.3 item 14)."""
+    editor = await caller(db_engine)
+    record_id = await clean(served, network, editor)
+    assert await check(sessions, crdt, served, db_engine, record_id)
+    first = await draft_state(db_engine, record_id)
+    assert (await inbox(served, editor))[str(record_id)]["validation"]["status"] == "ok"
+
+    assert (await publish_accepting(served, editor, record_id)).status_code == 200
+    await open_draft(network, record_id)  # the next epoch, nothing written yet; not pruned
+
+    second = await draft_state(db_engine, record_id)
+    assert second[0] > first[0] and second[1] == first[1] == 0
+    row = await stored_summary(db_engine, record_id)
+    assert row is not None and row.draft_epoch == first[0]
+    assert (await inbox(served, editor))[str(record_id)]["validation"] is None
+    assert str(record_id) in await inbox(served, editor, "?validation=unchecked")
+    assert str(record_id) not in await inbox(served, editor, "?validation=ok")
