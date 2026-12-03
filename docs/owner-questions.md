@@ -118,6 +118,20 @@ ADR-0049). The ones most worth a look:
    `classified_as`. **Should a term whose `equivalent` is in the set count as in the set?**
    Default: no (as built).
 
+**B22. Notifications and Review Inbox, Step 2.9** (detail: `questions.md` "Step 2.9", 16 items;
+contract 2.9, ADR-0050). Most worth a look: comments notify only mentioned users; nobody is
+watching anything automatically; agents get no notifications; `draft_started` is best-effort
+(lost if crdt-ws crashes at the wrong moment); `draft_expiring` is sent once per draft, so no
+second warning after Extend TTL; notifications are kept forever (no retention yet).
+
+**B23. Pattern widgets, Wave 1** (detail: `questions.md` "Issue #236" and "Issues #239/#240"):
+1. Production roles: 22 AAT terms, advisory (no warnings); "workshop of"/"possibly" not added as
+   fields (the docs model them as attribution assertions, Wave 3); "after" is both a field
+   (`influenced_by`) and a role, as YCBA and LUX record it.
+2. Identifier "Assigned by" on `identified_by` only (contact points get none).
+3. Part measured: 11 AAT terms, advisory; *decided 2026-12-03: stored in `classified_as`*.
+   Dimensions statements now show both under Dimensions and under Statements.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
