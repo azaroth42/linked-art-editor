@@ -21,6 +21,7 @@ export const NAMESPACES = [
   "vocab_admin",
   "errors",
   "admin",
+  "search",
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 

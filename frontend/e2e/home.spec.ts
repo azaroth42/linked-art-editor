@@ -4,14 +4,21 @@ import { login } from "./auth.ts";
 import { expectNoAxeViolations } from "./axe.ts";
 import { E2E_DEV_USER } from "./devUser.ts";
 
-test("the dev user logs in, opens / and the page has no axe violations", async ({ page }) => {
+test("the dev user lands on the search page and it has no axe violations", async ({ page }) => {
   await login(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Laertes" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Search" })).toBeVisible();
   await expect(page.getByTestId("current-user")).toHaveText(
     `Signed in as ${E2E_DEV_USER.email} (${E2E_DEV_USER.roles.join(" and ")})`,
   );
-  await expect(page).toHaveTitle("Laertes");
+  await expect(page).toHaveTitle("Search – Laertes");
   await expectNoAxeViolations(page);
+});
+
+test("/ redirects to the search page", async ({ page }) => {
+  await login(page);
+  await page.goto("/");
+  await expect(page).toHaveURL("/search");
+  await expect(page.getByRole("heading", { level: 1, name: "Search" })).toBeVisible();
 });
 
 test("the API answers through the preview server's proxy as the dev user", async ({ page }) => {

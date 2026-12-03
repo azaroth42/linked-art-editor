@@ -107,6 +107,7 @@
   "LAE-SEARCH-001": "Type between {min_length} and {max_length} characters to search.",
   "LAE-SEARCH-002": "Cannot search for entities of type {type}.",
   "LAE-SEARCH-003": "Search is not available right now. Please try again later.",
+  "LAE-SEARCH-004": "The {facet} filter cannot use the value {value}.",
   "LAE-SHACL-000": "The record could not be checked against the Linked Art rules. Details: {detail}",
   "LAE-SHACL-001": "An object should have at least one Name in identified_by.",
   "LAE-SHACL-002": "One of the object's Names should be classified as Primary Name.",

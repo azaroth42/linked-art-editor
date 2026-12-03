@@ -13,9 +13,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from lae.db.models import EntityLabelStatus
+from lae.db.models import EntityLabelStatus, RecordStatus
 from lae.search.autocomplete import MAX_QUERY_LENGTH, NOT_AT_START
-from tests.api.conftest import auth_headers
+from tests.api.conftest import auth_headers, id_of, insert_record, new_uri, titled_record
 from tests.search.conftest import (
     AAT,
     CRM,
@@ -30,6 +30,7 @@ from tests.search.conftest import (
 )
 
 PATH = "/api/search/autocomplete"
+PAINTINGS = f"{AAT}300033618"
 BUILT = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 """When the (pretend) live index was built."""
 
@@ -139,6 +140,7 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
             "label": f"{key} Leiden",
             "context": "Pays-Bas",
             "source": "local",
+            "record_id": None,
         },
         {
             "id": person,
@@ -146,6 +148,7 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
             "label": f"{key} Rembrandt (fr)",
             "context": "1606–1669",
             "source": "local",
+            "record_id": None,
         },
         {
             "id": concept,
@@ -153,6 +156,7 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
             "label": f"{key} paintings",
             "context": None,
             "source": "aat",
+            "record_id": None,
         },
         {
             "id": f"https://data.test/id/{key}-orphan",
@@ -160,6 +164,7 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
             "label": f"{key} Orphan",
             "context": None,
             "source": "local",
+            "record_id": None,
         },
     ]
     [search, context] = qlever.queries
@@ -302,6 +307,7 @@ async def test_without_qlever_every_published_label_is_searched(
             "label": f"{key} Amsterdam",
             "context": None,
             "source": "local",
+            "record_id": None,
         }
     ]
 
@@ -334,3 +340,21 @@ async def test_a_failing_index_is_503(db_url: str, headers: dict[str, str]) -> N
         response = await client.get(PATH, params={"q": "rem"}, headers=headers)
     assert response.status_code == 503
     assert response.json() == {"code": "LAE-SEARCH-003", "path": PATH, "params": {}}
+
+
+async def test_a_local_record_carries_its_record_id(
+    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    """Step 2.7: the palette opens a hit at ``/edit/{record_id}``; a deleted record has none."""
+    key = word()
+    live, deleted = new_uri(), new_uri()
+    for uri, status in ((live, RecordStatus.ACTIVE), (deleted, RecordStatus.DELETED)):
+        await insert_record(
+            db_engine, titled_record(uri, f"{key} {status}", "x", PAINTINGS), status=status
+        )
+        await put_label(db_engine, uri, "HumanMadeObject", f"{key} {status}")
+    async with serve(db_url) as client:
+        response = await client.get(PATH, params={"q": key}, headers=headers)
+    assert response.status_code == 200, response.text
+    ids = {hit["id"]: hit["record_id"] for hit in response.json()}
+    assert ids == {live: str(id_of(live)), deleted: None}

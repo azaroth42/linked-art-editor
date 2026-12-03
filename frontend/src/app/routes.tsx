@@ -1,16 +1,17 @@
 /**
  * The SPA's routes. All share the `AppShell` layout; every page except the login page and the
- * 404 page needs a signed-in user. The public reader (`/id/{uuid}`) is server-rendered by the API
+ * 404 page needs a signed-in user. `/` is the search workbench (`/search`). The public reader (`/id/{uuid}`) is server-rendered by the API
  * (decision D8) and never routed here.
  */
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { HistoryPage } from "../editor/HistoryPage.tsx";
 import { MergeWorkbench } from "../merge/MergeWorkbench.tsx";
+import { SearchPage } from "../search/SearchPage.tsx";
+import { SEARCH_PATH } from "../search/searchParams.ts";
 import { AppShell } from "./AppShell.tsx";
-import { HomePage } from "./HomePage.tsx";
 import { LOGIN_PATH } from "./loginPaths.ts";
 import { LoginPage } from "./LoginPage.tsx";
 import { NotFoundPage } from "./NotFoundPage.tsx";
@@ -22,11 +23,13 @@ export const routes: RouteObject[] = [
   {
     element: <AppShell />,
     children: [
+      // The faceted search workbench is the landing page after sign-in (Step 2.7).
+      { path: "/", element: <Navigate to={SEARCH_PATH} replace /> },
       {
-        path: "/",
+        path: SEARCH_PATH,
         element: (
           <RequireAuth>
-            <HomePage />
+            <SearchPage />
           </RequireAuth>
         ),
       },

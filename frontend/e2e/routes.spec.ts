@@ -5,7 +5,8 @@ import { expectNoAxeViolations } from "./axe.ts";
 
 const RECORD_ID = "0190a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b";
 
-// Every SPA route gets an axe check (conventions §5). `/` is covered in home.spec.ts.
+// Every SPA route gets an axe check (conventions §5). `/` and `/search` are covered in
+// home.spec.ts and search.spec.ts.
 const SIGNED_IN_ROUTES = [
   { path: `/edit/${RECORD_ID}`, heading: "Edit record", title: "Edit record – Laertes" },
   {

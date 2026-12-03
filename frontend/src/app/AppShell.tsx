@@ -2,13 +2,20 @@ import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
 import { useFormatters } from "../i18n/useFormatters.ts";
+import { SEARCH_PATH } from "../search/searchParams.ts";
+import { CommandPalette } from "./CommandPalette.tsx";
 import { LOGIN_PATH, loginPageUrl } from "./loginPaths.ts";
+import { RequirePermission } from "./RequirePermission.tsx";
 import { SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
 
 const MAIN_CONTENT_ID = "main-content";
 
-/** The layout of every SPA route: skip link, header with the user's session, and `<main>`. */
+/**
+ * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
+ * signed-in user also gets the navigation (Search, and the Vocabulary Manager for those who may
+ * use it) and the command palette (`Cmd+K` / `Ctrl+K`, or its header button).
+ */
 export function AppShell() {
   const { t } = useTranslation("common");
   const { formatList } = useFormatters();
@@ -31,9 +38,22 @@ export function AppShell() {
           >
             {t("app.title")}
           </Link>
+          {status === "authenticated" && user !== null && (
+            <nav aria-label={t("nav.label")} className="flex flex-wrap items-center gap-x-4">
+              <Link to={SEARCH_PATH} className={STANDALONE_LINK}>
+                {t("nav.search")}
+              </Link>
+              <RequirePermission permission="manage_vocabularies">
+                <Link to="/admin/vocab" className={STANDALONE_LINK}>
+                  {t("nav.vocab_manager")}
+                </Link>
+              </RequirePermission>
+            </nav>
+          )}
           <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
             {status === "authenticated" && user !== null && (
               <>
+                <CommandPalette />
                 <p className="text-sm text-slate-700" data-testid="current-user">
                   {t("auth.signed_in_as", {
                     name: user.display_name,
