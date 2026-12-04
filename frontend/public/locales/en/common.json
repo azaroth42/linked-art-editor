@@ -41,6 +41,7 @@
     "label": "Main",
     "search": "Search",
     "vocab_manager": "Vocabulary Manager",
+    "sidecars": "Sidecar datasets",
     "inbox": "Review Inbox",
     "import": "Import"
   },

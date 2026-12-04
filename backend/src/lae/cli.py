@@ -4,7 +4,8 @@ Sub-command names match the process names in conventions §1, the entries in ``d
 and the ``deploy/systemd/lae-<name>.service`` units. Every command reads ``Settings``
 (``LAE_*``). ``migrate`` runs ``alembic upgrade head`` against ``LAE_DATABASE_URL``;
 ``bootstrap <stage>`` runs one stage of the bulk bootstrap (``lae.bootstrap.cli``); ``vocab
-<action>`` imports, exports and refreshes the Value Set registry (``lae.vocab.cli``); ``relabel``
+<action>`` imports, exports and refreshes the Value Set registry (``lae.vocab.cli``); ``sidecar
+<action>`` loads and unloads the sidecar authority datasets (``lae.sidecar.cli``); ``relabel``
 recomputes ``entity_labels.default_label`` under ``LAE_LABEL_LANGUAGE`` (``lae.labels.relabel``,
 Step 1.19b): run by the administrator after changing the setting and restarting ``api`` and
 ``crdt-ws``; it has no language option, is not a process, and exits 1 when rows were locked by
@@ -41,6 +42,7 @@ from lae.bootstrap import cli as bootstrap_cli
 from lae.db import migrate
 from lae.logging import configure_logging
 from lae.settings import Settings, get_settings
+from lae.sidecar import cli as sidecar_cli
 from lae.sync.worker import add_arguments as add_sync_worker_arguments
 from lae.vocab import cli as vocab_cli
 
@@ -54,6 +56,7 @@ COMMANDS: dict[str, str] = {
     "vocab": "Import, export and refresh the Value Set registry.",
     "relabel": "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE.",
     "import": "Stage a batch import of JSON-LD or CSV records.",
+    "sidecar": "Load, unload and list sidecar authority datasets (AAT, ULAN, TGN, ...).",
 }
 
 PROCESS_MODULES: dict[str, tuple[str, str]] = {
@@ -124,6 +127,8 @@ def build_parser() -> argparse.ArgumentParser:
             bootstrap_cli.add_arguments(subparser)
         elif name == "vocab":
             vocab_cli.add_arguments(subparser)
+        elif name == "sidecar":
+            sidecar_cli.add_arguments(subparser)
         elif name == "sync-worker":
             add_sync_worker_arguments(subparser)
         elif name == "relabel":
@@ -157,6 +162,11 @@ def run_bootstrap(args: argparse.Namespace) -> int:
 def run_vocab(args: argparse.Namespace) -> int:
     """``lae vocab <action>``: manage the Value Set registry (Phase 2, Step 2.1)."""
     return vocab_cli.run(args)
+
+
+def run_sidecar(args: argparse.Namespace) -> int:
+    """``lae sidecar <action>``: manage the sidecar datasets (Phase 2, Step 2.14)."""
+    return sidecar_cli.run(args)
 
 
 def run_relabel(args: argparse.Namespace) -> int:
@@ -262,6 +272,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "vocab": run_vocab,
     "relabel": run_relabel,
     "import": run_import,
+    "sidecar": run_sidecar,
 }
 """Sub-commands implemented in this module; the others are in ``PROCESS_MODULES``."""
 

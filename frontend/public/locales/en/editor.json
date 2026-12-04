@@ -112,6 +112,14 @@
       "options": "Suggestions for {label}",
       "class": "({class})",
       "context": "{class}: {context}",
+      "with_source": "{line} · {source}",
+      "source": {
+        "aat": "Getty AAT",
+        "ulan": "Getty ULAN",
+        "tgn": "Getty TGN",
+        "wikidata": "Wikidata",
+        "geonames": "GeoNames"
+      },
       "create": "Create new {class} “{name}”…",
       "link": "Link to {uri} as {class}",
       "too_short": "Type at least {count, plural, one {# character} other {# characters}}.",
@@ -535,6 +543,19 @@
     "clear": "Clear",
     "load_geojson": "Load a GeoJSON file",
     "seed_gazetteer": "Seed from gazetteer",
+    "gazetteer": {
+      "search": "Place name in the gazetteer",
+      "results": "Places with a geometry",
+      "result": "Use {label} ({context}, {source})",
+      "no_context": "no parent known",
+      "none": "No place with a geometry has that name.",
+      "failed": "The gazetteer could not be searched.",
+      "unreadable": "That place's geometry cannot be used here.",
+      "source": {
+        "tgn": "Getty TGN",
+        "geonames": "GeoNames"
+      }
+    },
     "unreadable": "The stored value is not a geometry this editor can show; it stays as it is until you replace it.",
     "error": {
       "syntax": "This is not valid Well-Known Text.",

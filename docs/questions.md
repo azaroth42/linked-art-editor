@@ -2529,3 +2529,131 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
     browser test stack in CI has none) the revert refuses with "cannot be checked" and changes
     nothing, so the browser test checks that answer; the tombstone and the "gone" answer are
     checked by the backend tests. *Default: as stated; the referrer check is never skipped.*
+
+## Step 2.14
+
+Sidecar Dataset Manager (migration `0014`, ADR-0057): `lae sidecar load|unload|list`, the
+adapters `lae sidecar getty|getty-changes|wikidata|geonames`, `/api/admin/sidecars` with the
+page `/admin/sidecars` (`manage_system`), the gazetteer for the WKT map editor. Verified on slot
+50 with samples only (2026-12-04): 53 AAT, 31 ULAN and 7 TGN records fetched from
+`data.getty.edu` (91 requests in all, 1 per second), a hand-made Wikidata fixture (7 records; no
+LUX Wikidata LMDB exists on this machine, only LUX's merged-record LMDB), and the GeoNames
+Netherlands files (`NL.zip`, `alternatenames/NL.zip`; 22,971 places). Measured build speed:
+about 31,000 triples/s with 4 workers (GeoNames NL: 305,021 triples in 9.7 s, end to end with
+QLever updates). The full loads below are owner actions; sizes and times are estimates from the
+samples (Getty records average 400 (AAT) to 900–1,250 (ULAN, TGN) triples each in the samples,
+which over-represent large records), not measurements.
+
+1. **Full AAT (~75,000 concepts, ~30 M triples, roughly 20 minutes to build).** The Getty
+   adapter fetches one record per second and stops at 1,000 per run by design, so it is for
+   small sets and deltas, not a full vocabulary. *Default: load from a full JSONL export of the Getty records that LUX already keeps (its
+   Getty record cache), after the Getty adapter's repair (`to_linked_art`: `data.getty.edu` ids
+   to `vocab.getty.edu`, language tags); a command that applies the repair to a whole file is
+   not built yet (a small follow-up), then `lae sidecar load aat <file> --version <yyyy-mm>
+   --workers 8`. The alternative is Getty's own bulk dumps, which are RDF, not Linked Art JSON,
+   and would need a converter.*
+2. **Full ULAN (~300,000 records, ~250 M triples, a few hours) and TGN (~2.5 M places, several
+   hundred million triples, most of a day).** QLever's `INSERT DATA` is not meant for hundreds
+   of millions of triples. *Default: run the full load with `LAE_QLEVER_URL` unset, so it writes
+   only the rows and `<version>.nq.gz` (`graph_built: false`), then rebuild the index
+   (`lae bootstrap export-nt`, which appends every live version's N-Quads, then `build-index`,
+   ADR-0002's blue/green swap). Keep SPARQL Update loads for samples and monthly deltas
+   (`lae sidecar getty-changes` lists what changed).*
+3. **TGN without coordinates.** Getty's TGN Linked Art has no `defined_by` (checked on Amsterdam,
+   Leiden, Noord-Holland and the Netherlands), so "Seed from gazetteer" offers GeoNames places
+   only. *Default: GeoNames is the gazetteer; TGN contributes names and its `part_of` context.*
+4. **Full GeoNames (`allCountries.zip` ~400 MB, 12.4 M places, ~160 M triples, about 2 hours to
+   build; `alternateNamesV2.zip` ~200 MB).** The converter holds the alternate names of the
+   places it converts in memory, so `allCountries` at once needs several GB of RAM. *Default:
+   convert per country (`<CC>.zip` with `alternatenames/<CC>.zip`) and concatenate the JSONL, or
+   only the countries the collections need. Download them yourself or through the converter's
+   machine; `download.geonames.org` is not called by the app.*
+5. **GeoNames parents.** Without `hierarchy.zip` a GeoNames place has no `part_of`, so the
+   autocomplete and gazetteer context line is empty for it (TGN and Wikidata places show their
+   parent). *Default: pass `--hierarchy hierarchy.txt` (from `hierarchy.zip`, ~30 MB) in the
+   full load.*
+6. **Wikidata subset.** No LUX Wikidata LMDB is on this machine; the verify used a 7-record
+   fixture in LUX's distribution-store layout. The adapter reads both LUX layouts (the
+   distribution store of `lux export … --format lmdb`, and `make_wikidata_lmdb.py`'s). The
+   guide names `TabLmdb`, but that is LUX's identifier-map codec and neither export uses it, so
+   the reader of `DistributionStore` was copied instead (ADR-0057 §7). *Default: ask the LUX
+   team for the `wikidata` cache export as LMDB, then `lae sidecar wikidata <lmdb> --out
+   wikidata.jsonl --classes Person,Group,Place,Type`.*
+7. **Prune is off by default.** A load updates and adds the dataset's rows and leaves the rows
+   its new version lacks (counted as `stale`); "Delete entities the new version lacks" (`--prune`)
+   removes them. With prune, a full AAT load would also delete AAT seed rows (`lae bootstrap
+   aat-labels`) that the new version lacks. *Default: off; prune only with a full version.*
+8. **Rows of another source are never overwritten.** A URI that a local record or another
+   dataset already has keeps that row (counted as `conflicts`). *Default: as built.*
+9. **Default labels of ULAN and TGN fall back to English.** `SOURCE_LANGUAGES` now has `ulan` and
+   `tgn` (`en`) besides `aat`, so with `LAE_LABEL_LANGUAGE=fr` a person without a French name
+   shows the Getty's English preferred name (Rembrandt is "Rembrandt, Harmensz van Rijn").
+   Wikidata and GeoNames have no source language: the record's primary name. *Default: as built
+   (widens contract 1.19b invariant 12 from AAT to the Getty vocabularies).*
+10. **Ranking.** Autocomplete ranks as before (exact label, then prefix, then shorter labels):
+    "Rembrandt" lists the Wikidata person "Rembrandt" first and ULAN's "Rembrandt, Harmensz van
+    Rijn" (1606–1669) after the short GeoNames street names; with `types=Person` (a Person slot)
+    it is second. *Default: as built; a per-source boost could follow if editors ask.*
+11. **Audit log.** Loads and unloads are logged as `sidecar.load` / `sidecar.unload`
+    (`lae.admin.audit`, with before and after) but not stored: `admin_audit_log` arrives with
+    Step 2.17. `TODO(2.17)` marks both calls. *Default: Step 2.17 makes `write_admin_audit`
+    insert the row; nothing to change here.*
+12. **Uploads are kept.** A file uploaded through the page is saved under
+    `<LAE_SIDECAR_DIR>/<id>/uploads/` and kept after the load (with the version's N-Quads and its
+    rejection report). *Default: keep them; delete old versions' files by hand.*
+
+## Step 2.18
+
+Blue/green QLever rebuild automation: contract `docs/contracts/2.18-qlever-blue-green.md`,
+ADR-0059. Each item has the default the contract follows; none blocks the implementation.
+
+1. **After a rebuild, each record's first edit replaces all its triples.** The rebuilt index
+   holds every record as the export re-expanded it, and nothing records which expander version
+   wrote a stored revision, so the first change after the build is sent as a replace, not a
+   diff (afterwards diffs again). Cost: the delta grows by the record's triples once per edited
+   record per rebuild. The alternative is a new column with the expander version of each
+   revision (a migration and a change to publish), so that a diff is used when the versions
+   match. *Default: always replace on the first edit after a build.*
+2. **Sidecar loads wait for a running rebuild.** A sidecar load or unload is refused (409
+   `LAE-SIDECAR-015`) from the start of a rebuild until its swap, which can take hours at 10M
+   records, and a rollback is refused once a sidecar dataset changed after the swap. Copying
+   sidecar changes into the new index during the rebuild is possible but more code. *Default:
+   refuse.*
+3. **The index you run today is never stopped by a rebuild.** An index the rebuild did not
+   start (the one `make up` or `qlever.service` runs, or any other server) is left running
+   after the first swap and its directory is never removed; `lae qlever status` prints the
+   command to stop it. Only servers the rebuild started are stopped, by name and port.
+   *Default: as stated.*
+4. **The new index is not supervised by systemd.** It is started detached by `qlever start` (as
+   `lae bootstrap build-index` does), and the 10-minute scheduler job restarts it if it stops
+   answering. A per-port systemd template unit could replace this. *Default: the job, for
+   now.*
+5. **A rebuild swaps even when one event cannot be replayed into the new index.** If the new
+   index rejects an event (confirmed by the probe) or the event cannot be translated, the
+   replay stops just below it; after 2 minutes the swap happens and the sync worker deals with
+   the event on the new index as it always does (dead letter, the record healed at its next
+   publish), as ADR-0037 decided for catch-up. *Default: swap after 2 minutes.*
+6. **After a failed rebuild, the threshold trigger waits 6 hours** before trying again (a
+   rebuild started by hand is never delayed). *Default: 6 hours.*
+7. **Disk check.** A rebuild starts only with free space of at least twice the current index
+   directory (`LAE_QLEVER_REBUILD_DISK_FACTOR`); three index directories exist during a build
+   (current, previous, new), because the guide keeps the previous one until the next
+   successful rebuild. *Default: factor 2.*
+8. **Rollback** is possible to the immediate previous index only, until it is stopped (10 to 20
+   minutes after the swap), from the Health Dashboard or `lae qlever rollback`. *Default: as
+   stated.*
+9. **One host.** The new index runs on the scheduler's host, at
+   `http://<LAE_QLEVER_REBUILD_HOST>:<port>` with the ports of `LAE_QLEVER_REBUILD_PORTS` (two,
+   used in turn); both need the same firewall rule as the QLever port today. *Default: as
+   stated.*
+10. **Known limit, not solved.** A label written by a transaction that started before the
+    export's snapshot and committed after it is in neither the new index's text search nor
+    autocomplete's Postgres overlay until the next rebuild (a window of one transaction). Fix
+    if it is ever seen: record the oldest open transaction's start at the snapshot and start
+    the overlay there.
+11. **Found while writing the contract.** The export also wrote never-published records (draft
+    skeletons, `version = 0`) into the index; it now reads published records only, so a
+    rebuilt index no longer shows drafts in search.
+12. **Verify at scale.** The guide's check (publish continuously during a rebuild of 1M
+    records, no non-200 answer, the edits present after the swap) is run by hand on the dev
+    stack on test ports, with the log pasted into the PR; Step 2.20 repeats it at 10M.

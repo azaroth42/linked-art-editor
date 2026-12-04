@@ -2,6 +2,7 @@ import { type DragEvent, lazy, Suspense, useId, useMemo, useRef, useState } from
 import { useTranslation } from "react-i18next";
 
 import { removeValue, setScalar } from "../crdt/paths.ts";
+import { GazetteerSeed } from "./GazetteerSeed.tsx";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ERROR, FIELD, HELP, LABEL, SMALL_BUTTON, TEXTAREA } from "./styles.ts";
@@ -18,22 +19,15 @@ import {
 /** MapLibre GL JS and Terra Draw load only when a map is shown. */
 const WktMap = lazy(() => import("./WktMap.tsx"));
 
-/**
- * Whether "Seed from gazetteer" is offered: it copies a place's geometry from the TGN or
- * GeoNames sidecar datasets, which arrive with Step 2.14. Until they do it is not offered.
- * TODO(Step 2.14): search the sidecars here; docs/questions.md, "Step 2.12", item 3.
- */
-export function gazetteerAvailable(): boolean {
-  return false;
-}
-
 const GEOJSON_TYPES = new Set(["application/geo+json", "application/json", ""]);
 
 /**
  * `wkt`: `Place.defined_by`, a `geo:wktLiteral` (Step 2.12). A map (MapLibre GL JS with Terra
  * Draw) draws a point, a bounding box or a polygon; the raw WKT text area and a `.geojson` file
  * (dropped on the slot, or chosen with "Load a GeoJSON file") are the accessible equivalents and
- * the only way to enter holes. Whatever the source, the geometry is normalized (`wkt.ts`:
+ * the only way to enter holes. "Seed from gazetteer" copies a TGN or GeoNames place's geometry
+ * when the server has one of those sidecars (`GazetteerSeed`, Step 2.14). Whatever the source,
+ * the geometry is normalized (`wkt.ts`:
  * longitude/latitude, closed rings, counter-clockwise outer rings) and stored as the slot's one
  * last-writer-wins value; text that does not parse is shown as an error and not written. A value
  * the widget cannot read stays as it is (and in the text area) until it is replaced.
@@ -213,11 +207,15 @@ export function WktMapEditor({ slot, base }: WidgetProps) {
               event.target.value = "";
             }}
           />
-          {gazetteerAvailable() && (
-            <button type="button" className={SMALL_BUTTON} disabled>
-              {t("wkt.seed_gazetteer")}
-            </button>
-          )}
+          <GazetteerSeed
+            disabled={env.disabled}
+            onSeed={(wkt) => {
+              write(wkt);
+              if (field.current !== null) {
+                field.current.value = wkt;
+              }
+            }}
+          />
         </div>
         {stored !== "" && geometry === null && (
           <p className={HELP} data-testid="wkt-unreadable">

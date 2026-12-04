@@ -40,6 +40,25 @@ def build_update(delete: Iterable[str], insert: Iterable[str]) -> str:
     return _SEPARATOR.join(parts)
 
 
+def build_graph_insert(graph: str, lines: Iterable[str]) -> str:
+    """Return ``INSERT DATA { GRAPH <graph> { ... } }`` for canonical N-Triples lines.
+
+    For the sidecar datasets (Step 2.14), which live in named graphs. Lines are deduplicated and
+    sorted; with none the result is the empty string. Raises ``ValueError`` for a line that is
+    not canonical or a graph that is not a writable IRI.
+    """
+    inserts = check_lines(lines)
+    if not inserts:
+        return ""
+    body = "".join(f"{line}\n" for line in inserts)
+    return f"INSERT DATA {{ GRAPH {iri(graph)} {{\n{body}}} }}"
+
+
+def build_drop_graph(graph: str) -> str:
+    """Return ``DROP SILENT GRAPH <graph>`` (no error if the graph has no triples)."""
+    return f"DROP SILENT GRAPH {iri(graph)}"
+
+
 def build_delete_where_subjects(subjects: Iterable[str]) -> str:
     """Return one ``DELETE WHERE { <s> ?p ?o }`` per subject, sorted and joined by ``;``.
 

@@ -48,6 +48,7 @@ FIELDS = (
     "dev_user",
     "reader_assets_dir",
     "vocab_shapes_file",
+    "sidecar_dir",
 )
 
 SECRETS = (

@@ -5,6 +5,7 @@
  */
 import { Navigate, type RouteObject, useParams } from "react-router";
 
+import { SidecarsPage } from "../admin/SidecarsPage.tsx";
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { IMPORT_PATH } from "../batch/importPaths.ts";
 import { StagingWizard } from "../batch/StagingWizard.tsx";
@@ -108,6 +109,16 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="manage_vocabularies" fallback={<ForbiddenPage />}>
               <VocabManagerPage />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/admin/sidecars",
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_system" fallback={<ForbiddenPage />}>
+              <SidecarsPage />
             </RequirePermission>
           </RequireAuth>
         ),

@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-03). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-04). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -9,7 +9,25 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-No open decisions.
+**A11. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 9 items; contract
+`docs/contracts/2.15-batch-import.md`, ADR-0056). Being implemented now with these defaults;
+answer before it merges if you want a change. Most worth a look: a probable duplicate (exact
+default label, same class, local or sidecar) is skipped unless someone decides otherwise; ids
+are minted at staging; JSON-LD only creates, updates come from CSV (a column replaces the slot,
+an empty cell leaves it); no event or digital-object columns yet, dates EDTF level 0; warnings
+are accepted for the whole batch; reverting deletes the created records (tombstones), so it
+needs `delete` and QLever; imports run inside one request and staged imports are never cleaned.
+
+**A12. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 12 items;
+contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059). Implementation starts after
+Step 2.17 (#263) merges, with these defaults; answer before it merges if you want a change. Most
+worth a look: each record's first edit after a rebuild is a full REPLACE (no per-revision
+expander-version column); sidecar loads are refused during a rebuild and rollback is refused
+after a sidecar change; the legacy index is never stopped by a rebuild; green is restarted by the
+scheduler, not systemd; a rebuild still swaps after 2 minutes with one blocked event; disk check
+needs 2× the index size free; rollback window 10–20 minutes, one step back; single host only; a
+label written across the snapshot is missing from search until the next rebuild; the export no
+longer writes never-published records (a fix).
 
 ## B. Implemented defaults to confirm or overturn
 
@@ -172,6 +190,14 @@ document's `id` is used only if it is on the fetched host (a CDN `info.json` nam
 keeps the dropped URL); a URL dropped on a one-class reference slot becomes a reference of that
 class whatever it is (the reviewer would restrict it); no per-user rate limit on
 `/api/introspect` yet (the reviewer suggests 2 at a time); HEAD 5 s + GET 10 s vs one shared 10 s.
+
+**B30. Sidecar datasets, Step 2.14** (detail: `questions.md` "Step 2.14", 12 items; ADR-0057).
+Only samples are loaded so far. Most worth a look: full AAT/ULAN/TGN should come from LUX's Getty
+cache with QLever off, then an index rebuild (hours; SPARQL Update is unsuited at that size); full
+GeoNames needs `hierarchy.zip` or places have no parent; the Wikidata LMDB must be requested from
+the LUX team; TGN has no coordinates, so map seeding uses GeoNames only; autocomplete ranking
+without a type filter puts short GeoNames names ahead of ULAN (Rembrandt 11th); prune is off by
+default; ULAN/TGN default labels fall back to English.
 
 ## C. Technical questions waiting on a yes/no
 
