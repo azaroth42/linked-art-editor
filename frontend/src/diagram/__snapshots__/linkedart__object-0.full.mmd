@@ -1,0 +1,77 @@
+graph LR
+  n1["HumanMadeObject<br/>Mona Lisa"]
+  n2("Type<br/>Painting<br/>aat:300033618")
+  n3("Type<br/>Type of Work<br/>aat:300435443")
+  n4("Type<br/>Artwork<br/>aat:300133025")
+  n5["Name<br/>content: Mona Lisa"]
+  n6("Type<br/>Primary Name<br/>aat:300404670")
+  n7("Language<br/>English<br/>aat:300388277<br/>notation: en")
+  n8["Name<br/>content: La Joconde"]
+  n9("Language<br/>French<br/>aat:300388306<br/>notation: fr")
+  n10["Name<br/>content: La Gioconda"]
+  n11("Language<br/>Italian<br/>aat:300388474<br/>notation: it")
+  n12["Identifier<br/>content: INV. 779"]
+  n13("Type<br/>Accession Number<br/>aat:300312355")
+  n14["LinguisticObject<br/>content: This portrait was doubtless started in Florence around 1503#8230;"]
+  n15("Type<br/>Description<br/>aat:300435416")
+  n16("Type<br/>Brief Text<br/>aat:300418049")
+  n17["Dimension<br/>value: 0.77"]
+  n18("Type<br/>Height<br/>aat:300055644")
+  n19("MeasurementUnit<br/>meters<br/>aat:300379099")
+  n20["Dimension<br/>value: 0.53"]
+  n21("Type<br/>Width<br/>aat:300055647")
+  n22("Material<br/>Poplar (wood)<br/>aat:300012363")
+  n23("Material<br/>Oil Paint<br/>aat:300015050")
+  n24["Set<br/>Most expensive paintings in the world"]
+  n25("Set<br/>Holdings of the Louvre<br/>http://data.louvre.example/all_holdings")
+  n26("VisualItem<br/>Visual Work of the Mona Lisa<br/>http://data.louvre.example/visual/mona_lisa")
+  n27("HumanMadeObject<br/>Mona Lisa<br/>http://wikidata.org/entity/Q12418")
+  n28("Group<br/>The Louvre<br/>http://louvre.fr/")
+  n29("Place<br/>Room 711, Denon Wing, The Louvre, Paris<br/>http://galleries.example/louvre/711")
+  n30["Production"]
+  n31["TimeSpan<br/>begin_of_the_begin: 1503-01-01T00:00:00Z<br/>end_of_the_end: 1506-12-31T23:59:59Z"]
+  n32["Name<br/>content: 1503-1506"]
+  n33("Type<br/>Display Title<br/>aat:300404669")
+  n34("Place<br/>Florence, Italy<br/>tgn:7000457")
+  n35("Person<br/>Leonardo da Vinci<br/>ulan:500010879")
+  n1 -->|"classified_as"| n2
+  n2 -->|"classified_as"| n3
+  n1 -->|"classified_as"| n4
+  n1 -->|"identified_by"| n5
+  n5 -->|"classified_as"| n6
+  n5 -->|"language"| n7
+  n1 -->|"identified_by"| n8
+  n8 -->|"classified_as"| n6
+  n8 -->|"language"| n9
+  n1 -->|"identified_by"| n10
+  n10 -->|"classified_as"| n6
+  n10 -->|"language"| n11
+  n1 -->|"identified_by"| n12
+  n12 -->|"classified_as"| n13
+  n1 -->|"referred_to_by"| n14
+  n14 -->|"classified_as"| n15
+  n15 -->|"classified_as"| n16
+  n1 -->|"dimension"| n17
+  n17 -->|"classified_as"| n18
+  n17 -->|"unit"| n19
+  n1 -->|"dimension"| n20
+  n20 -->|"classified_as"| n21
+  n20 -->|"unit"| n19
+  n1 -->|"made_of"| n22
+  n1 -->|"made_of"| n23
+  n1 -->|"member_of"| n24
+  n1 -->|"member_of"| n25
+  n1 -->|"shows"| n26
+  n1 -->|"equivalent"| n27
+  n1 -->|"current_owner"| n28
+  n1 -->|"current_location"| n29
+  n1 -->|"produced_by"| n30
+  n30 -->|"timespan"| n31
+  n31 -->|"identified_by"| n32
+  n32 -->|"classified_as"| n33
+  n30 -->|"took_place_at"| n34
+  n30 -->|"carried_out_by"| n35
+  classDef record fill:#e0f2fe,stroke:#0369a1,color:#0f172a
+  classDef reference fill:#f8fafc,stroke:#64748b,color:#0f172a
+  class n1 record
+  class n2,n3,n4,n6,n7,n9,n11,n13,n15,n16,n18,n19,n21,n22,n23,n25,n26,n27,n28,n29,n33,n34,n35 reference

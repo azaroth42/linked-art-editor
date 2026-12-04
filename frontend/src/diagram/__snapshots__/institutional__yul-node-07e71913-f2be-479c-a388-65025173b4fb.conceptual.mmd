@@ -1,0 +1,100 @@
+graph LR
+  n1["LinguisticObject<br/>Oral history interview with Walter Burke, 1993 Dec. 14 - 22."]
+  n2("Type<br/>Textual Works")
+  n3("Type<br/>Type of Work")
+  n4("Type<br/>interviews")
+  n5["Activity"]
+  n6("Type<br/>Publishing")
+  n7("Place<br/>New York (State)")
+  n8["TimeSpan"]
+  n9["LinguisticObject<br/>Lawyer, museum trustee#59; New York, N.Y."]
+  n10("Type<br/>Biography Statement")
+  n11("Type<br/>Brief Text")
+  n12["LinguisticObject<br/>Access is available to the Yale community."]
+  n13("Type<br/>Note")
+  n14["LinguisticObject<br/>60 p"]
+  n15("Type<br/>Dimension Statement")
+  n16["LinguisticObject<br/>Also available online."]
+  n17("Type<br/>Acquisition Statement")
+  n18["LinguisticObject<br/>An interview of Metropolitan Museum of Art Trustee Walter B#8230;"]
+  n19("Type<br/>Abstract")
+  n20("Language<br/>English")
+  n21["Creation"]
+  n22["Creation<br/>Creation"]
+  n23("Group<br/>Metropolitan Museum of Art (New York, N.Y.). Oral History P#8230;")
+  n24("Type<br/>Contributor")
+  n25["Creation<br/>Creation"]
+  n26("Person<br/>Burke, Walter, 1922-")
+  n27("Type<br/>Creator")
+  n28["Creation<br/>Creation"]
+  n29("Person<br/>Berman, Avis")
+  n30("Type<br/>interviewer")
+  n31["Type<br/>Burke, Walter, 1922---Interviews"]
+  n32["Creation"]
+  n33("Type<br/>Interviews")
+  n34["Type<br/>Metropolitan Museum of Art (New York, N.Y.). Board of Trust#8230;"]
+  n35["Creation"]
+  n36("Group<br/>Metropolitan Museum of Art (New York, N.Y.). Board of Trust#8230;")
+  n37["Type<br/>Lawyers--New York (State)--New York--Interviews"]
+  n38["Creation"]
+  n39("Type<br/>Lawyers")
+  n40("Place<br/>New York (State)")
+  n41("Place<br/>New York")
+  n42["Type<br/>Museum trustees--Interviews"]
+  n43["Creation"]
+  n44("Type<br/>Museum trustees")
+  n1 -->|"classified_as"| n2
+  n2 -->|"classified_as"| n3
+  n1 -->|"classified_as"| n4
+  n1 -->|"used_for"| n5
+  n5 -->|"classified_as"| n6
+  n5 -->|"took_place_at"| n7
+  n5 -->|"timespan"| n8
+  n1 -->|"referred_to_by"| n9
+  n9 -->|"classified_as"| n10
+  n10 -->|"classified_as"| n11
+  n1 -->|"referred_to_by"| n12
+  n12 -->|"classified_as"| n13
+  n13 -->|"classified_as"| n11
+  n1 -->|"referred_to_by"| n14
+  n14 -->|"classified_as"| n15
+  n15 -->|"classified_as"| n11
+  n1 -->|"referred_to_by"| n16
+  n16 -->|"classified_as"| n17
+  n17 -->|"classified_as"| n11
+  n1 -->|"referred_to_by"| n18
+  n18 -->|"classified_as"| n19
+  n19 -->|"classified_as"| n11
+  n1 -->|"language"| n20
+  n1 -->|"created_by"| n21
+  n21 -->|"part"| n22
+  n22 -->|"carried_out_by"| n23
+  n22 -->|"classified_as"| n24
+  n21 -->|"part"| n25
+  n25 -->|"carried_out_by"| n26
+  n25 -->|"classified_as"| n27
+  n21 -->|"part"| n28
+  n28 -->|"carried_out_by"| n29
+  n28 -->|"classified_as"| n30
+  n1 -->|"about"| n31
+  n31 -->|"created_by"| n32
+  n32 -->|"influenced_by"| n26
+  n32 -->|"influenced_by"| n33
+  n1 -->|"about"| n34
+  n34 -->|"created_by"| n35
+  n35 -->|"influenced_by"| n36
+  n35 -->|"influenced_by"| n33
+  n1 -->|"about"| n37
+  n37 -->|"created_by"| n38
+  n38 -->|"influenced_by"| n39
+  n38 -->|"influenced_by"| n40
+  n38 -->|"influenced_by"| n41
+  n38 -->|"influenced_by"| n33
+  n1 -->|"about"| n42
+  n42 -->|"created_by"| n43
+  n43 -->|"influenced_by"| n44
+  n43 -->|"influenced_by"| n33
+  classDef record fill:#e0f2fe,stroke:#0369a1,color:#0f172a
+  classDef reference fill:#f8fafc,stroke:#64748b,color:#0f172a
+  class n1 record
+  class n2,n3,n4,n6,n7,n10,n11,n13,n15,n17,n19,n20,n23,n24,n26,n27,n29,n30,n33,n36,n39,n40,n41,n44 reference

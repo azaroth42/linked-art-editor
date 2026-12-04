@@ -1,1 +1,37 @@
-{}
+{
+  "diagram": {
+    "title": "Diagram",
+    "show_drawer": "Show diagram",
+    "hide": "Hide diagram",
+    "mode": "Diagram view",
+    "mode_conceptual": "Conceptual",
+    "mode_full": "Full",
+    "view": "Show as",
+    "view_diagram": "Drawing",
+    "view_table": "Table",
+    "copy": "Copy Markdown",
+    "copied": "Copied",
+    "copy_failed": "The Markdown could not be copied to the clipboard.",
+    "download": "Download SVG",
+    "help": "The diagram follows the draft as it changes. Conceptual hides names and identifiers; Full shows every node and its values. Select a node, or use Show in form in the table, to go to it in the form.",
+    "cut": "The drawing shows {shown, number} of {total, number} nodes. The table lists all of them.",
+    "unavailable": "The draft cannot be shown as a diagram right now.",
+    "drawing": "Drawing…",
+    "failed": "The diagram could not be drawn. The table shows the same nodes.",
+    "frame": "Record diagram",
+    "svg_title": "Diagram of {label}",
+    "svg_desc_conceptual": "Conceptual view: {nodes, plural, one {# node} other {# nodes}} and {links, plural, one {# link} other {# links}}; names and identifiers are not shown.",
+    "svg_desc_full": "Full view: {nodes, plural, one {# node} other {# nodes}} and {links, plural, one {# link} other {# links}}.",
+    "table_caption": "Diagram nodes ({count, number})",
+    "column_node": "Node",
+    "column_class": "Class",
+    "column_label": "Label and values",
+    "column_from": "Linked from",
+    "column_actions": "Actions",
+    "link": "{node} ({property})",
+    "literal": "{key}: {value}",
+    "more_literals": "{count, plural, one {# more value} other {# more values}}",
+    "show": "Show in form",
+    "show_named": "Show in form: {node}"
+  }
+}

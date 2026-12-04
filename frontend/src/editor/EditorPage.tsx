@@ -20,6 +20,7 @@ import {
   CLOSE_UNPROJECTABLE_UPDATE,
   useRecordDoc,
 } from "../crdt/useRecordDoc.ts";
+import { RecordDiagram } from "../diagram/RecordDiagram.tsx";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
@@ -426,6 +427,14 @@ export function EditorPage() {
                   onAnnounce={setAnnouncement}
                 />
               )}
+              <RecordDiagram
+                recordId={id}
+                doc={doc}
+                labelLanguage={labelLanguage}
+                ready={live.synced}
+                profile={profile.data ?? null}
+                onJump={jump}
+              />
               {profile.isError && (
                 <p className="text-red-800">
                   {errorMessage(profile.error) ?? t("profile.load_error")}
