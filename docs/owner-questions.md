@@ -153,6 +153,11 @@ dimension units or digital objects (addable target by target); a concept goes on
 whose rule names its class; Recent is per browser (`localStorage`), Search finds published
 records only.
 
+**B27. Mermaid record diagram, Step 2.13** (detail: `questions.md` "Step 2.13", 7 items).
+Most worth a look: opening the Diagram drawer loads Mermaid lazily, 2.29 MB (680 kB gzip) once
+per session: acceptable, or look at a smaller Mermaid build later? The drawing caps at 150 nodes
+(the table lists all); Conceptual hides Name/Identifier subtrees; Visual Diff mode is not built.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
