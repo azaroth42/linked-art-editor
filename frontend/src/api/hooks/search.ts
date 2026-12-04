@@ -80,10 +80,14 @@ export function searchQuery(params: URLSearchParams): SearchQuery {
   return query;
 }
 
-/** `GET /api/search` for `query`; the previous page stays on screen while the next loads. */
-export function useSearch(query: SearchQuery) {
+/**
+ * `GET /api/search` for `query`; the previous page stays on screen while the next loads. Nothing
+ * is asked while `enabled` is false (the Entity Workbench before anything is typed).
+ */
+export function useSearch(query: SearchQuery, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["search", query],
+    enabled,
     queryFn: ({ signal }) => unwrap(api.GET("/api/search", { params: { query }, signal })),
     placeholderData: keepPreviousData,
     retry: false,

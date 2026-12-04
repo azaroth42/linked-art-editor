@@ -233,3 +233,59 @@ export function moveContributor(
 export function editAgent(doc: Y.Doc, path: string, edit: AgentEdit, options: ActivityOptions) {
   editContributors(doc, path, options, () => undefined, edit);
 }
+
+/** The reference to an agent that {@link addAgentContributor} writes (`_label` when given). */
+export interface AgentReference {
+  id: string;
+  type: string;
+  label?: string | null;
+}
+
+/** The `id`s of the references among `values` (as {@link getPath} returns them). */
+function referenceIds(values: readonly unknown[]): string[] {
+  return values.flatMap((value) => {
+    const json = valueToJson(value);
+    if (typeof json !== "object" || json === null) {
+      return [];
+    }
+    const id = (json as JsonObject).id;
+    return typeof id === "string" ? [id] : [];
+  });
+}
+
+/** Whether a contributor (a part, or an old-shape agent) is already carried out by `agentId`. */
+export function hasContributorAgent(
+  doc: Y.Doc,
+  path: string,
+  agentId: string,
+  base: YMap | null,
+): boolean {
+  return readContributors(doc, path, base).some((contributor) =>
+    contributor.kind === "part"
+      ? referenceIds(getPath(doc, "carried_out_by", { base: contributor.entry })).includes(agentId)
+      : contributor.reference.id === agentId,
+  );
+}
+
+/**
+ * Add a contributor carried out by `agent` (a part with no role) after the others, as "Add"
+ * then picking the agent would, in one undo step that also moves the old-shape agents into parts
+ * ({@link editContributors}). Keyed by the agent's URI: when a contributor already has that
+ * agent nothing is written and `null` is returned; else the new part's entry key.
+ */
+export function addAgentContributor(
+  doc: Y.Doc,
+  path: string,
+  agent: AgentReference,
+  options: ActivityOptions,
+): string | null {
+  if (hasContributorAgent(doc, path, agent.id, options.base)) {
+    return null;
+  }
+  const reference: JsonObject = { id: agent.id, type: agent.type };
+  if (agent.label !== undefined && agent.label !== null && agent.label !== "") {
+    reference._label = agent.label;
+  }
+  const part = { type: activityClass(path), carried_out_by: [reference] };
+  return editContributors(doc, path, options, () => addNode(doc, `${path}.part`, part, options));
+}

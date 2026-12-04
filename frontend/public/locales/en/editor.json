@@ -416,5 +416,36 @@
     "mention_add": "Mention {name}",
     "mention_remove": "Remove {name}",
     "mentioned": "Mentioned:"
+  },
+  "workbench": {
+    "title": "Entity Workbench",
+    "show": "Show Entity Workbench",
+    "hide": "Hide Entity Workbench",
+    "tab_search": "Search",
+    "tab_recent": "Recent",
+    "tab_pinned": "Pinned",
+    "search_label": "Search published records",
+    "search_hint": "Type a name to find records to link.",
+    "searching": "Searching…",
+    "search_failed": "The search failed. Please try again.",
+    "no_results": "No records match.",
+    "recent_empty": "Records you open in the editor appear here.",
+    "pinned_empty": "Nothing pinned yet. Pin a record from Search or Recent to keep it at hand.",
+    "link": "Link to slot…",
+    "link_named": "Link to slot… ({name})",
+    "menu": "Slots for {name}",
+    "no_targets": "No field of this record takes a {class}.",
+    "pin": "Pin",
+    "pin_named": "Pin ({name})",
+    "linked": "Linked {name} to {target}.",
+    "already_linked": "{name} is already in {target}.",
+    "link_failed": "{name} could not be linked to {target}.",
+    "not_here": "{name} cannot be linked there.",
+    "dnd": {
+      "instructions": "Drag with a pointer onto a highlighted field, or use Link to slot… instead.",
+      "picked_up": "Picked up {name}.",
+      "over": "{name} is over {target}.",
+      "cancelled": "Stopped dragging {name}."
+    }
   }
 }

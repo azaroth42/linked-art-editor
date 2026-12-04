@@ -13,7 +13,14 @@
  */
 import * as Y from "yjs";
 
-import { getPath, listEntries, removeEntry, removeValue, type YMap } from "../crdt/paths.ts";
+import {
+  addReference,
+  getPath,
+  listEntries,
+  removeEntry,
+  removeValue,
+  type YMap,
+} from "../crdt/paths.ts";
 import { projectObject } from "../crdt/project.ts";
 
 /** The assignments of a node, from the node: `assigned_by[AttributeAssignment]`. */
@@ -68,4 +75,37 @@ export function pruneAssignments(doc: Y.Doc, node: YMap, options: { origin: obje
   for (const assignment of assignmentsOf(doc, node)) {
     pruneAssignment(doc, node, assignment, options);
   }
+}
+
+/** Whether one of the assignments of `node` names `agentId` among its `carried_out_by`. */
+export function hasAssigner(doc: Y.Doc, node: YMap, agentId: string): boolean {
+  return assignmentsOf(doc, node).some((assignment) =>
+    getPath(doc, "carried_out_by", { base: assignment }).some(
+      (value) => value instanceof Y.Map && value.get("id") === agentId,
+    ),
+  );
+}
+
+/**
+ * Add `agent` as who assigned `node` ("Assigned by", issue #239): to its first assignment, or to
+ * a new one when it has none (R21), as picking the agent in the field would. Keyed by the
+ * agent's URI: `false`, writing nothing, when an assignment already names it.
+ */
+export function addAssigner(
+  doc: Y.Doc,
+  node: YMap,
+  agent: { id: string; type: string; label?: string | null },
+  options: { origin: object },
+): boolean {
+  if (hasAssigner(doc, node, agent.id)) {
+    return false;
+  }
+  const first = assignmentsOf(doc, node)[0];
+  const write = { origin: options.origin, type: agent.type, label: agent.label ?? null };
+  if (first === undefined) {
+    addReference(doc, `${ASSIGNMENT}.carried_out_by`, agent.id, { ...write, base: node });
+  } else {
+    addReference(doc, "carried_out_by", agent.id, { ...write, base: first });
+  }
+  return true;
 }
