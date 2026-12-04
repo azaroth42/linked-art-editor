@@ -1,18 +1,40 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useDroppable } from "@dnd-kit/core";
+import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ProfileSection, ProfileSlot } from "../api/hooks/editing.ts";
 import { SECONDARY_BUTTON } from "../app/styles.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { localized } from "../widgets/vocab.ts";
+import { carriesPayload } from "../workbench/refPayload.ts";
+import { sectionZoneId, useDropZone, useEditorDrop, zoneClass } from "./dropContext.ts";
 import { focusSlotFrame, useSlotFocus } from "./slotFocus.ts";
 import { widgetFor } from "./widgets/registry.ts";
 
-/** One slot's widget, in a frame that takes the focus when a diagnostic asks for the slot. */
+/** Hovering a collapsed section this long during a drag opens its details (spec §6.4). */
+export const EXPAND_DELAY = 400;
+
+/**
+ * One slot's widget, in a frame that takes the focus when a diagnostic asks for the slot. While
+ * a workbench item is dragged, a slot that takes it is outlined (`data-drop-valid="true"`) and
+ * the others are dimmed (`"false"`); the frame is the slot's drop zone (`useDropZone`), except
+ * for slots whose targets are inside it (an identifier's "Assigned by").
+ */
 function SlotFrame({ slot }: { slot: ProfileSlot }) {
   const Widget = widgetFor(slot.widget);
-  const frame = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement | null>(null);
   const { request, done } = useSlotFocus();
+  const drop = useEditorDrop();
+  const zone = useDropZone(slot.id);
+  const { setNodeRef } = zone;
+  const setFrame = useCallback(
+    (element: HTMLDivElement | null) => {
+      frame.current = element;
+      setNodeRef(element);
+    },
+    [setNodeRef],
+  );
+  const highlighted = drop?.validSlots.has(slot.id) ?? false;
   useEffect(() => {
     if (request?.slotId === slot.id && frame.current !== null) {
       focusSlotFrame(frame.current);
@@ -20,8 +42,17 @@ function SlotFrame({ slot }: { slot: ProfileSlot }) {
     }
   }, [request, slot.id, done]);
   return (
-    // The frame itself is focused only when the slot has no control to focus.
-    <div ref={frame} data-slot={slot.id} tabIndex={-1} className="w-full">
+    // The frame itself is focused only when the slot has no control to focus. It is a drop zone
+    // for pointer drags; "Link to slot…" in the workbench is the keyboard equivalent.
+    <div
+      ref={setFrame}
+      data-slot={slot.id}
+      data-drop-valid={zone.dragging ? String(highlighted) : undefined}
+      tabIndex={-1}
+      className={`w-full ${zoneClass(zone.dragging, highlighted, zone.isOver)}`}
+      onDragOver={zone.handlers.onDragOver}
+      onDrop={zone.handlers.onDrop}
+    >
       <Widget slot={slot} base={null} />
     </div>
   );
@@ -32,9 +63,53 @@ function renderSlot(slot: ProfileSlot) {
 }
 
 /**
+ * Open a collapsed section after {@link EXPAND_DELAY} of hovering it with a payload, by a
+ * `@dnd-kit` drag (the section is a zone while collapsed) or a native one.
+ */
+function useExpandOnHover(sectionId: string, collapsed: boolean, expand: () => void) {
+  const drop = useEditorDrop();
+  const dragging = drop?.active !== null && drop?.active !== undefined;
+  const { setNodeRef, isOver } = useDroppable({
+    id: sectionZoneId(sectionId),
+    disabled: !collapsed || !dragging,
+  });
+  const [nativeOver, setNativeOver] = useState(false);
+  const hovering = collapsed && ((dragging && isOver) || nativeOver);
+  useEffect(() => {
+    if (!hovering) {
+      return;
+    }
+    const timer = setTimeout(expand, EXPAND_DELAY);
+    return () => clearTimeout(timer);
+  }, [hovering, expand]);
+  useEffect(() => {
+    if (!collapsed) {
+      setNativeOver(false);
+    }
+  }, [collapsed]);
+  return {
+    setNodeRef,
+    onDragEnter: (event: DragEvent<HTMLElement>) => {
+      if (collapsed && carriesPayload(event.dataTransfer)) {
+        setNativeOver(true);
+      }
+    },
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node && event.currentTarget.contains(next))) {
+        setNativeOver(false);
+      }
+    },
+    onDrop: () => setNativeOver(false),
+  };
+}
+
+/**
  * One profile section: its heading and slots. An `advanced` section shows only its heading
  * until "Add details" is pressed; in other sections only the `advanced` slots wait behind it.
- * A slot a diagnostic asks for (`slotFocus.ts`) opens the details it waits behind.
+ * A slot a diagnostic asks for (`slotFocus.ts`) opens the details it waits behind, and so does
+ * hovering the section for {@link EXPAND_DELAY} while dragging a workbench item; while dragging,
+ * the details button is outlined if a slot behind it takes the item.
  */
 export function ProfileSectionView({ section }: { section: ProfileSection }) {
   const { t } = useTranslation("editor");
@@ -52,11 +127,21 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
       setExpanded(true);
     }
   }, [wanted, request]);
+  const drop = useEditorDrop();
+  const dragging = drop?.active !== null && drop?.active !== undefined;
+  const collapsed = hidden.length > 0 && !expanded;
+  const expand = useCallback(() => setExpanded(true), []);
+  const expandZone = useExpandOnHover(section.id, collapsed, expand);
+  const hiddenValid = collapsed && hidden.some((slot) => drop?.validSlots.has(slot.id) === true);
   return (
     <section
+      ref={expandZone.setNodeRef}
       aria-labelledby={headingId}
       data-section={section.id}
       className="flex w-full flex-col gap-3"
+      onDragEnter={expandZone.onDragEnter}
+      onDragLeave={expandZone.onDragLeave}
+      onDrop={expandZone.onDrop}
     >
       <h2 id={headingId} className="text-xl font-semibold text-slate-900">
         {localized(section.label, language)}
@@ -64,7 +149,10 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
       {visible.map(renderSlot)}
       {hidden.length > 0 && (
         <>
-          <div>
+          <div
+            data-drop-valid={dragging && collapsed ? String(hiddenValid) : undefined}
+            className={collapsed ? zoneClass(dragging, hiddenValid, false) : ""}
+          >
             <button
               type="button"
               className={SECONDARY_BUTTON}
