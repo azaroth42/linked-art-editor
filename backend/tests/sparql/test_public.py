@@ -6,7 +6,10 @@ SELECT, ASK, CONSTRUCT or DESCRIBE without SERVICE passes.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -154,7 +157,14 @@ PROXY = parse_networks(["10.0.0.0/8", "::1/128"])
         # Only trusted hops: the leftmost one.
         ("10.0.0.2", ["10.0.0.3, 10.0.0.4"], PROXY, "10.0.0.3"),
         ("10.0.0.2", [], PROXY, "10.0.0.2"),
-        ("::1", ["2001:db8::5"], PROXY, "2001:db8::5"),
+        # An IPv6 client is counted by its /64: every address of it is the same bucket.
+        ("::1", ["2001:db8::5"], PROXY, "2001:db8::/64"),
+        ("::1", ["2001:db8:0:0:ffff:1:2:3"], PROXY, "2001:db8::/64"),
+        ("2001:db8:1:2:3:4:5:6", [], (), "2001:db8:1:2::/64"),
+        # An IPv4-mapped IPv6 address is the IPv4 address: as a trusted proxy and as a client.
+        ("::ffff:10.0.0.2", ["198.51.100.1"], PROXY, "198.51.100.1"),
+        ("10.0.0.2", ["::ffff:198.51.100.1"], PROXY, "198.51.100.1"),
+        ("::ffff:203.0.113.9", [], (), "203.0.113.9"),
         (None, ["198.51.100.1"], PROXY, "unknown"),
     ],
 )
@@ -173,6 +183,147 @@ def test_rate_limiter_is_a_token_bucket_per_address() -> None:
     now[0] += 20.0
     assert limiter.take("a", 3) == 0.0
     assert limiter.take("a", 3) > 0
+
+
+def test_charge_takes_more_tokens_and_is_bounded() -> None:
+    now = [0.0]
+    limiter = RateLimiter(clock=lambda: now[0])
+    assert limiter.take("a", 60) == 0.0  # 59 left
+    limiter.charge("a", 60, 0.0)  # nothing to charge
+    limiter.charge("a", 60, 58.5)  # 0.5 left: not enough for a request
+    assert limiter.take("a", 60) == 1
+    assert limiter.take("b", 60) == 0.0  # another address is not charged
+    # However slow the parse was, the bucket goes to -rate at most: two minutes of waiting.
+    limiter.charge("a", 60, 10_000.0)
+    assert limiter.take("a", 60) == 61
+    now[0] += 61.0
+    assert limiter.take("a", 60) == 0.0
+    # An address the limiter has not seen starts from a full bucket.
+    limiter.charge("c", 60, 59.5)
+    assert limiter.take("c", 60) > 0
+
+
+def test_parse_cost() -> None:
+    assert public.parse_cost(0.0) == 0.0
+    assert public.parse_cost(public.PARSE_FREE_SECONDS) == 0.0
+    assert public.parse_cost(public.PARSE_FREE_SECONDS + 7.0) == pytest.approx(70.0)
+
+
+async def test_the_parser_reports_the_time_of_a_parse_its_caller_gave_up_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A thread cannot be stopped: the parse runs to its end after the caller's timeout, and its
+    # real duration is reported (the proxy charges it to the caller's bucket).
+    release = threading.Event()
+
+    def slow(raw: str) -> public.CheckedQuery:
+        release.wait(10)
+        return public.CheckedQuery(raw, "ASK")
+
+    monkeypatch.setattr(public, "classify_sync", slow)
+    monkeypatch.setattr(public, "PARSE_TIMEOUT_SECONDS", 0.2)
+    took: list[float] = []
+    reported = asyncio.Event()
+
+    def report(seconds: float) -> None:
+        took.append(seconds)
+        reported.set()
+
+    with pytest.raises(Refusal) as caught:
+        await classify("ASK {}", report)
+    assert (caught.value.status, caught.value.code) == (400, public.QUERY_TOO_COMPLEX)
+    assert took == []  # still running
+    await asyncio.sleep(0.2)
+    release.set()
+    await asyncio.wait_for(reported.wait(), 5)
+    assert len(took) == 1
+    assert took[0] >= 0.35
+    monkeypatch.undo()
+    assert (await classify("ASK {}")).form == "ASK"  # the thread serves the next request
+
+
+SERVICE = "SERVICE <http://internal.test/> { ?a ?b ?c }"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # SPARQL (and QLever) end a comment at CR or LF, rdflib at LF only: to rdflib these
+        # were one comment, to QLever a SERVICE that it ran (seen against QLever 0.5).
+        f"SELECT * WHERE {{ ?s ?p ?o #c\r {SERVICE}\n }}",
+        f"SELECT * WHERE {{ ?s ?p ?o . #\r{SERVICE}\n}}",
+        f"#\r SELECT * WHERE {{ ?s ?p ?o #\r {SERVICE} \r\n }}",
+        # The same with the CR written as an escape (expanded before the parse).
+        f"SELECT * WHERE {{ ?s ?p ?o #c\\u000D {SERVICE}\n }}",
+        f"SELECT * WHERE {{ ?s ?p ?o #c\\U0000000D {SERVICE}\n }}",
+    ],
+)
+async def test_a_carriage_return_ends_a_comment(query: str) -> None:
+    assert await refused(query) == (403, public.SERVICE_REFUSED)
+
+
+async def test_a_lone_carriage_return_is_forwarded_as_a_line_feed() -> None:
+    checked = await classify("SELECT * WHERE { ?s ?p ?o #c\r } #\r\n")
+    assert checked.text == "SELECT * WHERE { ?s ?p ?o #c\n } #\r\n"
+    assert (await classify("SELECT *\rWHERE {\r ?s ?p ?o\r}")).text.count("\r") == 0
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # Nothing shaped like SERVICE reaches QLever, even where rdflib sees a comment or a
+        # string: the second check does not depend on both parsers cutting the same tokens.
+        f"SELECT * WHERE {{ ?s ?p ?o # {SERVICE}\n }}",
+        f"SELECT * WHERE {{ ?s ?p ?o }} # {SERVICE}",
+        f'SELECT * WHERE {{ ?s ?p "x {SERVICE}" }}',
+        f"SELECT * WHERE {{ ?s ?p '''x\n{SERVICE}''' }}",
+        "SELECT * WHERE { ?s ?p ?o # service silent ?x {\n }",
+        "SELECT * WHERE { ?s ?p ?o # x.SERVICE<http://internal.test/>{\n }",
+    ],
+)
+async def test_text_shaped_like_service_is_403_wherever_it_is(query: str) -> None:
+    assert await refused(query) == (403, public.SERVICE_REFUSED)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * WHERE { ?service ?p ?o OPTIONAL { ?service ?q ?r } }",
+        "SELECT * WHERE { ?s ?p ?service { ?a ?b ?c } }",
+        "PREFIX ex: <http://e.test/> SELECT * WHERE { ?s ex:service ?o { ?a ?b ?c } }",
+        "PREFIX ex: <http://e.test/> SELECT * WHERE { ?s ex:tea-service ?o { ?a ?b ?c } }",
+        "SELECT * WHERE { ?s ?p <http://e.test/service> { ?a ?b ?c } }",
+        'SELECT * WHERE { ?s ?p "tea service" . OPTIONAL { ?s ?q ?r } }',
+        'SELECT * WHERE { ?s ?p "service" { ?a ?b ?c } }',
+        "# asks the public SPARQL service\nSELECT * WHERE { ?s ?p ?o }",
+        'SELECT * WHERE { ?s ?p ?o FILTER(CONTAINS(?o, "Customer Service: desk")) { ?a ?b ?c } }',
+    ],
+)
+async def test_the_word_service_alone_is_not_refused(query: str) -> None:
+    assert (await classify(query)).form == "SELECT"
+
+
+def test_the_service_shape_allows_comments_between_its_tokens() -> None:
+    for text in (
+        "SERVICE#c\n# d\n ex:endpoint #e\n {",
+        "service\tSILENT#c\r<http://internal.test/>{",
+        "} . SERVICE $endpoint\n{",
+    ):
+        assert public._SERVICE_SHAPE.search(text) is not None, text
+
+
+def test_the_service_shape_is_checked_in_bounded_time() -> None:
+    # Possessive quantifiers: no backtracking over a long comment or a long run of comments.
+    for text in ("SERVICE #" + "a" * 64_000, "SERVICE\n" + "# SERVICE\n" * 6_000):
+        started = time.perf_counter()
+        assert public._SERVICE_SHAPE.search(text) is None
+        assert time.perf_counter() - started < 5.0
+
+
+async def test_an_escaped_lone_surrogate_is_400() -> None:
+    # It is no character: it cannot be sent to QLever (it was an unhandled UnicodeEncodeError).
+    assert await refused("SELECT * WHERE { ?s ?p '\\uD800' }") == (400, public.MALFORMED_QUERY)
+    assert (await classify("SELECT * WHERE { ?s ?p '\\U0001F600' }")).form == "SELECT"
 
 
 def test_rate_limiter_forgets_the_oldest_addresses() -> None:

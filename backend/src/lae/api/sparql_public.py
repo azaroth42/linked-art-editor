@@ -11,16 +11,22 @@ data (QLever holds only published records). Order of the checks, each before any
    ``application/sparql-query`` with the query as the body; at most 64 KiB, read in chunks and
    abandoned past that (413 ``LAE-SPARQL-005``). An ``update`` parameter or field, or an
    ``application/sparql-update`` body, is 403 ``LAE-SPARQL-001`` without being read further;
-   any other body type is 415 ``LAE-SPARQL-006``; no or several ``query`` 400 ``LAE-SPARQL-003``.
+   any other body type is 415 ``LAE-SPARQL-006``; no or several ``query``, or a form of more
+   than ``MAX_FORM_FIELDS`` fields, 400 ``LAE-SPARQL-003``.
    Every other parameter is ignored: the request to QLever is built from scratch, so ``cmd``,
    ``access-token``, ``timeout`` and the like never reach it.
 3. **The query** (``lae.sparql.public.classify``): one SELECT, ASK, CONSTRUCT or DESCRIBE by a
    real parse, no SERVICE; else 403 ``LAE-SPARQL-001`` / ``-004`` or 400 ``-002`` / ``-012``.
+   A parse that took long costs the caller's rate-limit bucket more than its one token
+   (``lae.sparql.public.parse_cost``).
 4. **Forward** to ``LAE_QLEVER_URL`` (the query endpoint; never ``LAE_QLEVER_UPDATE_URL``, never
    the access token, no cookie or header of the caller but a known ``Accept``) as a form ``POST``
    with ``query`` and ``timeout=<sparql_public_timeout_s>s``, under our own timeout of the same
    length (504 ``LAE-SPARQL-008``). At most ``MAX_CONCURRENT`` queries of this process run at
-   once; the others wait within their timeout.
+   once; the others wait within their timeout. QLever refuses (403) a ``timeout`` above its own
+   ``default-query-timeout`` from a caller without the access token; the proxy then sends the
+   query once more without ``timeout``, so that QLever's own limit applies (a
+   ``sparql_public_timeout_s`` above it cannot lengthen a query, but no longer fails them all).
 5. **The answer** is read in chunks up to ``MAX_RESPONSE_BYTES`` (16 MiB; beyond, 502
    ``LAE-SPARQL-009``) and returned with QLever's content type. A 4xx of QLever (its parser
    refused the query) is 400 ``LAE-SPARQL-010`` with QLever's message as ``detail``; anything
@@ -61,6 +67,7 @@ from lae.sparql.public import (
 MAX_RESPONSE_BYTES: Final = 16 * 1024 * 1024
 MAX_CONCURRENT: Final = 8
 MAX_DETAIL_CHARS: Final = 1000
+MAX_FORM_FIELDS: Final = 50
 RATE_LIMITER_STATE: Final = "sparql_rate_limiter"
 SEMAPHORE_STATE: Final = "sparql_semaphore"
 
@@ -153,7 +160,11 @@ async def _query_text(request: Request) -> str:
         if not decoded.strip():
             raise Refusal(400, public.QUERY_MISSING)
         return decoded
-    return _one_query(parse_qs(decoded, keep_blank_values=True, max_num_fields=50))
+    try:
+        fields = parse_qs(decoded, keep_blank_values=True, max_num_fields=MAX_FORM_FIELDS)
+    except ValueError as exc:  # more than MAX_FORM_FIELDS fields
+        raise Refusal(400, public.QUERY_MISSING) from exc
+    return _one_query(fields)
 
 
 async def _forward(
@@ -164,26 +175,30 @@ async def _forward(
     timeout_s: int,
 ) -> Response:
     """Send the checked query to QLever's query endpoint; read the bounded answer."""
-    data = {"query": checked.text, "timeout": f"{timeout_s}s"}
     headers = {"Accept": accept, "Content-Type": FORM, "Accept-Encoding": "identity"}
-    async with client.stream(
-        "POST", qlever_url, data=data, headers=headers, timeout=float(timeout_s)
-    ) as answer:
-        body = bytearray()
-        async for chunk in answer.aiter_bytes():
-            body += chunk
-            if len(body) > MAX_RESPONSE_BYTES:
-                raise Refusal(502, public.RESPONSE_TOO_LARGE, {"max_bytes": MAX_RESPONSE_BYTES})
-        if answer.status_code >= 400:
-            detail = _detail(bytes(body))
-            status_code = 400 if 400 <= answer.status_code < 500 else 502
-            raise Refusal(
-                status_code,
-                public.QLEVER_ERROR,
-                {"status": answer.status_code, "detail": detail},
-            )
-        media_type = answer.headers.get("content-type", accept)
-    return Response(bytes(body), media_type=media_type, headers={"Cache-Control": "no-store"})
+
+    async def ask(data: dict[str, str]) -> tuple[int, str, bytes]:
+        async with client.stream(
+            "POST", qlever_url, data=data, headers=headers, timeout=float(timeout_s)
+        ) as answer:
+            body = bytearray()
+            async for chunk in answer.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise Refusal(502, public.RESPONSE_TOO_LARGE, {"max_bytes": MAX_RESPONSE_BYTES})
+            return answer.status_code, answer.headers.get("content-type", accept), bytes(body)
+
+    code, media_type, body = await ask({"query": checked.text, "timeout": f"{timeout_s}s"})
+    if code == status.HTTP_403_FORBIDDEN:
+        # The timeout is above QLever's own and we send no access token (module docstring).
+        code, media_type, body = await ask({"query": checked.text})
+    if code >= 400:
+        raise Refusal(
+            400 if 400 <= code < 500 else 502,
+            public.QLEVER_ERROR,
+            {"status": code, "detail": _detail(body)},
+        )
+    return Response(body, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
 def _detail(body: bytes) -> str:
@@ -229,8 +244,13 @@ async def _answer(
             {"retry_after": int(wait)},
             headers={"Retry-After": str(int(wait))},
         )
+
+    def charge_parse(seconds: float) -> None:
+        # Called when the parse ends, even after this request stopped waiting for it.
+        limiter.charge(address, rate, public.parse_cost(seconds))
+
     try:
-        checked = await classify(await _query_text(request))
+        checked = await classify(await _query_text(request), charge_parse)
         if not settings.qlever_url:
             raise Refusal(503, public.QLEVER_UNAVAILABLE)
         accept = _accept(request.headers.get("accept"), checked.form)

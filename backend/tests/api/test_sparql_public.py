@@ -6,6 +6,7 @@ QLever is an ``httpx.MockTransport`` that records what reaches it.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -267,3 +268,108 @@ async def test_the_proxy_needs_no_authentication_and_survives_maintenance(
         assert response.status_code == 200
     finally:
         await reset_settings(db_engine)
+
+
+# --- found in review ----------------------------------------------------------------------------
+
+
+async def test_a_service_behind_a_carriage_return_never_reaches_qlever(db_url: str) -> None:
+    # rdflib read "#c\r SERVICE ... \n" as one comment; QLever ends the comment at the CR.
+    smuggled = "SELECT * WHERE { ?s ?p ?o #c\r SERVICE <http://10.0.0.1/> { ?a ?b ?c }\n }"
+    async with proxy(db_url) as (served, qlever):
+        got = await served.client.get("/sparql", params={"query": smuggled})
+        raw = await served.client.post(
+            "/sparql", content=smuggled, headers={"Content-Type": "application/sparql-query"}
+        )
+        harmless = await served.client.get(
+            "/sparql", params={"query": "SELECT * WHERE { ?s ?p ?o #c\r }\n"}
+        )
+    for response in (got, raw):
+        assert (response.status_code, response.json()["code"]) == (403, public.SERVICE_REFUSED)
+    assert harmless.status_code == 200
+    # What QLever gets is what was parsed: the lone CR as a line feed.
+    assert len(qlever.seen) == 1
+    assert qlever.form()["query"] == ["SELECT * WHERE { ?s ?p ?o #c\n }\n"]
+
+
+async def test_bad_requests_are_400_not_500(db_url: str) -> None:
+    fields = "&".join(f"f{number}=1" for number in range(60)) + "&query=ASK%7B%7D"
+    async with proxy(db_url) as (served, qlever):
+        many = await served.client.post(
+            "/sparql", content=fields, headers={"Content-Type": "application/x-www-form-urlencoded"}
+        )
+        surrogate = await served.client.get(
+            "/sparql", params={"query": "SELECT * WHERE { ?s ?p '\\uD800' }"}
+        )
+    assert (many.status_code, many.json()["code"]) == (400, public.QUERY_MISSING)
+    assert (surrogate.status_code, surrogate.json()["code"]) == (400, public.MALFORMED_QUERY)
+    assert qlever.seen == []
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_a_timeout_qlever_refuses_is_sent_again_without_it(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    # QLever answers 403 to a timeout above its default-query-timeout from a caller without the
+    # access token (seen against a real QLever: "User submitted timeout was higher than what is
+    # currently allowed by this instance (30s)"): with sparql_public_timeout_s above it, every
+    # public query failed.
+    await set_setting(db_engine, "sparql_public_timeout_s", 120)
+    async with proxy(db_url) as (served, qlever):
+
+        async def default_is_30s(request: httpx.Request) -> httpx.Response:
+            if "timeout" in parse_qs(request.content.decode()):
+                return httpx.Response(403, json={"exception": "User submitted timeout was higher"})
+            return await qlever.answer(request)
+
+        qlever.handler = default_is_30s
+        response = await served.client.get("/sparql", params={"query": SELECT})
+
+        async def refuses_everything(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(403, json={"exception": "no"})
+
+        qlever.handler = refuses_everything
+        refused = await served.client.get("/sparql", params={"query": SELECT})
+    assert response.status_code == 200, response.text
+    assert response.json() == RESULT
+    assert [qlever.form(index) for index in range(2)] == [
+        {"query": [SELECT], "timeout": ["120s"]},
+        {"query": [SELECT]},
+    ]
+    for request in qlever.seen:
+        assert "authorization" not in request.headers
+        assert ACCESS_TOKEN not in str(request.url) + request.content.decode()
+    # Sent again once only; a second 403 is QLever's answer.
+    assert len(qlever.seen) == 4
+    assert (refused.status_code, refused.json()["code"]) == (400, public.QLEVER_ERROR)
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_a_slow_parse_costs_the_callers_bucket(
+    db_url: str, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One parser thread, and a 64 KiB "1+1+..." keeps it about 7 s: without the charge, one
+    # address within its rate limit kept the parser busy and every other caller timed out.
+    await set_setting(db_engine, "sparql_public_rate_limit", 5)
+    real = public.classify_sync
+
+    def slow(raw: str) -> public.CheckedQuery:
+        if "slow" in raw:
+            time.sleep(public.PARSE_FREE_SECONDS + 5 * public.PARSE_SECONDS_PER_TOKEN)
+        return real(raw)
+
+    monkeypatch.setattr(public, "classify_sync", slow)
+    async with proxy(db_url, trusted_proxies=["127.0.0.1/32"]) as (served, _):
+
+        async def ask(client_ip: str, query: str) -> int:
+            response = await served.client.get(
+                "/sparql", params={"query": query}, headers={"X-Forwarded-For": client_ip}
+            )
+            return response.status_code
+
+        assert await ask("198.51.100.1", "ASK {} # slow") == 200
+        await asyncio.sleep(0.05)  # the charge arrives on the event loop
+        # 5 tokens: one for the request, five more for the parse; the next request waits.
+        assert await ask("198.51.100.1", "ASK {}") == 429
+        # Another address is not charged, and a fast parse costs its one token only.
+        assert [await ask("198.51.100.2", "ASK {}") for _ in range(6)] == [200] * 5 + [429]
