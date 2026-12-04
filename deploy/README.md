@@ -250,9 +250,20 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # Sites the Resource Introspection Proxy (URL drops and Smart Paste) may or may not fetch
    # (comma-separated host names, which cover their subdomains, or CIDR networks; ADR-0054).
    # Private, loopback, link-local and metadata addresses are always refused. Empty allow list:
-   # any other public site.
+   # any other public site. These are the defaults: once a System Admin saves the lists on
+   # /admin/settings (system_settings, Step 2.17), the saved values win (as for
+   # LAE_DRAFT_TTL_DAYS).
    # LAE_EGRESS_ALLOW=iiif.example.org,media.example.org
    # LAE_EGRESS_DENY=tracker.example.com
+   # api's Prometheus GET /metrics (lae_outbox_pending, lae_qlever_delta_triples, lae_rooms_open,
+   # lae_http_request_duration_seconds, ...; ADR-0057). With a token the scraper must send
+   # `Authorization: Bearer <token>`; without one /metrics answers 404 in production. Do not
+   # route /metrics through the reverse proxy either way.
+   # LAE_METRICS_TOKEN=<output of: openssl rand -hex 32>
+   # Reverse proxies whose X-Forwarded-For the public /sparql endpoint believes for its
+   # per-address rate limit (comma-separated addresses or CIDR networks). Unset: the peer
+   # address counts, so behind a proxy every client shares one limit.
+   # LAE_TRUSTED_PROXIES=127.0.0.1/32
    # Sign-in (docs/dev-setup.md §2); redirect URI https://<your host>/auth/callback.
    LAE_OIDC_ISSUER=https://<your IdP>/realms/<realm>
    LAE_OIDC_CLIENT_ID=<client id>
@@ -290,6 +301,33 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    `qlever.service` runs `qlever start --run-in-foreground` and stops on `SIGINT`; with
    `PERSIST_UPDATES = true`, SPARQL updates survive restarts. Its `ExecStart` uses
    `/usr/bin/qlever`; change it if `command -v qlever` says otherwise.
+
+### Settings, maintenance mode and the public SPARQL endpoint
+
+System Admins change the run-time settings on `/admin/settings` (draft lifetime, QLever rebuild
+threshold, public SPARQL timeout and rate limit, egress lists, maintenance mode and the notice
+for editors); every change is versioned and written to `admin_audit_log`, which the application
+cannot alter. `/admin/health` shows PostgreSQL, QLever (delta triples against the threshold),
+the sync queue with its dead letters (Retry, Skip), the open rooms and the scheduler's jobs (Run
+now).
+
+**Maintenance mode** (ADR-0057) refuses new record writes: publish, discard, create, clone,
+revert, delete, merge, unmerge and batch commit/revert answer 503 `LAE-OPS-001`, `crdt-ws` keeps
+editors' changes in their browsers until it ends, and the draft reaper pauses. Reading,
+searching, the Public Reader and `/sparql` keep working. It is a gate, not a drain: a publish
+that started before the switch still commits. Before a restore or a migration that needs a quiet
+database, wait until `lae_publish_in_flight` is 0 on every `api` process (`GET /metrics`, or the
+dashboard's maintenance panel).
+
+**`/sparql`** is the only public SPARQL endpoint (`GET ?query=` or `POST` form /
+`application/sparql-query`): read-only (updates 403, `SERVICE` 403), no authentication,
+`sparql_public_timeout_s` and `sparql_public_rate_limit` per client address. Route `/sparql` to
+`api` in the reverse proxy; never route QLever's port or `/metrics`. Set `LAE_TRUSTED_PROXIES` to
+the proxy's address so the rate limit counts clients, not the proxy.
+
+`/health/ready` answers 503 only when PostgreSQL or QLever cannot answer within 2 s; a lagging
+sync queue or an open dead letter makes it `"status": "degraded"` with 200, so a load balancer
+keeps the `api` in rotation while the dashboard and the `outbox_failed` alert tell the operator.
 
 ### Changing the label language
 

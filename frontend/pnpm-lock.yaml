@@ -208,6 +208,9 @@ importers:
       intl-messageformat:
         specifier: ^12.2.0
         version: 12.2.0
+      lib0:
+        specifier: ^0.2.120
+        version: 0.2.120
       maplibre-gl:
         specifier: ^6.20.0
         version: 6.20.0(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))

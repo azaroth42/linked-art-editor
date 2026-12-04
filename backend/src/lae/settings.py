@@ -7,6 +7,7 @@ field is optional; secrets are ``SecretStr`` so they never appear in ``repr`` or
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -137,6 +138,22 @@ class Settings(BaseSettings):
     """Hosts user-supplied URLs are never fetched from (comma-separated; checked before the
     allow list; same entry syntax as ``egress_allow``)."""
 
+    metrics_token: SecretStr | None = None
+    """Bearer token ``GET /metrics`` of ``api`` requires (Step 2.17).
+
+    Unset: ``/metrics`` answers 404, except with ``LAE_ENV`` ``development`` or ``test``, where
+    a request from a loopback address without ``X-Forwarded-For`` is served. Prometheus sends
+    it with ``authorization: {credentials: <token>}``.
+    """
+
+    trusted_proxies: Annotated[list[str], NoDecode] = []
+    """Addresses or CIDR networks of the reverse proxies in front of ``api`` (comma-separated).
+
+    Only when the peer address is one of them does ``X-Forwarded-For`` name the client (the
+    rate limit of the public ``/sparql`` proxy is per client address). Empty: the peer address
+    is the client.
+    """
+
     internal_token: SecretStr | None = None
     """Shared secret for ``/internal/`` endpoints, sent as ``X-Internal-Token`` (conventions §2)."""
 
@@ -181,6 +198,7 @@ class Settings(BaseSettings):
         "allowed_origins",
         "egress_allow",
         "egress_deny",
+        "trusted_proxies",
         mode="before",
     )
     @classmethod
@@ -197,6 +215,14 @@ class Settings(BaseSettings):
         from lae.net.egress import parse_rules
 
         parse_rules(value)
+        return value
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: list[str]) -> list[str]:
+        """Every entry must be an IP address or network."""
+        for entry in value:
+            ipaddress.ip_network(entry, strict=False)  # ValueError names the entry
         return value
 
     @field_validator("label_language", mode="before")

@@ -1,8 +1,13 @@
-"""Tests for ``GET /health/live`` and ``GET /health/ready`` (Phase 1, Step 1.1).
+"""Tests for ``GET /health/live`` and ``GET /health/ready`` (Phase 1 Step 1.1, Step 2.17).
 
 The app runs in-process with its lifespan. QLever is replaced by an ``httpx.MockTransport``
 (no network in unit tests); "Postgres down" is an unreachable URL. Tests that need Postgres up
 use the ``db_url`` fixture and are therefore marked ``integration``.
+
+Every test database is shared by the tests of one worker, so its outbox may hold events of other
+tests: the tests of the PostgreSQL and QLever components pin the ``sync`` component with
+``sync_ok``; ``sync`` itself is tested through ``lae.app.check_sync``'s replacement and through
+``lae.ops.health.sync_status``.
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ import pytest
 
 import lae.app
 from lae.app import QLEVER_READY_QUERY, create_app
+from lae.ops.health import ComponentStatus, sync_status
+from lae.ops.outbox import OutboxStats
 from lae.settings import Settings
 
 UNREACHABLE_DATABASE_URL = "postgresql+asyncpg://lae@127.0.0.1:1/lae_unreachable"
@@ -46,6 +53,18 @@ async def serve(
             yield client
 
 
+def pin_sync(monkeypatch: pytest.MonkeyPatch, result: ComponentStatus) -> None:
+    async def check_sync(engine: object) -> ComponentStatus:
+        return result
+
+    monkeypatch.setattr(lae.app, "check_sync", check_sync)
+
+
+@pytest.fixture
+def sync_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    pin_sync(monkeypatch, "ok")
+
+
 async def test_live_is_ok_even_when_postgres_is_down() -> None:
     async with serve(UNREACHABLE_DATABASE_URL) as client:
         response = await client.get("/health/live")
@@ -53,17 +72,20 @@ async def test_live_is_ok_even_when_postgres_is_down() -> None:
     assert response.json() == {"status": "ok"}
 
 
-async def test_ready_is_503_naming_postgres_when_postgres_is_down() -> None:
+async def test_ready_is_503_naming_postgres_and_sync_when_postgres_is_down() -> None:
     async with serve(UNREACHABLE_DATABASE_URL) as client:
         response = await client.get("/health/ready")
     assert response.status_code == 503
+    # The outbox lives in PostgreSQL: the sync queue cannot be read either.
     assert response.json() == {
         "status": "unavailable",
-        "failing": ["postgres"],
-        "components": {"postgres": "error", "qlever": "not_configured"},
+        "failing": ["postgres", "sync"],
+        "degraded": [],
+        "components": {"postgres": "error", "qlever": "not_configured", "sync": "error"},
     }
 
 
+@pytest.mark.usefixtures("sync_ok")
 async def test_ready_is_200_with_postgres_up_and_qlever_not_configured(db_url: str) -> None:
     async with serve(db_url) as client:
         response = await client.get("/health/ready")
@@ -71,10 +93,12 @@ async def test_ready_is_200_with_postgres_up_and_qlever_not_configured(db_url: s
     assert response.json() == {
         "status": "ok",
         "failing": [],
-        "components": {"postgres": "ok", "qlever": "not_configured"},
+        "degraded": [],
+        "components": {"postgres": "ok", "qlever": "not_configured", "sync": "ok"},
     }
 
 
+@pytest.mark.usefixtures("sync_ok")
 async def test_ready_is_200_with_postgres_and_qlever_up(db_url: str) -> None:
     seen: list[httpx.Request] = []
 
@@ -88,7 +112,8 @@ async def test_ready_is_200_with_postgres_and_qlever_up(db_url: str) -> None:
     assert response.json() == {
         "status": "ok",
         "failing": [],
-        "components": {"postgres": "ok", "qlever": "ok"},
+        "degraded": [],
+        "components": {"postgres": "ok", "qlever": "ok", "sync": "ok"},
     }
     [request] = seen
     assert request.method == "GET"
@@ -109,6 +134,7 @@ async def qlever_not_sparql(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"something": "else"})
 
 
+@pytest.mark.usefixtures("sync_ok")
 @pytest.mark.parametrize("qlever", [qlever_refuses, qlever_errors, qlever_not_sparql])
 async def test_ready_is_503_naming_qlever_when_qlever_fails(
     db_url: str, qlever: QLeverHandler
@@ -119,7 +145,8 @@ async def test_ready_is_503_naming_qlever_when_qlever_fails(
     assert response.json() == {
         "status": "unavailable",
         "failing": ["qlever"],
-        "components": {"postgres": "ok", "qlever": "error"},
+        "degraded": [],
+        "components": {"postgres": "ok", "qlever": "error", "sync": "ok"},
     }
 
 
@@ -127,7 +154,7 @@ async def test_ready_names_every_failing_component() -> None:
     async with serve(UNREACHABLE_DATABASE_URL, QLEVER_URL, qlever_refuses) as client:
         response = await client.get("/health/ready")
     assert response.status_code == 503
-    assert response.json()["failing"] == ["postgres", "qlever"]
+    assert response.json()["failing"] == ["postgres", "qlever", "sync"]
 
 
 async def test_ready_counts_a_slow_component_as_failing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,6 +168,36 @@ async def test_ready_counts_a_slow_component_as_failing(monkeypatch: pytest.Monk
         response = await asyncio.wait_for(client.get("/health/ready"), timeout=5)
     assert response.status_code == 503
     assert response.json()["components"]["qlever"] == "error"
+
+
+async def test_a_degraded_sync_queue_keeps_ready_at_200(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin_sync(monkeypatch, "degraded")
+    async with serve(db_url) as client:
+        response = await client.get("/health/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "degraded",
+        "failing": [],
+        "degraded": ["sync"],
+        "components": {"postgres": "ok", "qlever": "not_configured", "sync": "degraded"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("stats", "expected"),
+    [
+        (OutboxStats(pending=0, failed=0, lag_seconds=0.0), "ok"),
+        (OutboxStats(pending=500, failed=0, lag_seconds=59.9), "ok"),
+        (OutboxStats(pending=1, failed=0, lag_seconds=60.0), "degraded"),
+        # Healed or acknowledged dead letters do not count; open ones do.
+        (OutboxStats(pending=0, failed=3, lag_seconds=0.0, open_failed=0), "ok"),
+        (OutboxStats(pending=0, failed=3, lag_seconds=0.0, open_failed=1), "degraded"),
+    ],
+)
+def test_sync_status(stats: OutboxStats, expected: ComponentStatus) -> None:
+    assert sync_status(stats) == expected
 
 
 async def test_health_endpoints_need_no_authentication() -> None:

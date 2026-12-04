@@ -2524,3 +2524,67 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
    items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
    (any user holding `publish`), since whoever runs it already has the database password.
    *Default: as stated; a background job with progress and a cleanup of stale batches later.*
+
+## Step 2.17
+
+System settings, health, metrics, maintenance mode and the public SPARQL proxy (migration
+`0016`, ADR-0057). The publish transaction, room persistence and epochs, sync replay and
+projection are unchanged: maintenance mode is a check in front of them.
+
+1. **Environment values stay the defaults.** `draft_ttl_days`, `egress_allow` and `egress_deny`
+   take `LAE_DRAFT_TTL_DAYS` / `LAE_EGRESS_*` until a System Admin saves them; from then on the
+   saved row wins and the environment value is ignored (the settings page shows "default" or the
+   version). *Default: as built. The alternative (the environment always wins, the page only
+   shows it) would make the settings page useless for these three.*
+2. **Which writes maintenance mode refuses.** The guide names publish and room writes; the gate
+   also covers every other record write of `api` (discard, create, create from a template, clone,
+   revert to a revision, delete, merge, unmerge, batch commit and revert) and `crdt-ws`'s
+   internal apply RPC, and the draft reaper pauses. Comments, watchlists, extending a draft's
+   lifetime, the Vocabulary Manager and the settings themselves stay writable. *Default: as built
+   ("read-only" for records). Say if Value Set edits or comments should be refused too.*
+3. **The race is a gate, not a drain.** A publish whose gate check ran before the switch
+   committed still commits (possibly just after maintenance is on); a room update already inside
+   `Room.write` is persisted. The operator waits for `lae_publish_in_flight` = 0 (per `api`
+   process; also on the dashboard and in the settings answer). *Default: as built. A drain (the
+   switch waits for in-flight publishes) would need a lock shared with the publish transaction,
+   which the scope guard rules out.*
+4. **Readiness while the sync queue lags.** The guide lists "outbox lag < 60 s" among the
+   readiness checks. Lag ≥ 60 s, or an open dead letter, makes `/health/ready` answer **200** with
+   `"status": "degraded"` (contract 1.11 §7.5: degraded, not failing); only a component that
+   cannot be checked is 503. A 503 would take `api` out of the load balancer although it can serve
+   everything it serves. *Default: degraded = 200.*
+5. **Open dead letters.** A dead letter stops making `sync` degraded once a later event of its
+   record exists (Retry, or a new publish) or a System Admin acknowledged it (Skip); `outbox_failed`
+   in the metrics still counts every failed row, as the sync worker's own metric does. *Default:
+   as built.*
+6. **The maintenance code.** The guide's example body is `{code: "maintenance"}`; the REST answer
+   is 503 with the structured code `LAE-OPS-001` (conventions §4: every error is a `LAE-` code with
+   an English message); the WebSocket message is `{"type": "maintenance"}` as written. *Default:
+   `LAE-OPS-001`.*
+7. **`SERVICE` in public queries is refused (403 `LAE-SPARQL-004`).** A public query could
+   otherwise make QLever fetch any URL (QLever's own `SERVICE` stays enabled for the curation
+   services, ADR-0013). *Default: refused. The alternative is an allow list of federation
+   endpoints.*
+8. **The rate limit is per `api` process**, in memory (`sparql_public_rate_limit` per minute and
+   client address); with several `api` processes a client gets that many times the limit, and a
+   restart forgets the buckets. *Default: as built; a shared limit would need a Postgres or
+   reverse-proxy limiter.*
+9. **The SPARQL parser's recursion limit.** rdflib's parser recurses about ten frames per nested
+   group, so the proxy parses on its own thread with a 256 MiB stack and raises the interpreter's
+   recursion limit to 30,000 (process-wide; other threads have the default 8 MiB stack and do not
+   recurse that deep). Queries nested deeper than that are 400 `LAE-SPARQL-012`. *Default: as
+   built.*
+10. **`qlever_rebuild_threshold` defaults to 1,000,000 delta triples** (no value in the guide or
+    Spike S1). The dashboard only warns; nothing rebuilds by itself. *Default: 1,000,000.*
+11. **Retry of a deleted or merged record's dead letter** enqueues a `delete` event that retracts
+    the record's triples at its current (tombstone) version. *Default: as built (contract 1.11
+    §7.5 names only `replace` for active records).*
+12. **`/metrics` without a token.** Without `LAE_METRICS_TOKEN`, `api`'s `/metrics` answers 404
+    except under `LAE_ENV=development|test` to a loopback client; in production a token is the only
+    way in. *Default: as built. The alternative is to serve it on a separate port like the sync
+    worker.*
+13. **Step 2.14's admin actions.** Step 2.14 (in parallel) logs its admin mutations to a Python
+    logger with a `TODO(2.17)`; whoever merges second calls `lae.admin.audit.write_admin_audit`
+    in the same transaction (its docstring names the hook). Migration numbering: this step's
+    `0016` follows `0013`; Step 2.14's `0014` and Step 2.15's `0015` are rechained by whoever
+    merges after. *Default: as described.*

@@ -34,6 +34,8 @@ FIELDS = (
     "allowed_origins",
     "egress_allow",
     "egress_deny",
+    "metrics_token",
+    "trusted_proxies",
     "internal_token",
     "oidc_issuer",
     "oidc_client_id",
@@ -50,6 +52,7 @@ FIELDS = (
 
 SECRETS = (
     "qlever_access_token",
+    "metrics_token",
     "internal_token",
     "oidc_client_secret",
     "github_client_secret",

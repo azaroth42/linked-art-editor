@@ -5,6 +5,9 @@
  */
 import { Navigate, type RouteObject, useParams } from "react-router";
 
+import { HealthDashboard } from "../admin/ops/HealthDashboard.tsx";
+import { HEALTH_PATH, SETTINGS_PATH } from "../admin/ops/opsPaths.ts";
+import { SettingsPage } from "../admin/ops/SettingsPage.tsx";
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { GRID_PATH } from "../grid/gridParams.ts";
@@ -96,6 +99,26 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="manage_vocabularies" fallback={<ForbiddenPage />}>
               <VocabManagerPage />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: HEALTH_PATH,
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_system" fallback={<ForbiddenPage />}>
+              <HealthDashboard />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: SETTINGS_PATH,
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_system" fallback={<ForbiddenPage />}>
+              <SettingsPage />
             </RequirePermission>
           </RequireAuth>
         ),

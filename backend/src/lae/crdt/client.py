@@ -42,7 +42,7 @@ record with ``draft_epoch + 1`` and calls ``lae.crdt.store.delete_draft(session,
 it to the published draft, so it cannot discard a draft opened since).
 
 - ``apply_update(record_id, update, user_id)``: a Yjs update, persisted then broadcast.
-- ``list_rooms()``, ``eject(user_id)``.
+- ``list_rooms()``, ``eject(user_id)``, ``broadcast(message)`` and ``system_stats()`` (Step 2.17).
 
 Errors: ``CrdtWsError`` carries the HTTP status and the ``LAE-CRDT-NNN`` code of the answer;
 ``CrdtWsUnavailableError`` (a subclass, code ``LAE-CRDT-009``) means the process could not be
@@ -64,7 +64,8 @@ from pydantic import TypeAdapter
 from lae.api.errors import ApiError
 from lae.crdt import errors
 from lae.crdt.rooms import RoomInfo, Snapshot
-from lae.crdt.server import INTERNAL_TOKEN_HEADER, Ejected, OpenedRoom
+from lae.crdt.server import INTERNAL_TOKEN_HEADER, Ejected, OpenedRoom, SystemStats
+from lae.crdt.system import Delivered, SystemMessage
 from lae.settings import Settings
 
 RPC_TIMEOUT_SECONDS: Final = 10.0
@@ -196,6 +197,18 @@ class CrdtWsClient:
         """Close every socket of a user; return how many were closed."""
         response = await self._call("POST", f"/internal/users/{user_id}/eject")
         return Ejected.model_validate_json(response.content).closed
+
+    async def broadcast(self, message: SystemMessage) -> int:
+        """Send ``message`` to every ``/ws/system`` socket; return how many took it."""
+        response = await self._call(
+            "POST", "/internal/system/broadcast", json=message.model_dump(mode="json")
+        )
+        return Delivered.model_validate_json(response.content).delivered
+
+    async def system_stats(self) -> SystemStats:
+        """Rooms in memory and sockets served by ``crdt-ws``."""
+        response = await self._call("GET", "/internal/system/stats")
+        return SystemStats.model_validate_json(response.content)
 
 
 def crdt_client(request: Request) -> CrdtWsClient:

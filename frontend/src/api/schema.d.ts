@@ -33,7 +33,10 @@ export interface paths {
         };
         /**
          * Health Ready
-         * @description Readiness: PostgreSQL and, when ``LAE_QLEVER_URL`` is set, QLever answer; else 503.
+         * @description Readiness: PostgreSQL, QLever (when ``LAE_QLEVER_URL`` is set) and the sync queue.
+         *
+         *     503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
+         *     holds a dead letter (``lae.ops.health``).
          */
         get: operations["health_ready_health_ready_get"];
         put?: never;
@@ -1387,6 +1390,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Health
+         * @description Every panel of the Health dashboard.
+         */
+        get: operations["admin_health_api_admin_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/outbox/{event_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Dead Letter
+         * @description Enqueue a new event that brings QLever to the dead letter's record's current version.
+         */
+        post: operations["retry_dead_letter_api_admin_outbox__event_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/outbox/{event_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip Dead Letter
+         * @description Acknowledge a dead letter; its status does not change.
+         */
+        post: operations["skip_dead_letter_api_admin_outbox__event_id__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/daemons/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Daemon
+         * @description Run a scheduler job now, in this process, under the job's lock.
+         */
+        post: operations["run_daemon_api_admin_daemons__name__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Settings
+         * @description Every system setting, in the order of ``lae.settings_store.SPECS``.
+         */
+        get: operations["list_settings_api_admin_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/settings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Setting
+         * @description Write one setting (with its version check and audit row); broadcast maintenance changes.
+         */
+        put: operations["write_setting_api_admin_settings__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sparql": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sparql Get
+         * @description Answer a SPARQL query given as ``?query=`` (public, read-only).
+         */
+        get: operations["sparql_get_sparql_get"];
+        put?: never;
+        /**
+         * Sparql Post
+         * @description Answer a SPARQL query sent as a form or as ``application/sparql-query`` (public).
+         */
+        post: operations["sparql_post_sparql_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1470,6 +1617,24 @@ export interface components {
             value: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * AdminHealth
+         * @description Body of ``GET /api/admin/health``.
+         */
+        AdminHealth: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            postgres: components["schemas"]["Timed"];
+            qlever: components["schemas"]["QLeverHealth"];
+            sync: components["schemas"]["SyncHealth"];
+            rooms: components["schemas"]["RoomsHealth"];
+            /** Daemons */
+            daemons: components["schemas"]["Daemon"][];
+            maintenance: components["schemas"]["MaintenanceState"];
         };
         /**
          * AdminTerm
@@ -1844,6 +2009,44 @@ export interface components {
             /** Chunks */
             chunks: number;
         };
+        /**
+         * Daemon
+         * @description One scheduler job as the dashboard shows it.
+         */
+        Daemon: {
+            /** Name */
+            name: string;
+            /** Last Run */
+            last_run: string | null;
+            /** Last Status */
+            last_status: string | null;
+            /** Duration */
+            duration: number | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Next Run */
+            next_run: string | null;
+            /** Running Here */
+            running_here: boolean;
+        };
+        /**
+         * DaemonStarted
+         * @description Answer of ``POST /api/admin/daemons/{name}/run``.
+         */
+        DaemonStarted: {
+            /** Name */
+            name: string;
+            /**
+             * Started
+             * @default true
+             * @constant
+             */
+            started: true;
+        };
         /** DanglingReference */
         DanglingReference: {
             /**
@@ -2102,6 +2305,42 @@ export interface components {
             selected: boolean;
         };
         /**
+         * FailedEvent
+         * @description One dead letter as the Health dashboard lists it.
+         */
+        FailedEvent: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** From Version */
+            from_version: number | null;
+            /** To Version */
+            to_version: number | null;
+            /** Attempts */
+            attempts: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Processed At */
+            processed_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Catch Up */
+            catch_up: boolean;
+            /** Skipped */
+            skipped: boolean;
+            /** Latest */
+            latest: boolean;
+        };
+        /**
          * FieldChoice
          * @description Which side's value of one property the merged document takes.
          * @enum {string}
@@ -2248,6 +2487,13 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** MaintenanceState */
+        MaintenanceState: {
+            /** Maintenance Mode */
+            maintenance_mode: boolean;
+            /** Publishes In Flight */
+            publishes_in_flight: number;
         };
         /**
          * Me
@@ -2594,21 +2840,37 @@ export interface components {
             /** Draft Epoch */
             draft_epoch: number;
         };
+        /** QLeverHealth */
+        QLeverHealth: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "error" | "not_configured";
+            /** Seconds */
+            seconds?: number | null;
+            /** Delta Triples */
+            delta_triples: number | null;
+            /** Rebuild Threshold */
+            rebuild_threshold: number;
+        };
         /**
          * ReadyStatus
-         * @description Body of ``GET /health/ready``: overall status, failing components, every component.
+         * @description Body of ``GET /health/ready``: overall status, failing and degraded components, all.
          */
         ReadyStatus: {
             /**
              * Status
              * @enum {string}
              */
-            status: "ok" | "unavailable";
+            status: "ok" | "degraded" | "unavailable";
             /** Failing */
             failing: string[];
+            /** Degraded */
+            degraded: string[];
             /** Components */
             components: {
-                [key: string]: "ok" | "error" | "not_configured";
+                [key: string]: "ok" | "degraded" | "error" | "not_configured";
             };
         };
         /**
@@ -2776,6 +3038,20 @@ export interface components {
             now: string;
         };
         /**
+         * RetryResult
+         * @description Answer of ``POST /api/admin/outbox/{id}/retry``.
+         */
+        RetryResult: {
+            /** Retried */
+            retried: number;
+            /** Event Id */
+            event_id: number;
+            /** Kind */
+            kind: string;
+            /** Version */
+            version: number;
+        };
+        /**
          * RevertRequest
          * @description Optional body of ``POST /api/records/{id}/revisions/{n}/revert``.
          */
@@ -2849,6 +3125,39 @@ export interface components {
             summary: string;
             /** @default publish */
             kind: components["schemas"]["RevisionKind"];
+        };
+        /**
+         * RoomInfo
+         * @description One entry of ``RoomManager.list_rooms``.
+         */
+        RoomInfo: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Draft Epoch */
+            draft_epoch: number;
+            /** Base Version */
+            base_version: number;
+            /** Connections */
+            connections: number;
+            /** Contributors */
+            contributors: string[];
+            /** Idle Seconds */
+            idle_seconds: number;
+        };
+        /** RoomsHealth */
+        RoomsHealth: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "error" | "not_configured";
+            /** Rooms */
+            rooms: components["schemas"]["RoomInfo"][];
+            /** System Sockets */
+            system_sockets: number | null;
         };
         /**
          * RowOutcome
@@ -3003,6 +3312,67 @@ export interface components {
             changes: (components["schemas"]["AddNode"] | components["schemas"]["RemoveNode"] | components["schemas"]["UpdateLiteral"] | components["schemas"]["AddRef"] | components["schemas"]["RemoveRef"] | components["schemas"]["Reorder"])[];
         };
         /**
+         * SettingOut
+         * @description One system setting as the Settings page shows it.
+         */
+        SettingOut: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: unknown;
+            /** Version */
+            version: number;
+            /** Default */
+            default: unknown;
+            /** Updated By */
+            updated_by: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * SettingWrite
+         * @description Body of ``PUT /api/admin/settings/{key}``.
+         */
+        SettingWrite: {
+            /** Value */
+            value: unknown;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SettingWritten
+         * @description Answer of ``PUT /api/admin/settings/{key}``.
+         */
+        SettingWritten: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: unknown;
+            /** Version */
+            version: number;
+            /** Default */
+            default: unknown;
+            /** Updated By */
+            updated_by: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /**
+             * Broadcast
+             * @enum {string}
+             */
+            broadcast: "sent" | "failed" | "not_needed";
+            /** Publishes In Flight */
+            publishes_in_flight: number;
+        };
+        /**
+         * SkipResult
+         * @description Answer of ``POST /api/admin/outbox/{id}/skip``.
+         */
+        SkipResult: {
+            /** Skipped */
+            skipped: number;
+        };
+        /**
          * Step
          * @description One step from an object to an object inside it, on the way to a change.
          */
@@ -3019,6 +3389,24 @@ export interface components {
             classified_as: string | null;
             /** Label */
             label: string | null;
+        };
+        /** SyncHealth */
+        SyncHealth: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "error" | "not_configured";
+            /** Pending */
+            pending: number | null;
+            /** Failed */
+            failed: number | null;
+            /** Open Failed */
+            open_failed: number | null;
+            /** Lag Seconds */
+            lag_seconds: number | null;
+            /** Failed Events */
+            failed_events: components["schemas"]["FailedEvent"][];
         };
         /**
          * TemplateCreated
@@ -3171,6 +3559,19 @@ export interface components {
             resolved_at: string | null;
             /** Comments */
             comments: components["schemas"]["CommentView"][];
+        };
+        /**
+         * Timed
+         * @description A component's status and how long its check took.
+         */
+        Timed: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "error" | "not_configured";
+            /** Seconds */
+            seconds?: number | null;
         };
         /**
          * TokenCreate
@@ -6249,6 +6650,376 @@ export interface operations {
                 content?: never;
             };
             /** @description LAE-NET-009 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_health_api_admin_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminHealth"];
+                };
+            };
+        };
+    };
+    retry_dead_letter_api_admin_outbox__event_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryResult"];
+                };
+            };
+            /** @description LAE-OPS-005 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-OPS-006, LAE-OPS-007, LAE-OPS-010 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_dead_letter_api_admin_outbox__event_id__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkipResult"];
+                };
+            };
+            /** @description LAE-OPS-005 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-OPS-006 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_daemon_api_admin_daemons__name__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DaemonStarted"];
+                };
+            };
+            /** @description LAE-OPS-008 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-OPS-009 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_settings_api_admin_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingOut"][];
+                };
+            };
+        };
+    };
+    write_setting_api_admin_settings__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingWritten"];
+                };
+            };
+            /** @description LAE-OPS-002 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-OPS-004 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-OPS-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sparql_get_sparql_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-002, -003, -010, -012 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-001, LAE-SPARQL-004 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-005 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-006 */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-007 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-009, LAE-SPARQL-010 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-011 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-008 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sparql_post_sparql_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-002, -003, -010, -012 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-001, LAE-SPARQL-004 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-005 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-006 */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-007 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-009, LAE-SPARQL-010 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-011 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SPARQL-008 */
             504: {
                 headers: {
                     [name: string]: unknown;

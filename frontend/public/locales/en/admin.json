@@ -1,1 +1,129 @@
-{}
+{
+  "health": {
+    "title": "System health",
+    "loading": "Checking the system…",
+    "load_failed": "The health data could not be loaded.",
+    "action_failed": "That did not work. Try again.",
+    "checked_at": "Checked at {time}; refreshed every ten seconds.",
+    "seconds": "Answered in {seconds} s.",
+    "status": {
+      "ok": "OK",
+      "degraded": "Degraded",
+      "error": "Failing",
+      "not_configured": "Not configured"
+    },
+    "maintenance": {
+      "title": "Maintenance mode",
+      "off": "Off: publishing and editing are open.",
+      "on": "On: publishing and editing are paused. {count, plural, =0 {No publish is still running.} one {# publish that started before is still running.} other {# publishes that started before are still running.}}",
+      "settings_link": "Change it in the settings"
+    },
+    "postgres": {
+      "title": "PostgreSQL"
+    },
+    "qlever": {
+      "title": "QLever",
+      "delta": "Delta triples: {delta} of {threshold} before a rebuild is due",
+      "delta_unknown": "QLever’s delta triples cannot be read (its metrics need the access token and --enable-metrics).",
+      "rebuild_due": "The delta has reached the rebuild threshold: plan an index rebuild."
+    },
+    "sync": {
+      "title": "Sync worker",
+      "counts": "Pending: {pending}. Dead letters: {failed} ({open} open). Oldest pending: {lag} s.",
+      "no_dead_letters": "No dead letters.",
+      "dead_letters": "Dead letters",
+      "catch_up": "catch-up",
+      "healed": "Healed by a later event",
+      "skipped": "Acknowledged",
+      "open": "Open",
+      "retry": "Retry",
+      "skip": "Skip",
+      "col": {
+        "id": "Event",
+        "record": "Record",
+        "kind": "Kind",
+        "created": "Created",
+        "error": "Error",
+        "state": "State",
+        "actions": "Actions"
+      }
+    },
+    "rooms": {
+      "title": "Rooms",
+      "counts": "{rooms} open drafts, {sockets} editor connections, {system} notice connections.",
+      "col": {
+        "record": "Record",
+        "connections": "Connections",
+        "idle": "Idle (seconds)"
+      }
+    },
+    "daemons": {
+      "title": "Background jobs",
+      "never": "Never",
+      "seconds": "{seconds} s",
+      "run_now": "Run now",
+      "started": "Started.",
+      "status": {
+        "running": "Running",
+        "ok": "Succeeded",
+        "error": "Failed",
+        "interrupted": "Interrupted"
+      },
+      "col": {
+        "name": "Job",
+        "last_run": "Last run",
+        "status": "Result",
+        "next_run": "Next run",
+        "actions": "Actions"
+      }
+    }
+  },
+  "settings": {
+    "title": "System settings",
+    "intro": "Each setting is saved on its own. If someone else changed it since this page loaded, the save is refused and the current value is shown.",
+    "health_link": "System health",
+    "load_failed": "The settings could not be loaded.",
+    "save": "Save",
+    "save_failed": "The setting could not be saved.",
+    "not_a_number": "Enter a whole number.",
+    "saved": "Saved (version {version}).",
+    "broadcast_failed": "Editors who are signed in now see the change when they next reconnect.",
+    "in_flight": "{count, plural, =0 {No publish is running.} one {# publish that started before is still running.} other {# publishes that started before are still running.}}",
+    "version_default": "Default value (never changed).",
+    "version": "Version {version}, changed {when}.",
+    "keys": {
+      "draft_ttl_days": {
+        "label": "Draft lifetime (days)",
+        "help": "A draft nobody has edited for this long is discarded by the reaper (1 to 365)."
+      },
+      "qlever_rebuild_threshold": {
+        "label": "QLever rebuild threshold (delta triples)",
+        "help": "The health dashboard warns when QLever’s delta triples reach this number (at least 1,000)."
+      },
+      "sparql_public_timeout_s": {
+        "label": "Public SPARQL timeout (seconds)",
+        "help": "The longest a query of the public SPARQL endpoint may run (1 to 300)."
+      },
+      "sparql_public_rate_limit": {
+        "label": "Public SPARQL rate limit (queries per minute)",
+        "help": "Queries one address may send to the public SPARQL endpoint per minute."
+      },
+      "egress_allow": {
+        "label": "Allowed hosts for fetched URLs",
+        "help": "One host, *.domain or address range per line. When the list is not empty, the editor fetches dropped URLs only from these hosts."
+      },
+      "egress_deny": {
+        "label": "Blocked hosts for fetched URLs",
+        "help": "One host, *.domain or address range per line. The editor never fetches dropped URLs from these hosts."
+      },
+      "maintenance_mode": {
+        "label": "Maintenance mode",
+        "help": "While it is on, publishing and draft edits are refused and every editor sees a notice. Reading and searching keep working."
+      },
+      "maintenance_banner": {
+        "label": "Notice for editors",
+        "help": "Shown at the top of every page of every signed-in editor, in their language when you give it. Empty: no notice."
+      }
+    }
+  }
+}

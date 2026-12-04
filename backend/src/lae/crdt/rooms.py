@@ -80,6 +80,18 @@ and an open, a hydration, a snapshot, an extend, a compaction, an ``EMPTY_UPDATE
 update or a write that found its draft gone is not an edit. At most once per epoch; a crash
 between the update's commit and the task's commit loses that one notification.
 
+Maintenance mode (Step 2.17, ``lae.ops.maintenance``). The manager's ``write_gate`` is asked
+in ``Room._handle_sync`` *before* a socket's update reaches ``Room.write``: a gate, nothing
+inside the write changes. While it answers ``True`` the update is dropped (nothing persisted,
+applied or sent), counted in ``Connection.maintenance_dropped``, and the socket receives the
+typed message ``{"type": "maintenance"}`` once (``lae.crdt.protocol.MESSAGE_SYSTEM``). The
+client still holds the update; when maintenance is over, the socket's next update, or the
+broadcast that ends maintenance (``resume_after_maintenance``), closes it with ``4100 resync``
+and the reconnect's sync step 2 carries every dropped update (invariant 9). An update already
+inside ``Room.write`` when maintenance starts is persisted and broadcast normally. A gate that
+fails (the settings cannot be read) lets the update through: the write itself needs the
+database and fails on its own if it is down.
+
 Presence (awareness). The server stamps ``user_id``, ``display_name``, ``kind`` (``"human"`` or
 ``"agent"``) and ``read_only`` on every state a socket publishes, so a client cannot pose as
 someone else; states relayed for other clients are ignored. A joining socket receives every
@@ -122,6 +134,7 @@ from lae.crdt.protocol import (
     check_update,
     decode_awareness,
     encode_awareness,
+    encode_system_message,
     frame_payload,
     is_integrated,
 )
@@ -316,6 +329,13 @@ class FirstEdit:
 FirstEditHook = Callable[[FirstEdit], None]
 """Called by ``Room._write`` after the first edit is applied: synchronous, must not block."""
 
+WriteGate = Callable[[], Awaitable[bool]]
+"""Answers whether socket writes are paused now (maintenance mode, Step 2.17); see the module
+docstring, "Maintenance mode"."""
+
+MAINTENANCE_MESSAGE: Final = {"type": "maintenance"}
+"""The typed message a socket receives when an update of its was dropped for maintenance."""
+
 
 class RoomInfo(BaseModel):
     """One entry of ``RoomManager.list_rooms``."""
@@ -357,6 +377,9 @@ class Connection:
     close_reason: str = ""
     dropped_updates: int = 0
     """Document updates dropped because the connection is read-only."""
+    maintenance_dropped: int = 0
+    """Document updates dropped because maintenance mode was on (Step 2.17). Once it is off, the
+    socket's next update closes it with ``4100 resync``: the reconnect's step 2 carries them."""
     synced: bool = False
     """True once a sync step 2 of this socket has been processed (invariant 9): until then an
     incomplete update is dropped without closing, because that step 2 carries it again."""
@@ -401,6 +424,7 @@ class Room(YRoom):
         compact_every: int = COMPACT_EVERY,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
         on_first_edit: FirstEditHook | None = None,
+        write_gate: WriteGate | None = None,
     ) -> None:
         super().__init__(
             ready=True, ydoc=doc, log=_yroom_log, exception_handler=_yroom_exception_handler
@@ -421,6 +445,8 @@ class Room(YRoom):
         """Language of the derived root ``_label`` (``Settings.label_language``, Step 1.19a)."""
         self.on_first_edit = on_first_edit
         """Told of the epoch's first edit after it is applied (module docstring)."""
+        self.write_gate = write_gate
+        """Asked before a socket's update is written; ``True`` drops it (maintenance mode)."""
         self.connections: set[Connection] = set()
         self.lock = asyncio.Lock()
         """Serialises persist-then-apply and compaction."""
@@ -806,6 +832,14 @@ class Room(YRoom):
                 if connection.read_only:
                     connection.dropped_updates += 1
                     return
+                if await self._writes_paused():
+                    await self._drop_for_maintenance(connection)
+                    return
+                if connection.maintenance_dropped:
+                    # Maintenance is over and this socket's dropped updates are only in its own
+                    # document: the reconnect's sync step 2 carries them (invariant 9).
+                    connection.close(CLOSE_RESYNC, REASON_RESYNC)
+                    return
                 await self.write(update, connection.user_id)
             except IncompleteUpdateError:
                 self._incomplete(connection, update, step_2=step_2)
@@ -814,6 +848,27 @@ class Room(YRoom):
                     connection.synced = True
         else:
             raise ProtocolError(f"unknown sync message type {step}")
+
+    async def _writes_paused(self) -> bool:
+        """The write gate's answer; a gate that fails lets the write through (logged)."""
+        if self.write_gate is None:
+            return False
+        try:
+            return await self.write_gate()
+        except Exception as exc:
+            logger.warning("write_gate_failed", record_id=str(self.record_id), error=repr(exc))
+            return False
+
+    async def _drop_for_maintenance(self, connection: Connection) -> None:
+        """Drop a socket's update during maintenance; tell the socket the first time."""
+        connection.maintenance_dropped += 1
+        if connection.maintenance_dropped == 1:
+            logger.info(
+                "update_dropped_maintenance",
+                record_id=str(self.record_id),
+                user_id=str(connection.user_id),
+            )
+            await connection.channel.send(encode_system_message(MAINTENANCE_MESSAGE))
 
     def _incomplete(self, connection: Connection, update: bytes, *, step_2: bool) -> None:
         """Handle an update of this socket that did not integrate completely (invariant 9).
@@ -1018,8 +1073,11 @@ class InMemoryRoomManager:
         sweep_seconds: float = SWEEP_SECONDS,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
         on_first_edit: Callable[[FirstEdit], Awaitable[None]] | None = None,
+        write_gate: WriteGate | None = None,
     ) -> None:
         self._sessions = sessions
+        self.write_gate = write_gate
+        """Given to every room: whether socket writes are paused (``crdt-ws``: maintenance)."""
         self.idle_seconds = idle_seconds
         self.compact_every = compact_every
         self.sweep_seconds = sweep_seconds
@@ -1233,6 +1291,7 @@ class InMemoryRoomManager:
                         compact_every=self.compact_every,
                         label_language=self.label_language,
                         on_first_edit=self._room_first_edit_hook(),
+                        write_gate=self.write_gate,
                     )
                 if content is not None:
                     raise DraftExistsError(str(record_id))
@@ -1291,6 +1350,7 @@ class InMemoryRoomManager:
                 compact_every=self.compact_every,
                 label_language=self.label_language,
                 on_first_edit=self._room_first_edit_hook(),
+                write_gate=self.write_gate,
             )
         )
         if rebuilt:
@@ -1416,6 +1476,25 @@ class InMemoryRoomManager:
     async def list_rooms(self) -> list[RoomInfo]:
         """Describe every room in memory."""
         return [room.info() for room in self._rooms.values() if not room.closed]
+
+    def resume_after_maintenance(self) -> int:
+        """Close with ``4100 resync`` every socket whose updates maintenance dropped.
+
+        Called by ``crdt-ws`` when ``api`` broadcasts that maintenance mode is off, so that the
+        dropped edits come back at once (the reconnect's step 2) rather than with the socket's
+        next update. Returns how many sockets were closed.
+        """
+        closed = 0
+        for room in self._rooms.values():
+            for connection in list(room.connections):
+                if connection.maintenance_dropped:
+                    connection.close(CLOSE_RESYNC, REASON_RESYNC)
+                    closed += 1
+        return closed
+
+    def socket_count(self) -> int:
+        """Sockets served by the rooms in memory."""
+        return sum(len(room.connections) for room in self._rooms.values() if not room.closed)
 
     async def eject(self, user_id: UUID) -> int:
         """Disconnect every socket of a user with 4403; return how many were closed."""

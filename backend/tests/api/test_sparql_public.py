@@ -1,0 +1,269 @@
+"""``GET`` / ``POST /sparql``: the public read-only SPARQL proxy (Phase 2 Step 2.17).
+
+QLever is an ``httpx.MockTransport`` that records what reaches it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from lae.sparql import public
+from tests.auth.conftest import Served, serve_app
+from tests.ops.support import reset_settings, set_setting
+
+QLEVER_URL = "http://qlever.test:7053"
+UPDATE_URL = "http://qlever.test:7053/update"
+ACCESS_TOKEN = "qlever-access-token-never-forwarded"
+RESULT = {"head": {"vars": ["s"]}, "results": {"bindings": []}}
+
+Handler = Callable[[httpx.Request], Awaitable[httpx.Response]]
+
+
+class QLever:
+    """A fake QLever: records every request, answers with ``handler``."""
+
+    def __init__(self) -> None:
+        self.seen: list[httpx.Request] = []
+        self.handler: Handler = self.answer
+
+    async def answer(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=RESULT, headers={"Content-Type": "application/sparql-results+json"}
+        )
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        return await self.handler(request)
+
+    def form(self, index: int = -1) -> dict[str, list[str]]:
+        return parse_qs(self.seen[index].content.decode())
+
+
+@asynccontextmanager
+async def proxy(db_url: str, **overrides: Any) -> AsyncIterator[tuple[Served, QLever]]:
+    qlever = QLever()
+    values: dict[str, Any] = {
+        "qlever_url": QLEVER_URL,
+        "qlever_update_url": UPDATE_URL,
+        "qlever_access_token": ACCESS_TOKEN,
+    }
+    values.update(overrides)
+    async with serve_app(db_url, http_transport=httpx.MockTransport(qlever), **values) as served:
+        yield served, qlever
+
+
+@pytest.fixture
+async def settings_reset(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    yield
+    await reset_settings(db_engine)
+
+
+SELECT = "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1"
+
+
+async def test_get_and_post_forward_only_the_checked_query(db_url: str) -> None:
+    async with proxy(db_url) as (served, qlever):
+        got = await served.client.get(
+            "/sparql",
+            params={"query": SELECT, "cmd": "clear-cache", "access-token": "x", "timeout": "999s"},
+            headers={"Cookie": "lae_session=abc", "Authorization": "Bearer user-token"},
+        )
+        posted = await served.client.post("/sparql", data={"query": SELECT, "cmd": "pin"})
+        raw = await served.client.post(
+            "/sparql", content=SELECT, headers={"Content-Type": "application/sparql-query"}
+        )
+    for response in (got, posted, raw):
+        assert response.status_code == 200, response.text
+        assert response.json() == RESULT
+        assert response.headers["content-type"] == "application/sparql-results+json"
+        assert response.headers["cache-control"] == "no-store"
+    assert len(qlever.seen) == 3
+    for index, request in enumerate(qlever.seen):
+        assert request.method == "POST"
+        assert str(request.url) == QLEVER_URL  # the query endpoint, never the update one
+        assert qlever.form(index) == {"query": [SELECT], "timeout": ["30s"]}
+        assert ACCESS_TOKEN not in str(request.url) + request.content.decode()
+        assert "authorization" not in request.headers
+        assert "cookie" not in request.headers
+        assert request.headers["accept"] == "application/sparql-results+json"
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        lambda c: c.get("/sparql", params={"query": "INSERT DATA { <a:a> <b:b> <c:c> }"}),
+        lambda c: c.post("/sparql", data={"query": "insert data { <a:a> <b:b> <c:c> }"}),
+        lambda c: c.post(
+            "/sparql",
+            content="INSERT DATA { <a:a> <b:b> <c:c> }",
+            headers={"Content-Type": "application/sparql-query"},
+        ),
+        lambda c: c.post(
+            "/sparql",
+            content="INSERT DATA { <a:a> <b:b> <c:c> }",
+            headers={"Content-Type": "application/sparql-update"},
+        ),
+        lambda c: c.post("/sparql", data={"update": "INSERT DATA { <a:a> <b:b> <c:c> }"}),
+        lambda c: c.get("/sparql", params={"query": SELECT, "update": "CLEAR ALL"}),
+    ],
+)
+async def test_updates_are_refused_with_403(db_url: str, send: Any) -> None:
+    async with proxy(db_url) as (served, qlever):
+        response = await send(served.client)
+    assert response.status_code == 403
+    assert response.json()["code"] == public.UPDATE_REFUSED
+    assert qlever.seen == []
+
+
+async def test_request_refusals(db_url: str) -> None:
+    async with proxy(db_url) as (served, qlever):
+        client = served.client
+        missing = await client.get("/sparql")
+        several = await client.get("/sparql?query=ASK%7B%7D&query=ASK%7B%7D")
+        media = await client.post("/sparql", content="ASK {}", headers={"Content-Type": "text/x"})
+        service = await client.get(
+            "/sparql", params={"query": "SELECT * { SERVICE <http://e.test/> { ?s ?p ?o } }"}
+        )
+        malformed = await client.get("/sparql", params={"query": "SELECT nonsense"})
+        too_large = await client.post(
+            "/sparql",
+            content="ASK {} #" + "x" * public.MAX_QUERY_BYTES,
+            headers={"Content-Type": "application/sparql-query"},
+        )
+    assert (missing.status_code, missing.json()["code"]) == (400, public.QUERY_MISSING)
+    assert (several.status_code, several.json()["code"]) == (400, public.QUERY_MISSING)
+    assert (media.status_code, media.json()["code"]) == (415, public.UNSUPPORTED_MEDIA_TYPE)
+    assert (service.status_code, service.json()["code"]) == (403, public.SERVICE_REFUSED)
+    assert (malformed.status_code, malformed.json()["code"]) == (400, public.MALFORMED_QUERY)
+    assert (too_large.status_code, too_large.json()["code"]) == (413, public.QUERY_TOO_LARGE)
+    assert qlever.seen == []
+
+
+async def test_construct_asks_for_a_graph_type(db_url: str) -> None:
+    async with proxy(db_url) as (served, qlever):
+
+        async def turtle(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, text="", headers={"Content-Type": "text/turtle"})
+
+        qlever.handler = turtle
+        response = await served.client.get(
+            "/sparql",
+            params={"query": "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 1"},
+            headers={"Accept": "application/n-triples, text/turtle;q=0.9"},
+        )
+    assert response.status_code == 200
+    assert qlever.seen[0].headers["accept"] == "application/n-triples"
+
+
+async def test_qlever_errors(db_url: str) -> None:
+    async with proxy(db_url) as (served, qlever):
+
+        async def refuses(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(400, json={"exception": "Unknown prefix ex"})
+
+        async def breaks(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500, text="boom")
+
+        async def unreachable(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("refused", request=request)
+
+        async def huge(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=b"x" * (16 * 1024 * 1024 + 1))
+
+        answers = []
+        for handler in (refuses, breaks, unreachable, huge):
+            qlever.handler = handler
+            answers.append(await served.client.get("/sparql", params={"query": SELECT}))
+    assert answers[0].status_code == 400
+    assert answers[0].json()["code"] == public.QLEVER_ERROR
+    assert answers[0].json()["params"] == {"status": 400, "detail": "Unknown prefix ex"}
+    assert (answers[1].status_code, answers[1].json()["code"]) == (502, public.QLEVER_ERROR)
+    assert (answers[2].status_code, answers[2].json()["code"]) == (503, public.QLEVER_UNAVAILABLE)
+    assert (answers[3].status_code, answers[3].json()["code"]) == (502, public.RESPONSE_TOO_LARGE)
+
+
+async def test_not_configured_is_503(db_url: str) -> None:
+    async with proxy(db_url, qlever_url=None) as (served, _):
+        response = await served.client.get("/sparql", params={"query": SELECT})
+    assert (response.status_code, response.json()["code"]) == (503, public.QLEVER_UNAVAILABLE)
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_our_own_timeout(db_url: str, db_engine: AsyncEngine) -> None:
+    await set_setting(db_engine, "sparql_public_timeout_s", 1)
+    async with proxy(db_url) as (served, qlever):
+
+        async def hangs(request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(30)
+            return httpx.Response(200)
+
+        qlever.handler = hangs
+        response = await asyncio.wait_for(
+            served.client.get("/sparql", params={"query": SELECT}), 10
+        )
+    assert response.status_code == 504
+    assert response.json() == {
+        "code": public.TIMED_OUT,
+        "path": "/sparql",
+        "params": {"seconds": 1},
+    }
+    assert qlever.form() == {"query": [SELECT], "timeout": ["1s"]}
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_rate_limit_per_address(db_url: str, db_engine: AsyncEngine) -> None:
+    await set_setting(db_engine, "sparql_public_rate_limit", 2)
+    async with proxy(db_url) as (served, qlever):
+        statuses = [
+            (await served.client.get("/sparql", params={"query": "ASK {}"})).status_code
+            for _ in range(3)
+        ]
+        limited = await served.client.get("/sparql", params={"query": "ASK {}"})
+        # Without trusted proxies a forged X-Forwarded-For does not buy a new bucket.
+        forged = await served.client.get(
+            "/sparql", params={"query": "ASK {}"}, headers={"X-Forwarded-For": "198.51.100.7"}
+        )
+    assert statuses == [200, 200, 429]
+    assert limited.json()["code"] == public.RATE_LIMITED
+    assert int(limited.headers["retry-after"]) >= 1
+    assert forged.status_code == 429
+    assert len(qlever.seen) == 2
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_behind_a_trusted_proxy_each_client_has_its_bucket(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    await set_setting(db_engine, "sparql_public_rate_limit", 1)
+    async with proxy(db_url, trusted_proxies=["127.0.0.1/32"]) as (served, _):
+
+        async def ask(client_ip: str) -> int:
+            response = await served.client.get(
+                "/sparql", params={"query": "ASK {}"}, headers={"X-Forwarded-For": client_ip}
+            )
+            return response.status_code
+
+        assert [await ask("198.51.100.1"), await ask("198.51.100.1")] == [200, 429]
+        assert await ask("198.51.100.2") == 200
+        # The client's own claim left of the real address does not help.
+        assert await ask("6.6.6.6, 198.51.100.1") == 429
+
+
+async def test_the_proxy_needs_no_authentication_and_survives_maintenance(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    await set_setting(db_engine, "maintenance_mode", True)
+    try:
+        async with proxy(db_url) as (served, _):
+            response = await served.client.get("/sparql", params={"query": SELECT})
+        assert response.status_code == 200
+    finally:
+        await reset_settings(db_engine)

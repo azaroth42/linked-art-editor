@@ -38,6 +38,7 @@ from lae.curation.delete import DeleteResult, delete_record, referrers_unavailab
 from lae.curation.referrers import QUERY_TIMEOUT_S
 from lae.db.models import Record
 from lae.logging import bind_log_context, get_logger
+from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
 from lae.sparql.backlinks import (
     DEFAULT_LIMIT_PER_PREDICATE,
@@ -83,6 +84,7 @@ def get_qlever(
 async def delete_record_route(
     record_id: UUID,
     user: Annotated[CurrentUser, Depends(require("delete"))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     qlever: Annotated[QLeverClient | None, Depends(get_qlever)],

@@ -8,7 +8,7 @@ test("the dev user lands on the search page and it has no axe violations", async
   await login(page);
   await expect(page.getByRole("heading", { level: 1, name: "Search" })).toBeVisible();
   await expect(page.getByTestId("current-user")).toHaveText(
-    `Signed in as ${E2E_DEV_USER.email} (${E2E_DEV_USER.roles.join(" and ")})`,
+    `Signed in as ${E2E_DEV_USER.email} (${new Intl.ListFormat("en").format(E2E_DEV_USER.roles)})`,
   );
   await expect(page).toHaveTitle("Search – Laertes");
   await expectNoAxeViolations(page);

@@ -29,15 +29,18 @@ not lock are retried after a pause, up to ``retry_passes`` times; a row still lo
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import getpass
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Any, Final
+from uuid import UUID
 
 import asyncpg
 import orjson
 
+from lae.admin.audit import write_admin_audit_conn
 from lae.bootstrap.common import asyncpg_dsn
 from lae.labels.defaults import SOURCE_LANGUAGES, default_label_from_labels
 from lae.labels.extract import labels_from_record
@@ -71,7 +74,10 @@ _TOUCH_REGISTRY: Final = (
 )
 
 LOGGER_NAME: Final = "lae.labels.relabel"
-"""The logger of the run: until ``admin_audit_log`` exists (Step 2.17) it is the audit trail."""
+"""The logger of the run (progress); the audit trail is the ``admin_audit_log`` row."""
+
+AUDIT_ACTION: Final = "labels.relabel"
+"""``admin_audit_log.action`` of a run that is not a dry run (Step 2.17)."""
 
 
 # --- the four steps of one batch (tests park a run between them) ---------------------------------
@@ -232,6 +238,36 @@ def _write_lines(report: IO[bytes] | None, lines: list[dict[str, Any]]) -> None:
         report.flush()
 
 
+def _summary(
+    label_language: str,
+    dry_run: bool,
+    batch: int,
+    tally: _Tally,
+    registry_touched: bool,
+    report_path: Path | None,
+    started: float,
+) -> dict[str, Any]:
+    """The JSON summary of a finished run (printed by the CLI, stored in the audit row)."""
+    return {
+        "command": "relabel",
+        "label_language": label_language,
+        "dry_run": dry_run,
+        "batch": batch,
+        "rows": tally.rows,
+        "changed": dict(sorted(tally.changed.items())),
+        "changed_total": tally.changed_total,
+        "unchanged": tally.unchanged,
+        "no_record": tally.no_record,
+        "kept": tally.kept,
+        "retried": tally.retried,
+        "skipped_locked": tally.skipped_locked,
+        "gone": tally.gone,
+        "registry_touched": registry_touched,
+        "report": str(report_path) if report_path is not None else None,
+        "seconds": round(time.perf_counter() - started, 2),
+    }
+
+
 async def relabel(
     database_url: str,
     label_language: str,
@@ -241,12 +277,18 @@ async def relabel(
     report_path: Path | None = None,
     retry_passes: int = RETRY_PASSES,
     retry_pause: float = RETRY_PAUSE_SECONDS,
+    actor_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Recompute ``entity_labels.default_label`` under ``label_language``; return the summary.
 
     ``label_language`` is ``Settings.label_language``. With ``dry_run`` nothing is written, no
     lock is taken and the registry is not touched; the counts and report lines are those a real
     run would give on the same data. ``report_path`` receives one JSON line per row changed.
+
+    A run that is not a dry run writes one ``admin_audit_log`` row (Step 2.17): ``action``
+    ``labels.relabel``, ``target`` the label language, ``actor_id`` (``None`` from the command
+    line, where ``after.operator`` is the login name), ``after`` the summary, or
+    ``{"failed": <exception type>, "operator"}`` when the run failed (best effort then).
     """
     if batch < 1:
         raise ValueError("batch must be at least 1")
@@ -265,16 +307,39 @@ async def relabel(
         try:
             conn = await asyncpg.connect(asyncpg_dsn(database_url))
             try:
-                registry_touched = await _run(
-                    conn,
-                    label_language,
-                    tally,
-                    report,
-                    dry_run=dry_run,
-                    batch=batch,
-                    retry_passes=retry_passes,
-                    retry_pause=retry_pause,
+                try:
+                    registry_touched = await _run(
+                        conn,
+                        label_language,
+                        tally,
+                        report,
+                        dry_run=dry_run,
+                        batch=batch,
+                        retry_passes=retry_passes,
+                        retry_pause=retry_pause,
+                    )
+                except Exception as error:
+                    if not dry_run:
+                        with contextlib.suppress(Exception):
+                            await write_admin_audit_conn(
+                                conn,
+                                actor_id=actor_id,
+                                action=AUDIT_ACTION,
+                                target=label_language,
+                                after={"failed": type(error).__name__, "operator": operator},
+                            )
+                    raise
+                summary = _summary(
+                    label_language, dry_run, batch, tally, registry_touched, report_path, started
                 )
+                if not dry_run:
+                    await write_admin_audit_conn(
+                        conn,
+                        actor_id=actor_id,
+                        action=AUDIT_ACTION,
+                        target=label_language,
+                        after={**summary, "operator": operator},
+                    )
             finally:
                 await conn.close()
         finally:
@@ -285,24 +350,6 @@ async def relabel(
             "relabel_failed", error=type(error).__name__, operator=operator
         )
         raise
-    summary: dict[str, Any] = {
-        "command": "relabel",
-        "label_language": label_language,
-        "dry_run": dry_run,
-        "batch": batch,
-        "rows": tally.rows,
-        "changed": dict(sorted(tally.changed.items())),
-        "changed_total": tally.changed_total,
-        "unchanged": tally.unchanged,
-        "no_record": tally.no_record,
-        "kept": tally.kept,
-        "retried": tally.retried,
-        "skipped_locked": tally.skipped_locked,
-        "gone": tally.gone,
-        "registry_touched": registry_touched,
-        "report": str(report_path) if report_path is not None else None,
-        "seconds": round(time.perf_counter() - started, 2),
-    }
     get_logger(LOGGER_NAME).info("relabel_finished", **summary, operator=operator)
     return summary
 
