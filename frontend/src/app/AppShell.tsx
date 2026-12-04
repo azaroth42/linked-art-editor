@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
+import { IMPORT_PATH } from "../batch/importPaths.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { INBOX_PATH } from "../inbox/inboxPaths.ts";
 import { SEARCH_PATH } from "../search/searchParams.ts";
@@ -49,6 +50,11 @@ export function AppShell() {
               <RequirePermission permission="publish">
                 <Link to={INBOX_PATH} className={STANDALONE_LINK}>
                   {t("nav.inbox")}
+                </Link>
+              </RequirePermission>
+              <RequirePermission permission="publish">
+                <Link to={IMPORT_PATH} className={STANDALONE_LINK}>
+                  {t("nav.import")}
                 </Link>
               </RequirePermission>
               <RequirePermission permission="manage_vocabularies">

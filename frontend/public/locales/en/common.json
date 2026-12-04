@@ -41,7 +41,8 @@
     "label": "Main",
     "search": "Search",
     "vocab_manager": "Vocabulary Manager",
-    "inbox": "Review Inbox"
+    "inbox": "Review Inbox",
+    "import": "Import"
   },
   "palette": {
     "open": "Commands",

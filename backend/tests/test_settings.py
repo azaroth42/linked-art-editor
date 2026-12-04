@@ -20,6 +20,8 @@ FIELDS = (
     "draft_ttl_days",
     "merge_referrer_limit",
     "batch_record_limit",
+    "import_max_bytes",
+    "import_max_record_bytes",
     "draft_validation_interval_seconds",
     "draft_validation_quiet_seconds",
     "draft_validation_batch",
@@ -78,6 +80,8 @@ def test_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert settings.sync_metrics_host == "127.0.0.1"
     assert settings.sync_metrics_port is None
     assert settings.base_uri == "http://localhost:8000/id/"
+    assert settings.import_max_bytes == 50 * 1024 * 1024
+    assert settings.import_max_record_bytes == 1024 * 1024
     assert settings.context_version == 1
     assert settings.label_language == "en"
     assert settings.draft_ttl_days == 5

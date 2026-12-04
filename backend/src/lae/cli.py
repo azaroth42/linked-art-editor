@@ -8,7 +8,8 @@ and the ``deploy/systemd/lae-<name>.service`` units. Every command reads ``Setti
 recomputes ``entity_labels.default_label`` under ``LAE_LABEL_LANGUAGE`` (``lae.labels.relabel``,
 Step 1.19b): run by the administrator after changing the setting and restarting ``api`` and
 ``crdt-ws``; it has no language option, is not a process, and exits 1 when rows were locked by
-other transactions (run it again); ``api``
+other transactions (run it again); ``import <format> <path> --stage --user <who>`` stages a
+batch import (``lae.batch.cli``, Step 2.15) and prints its summary; ``api``
 configures JSON logging and runs uvicorn on ``lae.app.create_app``, and refuses to start (exit
 ``EXIT_CONFIG_ERROR``) when the authentication settings are unsafe, e.g. ``LAE_DEV_USER`` with
 ``LAE_ENV=production`` (``lae.auth.setup.AuthConfigError``).
@@ -35,6 +36,7 @@ import uvicorn
 
 from lae.app import create_app
 from lae.auth.setup import AuthConfigError
+from lae.batch import cli as import_cli
 from lae.bootstrap import cli as bootstrap_cli
 from lae.db import migrate
 from lae.logging import configure_logging
@@ -51,6 +53,7 @@ COMMANDS: dict[str, str] = {
     "bootstrap": "Bulk-load records into Postgres and QLever.",
     "vocab": "Import, export and refresh the Value Set registry.",
     "relabel": "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE.",
+    "import": "Stage a batch import of JSON-LD or CSV records.",
 }
 
 PROCESS_MODULES: dict[str, tuple[str, str]] = {
@@ -125,6 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
             add_sync_worker_arguments(subparser)
         elif name == "relabel":
             add_relabel_arguments(subparser)
+        elif name == "import":
+            import_cli.add_arguments(subparser)
     return parser
 
 
@@ -189,6 +194,15 @@ def run_relabel(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_import(args: argparse.Namespace) -> int:
+    """``lae import <format> <path> --stage --user <who>``: stage a batch import (Step 2.15).
+
+    Logs go to stderr: stdout carries only the summary's JSON object."""
+    settings = get_settings()
+    configure_logging(settings.log_level, stream=sys.stderr)
+    return import_cli.run(args)
+
+
 def run_api(args: argparse.Namespace) -> int:
     """``lae api``: serve ``create_app(settings)`` with uvicorn until interrupted."""
     settings = get_settings()
@@ -247,6 +261,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "bootstrap": run_bootstrap,
     "vocab": run_vocab,
     "relabel": run_relabel,
+    "import": run_import,
 }
 """Sub-commands implemented in this module; the others are in ``PROCESS_MODULES``."""
 

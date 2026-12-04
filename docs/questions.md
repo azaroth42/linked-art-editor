@@ -2524,3 +2524,8 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
    items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
    (any user holding `publish`), since whoever runs it already has the database password.
    *Default: as stated; a background job with progress and a cleanup of stale batches later.*
+10. **Reverting an import needs QLever when it created records.** Before deleting a created
+    record, the revert asks QLever whether another record now cites it. Without QLever (the
+    browser test stack in CI has none) the revert refuses with "cannot be checked" and changes
+    nothing, so the browser test checks that answer; the tombstone and the "gone" answer are
+    checked by the backend tests. *Default: as stated; the referrer check is never skipped.*

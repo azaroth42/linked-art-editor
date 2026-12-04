@@ -6,6 +6,8 @@
 import { Navigate, type RouteObject, useParams } from "react-router";
 
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
+import { IMPORT_PATH } from "../batch/importPaths.ts";
+import { StagingWizard } from "../batch/StagingWizard.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { GRID_PATH } from "../grid/gridParams.ts";
 import { GridView } from "../grid/GridView.tsx";
@@ -86,6 +88,16 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="publish" fallback={<ForbiddenPage />}>
               <ReviewInbox />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: IMPORT_PATH,
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="publish" fallback={<ForbiddenPage />}>
+              <StagingWizard />
             </RequirePermission>
           </RequireAuth>
         ),

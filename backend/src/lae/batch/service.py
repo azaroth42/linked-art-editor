@@ -55,7 +55,7 @@ data is the stored JSON of ``version_before`` (after alias and merge resolution,
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
@@ -70,6 +70,7 @@ from lae.api.errors import ApiError
 from lae.auth import CurrentUser
 from lae.auth.errors import permission_denied
 from lae.batch import errors
+from lae.batch.mapping import ImportSummary
 from lae.batch.operation import NewReference, Operation, apply_operation
 from lae.batch.selection import BatchSelector, is_member, resolve_selector
 from lae.collab.notify import BatchFinished, Notice, WatchTarget, emit, record_targets
@@ -165,9 +166,10 @@ class BatchRecord(BaseModel):
 
 
 class RowOutcome(BaseModel):
-    """What a commit or a revert did with one record."""
+    """What a commit or a revert did with one record (or one import item)."""
 
-    record_id: UUID
+    record_id: UUID | None
+    """``None`` only for an ``invalid`` import item; a find-and-replace row always has one."""
     version_before: int
     """The version the row was about: staged (commit) or current before the revert."""
     version_after: int | None = None
@@ -186,7 +188,8 @@ class BatchView(BaseModel):
     created_at: datetime
     committed_at: datetime | None
     reverted_at: datetime | None
-    operation: Operation
+    operation: Operation | None
+    """``None`` for an import (its items are read through ``GET …/items``)."""
     records: list[BatchRecord]
     selected: int
     """Records the selector named."""
@@ -196,6 +199,10 @@ class BatchView(BaseModel):
     """The commit's outcome per record (empty while staged)."""
     reverted: list[RowOutcome]
     """The revert's outcome per record (empty until reverted)."""
+    import_summary: ImportSummary | None = None
+    """An import's counts (``lae.batch.importing``); ``None`` for other kinds."""
+    review_digest: str | None = None
+    """An import's review digest, read now (contract 2.15 §3.4); ``None`` for other kinds."""
 
 
 class CommitResult(BaseModel):
@@ -476,6 +483,27 @@ async def get_batch(batch_id: UUID, *, sessions: async_sessionmaker[AsyncSession
         batch = await session.get(EditBatch, batch_id)
         if batch is None:
             raise errors.unknown_batch(batch_id)
+        if batch.kind is EditBatchKind.IMPORT:
+            from lae.batch import importing  # imports this module
+
+            summary = await importing.import_summary(session, batch)
+            return BatchView(
+                id=batch.id,
+                kind=batch.kind,
+                status=batch.status,
+                created_by=batch.created_by,
+                created_at=batch.created_at,
+                committed_at=batch.committed_at,
+                reverted_at=batch.reverted_at,
+                operation=None,
+                records=[],
+                selected=summary.items,
+                active_drafts=await importing.edited_update_targets(session, batch.id),
+                committed=[],
+                reverted=[],
+                import_summary=summary,
+                review_digest=await importing.review_digest(session, batch.id),
+            )
         manifest = _Manifest.read(batch.manifest)
         drafts = await _edited_drafts(session, [entry.record_id for entry in manifest.records])
         return BatchView(
@@ -968,11 +996,15 @@ async def _prepare_commit(
 
 
 def _finished_notice(
-    batch: EditBatch, user: CurrentUser, *, revert: bool, report: Mapping[UUID, RowOutcome]
+    batch: EditBatch, user: CurrentUser, *, revert: bool, outcomes: Sequence[RowOutcome]
 ) -> Notice:
     """``batch_committed`` / ``batch_reverted``: the watchers of every record written and of
     the Set of a ``set`` selector (contract 2.9 §3.4)."""
-    written = sorted(row.record_id for row in report.values() if row.version_after is not None)
+    written = sorted(
+        row.record_id
+        for row in outcomes
+        if row.version_after is not None and row.record_id is not None
+    )
     watched: list[WatchTarget] = [
         target for record_id in written for target in record_targets(record_id)
     ]
@@ -991,19 +1023,45 @@ def _finished_notice(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Completion:
+    """What ``_finish`` needs to know about a batch, read under its row lock."""
+
+    complete: bool
+    """Every row (item) the commit or revert must decide has its outcome."""
+    outcomes: list[RowOutcome]
+    """Every outcome so far (the audit entry's counts, the notice's records)."""
+    report: Mapping[str, Any] = field(default_factory=dict)
+    """Added to ``commit_report`` / ``revert_report`` when the status changes."""
+
+
+Completeness = Callable[[AsyncSession, EditBatch], Awaitable[Completion]]
+"""``_finish``'s completeness test, given the session and the locked batch row."""
+
+
+def _rows_complete(expected_rows: Collection[UUID], *, revert: bool) -> Completeness:
+    """A find-and-replace batch: every expected record has a row in the report."""
+
+    async def check(_session: AsyncSession, batch: EditBatch) -> Completion:
+        report = _report_rows(batch.revert_report if revert else batch.commit_report)
+        return Completion(set(expected_rows) <= set(report), list(report.values()))
+
+    return check
+
+
 async def _finish(
     sessions: async_sessionmaker[AsyncSession],
     batch_id: UUID,
     user: CurrentUser,
     *,
     revert: bool,
-    expected_rows: Collection[UUID],
+    completeness: Completeness,
 ) -> EditBatch:
-    """Mark the batch committed (or reverted) once every record has an outcome."""
+    """Mark the batch committed (or reverted) once ``completeness`` says it is complete."""
     async with sessions() as session, session.begin():
         batch = await _lock_batch(session, batch_id)
-        report = _report_rows(batch.revert_report if revert else batch.commit_report)
-        complete = set(expected_rows) <= set(report)
+        found = await completeness(session, batch)
+        complete = found.complete
         before = batch.status
         if revert and batch.status is EditBatchStatus.COMMITTED and complete:
             batch.status = EditBatchStatus.REVERTED
@@ -1014,7 +1072,12 @@ async def _finish(
             batch.committed_at = await session.scalar(select(func.now()))
             batch.committed_by = user.id
         if batch.status is not before:
-            written = sum(1 for row in report.values() if row.version_after is not None)
+            if found.report:
+                if revert:
+                    batch.revert_report = {**(batch.revert_report or {}), **found.report}
+                else:
+                    batch.commit_report = {**(batch.commit_report or {}), **found.report}
+            written = sum(1 for row in found.outcomes if row.version_after is not None)
             await write_admin_audit(
                 session,
                 actor_id=user.id,
@@ -1024,15 +1087,27 @@ async def _finish(
                 after={
                     "status": batch.status.value,
                     "written": written,
-                    "refused": len(report) - written,
+                    "refused": len(found.outcomes) - written,
                 },
             )
             # Once per batch, in the one transaction that flips its status: a resumed commit
             # or revert still notifies once; the chunks notify nothing (contract 2.9 §3.1).
-            await emit(session, [_finished_notice(batch, user, revert=revert, report=report)])
+            await emit(
+                session,
+                [_finished_notice(batch, user, revert=revert, outcomes=found.outcomes)],
+            )
         await session.flush()
         session.expunge(batch)
         return batch
+
+
+async def _kind(sessions: async_sessionmaker[AsyncSession], batch_id: UUID) -> EditBatchKind:
+    """The batch's ``kind``, read without a lock (404 ``LAE-BATCH-001``)."""
+    async with sessions() as session:
+        kind = await session.scalar(select(EditBatch.kind).where(EditBatch.id == batch_id))
+    if kind is None:
+        raise errors.unknown_batch(batch_id)
+    return kind
 
 
 async def commit(
@@ -1042,14 +1117,31 @@ async def commit(
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     settings: Settings,
+    review_digest: str | None = None,
+    accept_warnings: bool = False,
 ) -> CommitResult:
     """Apply a staged batch, ``CHUNK_SIZE`` records per transaction (module docstring).
+
+    An import (``kind = import``) is committed by ``lae.batch.import_commit.commit_import`` with
+    ``review_digest`` and ``accept_warnings``; every other kind ignores them.
 
     Raises 403 without ``publish``, 404 ``LAE-BATCH-001``, 409 ``LAE-BATCH-002`` when the batch
     is not ``staged``. Records that are not written are listed in ``refused`` with their code.
     """
     _require(user)
     bind_log_context(user_id=user.id)
+    if await _kind(sessions, batch_id) is EditBatchKind.IMPORT:
+        from lae.batch.import_commit import commit_import  # imports this module
+
+        return await commit_import(
+            batch_id,
+            user,
+            review_digest=review_digest,
+            accept_warnings=accept_warnings,
+            sessions=sessions,
+            crdt=crdt,
+            settings=settings,
+        )
     batch, manifest = await _read_batch(sessions, batch_id)
     if batch.status is not EditBatchStatus.STAGED:
         raise errors.wrong_status(batch.status.value, EditBatchStatus.STAGED.value)
@@ -1075,7 +1167,7 @@ async def commit(
         batch_id,
         user,
         revert=False,
-        expected_rows=[entry.record_id for entry in manifest.records],
+        completeness=_rows_complete([entry.record_id for entry in manifest.records], revert=False),
     )
     rows = _report_rows(finished.commit_report)
     written = sorted(record_id for record_id, row in rows.items() if row.version_after is not None)
@@ -1106,15 +1198,14 @@ async def _prepare_revert(
     """Before the locks: what each written record would be restored to, checked; or why not."""
     candidates: list[_Candidate] = []
     early: dict[UUID, RowOutcome] = {}
+    ids = [row.record_id for row in rows if row.record_id is not None]
     found = {
         record.id: record
-        for record in await session.scalars(
-            select(Record).where(Record.id.in_([row.record_id for row in rows]))
-        )
+        for record in await session.scalars(select(Record).where(Record.id.in_(ids)))
     }
-    drafts = set(await _edited_drafts(session, [row.record_id for row in rows]))
+    drafts = set(await _edited_drafts(session, ids))
     for row in rows:
-        assert row.version_after is not None
+        assert row.version_after is not None and row.record_id is not None
         record = found.get(row.record_id)
         if record is None or record.status is not RecordStatus.ACTIVE:
             early[row.record_id] = _outcome(
@@ -1174,16 +1265,24 @@ async def revert(
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     settings: Settings,
+    qlever: QLeverClient | None = None,
 ) -> RevertResult:
     """Restore ``version_before`` of every record the commit wrote, as forward versions.
 
     Records changed since the commit, with an edited draft, deleted or merged, or whose
     restored data no longer validates are left as they are and listed in ``left`` (module
     docstring). Raises 403 without ``publish``, 404 ``LAE-BATCH-001``, 409 ``LAE-BATCH-002``
-    when the batch is not ``committed``.
+    when the batch is not ``committed``. An import is reverted by
+    ``lae.batch.import_commit.revert_import`` (which needs ``qlever`` for its referrer check).
     """
     _require(user)
     bind_log_context(user_id=user.id)
+    if await _kind(sessions, batch_id) is EditBatchKind.IMPORT:
+        from lae.batch.import_commit import revert_import  # imports this module
+
+        return await revert_import(
+            batch_id, user, sessions=sessions, crdt=crdt, qlever=qlever, settings=settings
+        )
     batch, _ = await _read_batch(sessions, batch_id)
     if batch.status is not EditBatchStatus.COMMITTED:
         raise errors.wrong_status(batch.status.value, EditBatchStatus.COMMITTED.value)
@@ -1208,7 +1307,13 @@ async def revert(
         chunks += 1
         await _close_rooms(crdt, done.discarded, "room_not_closed_after_batch")
     finished = await _finish(
-        sessions, batch_id, user, revert=True, expected_rows=[row.record_id for row in written]
+        sessions,
+        batch_id,
+        user,
+        revert=True,
+        completeness=_rows_complete(
+            [row.record_id for row in written if row.record_id is not None], revert=True
+        ),
     )
     rows = _report_rows(finished.revert_report)
     restored = sorted(record_id for record_id, row in rows.items() if row.version_after is not None)
