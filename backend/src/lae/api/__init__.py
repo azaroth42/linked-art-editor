@@ -25,6 +25,7 @@ def routers() -> list[APIRouter]:
         publish,
         records,
         revisions,
+        sidecars,
         templates,
         users,
         validation,
@@ -32,7 +33,7 @@ def routers() -> list[APIRouter]:
         vocab_admin,
     )
     from lae.auth import oidc, tokens
-    from lae.search import autocomplete, facets
+    from lae.search import autocomplete, facets, gazetteer
 
     return [
         oidc.router,
@@ -46,6 +47,7 @@ def routers() -> list[APIRouter]:
         activity.router,
         validation.router,
         autocomplete.router,
+        gazetteer.router,
         facets.router,
         drafts.router,
         vocab.router,
@@ -59,4 +61,5 @@ def routers() -> list[APIRouter]:
         batches.router,
         collab.threads_router,
         introspect.router,
+        sidecars.router,
     ]

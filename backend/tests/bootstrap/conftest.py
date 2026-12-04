@@ -19,7 +19,10 @@ from lae.bootstrap.common import asyncpg_dsn
 from lae.corpus import CORPUS_DIR, load_record
 from lae.settings import Settings
 
-TABLES = "records, record_aliases, qa_findings, entity_labels, sync_state, outbox_events"
+TABLES = (
+    "records, record_aliases, qa_findings, entity_labels, sync_state, outbox_events, "
+    "sidecar_datasets"
+)
 BASE_URI = "https://editor.example.org/id/"
 
 BROWN_TEA_POT = "institutional/ycba-object-5497f1dd-415f-4c05-b593-2a87e00d2ee2.json"

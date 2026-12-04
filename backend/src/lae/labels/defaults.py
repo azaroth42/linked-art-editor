@@ -16,11 +16,14 @@ from typing import Any, Final
 
 from lae.labels.transclude import match_label
 
-SOURCE_LANGUAGES: Final[Mapping[str, str]] = {"aat": "en"}
+SOURCE_LANGUAGES: Final[Mapping[str, str]] = {"aat": "en", "ulan": "en", "tgn": "en"}
 """``entity_labels.source`` → the language that source's own preferred labels are written in.
 
 A fact about a dataset, not a preference of the installation: it is consulted only after the
-label language found nothing.
+label language found nothing. The Getty vocabularies are edited in English (contract 1.19b for
+AAT; ULAN and TGN since Step 2.14, ADR-0057). Wikidata and GeoNames have no such language (every
+Wikidata label is its own language's; a GeoNames main name is the local one), so their rows
+without a name in the label language keep the record's primary name.
 """
 
 

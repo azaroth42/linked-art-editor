@@ -1,0 +1,58 @@
+{
+ "@context": "https://linked.art/ns/v1/linked-art.json",
+ "id": "https://data.getty.edu/vocab/aat/300111175",
+ "type": "Type",
+ "_label": "Dutch (culture or style)",
+ "identified_by": [
+  {
+   "id": "http://vocab.getty.edu/aat/term/1000111175-en",
+   "type": "Name",
+   "alternative": [
+    {
+     "id": "http://vocab.getty.edu/aat/300111175#qualified-1000111175-en",
+     "type": "Name",
+     "content": "Dutch (culture or style)",
+     "language": [
+      {
+       "id": "http://vocab.getty.edu/language/en",
+       "type": "Language",
+       "_label": "en"
+      }
+     ]
+    }
+   ],
+   "content": "Dutch",
+   "classified_as": [
+    {
+     "id": "http://vocab.getty.edu/term/type/Descriptor",
+     "type": "Type",
+     "_label": "Descriptor"
+    },
+    {
+     "id": "http://vocab.getty.edu/term/POS/Adjectival",
+     "type": "Type",
+     "_label": "Adjectival"
+    },
+    {
+     "id": "http://vocab.getty.edu/aat/300404670",
+     "type": "Type",
+     "_label": "preferred term"
+    }
+   ],
+   "language": [
+    {
+     "id": "http://vocab.getty.edu/language/en",
+     "type": "Language",
+     "_label": "en"
+    }
+   ]
+  }
+ ],
+ "broader": [
+  {
+   "id": "http://vocab.getty.edu/aat/300020929",
+   "type": "Type",
+   "_label": "Netherlandish"
+  }
+ ]
+}

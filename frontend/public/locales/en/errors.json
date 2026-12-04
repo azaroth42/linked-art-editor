@@ -175,5 +175,13 @@
   "LAE-NET-010": "The site {host} could not be reached.",
   "LAE-NET-011": "This is not a web address that can be looked up.",
   "LAE-NET-012": "The site sent its answer in an encoding that cannot be read ({encoding}).",
-  "LAE-INTRO-001": "The site answered with error {status}."
+  "LAE-INTRO-001": "The site answered with error {status}.",
+  "LAE-SIDECAR-001": "There is no sidecar dataset {dataset_id}.",
+  "LAE-SIDECAR-002": "“{version}” is not a usable version name: use 1 to 64 letters, digits, dots, hyphens or underscores.",
+  "LAE-SIDECAR-003": "The file {path} cannot be read, or is outside the sidecar directory.",
+  "LAE-SIDECAR-004": "A load or unload of {dataset_id} is already running.",
+  "LAE-SIDECAR-005": "Version {version} of {dataset_id} is already the live version.",
+  "LAE-SIDECAR-006": "The search index (QLever) did not accept the change; nothing was swapped.",
+  "LAE-SIDECAR-007": "The file has no record that could be loaded ({rejected} of {read} lines rejected).",
+  "LAE-SIDECAR-008": "Upload a file or name a file on the server, not both."
 }

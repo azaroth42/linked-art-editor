@@ -175,6 +175,12 @@ class Settings(BaseSettings):
     """Where ``lae vocab import`` and the Vocabulary Manager's writes put the Value Set policy as
     SHACL; default ``profiles/shapes/_generated_vocab.ttl`` (``lae.vocab.shapes``, Step 2.4)."""
 
+    sidecar_dir: Path | None = None
+    """Where sidecar datasets live on disk: per dataset id, the source adapters' raw cache, the
+    uploads, and each loaded version's N-Quads and report; default ``deploy/data/sidecars`` in
+    the repository (git-ignored; ``lae.sidecar.datasets``, Step 2.14). The admin API loads
+    server-side files only from inside it."""
+
     @field_validator(
         "github_allowed_orgs",
         "github_allowed_users",

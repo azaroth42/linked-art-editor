@@ -18,6 +18,12 @@ graph ``urn:graph:sidecar:<source>``. The class IRI is what the pinned context m
 of these quads the file is N-Quads, of which N-Triples is a subset: record triples are in the
 default graph, and ``deploy/Qleverfile`` reads the file as ``nq``.
 
+**Sidecar graphs** (Step 2.14). A dataset loaded by ``lae sidecar load`` has its whole graph in
+``<sidecar_dir>/<id>/<version>.nq.gz`` (``sidecar_datasets.manifest.nquads``). For every dataset
+with a live version and that file, the file is copied into the export (gzip members concatenate;
+a plain export gets it decompressed) and its label quads are not written: the graph already has
+the entities' types and labels, so a rebuilt index keeps the sidecars as they were loaded.
+
 **Watermark.** The snapshot also gives the highest ``outbox_events.id``. Every event up to it is
 reflected in the export; ``lae bootstrap build-index`` stores it as ``qlever_index_watermark`` so
 that the sync worker replays only later events. It is written, with the counts, to
@@ -100,8 +106,14 @@ _LANGUAGE_TAG: Final = re.compile(r"[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*")
 # way through a large table.
 RECORDS_SQL: Final = "SELECT uri, data::text, context_version FROM records WHERE status = 'active'"
 SIDECAR_SQL: Final = (
-    "SELECT uri, type, labels::text, default_label, source FROM entity_labels WHERE source <> $1"
+    "SELECT uri, type, labels::text, default_label, source FROM entity_labels "
+    "WHERE source <> $1 AND source <> ALL($2::text[])"
 )
+SIDECAR_FILES_SQL: Final = (
+    "SELECT id, manifest ->> 'nquads' FROM sidecar_datasets "
+    "WHERE graph_iri IS NOT NULL AND manifest ? 'nquads' ORDER BY id"
+)
+COPY_CHUNK: Final = 1024 * 1024
 
 
 def meta_path(out: Path) -> Path:
@@ -287,6 +299,27 @@ async def _export_records(
         collect(done)
 
 
+async def _sidecar_files(conn: asyncpg.Connection) -> dict[str, Path]:
+    """Dataset id → its live version's N-Quads file, for the files that exist."""
+    found: dict[str, Path] = {}
+    for dataset_id, name in await conn.fetch(SIDECAR_FILES_SQL):
+        path = Path(name)
+        if await asyncio.to_thread(path.is_file):
+            found[dataset_id] = path
+    return found
+
+
+def _copy_sidecar_file(path: Path, out: IO[bytes], *, compress: bool) -> int:
+    """Append one sidecar N-Quads file (gzip) to the export; return the bytes written."""
+    written = 0
+    # A gzip export takes the file's gzip members as they are; a plain one decompresses them.
+    with path.open("rb") if compress else gzip.open(path, "rb") as source:
+        while chunk := source.read(COPY_CHUNK):
+            out.write(chunk)
+            written += len(chunk)
+    return written
+
+
 async def _export_sidecar_labels(
     conn: asyncpg.Connection,
     out: IO[bytes],
@@ -294,10 +327,11 @@ async def _export_sidecar_labels(
     *,
     compress: bool,
     context_version: int,
+    skip_sources: list[str],
 ) -> tuple[int, int, int]:
     """Write the sidecar label quads; return ``(rows, quads, bytes)``."""
     rows = quads = written = 0
-    cursor = await conn.cursor(SIDECAR_SQL, LOCAL_SOURCE)
+    cursor = await conn.cursor(SIDECAR_SQL, LOCAL_SOURCE, skip_sources)
     while records := await cursor.fetch(10_000):
         lines: list[str] = []
         failures: list[Failure] = []
@@ -401,13 +435,19 @@ async def export_nt(
                     progress_every=progress_every,
                 )
                 records_s = time.perf_counter() - started
+                sidecar_files = await _sidecar_files(conn)
                 sidecar_rows, sidecar_quads, sidecar_bytes = await _export_sidecar_labels(
                     conn,
                     handle,
                     report,
                     compress=compress,
                     context_version=settings.context_version,
+                    skip_sources=sorted(sidecar_files),
                 )
+                for path in sidecar_files.values():
+                    sidecar_bytes += await asyncio.to_thread(
+                        _copy_sidecar_file, path, handle, compress=compress
+                    )
             failures = dict(sorted(report.counts.items()))
     finally:
         await conn.close()
@@ -432,6 +472,7 @@ async def export_nt(
         "sidecar_rows": sidecar_rows,
         "sidecar_quads": sidecar_quads,
         "sidecar_rows_failed": failures.get(SIDECAR_LABEL_INVALID, 0),
+        "sidecar_graphs": {key: str(path) for key, path in sidecar_files.items()},
         "failures": failures,
         "report": str(report_path),
         "bytes": writer.bytes + sidecar_bytes,

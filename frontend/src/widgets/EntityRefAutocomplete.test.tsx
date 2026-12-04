@@ -46,18 +46,18 @@ describe("EntityRefAutocomplete", () => {
     expect(projected(doc).produced_by).toEqual({ type: "Production", id: "<node>" });
   });
 
-  it("searches the slot's classes, shows context, and inserts the picked reference", async () => {
+  it("searches the slot's classes, shows context and dataset, and inserts the picked reference", async () => {
     const user = userEvent.setup();
     const requests = stubFetch({
       "GET /api/search/autocomplete": () =>
         Response.json([
-          { id: DOURIS, type: "Person", label: "Douris", context: "Athens", source: "index" },
+          { id: DOURIS, type: "Person", label: "Douris", context: "Athens", source: "ulan" },
           {
             id: DOURIS_GROUP,
             type: "Group",
             label: "Douris workshop",
             context: null,
-            source: "overlay",
+            source: "local",
           },
         ]),
     });
@@ -66,8 +66,10 @@ describe("EntityRefAutocomplete", () => {
     const input = await screen.findByRole("combobox", { name: "Search to add to Creator" });
     await user.type(input, "Dou");
     const listbox = await screen.findByRole("listbox", { name: "Suggestions for Creator" });
-    const option = await within(listbox).findByRole("option", { name: /Douris\s*Person: Athens/ });
-    expect(within(listbox).getByRole("option", { name: /Douris workshop\s*Group/ })).toBeTruthy();
+    const option = await within(listbox).findByRole("option", {
+      name: /Douris\s*Person: Athens · Getty ULAN/,
+    });
+    expect(within(listbox).getByRole("option", { name: /Douris workshop\s*Group$/ })).toBeTruthy();
     expect(within(listbox).getByRole("option", { name: "Create new Person “Dou”…" })).toBeTruthy();
 
     const search = new URL(requests.at(-1)?.url ?? "").searchParams;

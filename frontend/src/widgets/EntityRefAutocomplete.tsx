@@ -107,6 +107,14 @@ export function EntityRefAutocomplete({
   const optionId = (index: number) => `${listId}-${String(index)}`;
   const className = (recordClass: string) =>
     t(`classes.${recordClass}`, { defaultValue: recordClass });
+  /** A sidecar dataset's hit (Step 2.14) names its dataset after the context line. */
+  const withSource = (line: string, source: string) =>
+    source === "local"
+      ? line
+      : t("widgets.entity_ref.with_source", {
+          line,
+          source: t(`widgets.entity_ref.source.${source}`, { defaultValue: source }),
+        });
 
   const insert = (reference: NewReference) => {
     if (!slot.multiple && listEntries(env.doc, slot.path, { base }).length === 0) {
@@ -275,12 +283,15 @@ export function EntityRefAutocomplete({
                 <span className="flex flex-col">
                   <span>{option.result.label}</span>
                   <span className="text-sm text-slate-700">
-                    {option.result.context === null
-                      ? className(option.result.type)
-                      : t("widgets.entity_ref.context", {
-                          class: className(option.result.type),
-                          context: option.result.context,
-                        })}
+                    {withSource(
+                      option.result.context === null
+                        ? className(option.result.type)
+                        : t("widgets.entity_ref.context", {
+                            class: className(option.result.type),
+                            context: option.result.context,
+                          }),
+                      option.result.source,
+                    )}
                   </span>
                 </span>
               ) : option.kind === "link" ? (
