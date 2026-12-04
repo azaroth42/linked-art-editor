@@ -8,8 +8,11 @@ documented exemption, which this test does not see because they are not construc
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
+
+import pytest
 
 import lae
 
@@ -55,6 +58,152 @@ def test_the_pattern_catches_what_it_should() -> None:
         "except httpx.HTTPError:",
     ):
         assert not RAW_CLIENT.search(line), line
+
+
+# The line pattern above misses ``import httpx as hx; hx.AsyncClient(…)``, a parenthesized
+# ``from httpx import (\n AsyncClient)``, ``factory = httpx.AsyncClient`` and other HTTP libraries
+# (review of Step 2.12). This reads the syntax tree instead.
+
+CLIENT_NAMES = frozenset(
+    {
+        "AsyncClient",
+        "Client",
+        "AsyncHTTPTransport",
+        "HTTPTransport",
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "request",
+        "stream",
+    }
+)
+OTHER_HTTP_MODULES = frozenset(
+    {"httpcore", "aiohttp", "requests", "urllib3", "urllib.request", "http.client", "websockets"}
+)
+
+
+def _annotations(tree: ast.AST) -> set[int]:
+    """Ids of the nodes inside annotations: naming ``httpx.AsyncClient`` as a type is fine."""
+    inside: set[int] = set()
+    for node in ast.walk(tree):
+        found: list[ast.expr | None] = []
+        if isinstance(node, ast.arg):
+            found.append(node.annotation)
+        elif isinstance(node, ast.AnnAssign):
+            found.append(node.annotation)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found.append(node.returns)
+        for annotation in found:
+            if annotation is not None:
+                inside.update(id(child) for child in ast.walk(annotation))
+    return inside
+
+
+def raw_client_uses(source: str) -> list[tuple[int, str]]:
+    """``(line, what)`` for every way ``source`` could build an HTTP client of its own."""
+    tree = ast.parse(source)
+    annotations = _annotations(tree)
+    aliases: set[str] = set()
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                if name.name == "httpx":
+                    aliases.add(name.asname or "httpx")
+                elif name.name in OTHER_HTTP_MODULES or name.name.split(".")[0] in (
+                    OTHER_HTTP_MODULES
+                ):
+                    found.append((node.lineno, f"import {name.name}"))
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
+            if node.module == "httpx":
+                found.extend(
+                    (node.lineno, f"from httpx import {name.name}")
+                    for name in node.names
+                    if name.name in CLIENT_NAMES or name.name == "*"
+                )
+            elif node.module in OTHER_HTTP_MODULES or node.module.split(".")[0] in (
+                OTHER_HTTP_MODULES
+            ):
+                found.append((node.lineno, f"from {node.module} import …"))
+            elif node.module == "urllib":
+                found.extend(
+                    (node.lineno, "from urllib import request")
+                    for name in node.names
+                    if name.name == "request"
+                )
+            elif node.module == "http":
+                found.extend(
+                    (node.lineno, "from http import client")
+                    for name in node.names
+                    if name.name == "client"
+                )
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in aliases
+            and node.attr in CLIENT_NAMES
+            and id(node) not in annotations
+        ):
+            found.append((node.lineno, f"{node.value.id}.{node.attr}"))
+    return sorted(found)
+
+
+def test_no_http_client_outside_lae_net_by_syntax_tree() -> None:
+    found = []
+    for path in sorted(SRC.rglob("*.py")):
+        if path.is_relative_to(NET):
+            continue
+        for line, what in raw_client_uses(path.read_text(encoding="utf-8")):
+            found.append(f"{path.relative_to(SRC.parent)}:{line}: {what}")
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import httpx as hx\nclient = hx.AsyncClient()",
+        "import httpx\nfactory = httpx.AsyncClient\nclient = factory()",
+        "import httpx\nclient = httpx.AsyncClient (timeout=5)",
+        "from httpx import (\n    AsyncClient,\n)",
+        "from httpx import Client as C",
+        "from httpx import *",
+        "import httpx\nhttpx.get(url)",
+        "import httpx\nt = httpx.AsyncHTTPTransport()",
+        "import httpcore",
+        "import aiohttp",
+        "import requests",
+        "import urllib3",
+        "import urllib.request",
+        "from urllib import request",
+        "from urllib.request import urlopen",
+        "import http.client",
+        "from http import client",
+    ],
+)
+def test_the_syntax_tree_check_catches_what_the_pattern_misses(source: str) -> None:
+    assert raw_client_uses(source) != []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import httpx\ndef f(http: httpx.AsyncClient) -> httpx.Client: ...",
+        "import httpx\nclient: httpx.AsyncClient | None = None",
+        "import httpx\ntry:\n    pass\nexcept httpx.HTTPError:\n    pass",
+        "import httpx\nx = httpx.Response(200)\ny = httpx.URL('http://a/')",
+        "from httpx import HTTPError, Response",
+        "from urllib.parse import urlsplit",
+        "from http import HTTPStatus",
+        "client.get(url)",
+    ],
+)
+def test_the_syntax_tree_check_allows_types_and_errors(source: str) -> None:
+    assert raw_client_uses(source) == []
 
 
 def test_lae_net_builds_the_clients() -> None:

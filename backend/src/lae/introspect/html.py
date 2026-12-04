@@ -2,16 +2,22 @@
 
 The page is untrusted. It is tokenized with the standard library's ``html.parser`` (a tokenizer:
 nothing is executed, loaded or resolved), on at most ``MAX_HTML_CHARS`` characters, and the
-parser stops after ``MAX_TAGS`` tags. Embedded JSON-LD (``<script type="application/ld+json">``)
-is parsed as plain JSON, at most ``MAX_JSONLD_BLOCKS`` blocks of ``MAX_JSONLD_CHARS`` each; it is
-data only: its ``@context`` is never fetched and nothing is expanded. Every string kept is
-whitespace-normalized and cut to ``MAX_TEXT``.
+parser stops after ``MAX_TAGS`` tags or ``MAX_SECONDS``. The parser is fed once and never
+closed: ``HTMLParser.close()`` re-scans the rest of the page for every unterminated construct
+(``<!--``, ``<a``, ``</``, ``<?`` …), which takes minutes for 1 MB of them; what an unterminated
+construct at the end of the page would have said is not needed. Whatever the parser raises on
+malformed markup ends the scan with what was found so far. Embedded JSON-LD
+(``<script type="application/ld+json">``) is parsed as plain JSON, at most
+``MAX_JSONLD_BLOCKS`` blocks of ``MAX_JSONLD_CHARS`` each; it is data only: its ``@context`` is
+never fetched and nothing is expanded. Every string kept is whitespace-normalized and cut to
+``MAX_TEXT``.
 """
 
 from __future__ import annotations
 
 import codecs
 import re
+import time
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any, Final
@@ -20,6 +26,8 @@ import orjson
 
 MAX_HTML_CHARS: Final = 1_000_000
 MAX_TAGS: Final = 20_000
+MAX_SECONDS: Final = 2.0
+"""Most time one page's scan may take (checked at every parser event)."""
 MAX_JSONLD_BLOCKS: Final = 8
 MAX_JSONLD_CHARS: Final = 256_000
 MAX_TEXT: Final = 1000
@@ -81,11 +89,29 @@ class _Scraper(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.found = PageMetadata()
         self.tags = 0
+        self._deadline = time.monotonic() + MAX_SECONDS
         self._title: list[str] | None = None
         self._script: list[str] | None = None
         self._script_chars = 0
 
+    def _tick(self) -> None:
+        if time.monotonic() > self._deadline:
+            raise _Stop
+
+    def handle_comment(self, data: str) -> None:
+        self._tick()
+
+    def handle_decl(self, decl: str) -> None:
+        self._tick()
+
+    def handle_pi(self, data: str) -> None:
+        self._tick()
+
+    def unknown_decl(self, data: str) -> None:
+        self._tick()
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._tick()
         self.tags += 1
         if self.tags > MAX_TAGS:
             raise _Stop
@@ -109,6 +135,7 @@ class _Scraper(HTMLParser):
                 self._script_chars = 0
 
     def handle_data(self, data: str) -> None:
+        self._tick()
         if self._title is not None:
             self._title.append(data)
         if self._script is not None:
@@ -119,6 +146,7 @@ class _Scraper(HTMLParser):
                 self._script.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        self._tick()
         if tag == "title" and self._title is not None:
             text = clean("".join(self._title))
             self.found.title = text or None
@@ -126,7 +154,7 @@ class _Scraper(HTMLParser):
         elif tag == "script" and self._script is not None:
             try:
                 self.found.jsonld.append(orjson.loads("".join(self._script)))
-            except orjson.JSONDecodeError:
+            except (orjson.JSONDecodeError, RecursionError):
                 pass
             self._script = None
 
@@ -148,20 +176,28 @@ def charset(content_type_header: str, body: bytes) -> str:
 
 
 def _known(name: str) -> bool:
+    """A text encoding Python can decode with ``errors="replace"`` (not ``zlib``, ``idna`` …)."""
     try:
-        codecs.lookup(name)
-    except LookupError:
+        info = codecs.lookup(name)
+        if not getattr(info, "_is_text_encoding", True):
+            return False
+        b"<title>x</title>".decode(name, errors="replace")
+    except (LookupError, UnicodeError, ValueError):
         return False
     return True
 
 
 def scrape(body: bytes, content_type_header: str = "") -> PageMetadata:
     """Title, language, canonical link, OpenGraph tags and JSON-LD of an HTML page (bounded)."""
-    text = body.decode(charset(content_type_header, body), errors="replace")[:MAX_HTML_CHARS]
+    try:
+        text = body.decode(charset(content_type_header, body), errors="replace")
+    except (LookupError, UnicodeError, ValueError):
+        text = body.decode("utf-8", errors="replace")
     scraper = _Scraper()
     try:
-        scraper.feed(text)
-        scraper.close()
+        scraper.feed(text[:MAX_HTML_CHARS])  # never close(): see the module docstring
     except _Stop:
+        pass
+    except Exception:  # noqa: BLE001 - html.parser asserts on some malformed declarations
         pass
     return scraper.found

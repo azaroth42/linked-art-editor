@@ -150,6 +150,10 @@ BLOCKED_IPV6: Final[tuple[ipaddress.IPv6Network, ...]] = tuple(
 """IPv6 networks never fetched; IPv4-mapped, NAT64 and 6to4 addresses are judged by their IPv4."""
 
 NAT64_PREFIX: Final = ipaddress.IPv6Network("64:ff9b::/96")
+GLOBAL_UNICAST_IPV6: Final = ipaddress.IPv6Network("2000::/3")
+"""The only IPv6 space fetched (IANA has allocated global unicast addresses nowhere else); the
+rest, e.g. the IPv4-translated ``::ffff:0:a.b.c.d`` (SIIT) and other ``::/8`` forms that hide an
+IPv4 address, is refused unless it is one of the embeddings judged by their IPv4 address."""
 
 logger = get_logger(__name__)
 
@@ -189,6 +193,8 @@ def blocked_reason(address: IPAddress) -> str | None:
         for network in BLOCKED_IPV6:
             if address in network:
                 return str(network)
+        if address not in GLOBAL_UNICAST_IPV6:
+            return "not-global-unicast"
         return None if address.is_global else "not-global"
     for network4 in BLOCKED_IPV4:
         if address in network4:
@@ -266,7 +272,13 @@ class HostRule:
         except ValueError:
             pass
         domain = text.removeprefix("*.").removeprefix(".").rstrip(".")
-        if not domain or "/" in domain or ":" in domain:
+        if not domain or any(c in domain for c in "/:@?#[]\\") or domain != "".join(domain.split()):
+            raise ValueError(f"not a host name or IP network: {entry!r}")
+        try:  # the IDNA (ASCII) form ``check`` compares with: ``bücher.de`` → ``xn--bcher-kva.de``
+            domain = httpx.URL(f"http://{domain}/").raw_host.decode("ascii").lower()
+        except (httpx.InvalidURL, UnicodeError, ValueError) as exc:
+            raise ValueError(f"not a host name or IP network: {entry!r}") from exc
+        if not domain:
             raise ValueError(f"not a host name or IP network: {entry!r}")
         return cls(domain=domain)
 
@@ -275,11 +287,22 @@ class HostRule:
         return self.domain is not None and (host == self.domain or host.endswith("." + self.domain))
 
     def matches_address(self, address: IPAddress) -> bool:
-        """``address`` is inside this network."""
-        return (
-            self.network is not None
-            and self.network.version == address.version
-            and address in self.network
+        """``address`` is inside this network.
+
+        An IPv6 address that only carries an IPv4 one (IPv4-mapped, NAT64, 6to4) also matches
+        the IPv4 networks that address is in: ``http://[::ffff:192.0.2.7]/`` reaches
+        ``192.0.2.7``, so a rule for ``192.0.2.0/24`` covers it.
+        """
+        if self.network is None:
+            return False
+        candidates: list[IPAddress] = [address]
+        if isinstance(address, ipaddress.IPv6Address):
+            inner = embedded_ipv4(address)
+            if inner is not None:
+                candidates.append(inner)
+        return any(
+            self.network.version == candidate.version and candidate in self.network
+            for candidate in candidates
         )
 
 

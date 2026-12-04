@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   boundingBox,
+  bounds,
   fromGeoJson,
   looksLikeWkt,
   normalizeWkt,
@@ -143,5 +144,45 @@ describe("fromGeoJson", () => {
 describe("boundingBox", () => {
   it("is a closed counter-clockwise polygon", () => {
     expect(toWkt(boundingBox(-1, -2, 3, 4))).toBe("POLYGON((-1 -2, 3 -2, 3 4, -1 4, -1 -2))");
+  });
+});
+
+describe("review of Step 2.12: large and hostile values", () => {
+  it("refuses parentheses nested deeper than a MULTIPOLYGON instead of overflowing the stack", () => {
+    const deep = `POLYGON${"(".repeat(200_000)}`;
+    expect(parseWkt(deep)).toEqual({ ok: false, problem: "syntax" });
+    expect(parseWkt("POLYGON((((0 0, 1 0, 1 1, 0 0))))")).toEqual({ ok: false, problem: "syntax" });
+    expect(parseWkt("MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))").ok).toBe(true);
+  });
+
+  it("reads and bounds a boundary of 200,000 points", () => {
+    const count = 200_000;
+    const ring: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const angle = (2 * Math.PI * i) / count;
+      ring.push(`${(100 * Math.cos(angle)).toFixed(6)} ${(50 * Math.sin(angle)).toFixed(6)}`);
+    }
+    const started = performance.now();
+    const parsed = parseWkt(`POLYGON((${ring.join(", ")}))`);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(bounds(parsed.geometry)).toEqual([
+        [-100, -50],
+        [100, 50],
+      ]);
+    }
+  });
+
+  it("bounds a point and a multipolygon", () => {
+    expect(bounds({ type: "Point", coordinates: [4, 52] })).toEqual([
+      [4, 52],
+      [4, 52],
+    ]);
+    const parsed = parseWkt("MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 9 5, 9 7, 5 5)))");
+    expect(parsed.ok && bounds(parsed.geometry)).toEqual([
+      [0, 0],
+      [9, 7],
+    ]);
   });
 });

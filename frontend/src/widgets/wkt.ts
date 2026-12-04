@@ -55,6 +55,12 @@ class Problem extends Error {
 /** A nested list of numbers: `(1 2, 3 4)` → `[[1, 2], [3, 4]]`, `((…))` → deeper. */
 type Nested = number[] | Nested[];
 
+/** `MULTIPOLYGON(((…)))` nests three deep; anything deeper is no geometry read here. */
+const MAX_DEPTH = 3;
+/** One position, `1 2` (or more numbers), matched at `lastIndex` (sticky, so never re-sliced). */
+const NUMBERS =
+  /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)*/y;
+
 function parseNested(text: string): Nested {
   let index = 0;
   const skip = () => {
@@ -62,9 +68,10 @@ function parseNested(text: string): Nested {
       index += 1;
     }
   };
-  const list = (): Nested => {
+  const list = (depth: number): Nested => {
     skip();
-    if (text[index] !== "(") {
+    // A stored value is parsed while rendering: `POLYGON((((((…` must not overflow the stack.
+    if (text[index] !== "(" || depth > MAX_DEPTH) {
       throw new Problem("syntax");
     }
     index += 1;
@@ -73,7 +80,7 @@ function parseNested(text: string): Nested {
     const numbers: number[][] = [];
     if (text[index] === "(") {
       for (;;) {
-        items.push(list());
+        items.push(list(depth + 1));
         skip();
         if (text[index] === ",") {
           index += 1;
@@ -84,10 +91,8 @@ function parseNested(text: string): Nested {
     } else {
       for (;;) {
         skip();
-        const match =
-          /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)*/.exec(
-            text.slice(index),
-          );
+        NUMBERS.lastIndex = index;
+        const match = NUMBERS.exec(text);
         if (match === null) {
           throw new Problem("syntax");
         }
@@ -108,7 +113,7 @@ function parseNested(text: string): Nested {
     index += 1;
     return items.length > 0 ? items : (numbers as unknown as Nested);
   };
-  const result = list();
+  const result = list(1);
   skip();
   if (index !== text.length) {
     throw new Problem("syntax");
@@ -354,4 +359,26 @@ export function boundingBox(west: number, south: number, east: number, north: nu
       ],
     ],
   });
+}
+
+/** The corners `[[west, south], [east, north]]` of a geometry (what the map zooms to). */
+export function bounds(geometry: Geometry): [Position, Position] {
+  const points =
+    geometry.type === "Point"
+      ? [geometry.coordinates]
+      : geometry.type === "Polygon"
+        ? geometry.coordinates.flat()
+        : geometry.coordinates.flat(2);
+  // Not `Math.min(...lons)`: a boundary of 150,000 points overflows the argument stack.
+  let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [lon, lat] of points) {
+    west = Math.min(west, lon);
+    south = Math.min(south, lat);
+    east = Math.max(east, lon);
+    north = Math.max(north, lat);
+  }
+  return [
+    [west, south],
+    [east, north],
+  ];
 }

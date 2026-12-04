@@ -39,6 +39,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 import orjson
 import pyoxigraph
@@ -165,23 +166,50 @@ def _types(document: Mapping[str, Any]) -> list[str]:
     return [value for value in raw if isinstance(value, str)]
 
 
+_HTTP_IRI: Final = re.compile(r"https?://[^\s<>\"{}|\\^`\x00-\x20\x7f]+")
+MAX_IRI_LENGTH: Final = 2048
+MAX_LABEL_DEPTH: Final = 8
+
+
 def _http(value: Any) -> str | None:
-    if isinstance(value, str) and re.match(r"https?://\S+$", value):
+    """``value`` if it is an ``http(s)`` IRI: no space, control or other character no IRI has."""
+    if isinstance(value, str) and len(value) <= MAX_IRI_LENGTH and _HTTP_IRI.fullmatch(value):
         return value
     return None
 
 
-def _document_id(document: Mapping[str, Any]) -> str | None:
-    return _http(document.get("id")) or _http(document.get("@id"))
+def _host(url: str) -> str | None:
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return None
+    return host.lower().rstrip(".") if host else None
 
 
-def language_map_text(value: Any) -> str | None:
+def _document_id(document: Mapping[str, Any], *sources: str) -> str | None:
+    """The document's own ``id``, if it is on the host the document was fetched from.
+
+    The ``id`` is remote data: a document served by one host may claim any IRI, another
+    authority's or this instance's own. It replaces the URL the user gave (as ``equivalent``,
+    as an access point) only when its host is that of one of ``sources`` (the URL as asked and
+    where the redirects ended); otherwise the caller falls back to the URL.
+    """
+    found = _http(document.get("id")) or _http(document.get("@id"))
+    if found is None:
+        return None
+    hosts = {_host(source) for source in sources} - {None}
+    return found if _host(found) in hosts else None
+
+
+def language_map_text(value: Any, depth: int = 0) -> str | None:
     """A IIIF label: a v3 language map (``en``, then ``none``, then any), or a v2 string."""
     if isinstance(value, str):
         return clean(value) or None
+    if depth >= MAX_LABEL_DEPTH:  # remote JSON may nest a thousand lists deep
+        return None
     if isinstance(value, dict):
         if "@value" in value:
-            return language_map_text(value["@value"])
+            return language_map_text(value["@value"], depth + 1)
         for key in ("en", "none", *value.keys()):
             texts = [text for text in _as_list(value.get(key)) if isinstance(text, str)]
             if texts:
@@ -189,7 +217,7 @@ def language_map_text(value: Any) -> str | None:
         return None
     if isinstance(value, list):
         for item in value:
-            text = language_map_text(item)
+            text = language_map_text(item, depth + 1)
             if text:
                 return text
     return None
@@ -221,7 +249,7 @@ def image_version(document: Mapping[str, Any], url: str) -> str | None:
 def _manifest(
     url: str, document: Mapping[str, Any], version: str, fetched: Fetched
 ) -> Introspection:
-    manifest_id = _document_id(document) or url
+    manifest_id = _document_id(document, url, fetched.url) or url
     title = language_map_text(document.get("label"))
     node = digital_object(
         manifest_id,
@@ -243,7 +271,8 @@ def _manifest(
 def _image_service(
     url: str, document: Mapping[str, Any], version: str, fetched: Fetched
 ) -> Introspection:
-    service = _document_id(document) or url.split("?")[0].removesuffix("/info.json")
+    service = _document_id(document, url, fetched.url) or url.split("?")[0].split("#")[0]
+    service = service.removesuffix("/info.json").rstrip("/")
     size = "max" if version == "3" else "full"
     profile = f'application/ld+json;profile="http://iiif.io/api/image/{version}/context.json"'
     node = digital_object(
@@ -311,11 +340,22 @@ def _jsonld_label(document: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _has_dtd(body: bytes) -> bool:
+    """Whether an XML body declares a DTD or an entity anywhere, or is not plain UTF-8/ASCII.
+
+    The whole body is searched: a ``<!DOCTYPE`` may follow any amount of white space or
+    comments, and a billion-laughs DTD behind 64 kB of padding expands to gigabytes. A body
+    with NUL bytes (UTF-16, UTF-32) could hide the markers from this search, so it is refused.
+    """
+    lowered = body.lower()
+    return b"<!doctype" in lowered or b"<!entity" in lowered or b"\x00" in body
+
+
 def _rdf_facts(
     body: bytes, rdf_format: pyoxigraph.RdfFormat, subjects: set[str], base: str
 ) -> tuple[str | None, str | None]:
     """``(Linked Art class, label)`` of the first of ``subjects`` the RDF describes."""
-    if rdf_format == pyoxigraph.RdfFormat.RDF_XML and b"<!DOCTYPE" in body[:65536].upper():
+    if rdf_format == pyoxigraph.RdfFormat.RDF_XML and _has_dtd(body):
         return None, None  # no DTDs, hence no entity expansion
     types: list[str] = []
     labels: list[str] = []
@@ -331,7 +371,7 @@ def _rdf_facts(
             elif predicate in LABEL_PREDICATES and isinstance(obj, pyoxigraph.Literal):
                 if obj.language in (None, "en") or not labels:
                     labels.insert(0 if obj.language == "en" else len(labels), obj.value)
-    except (SyntaxError, ValueError, OSError):
+    except (SyntaxError, ValueError, OSError, RecursionError):
         return None, None
     return linked_art_class(types), (clean(labels[0]) if labels else None)
 
@@ -347,7 +387,7 @@ def _linked_data(
     record_type: str | None = None
     title: str | None = None
     if document is not None:
-        identifier = _document_id(document) or url
+        identifier = _document_id(document, url, fetched.url) or url
         record_type = linked_art_class(_types(document))
         title = _jsonld_label(document)
     elif rdf_format is not None:

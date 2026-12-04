@@ -54,6 +54,7 @@ async def introspect(url: str, policy: EgressPolicy) -> Introspection:
     Raise ``EgressError`` (``LAE-NET-*``) when the policy refuses it or the fetch fails, and
     ``IntrospectionError`` when it answers with an error status.
     """
+    url = url.strip()  # the URL as checked and fetched is the one the fragments carry
     head_policy = dataclasses.replace(policy, timeout=min(policy.timeout, HEAD_TIMEOUT_SECONDS))
     head: Fetched | None
     try:

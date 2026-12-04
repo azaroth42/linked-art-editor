@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import orjson
 import pytest
 
 from lae.introspect.classify import DIGITAL_IMAGE, WEB_PAGE, Introspection, classify
@@ -60,7 +61,7 @@ def assert_valid_in_a_record(result: Introspection) -> None:
 
 
 def test_iiif_manifest_v3() -> None:
-    result = run("manifest-v3.json", "application/ld+json")
+    result = run("manifest-v3.json", "application/ld+json", url="https://iiif.io/m?format=json")
     assert result.kind == "iiif_manifest"
     assert result.suggested == "subject_of"
     assert result.title == "Picture of Göttingen taken during the 2019 IIIF Conference"
@@ -82,7 +83,7 @@ def test_iiif_manifest_v3() -> None:
 
 
 def test_iiif_manifest_v2_served_as_plain_json() -> None:
-    result = run("manifest-v2.json", "application/json")
+    result = run("manifest-v2.json", "application/json", url="http://manifests.example.org/x")
     assert result.kind == "iiif_manifest"
     node = digital_object_of(result.fragments["subject_of"])
     assert node["access_point"][0]["id"] == "https://manifests.example.org/v2/obj/45567"
@@ -190,7 +191,11 @@ def test_html_charset_from_header_and_meta() -> None:
 
 
 def test_linked_art_json_ld() -> None:
-    result = run("person.jsonld", 'application/ld+json; profile="https://linked.art/ns/v1/"')
+    result = run(
+        "person.jsonld",
+        'application/ld+json; profile="https://linked.art/ns/v1/"',
+        url="https://data.example.org/person/rembrandt.json",
+    )
     assert result.kind == "linked_data"
     assert result.suggested == "equivalent"
     assert result.reference_type == "Person"
@@ -238,3 +243,168 @@ def test_json_without_a_context_is_unknown() -> None:
 
 def test_json_sniffed_when_served_as_text() -> None:
     assert run("manifest-v3.json", "text/plain").kind == "iiif_manifest"
+
+
+# ------------------------------------------------------------------------------------------
+# Review of Step 2.12: remote data stays data, and parsing it is bounded
+# ------------------------------------------------------------------------------------------
+
+
+def _json(document: dict[str, Any], *, url: str = URL, final: str | None = None) -> Introspection:
+    body = orjson.dumps(document)
+    headers = httpx.Headers({"content-type": "application/ld+json"})
+    return classify(url, Fetched(final or url, 200, headers, body))
+
+
+LINKED_ART = "https://linked.art/ns/v1/linked-art.json"
+
+
+def test_a_document_cannot_claim_an_id_on_another_host() -> None:
+    """``id`` is remote data: only the host that served the document may be named by it."""
+    claimed = {"@context": LINKED_ART, "type": "Person", "_label": "x"}
+    foreign = _json({**claimed, "id": "https://data.test/id/0190e000-0000-7000-8000-000000000001"})
+    assert foreign.fragments["equivalent"] == {"id": URL}
+    other = _json({**claimed, "id": "http://vocab.getty.edu/ulan/500011051"})
+    assert other.fragments["equivalent"] == {"id": URL}
+    own = _json({**claimed, "id": "http://EXAMPLE.org/person/1"})
+    assert own.fragments["equivalent"] == {"id": "http://EXAMPLE.org/person/1"}
+    # The host the redirects ended on counts too (a URI that redirects to its data).
+    redirected = _json(
+        {**claimed, "id": "https://data.example.net/person/1"},
+        final="https://data.example.net/person/1.json",
+    )
+    assert redirected.fragments["equivalent"] == {"id": "https://data.example.net/person/1"}
+
+
+def test_manifest_and_image_service_ids_on_another_host_are_not_used() -> None:
+    manifest = _json(
+        {
+            "@context": "http://iiif.io/api/presentation/3/context.json",
+            "id": "https://data.test/internal/manifest",
+            "type": "Manifest",
+            "label": {"en": ["m"]},
+        }
+    )
+    node = digital_object_of(manifest.fragments["subject_of"])
+    assert node["access_point"] == [{"id": URL, "type": "DigitalObject"}]
+    info = _json(
+        {
+            "@context": "http://iiif.io/api/image/3/context.json",
+            "id": "https://elsewhere.test/iiif/1",
+            "type": "ImageService3",
+            "protocol": "http://iiif.io/api/image",
+            "width": 10,
+            "height": 10,
+        },
+        url="https://example.org/iiif/7/info.json",
+    )
+    node = digital_object_of(info.fragments["representation"])
+    assert node["access_point"][0]["id"] == "https://example.org/iiif/7/full/max/0/default.jpg"
+    assert node["digitally_available_via"][0]["access_point"][0]["id"] == (
+        "https://example.org/iiif/7"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://example.org/a\n",
+        "https://example.org/a b",
+        'https://example.org/<a>"',
+        "https://example.org/{a}",
+        "https://example.org/a\x00b",
+        "https://example.org/" + "a" * 3000,
+        "javascript:alert(1)",
+        "urn:uuid:0190e000-0000-7000-8000-000000000001",
+    ],
+)
+def test_an_id_that_is_no_clean_http_iri_is_not_used(bad: str) -> None:
+    result = _json({"@context": LINKED_ART, "id": bad, "type": "Person"})
+    assert result.fragments["equivalent"] == {"id": URL}
+
+
+@pytest.mark.parametrize("opener", [b"[", b'{"@value":'])
+def test_a_deeply_nested_label_is_not_followed(opener: bytes) -> None:
+    closer = b"]" if opener == b"[" else b"}"
+    body = (
+        b'{"@context":"http://iiif.io/api/presentation/3/context.json","type":"Manifest",'
+        b'"id":"https://example.org/m","label":' + opener * 1000 + b'"x"' + closer * 1000 + b"}"
+    )
+    result = classify(
+        URL, Fetched(URL, 200, httpx.Headers({"content-type": "application/json"}), body)
+    )
+    assert result.kind == "iiif_manifest"
+    assert result.title is None
+
+
+LAUGHS = (FIXTURES / "laughs.rdf").read_bytes()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        LAUGHS.replace(b"<!DOCTYPE", b" " * 70_000 + b"<!DOCTYPE"),
+        LAUGHS.replace(b"<!DOCTYPE", b"<!--" + b"x" * 70_000 + b"-->\n<!DOCTYPE"),
+        LAUGHS.decode().encode("utf-16"),
+    ],
+    ids=["padded", "after-a-comment", "utf-16"],
+)
+def test_rdf_xml_dtd_is_found_anywhere_in_the_body(body: bytes) -> None:
+    """A billion-laughs DTD behind 64 kB of padding expanded to gigabytes before the review."""
+    assert b"<!ENTITY" in LAUGHS
+    started = time.monotonic()
+    url = "http://example.org/thing"
+    headers = httpx.Headers({"content-type": "application/rdf+xml"})
+    result = classify(url, Fetched(url, 200, headers, body))
+    assert time.monotonic() - started < 5
+    assert result.kind == "linked_data"
+    assert result.title is None
+    assert result.reference_type is None
+
+
+HOSTILE_HTML = {
+    "comments": b"<!--" * 250_000,
+    "start-tags": b"<a" * 500_000,
+    "start-tags-spaced": b"<a " * 333_000,
+    "end-tags": b"</" * 500_000,
+    "instructions": b"<?" * 500_000,
+    "quotes": b"<a b='" * 166_000,
+    "title": b"<title>" + b"<a" * 500_000,
+    "textarea": b"<textarea>" + b"</" * 500_000,
+    "cdata": b"<![CDATA[" * 111_000,
+    "declarations": b"<!" * 500_000,
+}
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE_HTML))
+def test_html_of_unterminated_constructs_is_scanned_in_linear_time(name: str) -> None:
+    """Each took from 8 s to minutes (quadratic ``HTMLParser.close()``) before the review."""
+    body = b"<title>Seen</title>" + HOSTILE_HTML[name]
+    started = time.monotonic()
+    page = scrape(body, "text/html")
+    assert time.monotonic() - started < 3
+    assert page.title == "Seen"
+
+
+def test_html_the_parser_asserts_on_is_not_an_error() -> None:
+    page = scrape(b"<title>Seen</title>" + b"<![" * 1000, "text/html")
+    assert page.title == "Seen"
+
+
+def test_html_scan_stops_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lae.introspect.html as html_module
+
+    monkeypatch.setattr(html_module, "MAX_SECONDS", -1.0)
+    assert scrape(b"<p>x</p><title>Late</title>", "text/html").title is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["zlib", "hex", "base64", "bz2", "rot13", "uu", "quopri", "idna", "punycode", "undefined"],
+)
+def test_html_charset_that_is_no_text_encoding_falls_back_to_utf8(name: str) -> None:
+    """``codecs.lookup`` knows these, ``bytes.decode`` raises on them: a 500 before the review."""
+    body = "<title>Café</title>".encode()
+    assert scrape(body, f"text/html; charset={name}").title == "Café"
+    meta = f'<meta charset="{name}">'.encode() + body
+    assert scrape(meta, "text/html").title == "Café"

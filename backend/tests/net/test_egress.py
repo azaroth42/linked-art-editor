@@ -338,6 +338,63 @@ def test_malformed_rules_are_refused() -> None:
         parse_rules(["http://example.org/path"])
 
 
+@pytest.mark.parametrize("entry", ["user@example.org", "exa mple.org", "example.org?x", "[::1"])
+def test_more_malformed_rules_are_refused(entry: str) -> None:
+    with pytest.raises(ValueError):
+        parse_rules([entry])
+
+
+# Review of Step 2.12: an IPv6 address that only carries an IPv4 one is that IPv4 address to the
+# deny and allow lists, and IPv6 outside global unicast space is never fetched.
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://[::ffff:93.184.216.34]/",
+        "http://[::ffff:5db8:d822]/",
+        "http://[64:ff9b::5db8:d822]/",
+        "http://[2002:5db8:d822::1]/",
+    ],
+)
+async def test_deny_list_network_covers_the_ipv6_forms_of_its_addresses(url: str) -> None:
+    await refused(url, HOST_DENIED, deny=["93.184.216.0/24"])
+
+
+async def test_deny_list_network_covers_a_host_resolving_to_a_mapped_address() -> None:
+    resolver = FakeResolver({"public.test": [["::ffff:93.184.216.34"]]})
+    await refused("http://public.test/", HOST_DENIED, deny=["93.184.216.0/24"], resolver=resolver)
+
+
+async def test_allow_list_network_covers_the_mapped_form_and_nothing_else() -> None:
+    allowed = policy(allow=["93.184.216.0/24"])
+    assert (await allowed.check("http://[::ffff:93.184.216.34]/")).host
+    await refused("http://[::ffff:151.101.1.1]/", HOST_NOT_ALLOWED, allow=["93.184.216.0/24"])
+
+
+async def test_deny_list_domain_is_compared_in_its_idna_form() -> None:
+    await refused("http://bücher.example/", HOST_DENIED, deny=["bücher.example"])
+    await refused("http://xn--bcher-kva.example/", HOST_DENIED, deny=["*.BÜCHER.example."])
+    assert parse_rules(["Bücher.example"])[0].domain == "xn--bcher-kva.example"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "::ffff:0:7f00:1",  # IPv4-translated (SIIT) 127.0.0.1
+        "::ffff:0:a9fe:a9fe",  # … and the metadata address
+        "::ffff:0:0:7f00:1",
+        "0:0:0:1::7f00:1",
+        "5f00::1",  # SRv6 SIDs
+        "4000::1",
+        "e000::1",
+    ],
+)
+async def test_ipv6_outside_global_unicast_space_is_blocked(address: str) -> None:
+    assert blocked_reason(ipaddress.ip_address(address)) is not None
+    await refused(f"http://[{address}]/", ADDRESS_BLOCKED)
+
+
 def test_policy_from_settings() -> None:
     settings = Settings(egress_allow="example.org", egress_deny="evil.example.org, 1.2.3.0/24")
     built = EgressPolicy.from_settings(settings)

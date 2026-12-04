@@ -17,7 +17,7 @@ import {
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 
 import { ERROR, HELP, SMALL_BUTTON } from "./styles.ts";
-import { fromGeoJson, type Geometry } from "./wkt.ts";
+import { bounds, fromGeoJson, type Geometry } from "./wkt.ts";
 
 interface WktMapProps {
   /** The stored geometry, or `null` (none, or one the widget cannot read). */
@@ -80,21 +80,6 @@ function shapeData(geometry: Geometry | null): GeoJSON.FeatureCollection {
     type: "FeatureCollection",
     features: geometry === null ? [] : [{ type: "Feature", properties: {}, geometry }],
   };
-}
-
-function bounds(geometry: Geometry): [[number, number], [number, number]] {
-  const points =
-    geometry.type === "Point"
-      ? [geometry.coordinates]
-      : geometry.type === "Polygon"
-        ? geometry.coordinates.flat()
-        : geometry.coordinates.flat(2);
-  const lons = points.map(([lon]) => lon);
-  const lats = points.map(([, lat]) => lat);
-  return [
-    [Math.min(...lons), Math.min(...lats)],
-    [Math.max(...lons), Math.max(...lats)],
-  ];
 }
 
 /**

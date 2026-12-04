@@ -7,6 +7,7 @@ of ``tests/net/test_egress.py``; the bodies are the recorded fixtures of ``tests
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -120,6 +121,50 @@ async def test_scheme_and_remote_errors(served: Served, db_engine: AsyncEngine) 
         "/api/introspect", json={"url": "http://other.test/"}, headers=editor
     )
     assert (unreachable.status_code, unreachable.json()["code"]) == (502, "LAE-NET-010")
+
+
+async def test_hostile_page_and_foreign_id_through_the_endpoint(
+    served: Served, db_engine: AsyncEngine
+) -> None:
+    """Review of Step 2.12: a page that hung the worker thread for minutes, an HTML charset that
+    raised (500), and linked data naming this instance's own record as its ``id``."""
+    hostile = b"<title>Seen</title>" + b"<!--" * 250_000
+    html_type = {"Content-Type": "text/html; charset=zlib"}
+    foreign = json.dumps(
+        {
+            "@context": "https://linked.art/ns/v1/linked-art.json",
+            "id": "https://data.test/id/0190e000-0000-7000-8000-000000000001",
+            "type": "Person",
+            "_label": "Somebody",
+        }
+    ).encode()
+    json_type = {"Content-Type": "application/ld+json"}
+    network = Network(
+        {
+            PUBLIC: [
+                http_response(headers=html_type, body=b""),
+                http_response(headers=html_type, body=hostile),
+                http_response(headers=json_type, body=b""),
+                http_response(headers=json_type, body=foreign),
+            ]
+        }
+    )
+    use_network(served, network)
+    editor = await auth_headers(db_engine, "Collaborator", "edit_draft")
+    started = time.monotonic()
+    page = await served.client.post(
+        "/api/introspect", json={"url": " https://public.test/page "}, headers=editor
+    )
+    assert time.monotonic() - started < 5
+    assert page.status_code == 200, page.text
+    assert (page.json()["kind"], page.json()["title"]) == ("html", "Seen")
+    assert page.json()["url"] == "https://public.test/page"  # stripped, as it was fetched
+    data = await served.client.post(
+        "/api/introspect", json={"url": "https://public.test/person/1"}, headers=editor
+    )
+    assert data.status_code == 200, data.text
+    assert data.json()["fragments"]["equivalent"] == {"id": "https://public.test/person/1"}
+    assert "data.test" not in data.text
 
 
 async def test_needs_edit_draft(served: Served, db_engine: AsyncEngine) -> None:
