@@ -5,6 +5,7 @@
  */
 import { Navigate, type RouteObject, useParams } from "react-router";
 
+import { SidecarsPage } from "../admin/SidecarsPage.tsx";
 import { VocabManagerPage } from "../admin/vocab/VocabManagerPage.tsx";
 import { EditorPage } from "../editor/EditorPage.tsx";
 import { GRID_PATH } from "../grid/gridParams.ts";
@@ -96,6 +97,16 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="manage_vocabularies" fallback={<ForbiddenPage />}>
               <VocabManagerPage />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/admin/sidecars",
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_system" fallback={<ForbiddenPage />}>
+              <SidecarsPage />
             </RequirePermission>
           </RequireAuth>
         ),

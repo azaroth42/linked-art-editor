@@ -2,10 +2,11 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubFetch } from "../api/testing.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { draft, projected, renderWidget, slot } from "./testing.tsx";
 import type { Geometry } from "./wkt.ts";
-import { gazetteerAvailable, WktMapEditor } from "./WktMapEditor.tsx";
+import { WktMapEditor } from "./WktMapEditor.tsx";
 
 /** MapLibre needs WebGL: the map is replaced by a button that "draws" a point. */
 vi.mock("./WktMap.tsx", () => ({
@@ -90,10 +91,47 @@ describe("WktMapEditor", () => {
     expect(projected(doc).defined_by).toBe("LINESTRING(0 0, 1 1)");
   });
 
-  it("does not offer the gazetteer before its datasets exist", async () => {
+  it("does not offer the gazetteer when no gazetteer dataset is loaded", async () => {
+    const requests = stubFetch({
+      "GET /api/search/gazetteer": () => Response.json({ available: false, results: [] }),
+    });
     renderWidget(<WktMapEditor slot={BOUNDARY} base={null} />, draft());
     await screen.findByText("draw");
-    expect(gazetteerAvailable()).toBe(false);
+    await waitFor(() => expect(requests.length).toBe(1));
     expect(screen.queryByRole("button", { name: "Seed from gazetteer" })).toBeNull();
+  });
+
+  it("seeds the geometry from a gazetteer place, normalized", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      "GET /api/search/gazetteer": (request) => {
+        const q = new URL(request.url).searchParams.get("q");
+        if (q === null) {
+          return Response.json({ available: true, results: [] });
+        }
+        return Response.json({
+          available: true,
+          results: [
+            {
+              id: "https://sws.geonames.org/2759794",
+              label: "Amsterdam",
+              context: "North Holland",
+              source: "geonames",
+              wkt: "POINT(4.88969 52.37403)",
+            },
+          ],
+        });
+      },
+    });
+    const doc = draft();
+    renderWidget(<WktMapEditor slot={BOUNDARY} base={null} />, doc);
+    await user.click(await screen.findByRole("button", { name: "Seed from gazetteer" }));
+    await user.type(screen.getByLabelText("Place name in the gazetteer"), "Amst");
+    await user.click(
+      await screen.findByRole("button", { name: "Use Amsterdam (North Holland, GeoNames)" }),
+    );
+    expect(projected(doc).defined_by).toBe("POINT(4.88969 52.37403)");
+    expect(textArea().value).toBe("POINT(4.88969 52.37403)");
+    expect(screen.queryByTestId("gazetteer-panel")).toBeNull();
   });
 });

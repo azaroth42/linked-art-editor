@@ -234,6 +234,11 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # as SHACL (ADR-0040, ADR-0042); default profiles/shapes/_generated_vocab.ttl in the checkout.
    # The api user must be able to write it.
    # LAE_VOCAB_SHAPES_FILE=/var/lib/lae/_generated_vocab.ttl
+   # Sidecar datasets (AAT, ULAN, TGN, Wikidata subset, GeoNames; Step 2.14, ADR-0057): raw
+   # downloads, uploads, and each loaded version's N-Quads, which `lae bootstrap export-nt`
+   # copies into a rebuilt index. Default deploy/data/sidecars in the checkout; the api user must
+   # be able to write it, and "Load a version" only reads server paths inside it.
+   # LAE_SIDECAR_DIR=/var/lib/lae/sidecars
    # Required in production: signs the session cookie (shared by api and crdt-ws).
    LAE_SESSION_SECRET=<output of: openssl rand -hex 32>
    # Required in production: shared secret of the internal RPC between api (and scheduler)

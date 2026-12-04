@@ -2524,3 +2524,75 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
    items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
    (any user holding `publish`), since whoever runs it already has the database password.
    *Default: as stated; a background job with progress and a cleanup of stale batches later.*
+
+## Step 2.14
+
+Sidecar Dataset Manager (migration `0014`, ADR-0057): `lae sidecar load|unload|list`, the
+adapters `lae sidecar getty|getty-changes|wikidata|geonames`, `/api/admin/sidecars` with the
+page `/admin/sidecars` (`manage_system`), the gazetteer for the WKT map editor. Verified on slot
+50 with samples only (2026-12-04): 53 AAT, 31 ULAN and 7 TGN records fetched from
+`data.getty.edu` (91 requests in all, 1 per second), a hand-made Wikidata fixture (7 records; no
+LUX Wikidata LMDB exists on this machine, only LUX's merged-record LMDB), and the GeoNames
+Netherlands files (`NL.zip`, `alternatenames/NL.zip`; 22,971 places). Measured build speed:
+about 31,000 triples/s with 4 workers (GeoNames NL: 305,021 triples in 9.7 s, end to end with
+QLever updates). The full loads below are owner actions; sizes and times are estimates from the
+samples (Getty records average 400 (AAT) to 900–1,250 (ULAN, TGN) triples each in the samples,
+which over-represent large records), not measurements.
+
+1. **Full AAT (~75,000 concepts, ~30 M triples, roughly 20 minutes to build).** The Getty
+   adapter fetches one record per second and stops at 1,000 per run by design, so it is for
+   small sets and deltas, not a full vocabulary. *Default: load from a full JSONL export of the Getty records that LUX already keeps (its
+   Getty record cache), after the Getty adapter's repair (`to_linked_art`: `data.getty.edu` ids
+   to `vocab.getty.edu`, language tags); a command that applies the repair to a whole file is
+   not built yet (a small follow-up), then `lae sidecar load aat <file> --version <yyyy-mm>
+   --workers 8`. The alternative is Getty's own bulk dumps, which are RDF, not Linked Art JSON,
+   and would need a converter.*
+2. **Full ULAN (~300,000 records, ~250 M triples, a few hours) and TGN (~2.5 M places, several
+   hundred million triples, most of a day).** QLever's `INSERT DATA` is not meant for hundreds
+   of millions of triples. *Default: run the full load with `LAE_QLEVER_URL` unset, so it writes
+   only the rows and `<version>.nq.gz` (`graph_built: false`), then rebuild the index
+   (`lae bootstrap export-nt`, which appends every live version's N-Quads, then `build-index`,
+   ADR-0002's blue/green swap). Keep SPARQL Update loads for samples and monthly deltas
+   (`lae sidecar getty-changes` lists what changed).*
+3. **TGN without coordinates.** Getty's TGN Linked Art has no `defined_by` (checked on Amsterdam,
+   Leiden, Noord-Holland and the Netherlands), so "Seed from gazetteer" offers GeoNames places
+   only. *Default: GeoNames is the gazetteer; TGN contributes names and its `part_of` context.*
+4. **Full GeoNames (`allCountries.zip` ~400 MB, 12.4 M places, ~160 M triples, about 2 hours to
+   build; `alternateNamesV2.zip` ~200 MB).** The converter holds the alternate names of the
+   places it converts in memory, so `allCountries` at once needs several GB of RAM. *Default:
+   convert per country (`<CC>.zip` with `alternatenames/<CC>.zip`) and concatenate the JSONL, or
+   only the countries the collections need. Download them yourself or through the converter's
+   machine; `download.geonames.org` is not called by the app.*
+5. **GeoNames parents.** Without `hierarchy.zip` a GeoNames place has no `part_of`, so the
+   autocomplete and gazetteer context line is empty for it (TGN and Wikidata places show their
+   parent). *Default: pass `--hierarchy hierarchy.txt` (from `hierarchy.zip`, ~30 MB) in the
+   full load.*
+6. **Wikidata subset.** No LUX Wikidata LMDB is on this machine; the verify used a 7-record
+   fixture in LUX's distribution-store layout. The adapter reads both LUX layouts (the
+   distribution store of `lux export … --format lmdb`, and `make_wikidata_lmdb.py`'s). The
+   guide names `TabLmdb`, but that is LUX's identifier-map codec and neither export uses it, so
+   the reader of `DistributionStore` was copied instead (ADR-0057 §7). *Default: ask the LUX
+   team for the `wikidata` cache export as LMDB, then `lae sidecar wikidata <lmdb> --out
+   wikidata.jsonl --classes Person,Group,Place,Type`.*
+7. **Prune is off by default.** A load updates and adds the dataset's rows and leaves the rows
+   its new version lacks (counted as `stale`); "Delete entities the new version lacks" (`--prune`)
+   removes them. With prune, a full AAT load would also delete AAT seed rows (`lae bootstrap
+   aat-labels`) that the new version lacks. *Default: off; prune only with a full version.*
+8. **Rows of another source are never overwritten.** A URI that a local record or another
+   dataset already has keeps that row (counted as `conflicts`). *Default: as built.*
+9. **Default labels of ULAN and TGN fall back to English.** `SOURCE_LANGUAGES` now has `ulan` and
+   `tgn` (`en`) besides `aat`, so with `LAE_LABEL_LANGUAGE=fr` a person without a French name
+   shows the Getty's English preferred name (Rembrandt is "Rembrandt, Harmensz van Rijn").
+   Wikidata and GeoNames have no source language: the record's primary name. *Default: as built
+   (widens contract 1.19b invariant 12 from AAT to the Getty vocabularies).*
+10. **Ranking.** Autocomplete ranks as before (exact label, then prefix, then shorter labels):
+    "Rembrandt" lists the Wikidata person "Rembrandt" first and ULAN's "Rembrandt, Harmensz van
+    Rijn" (1606–1669) after the short GeoNames street names; with `types=Person` (a Person slot)
+    it is second. *Default: as built; a per-source boost could follow if editors ask.*
+11. **Audit log.** Loads and unloads are logged as `sidecar.load` / `sidecar.unload`
+    (`lae.admin.audit`, with before and after) but not stored: `admin_audit_log` arrives with
+    Step 2.17. `TODO(2.17)` marks both calls. *Default: Step 2.17 makes `write_admin_audit`
+    insert the row; nothing to change here.*
+12. **Uploads are kept.** A file uploaded through the page is saved under
+    `<LAE_SIDECAR_DIR>/<id>/uploads/` and kept after the load (with the version's N-Quads and its
+    rejection report). *Default: keep them; delete old versions' files by hand.*
