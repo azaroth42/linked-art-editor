@@ -164,6 +164,15 @@ activities (constant cost at any depth); bulk-loaded records are not in the stre
 changed; a source restored by unmerge appears as `Create`; activities carry no actor; a datetime
 before the first version returns the first version (RFC 7089).
 
+**B29. Introspection, SSRF egress policy, IIIF viewer and map, Step 2.12** (detail: `questions.md`
+"Step 2.12", 13 items; ADR-0054). Most worth a look: private/intranet addresses can never be
+fetched, not even through the allow list (an intranet IIIF server would need its own setting);
+which base-map tile server the map should use (none yet; self-hosted preferred); a remote
+document's `id` is used only if it is on the fetched host (a CDN `info.json` naming another host
+keeps the dropped URL); a URL dropped on a one-class reference slot becomes a reference of that
+class whatever it is (the reviewer would restrict it); no per-user rate limit on
+`/api/introspect` yet (the reviewer suggests 2 at a time); HEAD 5 s + GET 10 s vs one shared 10 s.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
