@@ -2481,3 +2481,46 @@ unchanged (the stream and Memento only read).
    to the second. *Default: follow the RFC.*
 7. **Activities carry no actor and no activity `id`.** Both are optional in Change Discovery 1.0;
    the actor would publish who edited what. *Default: leave both out.*
+
+## Step 2.15
+
+Batch import CLI and Batch Staging Wizard: contract `docs/contracts/2.15-batch-import.md`,
+ADR-0056. Each item has the default the contract follows; none blocks the implementation.
+
+1. **Duplicates are exact matches of the default label, of the same class, in any dataset.** An
+   item is a probable duplicate when a published entity of its class (a local record, or an
+   AAT, ULAN, TGN or Wikidata entity) has the same default label, ignoring case and runs of
+   whitespace. Other names (alternative names, names in other languages) are not compared, and
+   neither are two items of the same file. *Default: as stated; fuzzier matching later.*
+2. **A probable duplicate is skipped unless someone decides otherwise.** The wizard shows each
+   with its candidates; "create anyway" and "link to existing" are per item or for all at once.
+   *Default: skip.*
+3. **Ids are minted when the file is staged, not when it is committed.** The ids the wizard
+   shows are the ones the records get; staging the same file twice gives new ids. *Default: at
+   staging (ADR-0056).*
+4. **JSON-LD can only create records; updates come from CSV.** A JSON-LD item whose `id` is an
+   existing record of this installation is refused (`LAE-IMPORT-012 jsonld_update`) rather
+   than replacing the whole record. *Default: refuse; whole-record replacement from JSON-LD
+   could come later with its own rules for node ids and labels.*
+5. **A CSV column replaces what the slot held; an empty cell leaves it.** Updating a record's
+   materials from a CSV removes the materials it had and adds the cell's; there is no way to
+   clear a slot from a CSV, and no "append" mode. *Default: as stated.*
+6. **Not every field can come from a CSV yet.** Events (acquisitions, modifications, …) and
+   digital objects cannot be mapped; dates must be EDTF level 0 (`1650`, `1650-03`,
+   `1650-03-12`, or an interval of these); references are URIs, except Value Set terms, which
+   may also be given by their exact label. *Default: as stated; the rest later.*
+7. **Warnings are accepted for the whole batch.** The commit publishes records whose warnings
+   were shown in the wizard only when "Publish records that have warnings" is ticked; a warning
+   that appears only at commit refuses its record. *Default: as stated; per-item acceptance
+   later if needed.*
+8. **Reverting an import deletes the records it created** (they become tombstones, their URIs
+   answer 410), and so it needs the `delete` permission and a working index (the check that
+   nobody cites them uses QLever). A created record that someone has edited, merged or cited
+   since is left as it is, together with the records imported with it that it refers to or
+   that refer to it. *Default: as stated.*
+9. **Long imports run inside one request, and staged imports are kept.** Staging and committing
+   10,000 items validates each one and can take minutes; a proxy may time the request out (a
+   commit then resumes when called again). A staged batch that is never committed keeps its
+   items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
+   (any user holding `publish`), since whoever runs it already has the database password.
+   *Default: as stated; a background job with progress and a cleanup of stale batches later.*
