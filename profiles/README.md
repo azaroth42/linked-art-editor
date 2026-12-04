@@ -6,8 +6,9 @@ Declarative configuration, versioned with the code and validated in CI.
 | :-- | :-- | :-- |
 | `ui/` | UI Profiles: one `<Class>.yaml` per Linked Art record class (spec §6.1) | `ui/_schema.json` |
 | `vocab/` | Value Set definitions and slot bindings (spec §7) | `vocab/_schema.json` |
-| `shapes/` | SHACL shapes (Turtle), one file per record class; the `lae:` namespace, `lae:code`, and authoring rules are in [`shapes/README.md`](shapes/README.md) | — |
 | `templates/` | Starter templates: `<Class>-<slug>.json`, the content new records start with (Phase 2 Step 2.10; [Starter templates](#starter-templates)) | checked by `lae.profiles.templates` when the API starts |
+| `shapes/` | SHACL shapes (Turtle), generated from `schema/` and `ontology/` by `scripts/generate_shapes.py` (ADR-0053): one file per class; the `lae:` namespace, `lae:code`, the code ledger and authoring rules are in [`shapes/README.md`](shapes/README.md) | — |
+| `ontology/` | CIDOC-CRM and the Linked Art extensions as `crom` describes them (classes, domains, ranges, the profile's cardinality), vendored for the shape generator; see [`ontology/SOURCE.md`](ontology/SOURCE.md) | — |
 | `context/` | Pinned Linked Art `@context`, `v<N>.json` | — |
 | `schema/` | Linked Art JSON Schema, vendored from `linked-art/json-validator` | — |
 

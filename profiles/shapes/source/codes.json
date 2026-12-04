@@ -1,0 +1,148 @@
+{
+  "description": "The lae:code ledger for the generated shapes (profiles/shapes/README.md; ADR-0053). 'kinds' gives the code and severity of every generated shape of a kind; these codes are shared by many shapes and carry lae:params. 'own' gives a (class, property) its own code: one shape with the kinds listed, which must be exactly what the schema and the ontology yield there, or generation fails. 'recommendations' are the codes of the hand-written shapes in this directory. A code is never reused; 'next' is the next free one.",
+  "next": "LAE-SHACL-028",
+  "retired": {
+    "LAE-SHACL-009": "Was laes:TimeSpan-datetime; now the Python rule LAE-RULE-005.",
+    "LAE-SHACL-010": "Was laes:TimeSpan-order; now the Python rule LAE-RULE-001."
+  },
+  "kinds": {
+    "class": {
+      "code": "LAE-SHACL-022",
+      "severity": "violation",
+      "message": "{property} must refer to: {expected}."
+    },
+    "maxCount": {
+      "code": "LAE-SHACL-023",
+      "severity": "violation",
+      "message": "{property} may have only one value."
+    },
+    "minCount": {
+      "code": "LAE-SHACL-024",
+      "severity": "violation",
+      "message": "{property} is required."
+    },
+    "datatype": {
+      "code": "LAE-SHACL-025",
+      "severity": "violation",
+      "message": "{property} must be a number."
+    },
+    "ontologyClass": {
+      "code": "LAE-SHACL-026",
+      "severity": "warning",
+      "message": "{property} should refer to: {expected} (the range of the property in the Linked Art ontology)."
+    },
+    "ontologyMaxCount": {
+      "code": "LAE-SHACL-027",
+      "severity": "warning",
+      "message": "{property} should have only one value (the Linked Art profile of CIDOC-CRM)."
+    }
+  },
+  "own": [
+    {
+      "code": "LAE-SHACL-004",
+      "shape": "HumanMadeObject-produced_by",
+      "classes": ["HumanMadeObject"],
+      "property": "produced_by",
+      "kinds": ["class", "maxCount"],
+      "message": "produced_by must be a single Production."
+    },
+    {
+      "code": "LAE-SHACL-005",
+      "shape": "Production-carried_out_by",
+      "classes": ["Production"],
+      "property": "carried_out_by",
+      "kinds": ["class"],
+      "message": "The Production (or a part of it) must be carried_out_by a Person or a Group."
+    },
+    {
+      "code": "LAE-SHACL-006",
+      "shape": "HumanMadeObject-made_of",
+      "classes": ["HumanMadeObject"],
+      "property": "made_of",
+      "kinds": ["class"],
+      "message": "made_of must refer to a Material."
+    },
+    {
+      "code": "LAE-SHACL-007",
+      "shape": "Dimension-value",
+      "classes": ["Dimension"],
+      "property": "value",
+      "kinds": ["datatype", "maxCount", "minCount"],
+      "message": "A Dimension must have exactly one numeric value."
+    },
+    {
+      "code": "LAE-SHACL-008",
+      "shape": "Dimension-unit",
+      "classes": ["Dimension"],
+      "property": "unit",
+      "kinds": ["class", "maxCount", "minCount"],
+      "severity": "warning",
+      "message": "A Dimension should have one unit that is a MeasurementUnit."
+    },
+    {
+      "code": "LAE-SHACL-011",
+      "shape": "Name-content",
+      "classes": ["Name"],
+      "property": "content",
+      "kinds": ["maxCount", "minCount"],
+      "message": "A Name must have exactly one content value."
+    },
+    {
+      "code": "LAE-SHACL-012",
+      "shape": "Name-language",
+      "classes": ["Name"],
+      "property": "language",
+      "kinds": ["class"],
+      "message": "The language of a Name must refer to a Language."
+    },
+    {
+      "code": "LAE-SHACL-013",
+      "shape": "Identifier-content",
+      "classes": ["Identifier"],
+      "property": "content",
+      "kinds": ["maxCount", "minCount"],
+      "message": "An Identifier must have exactly one content value."
+    },
+    {
+      "code": "LAE-SHACL-016",
+      "shape": "Person-born",
+      "classes": ["Person"],
+      "property": "born",
+      "kinds": ["class", "maxCount"],
+      "message": "born must be a single Birth."
+    },
+    {
+      "code": "LAE-SHACL-017",
+      "shape": "Person-died",
+      "classes": ["Person"],
+      "property": "died",
+      "kinds": ["class", "maxCount"],
+      "message": "died must be a single Death."
+    },
+    {
+      "code": "LAE-SHACL-019",
+      "shape": "Place-part_of",
+      "classes": ["Place"],
+      "property": "part_of",
+      "kinds": ["class"],
+      "message": "part_of of a place must refer to a Place."
+    },
+    {
+      "code": "LAE-SHACL-021",
+      "shape": "Type-broader",
+      "classes": ["Currency", "Language", "Material", "MeasurementUnit", "Type"],
+      "property": "broader",
+      "kinds": ["class"],
+      "message": "broader must refer to a concept (Type, Material, Language, MeasurementUnit or Currency)."
+    }
+  ],
+  "recommendations": {
+    "LAE-SHACL-001": "HumanMadeObject.ttl",
+    "LAE-SHACL-002": "HumanMadeObject.ttl",
+    "LAE-SHACL-003": "HumanMadeObject.ttl",
+    "LAE-SHACL-014": "TimeSpan.ttl",
+    "LAE-SHACL-015": "Person.ttl",
+    "LAE-SHACL-018": "Place.ttl",
+    "LAE-SHACL-020": "Type.ttl"
+  }
+}
