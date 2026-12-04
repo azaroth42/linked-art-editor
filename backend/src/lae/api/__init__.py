@@ -13,6 +13,7 @@ from fastapi import APIRouter
 def routers() -> list[APIRouter]:
     """Return every HTTP API router, in registration order."""
     from lae.api import (
+        activity,
         batches,
         collab,
         curation,
@@ -41,6 +42,7 @@ def routers() -> list[APIRouter]:
         records.router,
         revisions.router,
         public.router,
+        activity.router,
         validation.router,
         autocomplete.router,
         facets.router,

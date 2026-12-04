@@ -32,16 +32,26 @@ application's 404 handler (``lae.app``), so an alias anywhere on the host is red
 on another host cannot be redirected from here; it resolves in data, through ``lae.aliases``.
 
 Status: ``deleted`` → 410; ``merged`` → 301 to the URI of ``merged_into`` (keeping ``?format``,
-dropping ``?version``). The status is checked before the version.
+dropping ``?version``). The status is checked before the version, and before ``Accept-Datetime``.
+
+**Memento** (RFC 7089; Step 2.16, ADR-0055). ``/id/{uuid}`` is the Original Resource and its own
+TimeGate: ``Accept-Datetime`` selects a stored version (``lae.api.versions.resolve_version``, which
+also resolves ``?version=N``), answered 200 with ``Memento-Datetime`` and ``Content-Location``
+(the Memento's URI ``?version=N``). Every answer carries ``Link`` with ``rel="original timegate"``
+and ``rel="timemap"``; without ``?version`` it varies on ``Accept-Datetime`` too, and ``?version=N``
+answers carry ``Memento-Datetime``. ``GET /id/{uuid}/timemap`` lists every version in
+``application/link-format``; its status is checked as here (a merged record's TimeMap redirects
+to the target's).
 
 Caching: ``ETag`` is weak, ``W/"<entity tag of the stored version>-<representation>"``; the
 record's ``etag`` for the current version, a hash of the snapshot for ``?version=N``. It is weak
 because transcluded labels may change without the record changing. ``If-None-Match`` (weak
 comparison, or ``*``) is answered with 304. ``Last-Modified`` is when the version was published.
-``Vary: Accept, Accept-Language``. The HTML page also depends on the reader's own code, template
-and strings, and shows an "Edit" link to a signed-in session, so its tag carries
-``lae.reader.render.fingerprint()`` and, for a session, ``-edit``; the session middleware adds
-``Cookie`` to its ``Vary`` because it reads the session (ADR-0031).
+``Vary: Accept, Accept-Language`` (and ``Accept-Datetime`` without ``?version``). The HTML page
+also depends on the reader's own code, template and strings, and shows an "Edit" link to a
+signed-in session, so its tag carries ``lae.reader.render.fingerprint()`` and, for a session,
+``-edit``; the session middleware adds ``Cookie`` to its ``Vary`` because it reads the session
+(ADR-0031).
 
 ``GET /id/{uuid}/node/{nid}`` answers 303 with the record URI for any node id that
 ``lae.ids.record_id_from_uri`` accepts: a UUIDv7 internal node id or a UUIDv5 derived one
@@ -66,17 +76,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.aliases import resolve_local_alias
 from lae.api.deps import locale_chain
-from lae.api.errors import ApiError
 from lae.api.records import (
+    INVALID_ACCEPT_DATETIME,
     JSONLD_MEDIA_TYPE,
-    VERSION_NOT_FOUND,
     RecordVersion,
     check_status,
     context_url,
-    current_version,
-    load_version,
     not_found,
     ordered_record,
+)
+from lae.api.versions import (
+    Memento,
+    Resolved,
+    Selection,
+    http_date,
+    mementos,
+    resolve_version,
 )
 from lae.app import get_app_settings
 from lae.auth.oidc import has_signed_in_session
@@ -98,6 +113,15 @@ HTML_MEDIA_TYPE: Final = "text/html"
 
 VARY: Final = "Accept, Accept-Language"
 """Request headers every representation depends on."""
+
+TIMEGATE_VARY: Final = "Accept, Accept-Language, Accept-Datetime"
+"""``Vary`` of ``/id/{uuid}`` without ``?version``: it is its own TimeGate (RFC 7089 §4.1)."""
+
+LINK_FORMAT_MEDIA_TYPE: Final = "application/link-format"
+"""The media type of a TimeMap (RFC 7089 §5, RFC 6690)."""
+
+TIMEMAP_PATH: Final = "/timemap"
+"""Appended to a record URI: its TimeMap (URI-T)."""
 
 EDIT_VARIANT: Final = "-edit"
 """Suffix of the HTML entity tag for a signed-in session."""
@@ -203,6 +227,30 @@ def entity_tag(version_etag: str, representation: Representation, variant: str =
 def html_variant(signed_in: bool) -> str:
     """The part of the HTML entity tag that is not the record: reader build, session."""
     return f"-{fingerprint()}{EDIT_VARIANT if signed_in else ''}"
+
+
+def memento_headers(uri: str, resolved: Resolved) -> dict[str, str]:
+    """``Vary``, ``Link`` and, for a Memento, ``Memento-Datetime`` and ``Content-Location``.
+
+    ``/id/{uuid}`` is the Original Resource and its own TimeGate (RFC 7089 §4.1, pattern 1.2):
+    every answer links the original and the TimeMap and varies on ``Accept-Datetime``; one that
+    ``Accept-Datetime`` chose is a Memento, ``Content-Location`` its URI-M
+    (``?version=N``). ``?version=N`` is the URI-M itself: a Memento that does not vary on
+    ``Accept-Datetime`` (§4.1.2 "MUST NOT").
+    """
+    links = f'<{uri}>; rel="original timegate", <{uri}{TIMEMAP_PATH}>; rel="timemap"; ' + (
+        f'type="{LINK_FORMAT_MEDIA_TYPE}"'
+    )
+    headers = {"Link": links}
+    if resolved.selection is Selection.VERSION:
+        headers["Vary"] = VARY
+    else:
+        headers["Vary"] = TIMEGATE_VARY
+    if resolved.selection is not Selection.CURRENT:
+        headers["Memento-Datetime"] = http_date(resolved.found.modified)
+    if resolved.selection is Selection.DATETIME:
+        headers["Content-Location"] = f"{uri}?version={resolved.found.version}"
+    return headers
 
 
 def _hash(text: str) -> str:
@@ -332,6 +380,9 @@ async def alias_fallback(request: Request) -> Response | None:
             "description": "Merged (LAE-REC-003), or an alias of a re-minted record"
         },
         status.HTTP_304_NOT_MODIFIED: {"description": "If-None-Match matched"},
+        status.HTTP_400_BAD_REQUEST: {
+            "description": f"Malformed Accept-Datetime ({INVALID_ACCEPT_DATETIME})"
+        },
         status.HTTP_404_NOT_FOUND: {"description": "LAE-REC-001, LAE-REC-004"},
         status.HTTP_410_GONE: {"description": "Deleted (LAE-REC-002)"},
     },
@@ -365,20 +416,17 @@ async def dereference(
         if format_ is not None:
             merged_location += f"?format={format_.value}"
     check_status(record, merged_location)
-    if version is None:
-        found = current_version(record)
-    else:
-        maybe = await load_version(session, record, version)
-        if maybe is None:
-            raise ApiError(status.HTTP_404_NOT_FOUND, VERSION_NOT_FOUND, {"version": version})
-        found = maybe
+    resolved = await resolve_version(
+        session, record, version=version, accept_datetime=request.headers.get("accept-datetime")
+    )
+    found = resolved.found
     representation = format_ or negotiate(request.headers.get("accept"))
     is_html = representation is Representation.HTML
     signed_in = is_html and has_signed_in_session(request)
     headers = {
         "ETag": entity_tag(found.etag, representation, html_variant(signed_in) if is_html else ""),
         "Last-Modified": format_datetime(found.modified.astimezone(UTC), usegmt=True),
-        "Vary": VARY,
+        **memento_headers(record.uri, resolved),
     }
     if if_none_match(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
@@ -399,7 +447,7 @@ async def dereference(
         document,
         record=record,
         found=found,
-        version=version,
+        version=None if resolved.selection is Selection.CURRENT else found.version,
         chain=chain,
         signed_in=signed_in,
         label_languages=label_languages,
@@ -418,6 +466,62 @@ router.add_api_route(
     response_class=Response,
     include_in_schema=False,
 )
+
+
+def link_format_timemap(uri: str, every: list[Memento]) -> str:
+    """The TimeMap of ``uri`` in link format (RFC 7089 §5.1.1): original, self, the Mementos."""
+    lines = [
+        f'<{uri}>; rel="original timegate"',
+        f'<{uri}{TIMEMAP_PATH}>; rel="self"; type="{LINK_FORMAT_MEDIA_TYPE}"; '
+        f'from="{http_date(every[0].datetime)}"; until="{http_date(every[-1].datetime)}"',
+    ]
+    last = len(every) - 1
+    for index, memento in enumerate(every):
+        rel = " ".join(
+            word
+            for word, keep in (("first", index == 0), ("last", index == last), ("memento", True))
+            if keep
+        )
+        lines.append(
+            f'<{uri}?version={memento.version}>; rel="{rel}"; '
+            f'datetime="{http_date(memento.datetime)}"'
+        )
+    return ",\n".join(lines) + "\n"
+
+
+@router.get(
+    "/{record_uuid}" + TIMEMAP_PATH,
+    response_class=Response,
+    responses={
+        status.HTTP_200_OK: {"content": {LINK_FORMAT_MEDIA_TYPE: {}}},
+        status.HTTP_301_MOVED_PERMANENTLY: {
+            "description": "Merged (LAE-REC-003): the TimeMap of the record it was merged into"
+        },
+        status.HTTP_404_NOT_FOUND: {"description": "LAE-REC-001"},
+        status.HTTP_410_GONE: {"description": "Deleted (LAE-REC-002)"},
+    },
+)
+async def timemap(
+    record_uuid: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> Response:
+    """The record's TimeMap (RFC 7089 §5): every published version with its datetime.
+
+    The status is checked as ``/id/{uuid}`` checks it: a deleted record is 410, a merged one 301
+    to the TimeMap of the record it was merged into, a never-published one 404.
+    """
+    record_id = parse_record_id(record_uuid, settings.base_uri)
+    record = None if record_id is None else await session.get(Record, record_id)
+    if record is None or record.version < 1:
+        raise not_found()
+    bind_log_context(record_id=record_id)
+    merged_location = ""
+    if record.merged_into is not None:
+        merged_location = record_uri(record.merged_into, base_uri=settings.base_uri) + TIMEMAP_PATH
+    check_status(record, merged_location)
+    every = await mementos(session, record)
+    return Response(link_format_timemap(record.uri, every), media_type=LINK_FORMAT_MEDIA_TYPE)
 
 
 @router.get(

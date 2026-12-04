@@ -11,7 +11,7 @@ import { defineConfig } from "vitest/config";
  * header is kept, so `/auth/login` builds its callback URL on the Vite origin. `/reader/` is the
  * Public Reader's script, which `lae api` serves from `dist-reader/` (`pnpm build:reader`).
  */
-export const API_PATHS = ["/api/", "/auth/", "/health/", "/id/", "/reader/"] as const;
+export const API_PATHS = ["/api/", "/auth/", "/health/", "/id/", "/reader/", "/activity/"] as const;
 
 /** Where the API listens; agents use their slot's port (docs/agent-workflow.md §3). */
 const apiTarget = process.env.VITE_API_TARGET ?? "http://localhost:8000";
