@@ -1,0 +1,42 @@
+graph LR
+  n1["Activity<br/>Trading Shares of Painting between Two Dealers"]
+  n2("Type<br/>Provenance Activity<br/>aat:300055863")
+  n3["RightAcquisition"]
+  n4["Right<br/>40#37; Ownership by Dealer 1"]
+  n5("Type<br/>Ownership Right<br/>aat:300055603")
+  n6["Dimension<br/>value: 40"]
+  n7("MeasurementUnit<br/>Percent<br/>http://qudt.org/3.0.0/vocab/unit/Percent")
+  n8["Group<br/>Dealer 1"]
+  n9["HumanMadeObject<br/>Painting"]
+  n10("Type<br/>Painting<br/>aat:300033618")
+  n11("Type<br/>Type of Work<br/>aat:300435443")
+  n12["Right<br/>30#37; Ownership by Dealer 1"]
+  n13["RightAcquisition"]
+  n14["Right<br/>60#37; Ownership by Dealer 2"]
+  n15["Dimension<br/>value: 70"]
+  n16["Group<br/>Dealer 2"]
+  n17["Right<br/>70#37; Ownership by Dealer 2"]
+  n1 -->|"classified_as"| n2
+  n1 -->|"part"| n3
+  n3 -->|"establishes"| n4
+  n4 -->|"classified_as"| n5
+  n4 -->|"dimension"| n6
+  n6 -->|"unit"| n7
+  n4 -->|"possessed_by"| n8
+  n4 -->|"applies_to"| n9
+  n9 -->|"classified_as"| n10
+  n10 -->|"classified_as"| n11
+  n3 -->|"invalidates"| n12
+  n12 -->|"classified_as"| n5
+  n1 -->|"part"| n13
+  n13 -->|"establishes"| n14
+  n14 -->|"classified_as"| n5
+  n14 -->|"dimension"| n15
+  n15 -->|"unit"| n7
+  n14 -->|"possessed_by"| n16
+  n13 -->|"invalidates"| n17
+  n17 -->|"classified_as"| n5
+  classDef record fill:#e0f2fe,stroke:#0369a1,color:#0f172a
+  classDef reference fill:#f8fafc,stroke:#64748b,color:#0f172a
+  class n1 record
+  class n2,n5,n7,n10,n11 reference

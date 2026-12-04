@@ -273,6 +273,7 @@ it("no production file reads the draft underived or names a label language itsel
     }
   }
   expect(offenders).toEqual([]);
-  // The raw inspector, the drawer's live check and its Validate, the page's snapshot.
-  expect(calls).toBe(4);
+  // The raw inspector, the drawer's live check and its Validate, the page's snapshot, the
+  // record diagram (Step 2.13).
+  expect(calls).toBe(5);
 });

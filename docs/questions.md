@@ -2342,3 +2342,44 @@ corpus. Validation time (`validate_shacl`, runs interleaved with the code of `ma
    a `shows` whose target the registry knows as a Person passes `LAE-SHACL-022`. Before #217
    nothing checked the class of `shows` at all, so nothing got weaker. *Default: as built; say
    if the id of such a node should take the registry's class when it has one.*
+
+## Step 2.13
+
+Single-record Mermaid diagram (`frontend/src/diagram/`). Frontend only: no endpoint, migration
+or room code changed. The editor shows a collapsed "Diagram" drawer under the validation drawer.
+
+1. **What a node is.** The record and every node or reference in it (`isStructured`, the
+   projection's own test) are nodes; other JSON objects (LUX `_links`, `@context`) are not drawn.
+   The same IRI met twice is one node with two incoming edges (a shared AAT concept, a
+   self-reference back to the record). Internal node IRIs are never shown; nodes are `n1, n2…`
+   in document order. *Default: as built.*
+2. **Conceptual view** hides `Name` and `Identifier` nodes **with everything under them** (their
+   classifications, languages and `assigned_by` too), and shows one label line per node (`_label`,
+   else `content`/`value`). **Full view** shows every node and up to 4 literal values per node
+   (`content: …`, `begin_of_the_begin: …`), the rest counted (`… +2`). The spec's third mode,
+   Visual Diff, belongs with the pre-publish diff and merge review and is not built here.
+   *Default: as built.*
+3. **Size cap.** The drawing has at most 150 nodes (`MAX_NODES`); the rest are counted in one
+   extra node `… +N` linked from the record, and the drawer says "The drawing shows 150 of N
+   nodes. The table lists all of them." The table view is uncut. Label lines are cut at 60
+   characters. The largest corpus record (LUX person, 860 typed objects) draws in about 0.6 s.
+   *Default: as built; the cap is one constant.*
+4. **Escaping.** Labels come from user data. A node label keeps letters, marks and digits of any
+   script, spaces and `.,:-_/()'!?+*`; every other character is a Mermaid entity code
+   (`#34;`), so a label can never close its quotes, start a statement or carry markup. Mermaid
+   draws with `securityLevel: "strict"` and `htmlLabels: false` (SVG text only). Unit tests
+   parse every corpus record and 15 hostile labels with Mermaid's own parser and check that the
+   nodes, edges and drawn text are exactly the model's; an e2e test checks a hostile title in the
+   browser. Control characters and bidirectional overrides are drawn as U+FFFD.
+5. **Go to the form.** Only the record root and Dimension entries carry `data-anchor-iri` today,
+   so selecting a node goes to the entry with its IRI if there is one, else the slot its JSON path
+   belongs to (the same lookup as a diagnostic's "Go to"), else the nearest enclosing node the
+   form shows, up to the record. Drawn nodes take a pointer click; the keyboard path is the table's
+   "Show in form" buttons. *Default: as built; more widgets can render `data-anchor-iri` later.*
+6. **Bundle.** `mermaid` (12.4.1) is loaded with `import()` only when the drawer opens. The main
+   chunk grows by 16.4 kB (5.4 kB gzip: 1,091.1 → 1,107.5 kB) for the drawer itself. Mermaid
+   adds 93 lazy chunks to `dist/` (5.4 MB, 1.6 MB gzip, mostly other diagram types); opening the
+   drawer loads 28 of them, 2.29 MB (680 kB gzip), once per session. *Owner: acceptable, or
+   should a smaller Mermaid build be looked at later?*
+7. **Verify command.** The guide's `pnpm test --filter diagram` is not a Vitest option; the
+   equivalent `corepack pnpm test diagram` runs the 28 diagram tests.
