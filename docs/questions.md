@@ -2596,3 +2596,59 @@ which over-represent large records), not measurements.
 12. **Uploads are kept.** A file uploaded through the page is saved under
     `<LAE_SIDECAR_DIR>/<id>/uploads/` and kept after the load (with the version's N-Quads and its
     rejection report). *Default: keep them; delete old versions' files by hand.*
+
+## Step 2.18
+
+Blue/green QLever rebuild automation: contract `docs/contracts/2.18-qlever-blue-green.md`,
+ADR-0059. Each item has the default the contract follows; none blocks the implementation.
+
+1. **After a rebuild, each record's first edit replaces all its triples.** The rebuilt index
+   holds every record as the export re-expanded it, and nothing records which expander version
+   wrote a stored revision, so the first change after the build is sent as a replace, not a
+   diff (afterwards diffs again). Cost: the delta grows by the record's triples once per edited
+   record per rebuild. The alternative is a new column with the expander version of each
+   revision (a migration and a change to publish), so that a diff is used when the versions
+   match. *Default: always replace on the first edit after a build.*
+2. **Sidecar loads wait for a running rebuild.** A sidecar load or unload is refused (409
+   `LAE-SIDECAR-015`) from the start of a rebuild until its swap, which can take hours at 10M
+   records, and a rollback is refused once a sidecar dataset changed after the swap. Copying
+   sidecar changes into the new index during the rebuild is possible but more code. *Default:
+   refuse.*
+3. **The index you run today is never stopped by a rebuild.** An index the rebuild did not
+   start (the one `make up` or `qlever.service` runs, or any other server) is left running
+   after the first swap and its directory is never removed; `lae qlever status` prints the
+   command to stop it. Only servers the rebuild started are stopped, by name and port.
+   *Default: as stated.*
+4. **The new index is not supervised by systemd.** It is started detached by `qlever start` (as
+   `lae bootstrap build-index` does), and the 10-minute scheduler job restarts it if it stops
+   answering. A per-port systemd template unit could replace this. *Default: the job, for
+   now.*
+5. **A rebuild swaps even when one event cannot be replayed into the new index.** If the new
+   index rejects an event (confirmed by the probe) or the event cannot be translated, the
+   replay stops just below it; after 2 minutes the swap happens and the sync worker deals with
+   the event on the new index as it always does (dead letter, the record healed at its next
+   publish), as ADR-0037 decided for catch-up. *Default: swap after 2 minutes.*
+6. **After a failed rebuild, the threshold trigger waits 6 hours** before trying again (a
+   rebuild started by hand is never delayed). *Default: 6 hours.*
+7. **Disk check.** A rebuild starts only with free space of at least twice the current index
+   directory (`LAE_QLEVER_REBUILD_DISK_FACTOR`); three index directories exist during a build
+   (current, previous, new), because the guide keeps the previous one until the next
+   successful rebuild. *Default: factor 2.*
+8. **Rollback** is possible to the immediate previous index only, until it is stopped (10 to 20
+   minutes after the swap), from the Health Dashboard or `lae qlever rollback`. *Default: as
+   stated.*
+9. **One host.** The new index runs on the scheduler's host, at
+   `http://<LAE_QLEVER_REBUILD_HOST>:<port>` with the ports of `LAE_QLEVER_REBUILD_PORTS` (two,
+   used in turn); both need the same firewall rule as the QLever port today. *Default: as
+   stated.*
+10. **Known limit, not solved.** A label written by a transaction that started before the
+    export's snapshot and committed after it is in neither the new index's text search nor
+    autocomplete's Postgres overlay until the next rebuild (a window of one transaction). Fix
+    if it is ever seen: record the oldest open transaction's start at the snapshot and start
+    the overlay there.
+11. **Found while writing the contract.** The export also wrote never-published records (draft
+    skeletons, `version = 0`) into the index; it now reads published records only, so a
+    rebuilt index no longer shows drafts in search.
+12. **Verify at scale.** The guide's check (publish continuously during a rebuild of 1M
+    records, no non-200 answer, the edits present after the swap) is run by hand on the dev
+    stack on test ports, with the log pasted into the PR; Step 2.20 repeats it at 10M.
