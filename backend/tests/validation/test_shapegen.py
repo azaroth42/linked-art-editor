@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 from functools import cache
 from pathlib import Path
@@ -48,6 +50,17 @@ def test_the_committed_files_are_what_the_inputs_generate() -> None:
     """Edit profiles/schema, profiles/ontology or profiles/shapes/source, then run
     ``uv run --project backend python scripts/generate_shapes.py``."""
     assert stale_files(generate(), REPO_ROOT) == []
+
+
+def test_the_vendored_ontology_is_the_one_source_md_records() -> None:
+    """``profiles/ontology/SOURCE.md`` gives the sha256 of each vendored file: a change to one
+    without re-vendoring (and regenerating) fails here."""
+    source = (shapegen.ONTOLOGY_DIR / "SOURCE.md").read_text(encoding="utf-8")
+    recorded = dict(re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{64})` \|$", source, re.MULTILINE))
+    assert set(recorded) == {"crm_vocab.tsv", "crm-profile.json"}
+    for name, digest in recorded.items():
+        data = (shapegen.ONTOLOGY_DIR / name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest, name
 
 
 def test_every_record_class_and_nested_node_has_a_file() -> None:
