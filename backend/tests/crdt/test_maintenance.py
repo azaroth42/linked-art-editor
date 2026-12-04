@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -22,6 +23,7 @@ from lae.crdt.client import CrdtWsClient, CrdtWsError
 from lae.crdt.system import SystemMessage
 from lae.ops.errors import MAINTENANCE
 from lae.projection import ops
+from lae.settings import Settings
 from tests.auth.conftest import create_token, create_user
 from tests.crdt.helpers import (
     INTERNAL_TOKEN,
@@ -218,3 +220,19 @@ async def test_broadcast_and_stats_need_the_internal_token(db_url: str) -> None:
                 method, server.http_url + path, json={"type": "maintenance", "payload": {}}
             )
             assert response.status_code == 401, path
+
+
+@pytest.mark.parametrize("header", [None, ""])
+async def test_an_empty_internal_token_opens_nothing(db_url: str, header: str | None) -> None:
+    # Found in review: LAE_INTERNAL_TOKEN= was the token "", equal to the X-Internal-Token of a
+    # caller that sends none, so every /internal/ endpoint was open. It now reads as unset.
+    settings = crdt_settings(db_url, internal_token="")
+    assert settings.internal_token is None
+    headers = {} if header is None else {"X-Internal-Token": header}
+    async with running_server(settings) as server, httpx.AsyncClient() as http:
+        response = await http.get(server.http_url + "/internal/system/stats", headers=headers)
+        assert response.status_code == 401
+        # Also when the settings were built without the validators.
+        server.app.state.settings = Settings.model_construct(internal_token=SecretStr(""))
+        response = await http.get(server.http_url + "/internal/system/stats", headers=headers)
+        assert response.status_code == 401

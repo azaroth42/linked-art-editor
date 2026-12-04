@@ -8,7 +8,7 @@ Gauges, refreshed when scraped (an unavailable source gives ``NaN``):
 - ``lae_rooms_open``, ``lae_ws_connections``: from ``crdt-ws`` (``GET /internal/system/stats``;
   the second counts room sockets and ``/ws/system`` sockets);
 - ``lae_maintenance_mode`` (0 or 1), ``lae_publish_in_flight`` (requests of this process past
-  the publish gate, ``lae.ops.maintenance``).
+  the maintenance gate: publish and every other gated record write, ``lae.ops.maintenance``).
 
 Histogram ``lae_http_request_duration_seconds{method, route}``: every request of this process,
 labelled with the route's path template (``/api/records/{record_id}``), ``unmatched`` for a
@@ -88,7 +88,7 @@ class ApiMetrics:
         )
         self.maintenance = gauge("lae_maintenance_mode", "1 while maintenance mode is on.")
         self.publish_in_flight = gauge(
-            "lae_publish_in_flight", "Publish requests of this process past the gate."
+            "lae_publish_in_flight", "Record-writing requests of this process past the gate."
         )
 
     async def refresh(
@@ -149,7 +149,7 @@ class ApiMetrics:
 def authorize(request: Request, settings: Settings) -> None:
     """Allow the scrape, or raise 401 / 404 (module docstring, "Who may scrape")."""
     token = settings.metrics_token
-    if token is not None:
+    if token is not None and token.get_secret_value():  # an empty token is no token
         scheme, _, given = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(
             given.strip().encode(), token.get_secret_value().encode()

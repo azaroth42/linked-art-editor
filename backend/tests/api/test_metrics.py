@@ -7,6 +7,7 @@ import math
 import httpx
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
+from pydantic import SecretStr
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
@@ -47,6 +48,27 @@ def test_production_without_a_token_never_serves_metrics() -> None:
         authorize(request, settings)
     assert refused.value.status_code == 404
     authorize(request, Settings.model_construct(env="development", metrics_token=None))
+
+
+@pytest.mark.parametrize("header", [None, "Bearer", "Bearer ", "bearer   "])
+def test_an_empty_token_is_no_token(header: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Found in review: LAE_METRICS_TOKEN= (an env file's empty value) was the token "", which
+    # "Authorization: Bearer" matched: /metrics was open to anyone, in production too.
+    monkeypatch.setenv("LAE_METRICS_TOKEN", "")
+    monkeypatch.setenv("LAE_ENV", "production")
+    monkeypatch.setenv("LAE_SESSION_SECRET", "s" * 40)
+    monkeypatch.delenv("LAE_DEV_USER", raising=False)
+    assert Settings().metrics_token is None
+    headers = [] if header is None else [(b"authorization", header.encode())]
+    request = Request({"type": "http", "headers": headers, "client": ("203.0.113.9", 1234)})
+    # Also when a Settings object was built without the validators.
+    for settings in (
+        Settings(),
+        Settings.model_construct(env="production", metrics_token=SecretStr("")),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            authorize(request, settings)
+        assert refused.value.status_code == 404
 
 
 async def test_with_a_token_a_bearer_header_is_needed(db_url: str) -> None:

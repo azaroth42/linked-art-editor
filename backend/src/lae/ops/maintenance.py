@@ -26,8 +26,11 @@ conventions §10). Likewise a room update that passed the check is persisted and
 ``crdt-ws`` sees the switch at the latest ``CACHE_SECONDS`` after the commit (at once when
 ``api``'s broadcast arrives). So "maintenance mode is on" means "no new write starts"; work
 that needs a quiet database waits until ``lae_publish_in_flight`` (``GET /metrics``, and the
-``publishes_in_flight`` field of the settings answer and of the Health dashboard) is 0, which
-counts the requests of this ``api`` process that are past the publish gate.
+``publishes_in_flight`` field of the settings answer and of the Health dashboard) is 0. Despite
+its name it counts every request of this ``api`` process that is past the gate and has not
+finished, not publishes alone: a batch commit writes its records in several transactions of
+one request, and a merge, a delete or a revert writes records as well, so a count of publishes
+only would read 0 while one of those was still writing.
 """
 
 from __future__ import annotations
@@ -60,7 +63,8 @@ class OpsState:
     """Counters of one ``api`` process."""
 
     publishes_in_flight: int = 0
-    """Requests past the publish gate whose endpoint has not finished."""
+    """Requests past the maintenance gate (publish and every other gated record write) whose
+    endpoint has not finished."""
 
 
 def get_settings_store(request: Request) -> SettingsStore:
@@ -102,19 +106,15 @@ async def _maintenance_on_now(request: Request) -> bool:
         return await maintenance_on(session)
 
 
-async def maintenance_gate(request: Request) -> None:
-    """Dependency of a record-writing endpoint: 503 ``LAE-OPS-001`` in maintenance mode.
-
-    Put it after the endpoint's permission dependency, so authentication answers first.
-    """
-    if await _maintenance_on_now(request):
-        raise maintenance_error()
-
-
-async def publish_gate(
+async def maintenance_gate(
     request: Request, ops: Annotated[OpsState, Depends(get_ops_state)]
 ) -> AsyncIterator[None]:
-    """``maintenance_gate`` for publish, counting the request in ``publishes_in_flight``."""
+    """Dependency of a record-writing endpoint: 503 ``LAE-OPS-001`` in maintenance mode.
+
+    Put it after the endpoint's permission dependency, so authentication answers first. A
+    request it lets through is counted in ``publishes_in_flight`` until its endpoint has
+    finished, however it ends (an error, a cancelled request).
+    """
     if await _maintenance_on_now(request):
         raise maintenance_error()
     ops.publishes_in_flight += 1
@@ -124,7 +124,10 @@ async def publish_gate(
         ops.publishes_in_flight -= 1
 
 
+publish_gate = maintenance_gate
+"""The gate of publish: the same check and the same count (kept as a name of its own)."""
+
 MaintenanceGate = Annotated[None, Depends(maintenance_gate)]
 """Type of the gate parameter: ``_open: MaintenanceGate`` after the user parameter."""
 
-PublishGate = Annotated[None, Depends(publish_gate)]
+PublishGate = MaintenanceGate

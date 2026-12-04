@@ -22,6 +22,7 @@ from lae.settings_store import (
     VERSION_CONFLICT,
     SettingError,
     SettingsStore,
+    SettingValue,
 )
 from tests.ops.support import reset_settings
 
@@ -144,6 +145,45 @@ async def test_a_bad_row_falls_back_to_the_default(db_engine: AsyncEngine) -> No
         values = await store.values(fresh=True)
         assert values["maintenance_mode"].value is False
         assert "from_a_later_release" not in values
+        # Found in review: the bad row was reported with version 0, which ``set`` then refused
+        # for ever (the row has version 1): only SQL could repair the setting.
+        assert values["maintenance_mode"].version == 1
+        written = await store.set("maintenance_mode", True, None, expected_version=1)
+        assert (written.value, written.version) == (True, 2)
+    finally:
+        await reset_settings(db_engine)
+
+
+async def test_a_read_that_began_before_the_snapshot_was_dropped_is_not_kept(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Found in review: a read under way while another task wrote (or crdt-ws got the
+    # broadcast) stored its older answer after ``invalidate``: the process then served the
+    # old value for another CACHE_SECONDS, although "a write is visible at once".
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    store = SettingsStore(sessions, Settings(), cache_seconds=60.0)
+    reading = asyncio.Event()
+    go_on = asyncio.Event()
+    real_read = store.read
+
+    async def slow_read(session: AsyncSession) -> dict[str, SettingValue]:
+        values = await real_read(session)
+        reading.set()
+        await go_on.wait()
+        return values
+
+    try:
+        monkeypatch.setattr(store, "read", slow_read)
+        early = asyncio.create_task(store.values())
+        await asyncio.wait_for(reading.wait(), 5)
+        monkeypatch.setattr(store, "read", real_read)
+        writer = SettingsStore(sessions, Settings())
+        await writer.set("maintenance_mode", True, None)
+        store.invalidate()  # the broadcast, or this process's own write
+        go_on.set()
+        assert (await early)["maintenance_mode"].value is False  # read before the write
+        assert await store.maintenance_mode() is True  # not served from that read
+        assert await store.maintenance_mode() is True  # and now cached
     finally:
         await reset_settings(db_engine)
 

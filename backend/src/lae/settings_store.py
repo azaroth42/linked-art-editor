@@ -21,7 +21,8 @@ A key has a row only once it was written; until then its value is the default, w
 ``draft_ttl_days`` and the two egress lists is the process's environment setting (the values
 an installation had before Step 2.17 keep applying until an administrator saves another).
 Values are validated when written and again when read; a stored value that no longer validates
-(edited by hand) is logged and replaced by the default.
+(edited by hand) is logged and replaced by the default, with the row's version, so that the
+Settings page can write a good value over it.
 
 **Writing.** Only :meth:`SettingsStore.set` writes: in one transaction it locks the row, checks
 the caller's ``expected_version`` (optimistic concurrency: 409 when another write came first),
@@ -34,7 +35,9 @@ store. Reads are served from a snapshot of the whole table that is at most ``CAC
 (1 s) old: one ``SELECT`` per second per process at most, and only when a setting is read. A
 write is visible at once in the process that made it (the store drops its snapshot), in
 ``crdt-ws`` as soon as ``api``'s broadcast arrives (``POST /internal/system/broadcast`` drops
-it there), and everywhere else within ``CACHE_SECONDS``. Readers that must see the committed
+it there; a read that was under way when the snapshot was dropped answers its caller but is
+not kept, since it may be from before the write), and everywhere else within ``CACHE_SECONDS``.
+Readers that must see the committed
 value now pass ``fresh=True`` (the publish gate of maintenance mode does, with the request's
 session). If the database cannot be read, the last snapshot is used (and logged); without one,
 the error is raised.
@@ -206,6 +209,8 @@ class SettingsStore:
         self._clock = clock
         self._snapshot: dict[str, SettingValue] | None = None
         self._loaded_at = 0.0
+        self._dropped = 0
+        """How often ``invalidate`` ran: a read that began before the last one is not kept."""
         self._lock = asyncio.Lock()
 
     # -- reading -------------------------------------------------------------------------------
@@ -213,6 +218,7 @@ class SettingsStore:
     def invalidate(self) -> None:
         """Drop the snapshot: the next read goes to the database."""
         self._snapshot = None
+        self._dropped += 1
 
     def _row_value(self, row: SystemSetting) -> SettingValue | None:
         spec = SPECS.get(row.key)
@@ -223,7 +229,8 @@ class SettingsStore:
             value = spec.validate(row.value)
         except ValueError as exc:
             logger.warning("setting_invalid_in_database", key=row.key, error=str(exc))
-            return SettingValue(row.key, default, 0, default)
+            # The row's version, not 0: ``set`` checks the caller's version against the row.
+            return SettingValue(row.key, default, row.version, default)
         return SettingValue(row.key, value, row.version, default, row.updated_by, row.updated_at)
 
     def _defaults(self) -> dict[str, SettingValue]:
@@ -253,7 +260,7 @@ class SettingsStore:
             if not fresh and snapshot is not None:
                 if self._clock() - self._loaded_at < self.cache_seconds:
                     return snapshot  # another task refreshed it while this one waited
-            started = self._clock()
+            started, dropped = self._clock(), self._dropped
             try:
                 async with self._sessions() as session:
                     loaded = await self.read(session)
@@ -262,7 +269,8 @@ class SettingsStore:
                     raise
                 logger.warning("settings_unreadable_using_snapshot", exc_info=True)
                 return snapshot
-            self._snapshot, self._loaded_at = loaded, started
+            if dropped == self._dropped:  # else a write may have committed after this read
+                self._snapshot, self._loaded_at = loaded, started
             return loaded
 
     async def get(self, key: str, *, fresh: bool = False) -> Any:

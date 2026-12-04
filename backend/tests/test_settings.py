@@ -240,3 +240,16 @@ def test_get_settings_is_cached() -> None:
         assert get_settings() is get_settings()
     finally:
         get_settings.cache_clear()
+
+
+def test_an_empty_token_is_unset(clean_env: pytest.MonkeyPatch) -> None:
+    # An empty secret would equal the credential of a request that sends none (Step 2.17 review).
+    clean_env.setenv("LAE_METRICS_TOKEN", "")
+    clean_env.setenv("LAE_INTERNAL_TOKEN", "  ")
+    settings = Settings()
+    assert settings.metrics_token is None
+    assert settings.internal_token is None
+    assert Settings(metrics_token="", internal_token="").internal_token is None
+    kept = Settings(metrics_token="m", internal_token="i")
+    assert kept.metrics_token is not None and kept.metrics_token.get_secret_value() == "m"
+    assert kept.internal_token is not None and kept.internal_token.get_secret_value() == "i"

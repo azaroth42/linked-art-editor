@@ -466,8 +466,13 @@ def require_internal_token(request: Request) -> None:
     settings: Settings = request.app.state.settings
     expected = settings.internal_token
     given = request.headers.get(INTERNAL_TOKEN_HEADER, "")
-    if expected is None or not hmac.compare_digest(
-        given.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+    # An empty token is no token: it would equal the header a caller did not send.
+    if (
+        expected is None
+        or not expected.get_secret_value()
+        or not hmac.compare_digest(
+            given.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+        )
     ):
         raise ApiError(status.HTTP_401_UNAUTHORIZED, errors.INTERNAL_TOKEN_REQUIRED)
 

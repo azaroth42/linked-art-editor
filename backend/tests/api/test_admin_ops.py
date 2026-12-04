@@ -311,6 +311,45 @@ async def test_a_publish_past_the_gate_counts_as_in_flight(
 
 
 @pytest.mark.usefixtures("settings_reset")
+async def test_every_gated_write_past_the_gate_counts_as_in_flight(
+    served: Served, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Found in review: only publish was counted, so the operator who waits for 0 before a
+    # restore saw 0 while a batch commit (several transactions in one request) still wrote.
+    import lae.api.batches
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_commit(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        await release.wait()
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(lae.api.batches, "commit", slow_commit)
+    ops: OpsState = getattr(served.app.state, OPS_STATE)
+    editor = await editor_headers(db_engine)
+    headers = await admin(db_engine)
+    task = asyncio.create_task(
+        served.client.post(f"/api/batches/{uuid7()}/commit", json={}, headers=editor)
+    )
+    await asyncio.wait_for(entered.wait(), 5)
+    assert ops.publishes_in_flight == 1
+    switched = await served.client.put(
+        "/api/admin/settings/maintenance_mode", json={"value": True, "version": 0}, headers=headers
+    )
+    assert switched.json()["publishes_in_flight"] == 1
+    # A request the gate refuses is not counted.
+    refused = await served.client.post(f"/api/batches/{uuid7()}/commit", json={}, headers=editor)
+    assert refused.status_code == 503
+    assert ops.publishes_in_flight == 1
+    release.set()
+    with pytest.raises(RuntimeError):
+        await task
+    assert ops.publishes_in_flight == 0
+
+
+@pytest.mark.usefixtures("settings_reset")
 async def test_switching_maintenance_broadcasts_to_crdt_ws(
     served: Served, db_engine: AsyncEngine, network: Network
 ) -> None:

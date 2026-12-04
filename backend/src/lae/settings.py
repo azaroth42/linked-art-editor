@@ -214,6 +214,20 @@ class Settings(BaseSettings):
             return [item for item in value.replace(",", " ").split() if item]
         return value
 
+    @field_validator("metrics_token", "internal_token", mode="before")
+    @classmethod
+    def _empty_token_is_unset(cls, value: object) -> object:
+        """Read an empty token (``LAE_METRICS_TOKEN=`` in an env file) as no token.
+
+        An empty secret would be equal to the empty credential of a request that sends none:
+        ``Authorization: Bearer`` for ``/metrics``, no ``X-Internal-Token`` for ``/internal/``.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
+        return value
+
     @field_validator("egress_allow", "egress_deny")
     @classmethod
     def _check_egress_rules(cls, value: list[str]) -> list[str]:
