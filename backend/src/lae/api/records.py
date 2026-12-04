@@ -98,6 +98,10 @@ RECORD_MERGED_NOT_CLONABLE: Final = "LAE-REC-010"
 """409: ``POST /api/records/{id}/clone`` of a merged record; param ``merged_into`` (the target's
 URI), which is the record to clone. Not a 301, which a client would follow with a ``GET``."""
 
+INVALID_ACCEPT_DATETIME: Final = "LAE-REC-011"
+"""400: ``GET /id/{uuid}`` with an ``Accept-Datetime`` that is not an RFC 1123 date in GMT
+(RFC 7089 §2.1.1, §4.5.3); param ``value`` (``lae.api.versions``)."""
+
 RECORD_CODES: Final = (
     RECORD_NOT_FOUND,
     RECORD_DELETED,
@@ -109,6 +113,7 @@ RECORD_CODES: Final = (
     REFERRERS_UNAVAILABLE,
     RECORD_MERGED_NOT_DELETABLE,
     RECORD_MERGED_NOT_CLONABLE,
+    INVALID_ACCEPT_DATETIME,
 )
 """Every code the records and public routes emit."""
 

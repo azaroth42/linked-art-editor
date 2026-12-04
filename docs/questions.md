@@ -2383,3 +2383,36 @@ or room code changed. The editor shows a collapsed "Diagram" drawer under the va
    should a smaller Mermaid build be looked at later?*
 7. **Verify command.** The guide's `pnpm test --filter diagram` is not a Vitest option; the
    equivalent `corepack pnpm test diagram` runs the 28 diagram tests.
+
+## Step 2.16
+
+Public change feed (`/activity/stream`, IIIF Change Discovery 1.0) and Memento on `/id/{uuid}`
+(ADR-0055). No migration; the publish transaction, sync worker, projection, rooms and merge are
+unchanged (the stream and Memento only read).
+
+1. **Pages are blocks of 100 ids, not exactly 100 activities.** Page *n* holds the revisions with
+   ids in `((n−1)·100, n·100]`, so every page is a primary-key range however deep. Ids taken by a
+   rolled-back transaction leave gaps: such a page has fewer than 100 activities, and a block
+   with none is skipped by `prev`/`next` (404 if asked for). `first` is the page of the oldest
+   revision, not necessarily page 1. *Default: as built. Exactly 100 per page would need an
+   offset scan per request (a cost an anonymous client controls).*
+2. **Unmerge in the stream.** The merge writes `Update` (target, referrers) and `Move` (source,
+   `target` = the merge's target). An unmerge writes `Update` for the target and referrers it
+   restores and **`Create`** for the source, whose URI resolves again. The earlier `Move` stays
+   (activities are history). *Default: `Create` for the restored source; the alternative is
+   `Update`.*
+3. **Undelete and revert.** There is no undelete (Step 2.5), so a `Delete` is final. A revert
+   only rewrites the draft; publishing it is an ordinary `Update`. *Default: as built.*
+4. **Bulk-loaded records are not in the stream until first changed.** Their first activity is the
+   `Create` of the back-filled version 1, written with their first edit and shown with that
+   edit's `endTime`. An initial harvest uses the dump or SPARQL. *Default: as built; the
+   alternative is synthetic `Create` activities for every loaded record, which the
+   `record_revisions` table cannot hold without changing the bulk load.*
+5. **Freshness.** Only revisions whose transaction cannot still be overtaken are shown (settled
+   horizon, re-read at most every 0.5 s per process). While a long write transaction (a large
+   batch edit or merge) is open, newer activities wait until it ends. *Default: as built.*
+6. **Before the first Memento.** RFC 7089 §4.5.3 says a datetime before the first Memento selects
+   the first ("MUST"), so that is what `/id/{uuid}` does rather than 404. Datetimes are compared
+   to the second. *Default: follow the RFC.*
+7. **Activities carry no actor and no activity `id`.** Both are optional in Change Discovery 1.0;
+   the actor would publish who edited what. *Default: leave both out.*

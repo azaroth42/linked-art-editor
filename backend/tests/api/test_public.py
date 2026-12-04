@@ -219,7 +219,7 @@ async def test_html(served: Served, db_engine: AsyncEngine, accept: str | None) 
     response = await served.client.send(request)
     assert_public(response, uri)
     assert response.headers["content-type"] == "text/html; charset=utf-8"
-    assert response.headers["vary"] == "Accept, Accept-Language, Cookie"
+    assert response.headers["vary"] == "Accept, Accept-Language, Accept-Datetime, Cookie"
     page = response.text
     assert page.startswith("<!DOCTYPE html>")
     # The page is in the first language of the chain that has reader strings (only en so far);
@@ -322,7 +322,7 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         signed_in = await served.client.get(path_of(uri))
         assert signed_in.status_code == 200
         assert edit in signed_in.text
-        assert signed_in.headers["vary"] == "Accept, Accept-Language, Cookie"
+        assert signed_in.headers["vary"] == "Accept, Accept-Language, Accept-Datetime, Cookie"
         # The two pages have different tags, so a cached anonymous page is not reused.
         assert signed_in.headers["etag"] == anonymous.headers["etag"][:-1] + '-edit"'
         revalidated = await served.client.get(
@@ -332,7 +332,7 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         assert edit in revalidated.text
         # JSON-LD and Turtle do not depend on the session.
         jsonld = await served.client.get(path_of(uri), params={"format": "jsonld"})
-        assert jsonld.headers["vary"] == "Accept, Accept-Language"
+        assert jsonld.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
         assert not jsonld.headers["etag"].endswith('-edit"')
         await served.client.post("/auth/logout")
         assert edit not in (await served.client.get(path_of(uri))).text
@@ -554,7 +554,7 @@ async def test_etag_and_if_none_match(served: Served, db_engine: AsyncEngine) ->
     etag = first.headers["etag"]
     assert etag == f'W/"{record_etag(data)}-jsonld"'
     assert first.headers["last-modified"] == format_datetime(a_while_ago(), usegmt=True)
-    assert first.headers["vary"] == "Accept, Accept-Language"
+    assert first.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
 
     for condition in (etag, etag.removeprefix("W/"), f'"stale", {etag}', "*"):
         cached = await served.client.get(
