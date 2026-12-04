@@ -2,7 +2,7 @@
  * Spike S5: public IIIF Presentation 3 resources the spike page loads, all from the IIIF
  * Cookbook (https://iiif.io/api/cookbook/), which serves them with `Access-Control-Allow-Origin: *`.
  */
-import type { XywhRegion } from "./canvasPanelElements.ts";
+import type { XywhRegion } from "../widgets/canvasPanelElements.ts";
 
 const COOKBOOK = "https://iiif.io/api/cookbook/recipe";
 

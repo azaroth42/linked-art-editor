@@ -18,6 +18,7 @@ def routers() -> list[APIRouter]:
         collab,
         curation,
         drafts,
+        introspect,
         merge,
         profiles,
         public,
@@ -57,4 +58,5 @@ def routers() -> list[APIRouter]:
         users.router,
         batches.router,
         collab.threads_router,
+        introspect.router,
     ]

@@ -14,6 +14,8 @@ import { DropProvider } from "./DropProvider.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { EXPAND_DELAY } from "./ProfileSectionView.tsx";
 
+const RECORD_CLASS = "HumanMadeObject";
+
 const PERSON: RefPayload = {
   id: "https://data.test/id/rembrandt",
   type: "Person",
@@ -77,6 +79,7 @@ function renderForm(doc: Y.Doc, onAnnounce: (message: string) => void) {
           profile={PROFILE}
           bundle={BUNDLE}
           origin={ORIGIN}
+          recordClass={RECORD_CLASS}
           disabled={false}
           onAnnounce={onAnnounce}
         >

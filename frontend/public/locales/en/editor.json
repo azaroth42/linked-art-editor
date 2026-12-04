@@ -447,5 +447,104 @@
       "over": "{name} is over {target}.",
       "cancelled": "Stopped dragging {name}."
     }
+  },
+  "introspect": {
+    "heading": "Add from a web address",
+    "drop_here": "Drop a link to an image, a IIIF manifest or image, a web page or linked data here.",
+    "url_label": "Web address",
+    "url_help": "The server looks the address up, then asks how to add it to the record.",
+    "look_up": "Look up",
+    "looking_up_short": "Looking up…",
+    "looking_up": "Looking up {url}…",
+    "failed": "The address could not be looked up.",
+    "choose_title": "Add this link to the record",
+    "choose_title_named": "Add “{title}” to the record",
+    "kind": {
+      "iiif_manifest": "A IIIF manifest.",
+      "iiif_image": "A IIIF image service.",
+      "image": "An image.",
+      "html": "A web page.",
+      "linked_data": "Linked data about something.",
+      "unknown": "A resource of a kind the editor does not recognize."
+    },
+    "target": {
+      "representation": "Add as representation (an image of it)",
+      "subject_of": "Add as subject_of (a page or document about it)",
+      "equivalent": "Add as equivalent (the same thing elsewhere)"
+    },
+    "cancel": "Cancel",
+    "added": "Added {name}: {target}.",
+    "add_failed": "{name} could not be added.",
+    "wkt_set": "The geometry was written to {target}."
+  },
+  "smart_paste": {
+    "found": "Smart Paste: the pasted link is {kind} ({name})",
+    "add": "Add to the record…",
+    "wkt": "Smart Paste: the pasted text is a geometry: {wkt}",
+    "use_wkt": "Use as {target}",
+    "dismiss": "Dismiss"
+  },
+  "iiif": {
+    "show": "Show {name} in the IIIF viewer",
+    "hide": "Hide the IIIF viewer of {name}",
+    "loading": "Loading the IIIF viewer…",
+    "failed": "The IIIF resource could not be shown.",
+    "viewer_label": "IIIF viewer: {name}",
+    "keyboard_help": "Focus the viewer to zoom with + and −, reset with 0, and pan with the arrow keys.",
+    "region": "Region of {name}",
+    "box": {
+      "x": "x (pixels)",
+      "y": "y (pixels)",
+      "width": "Width (pixels)",
+      "height": "Height (pixels)"
+    },
+    "use_view": "Use current view",
+    "draw": "Draw a region with the mouse",
+    "show_region": "Show region",
+    "add_region": "Add region as an image",
+    "canvas_size": "The canvas is {width} by {height} pixels; the region is kept inside it.",
+    "bad_region": "Enter a region with a width and height inside the canvas, or a time segment whose end is after its start.",
+    "player": "Player: {name}",
+    "play": "Play",
+    "pause": "Pause",
+    "mute": "Mute",
+    "time": "{current} of {total}",
+    "seek": "Go to second",
+    "go": "Go",
+    "segment": "Time segment of {name}",
+    "segment_start": "Start (seconds)",
+    "segment_end": "End (seconds)",
+    "add_segment": "Add time segment as an image",
+    "added": "Added the region {target} as an image."
+  },
+  "wkt": {
+    "show_map": "Show map",
+    "map_loading": "Loading the map…",
+    "map_label": "Map of {label}",
+    "map_failed": "The map cannot be shown in this browser. Enter the geometry as text below.",
+    "map_help": "Choose a tool, then draw on the map with a pointer: the drawing replaces the geometry. To enter a polygon with holes, or without a pointer, use the text field or a GeoJSON file.",
+    "draw_tools": "Drawing tools",
+    "draw": {
+      "point": "Draw a point",
+      "rectangle": "Draw a bounding box",
+      "polygon": "Draw a polygon"
+    },
+    "text": "{label} as Well-Known Text",
+    "text_help": "Longitude before latitude, for example POINT(4.88 52.36) or POLYGON((…)). The geometry is written when you leave the field, press Ctrl+Enter, or choose Apply.",
+    "apply": "Apply",
+    "clear": "Clear",
+    "load_geojson": "Load a GeoJSON file",
+    "seed_gazetteer": "Seed from gazetteer",
+    "unreadable": "The stored value is not a geometry this editor can show; it stays as it is until you replace it.",
+    "error": {
+      "syntax": "This is not valid Well-Known Text.",
+      "unsupported": "Only points, polygons and multipolygons can be entered.",
+      "dimensions": "Only two-dimensional coordinates (longitude and latitude) can be entered.",
+      "range": "Longitudes must be between −180 and 180, latitudes between −90 and 90.",
+      "ring": "Each ring of a polygon needs at least three different points and an area.",
+      "crs": "Only CRS84 (the default) or EPSG:4326 coordinates can be entered.",
+      "geojson": "The file is not a GeoJSON geometry, feature, or collection of one feature.",
+      "empty": "The geometry is empty."
+    }
   }
 }

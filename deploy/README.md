@@ -247,6 +247,12 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # Browser origins that may open a draft room, besides the origin of LAE_BASE_URI. Needed only
    # when the editor is served from another origin than the record URIs (comma-separated).
    # LAE_ALLOWED_ORIGINS=https://editor.<your host>
+   # Sites the Resource Introspection Proxy (URL drops and Smart Paste) may or may not fetch
+   # (comma-separated host names, which cover their subdomains, or CIDR networks; ADR-0054).
+   # Private, loopback, link-local and metadata addresses are always refused. Empty allow list:
+   # any other public site.
+   # LAE_EGRESS_ALLOW=iiif.example.org,media.example.org
+   # LAE_EGRESS_DENY=tracker.example.com
    # Sign-in (docs/dev-setup.md §2); redirect URI https://<your host>/auth/callback.
    LAE_OIDC_ISSUER=https://<your IdP>/realms/<realm>
    LAE_OIDC_CLIENT_ID=<client id>

@@ -16,7 +16,8 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
-import type { UiProfile, VocabBundle } from "../api/hooks/editing.ts";
+import type { ProfileSlot, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
+import { setScalar } from "../crdt/paths.ts";
 import { useEntityLabels, useRememberMembership } from "../vocab/useEntityLabels.ts";
 import { getVocabulary } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
@@ -24,6 +25,13 @@ import { localized } from "../widgets/vocab.ts";
 import { readPayload, type RefPayload } from "../workbench/refPayload.ts";
 import { type EditorDrop, EditorDropContext } from "./dropContext.ts";
 import { applyDrop, type DropTarget, dropTargets, isConcept } from "./dropTargets.ts";
+import {
+  addIntrospected,
+  addToDigitalObjectSlot,
+  type IntrospectResult,
+  type IntrospectTarget,
+  referenceClassFor,
+} from "./introspection.ts";
 
 interface DropProviderProps {
   /** The live draft, or `null` while there is none (nothing is a target). */
@@ -32,6 +40,8 @@ interface DropProviderProps {
   bundle: VocabBundle | null;
   /** `RecordSession.localOrigin`: drops are undoable like any other edit. */
   origin: object | null;
+  /** The record's class (an `equivalent` added from a URL is a reference of this class). */
+  recordClass: string | null;
   disabled: boolean;
   /** Say something in the page's polite live region. */
   onAnnounce: (message: string) => void;
@@ -39,6 +49,11 @@ interface DropProviderProps {
 }
 
 const NO_URIS: string[] = [];
+
+/** How an introspected URL is named in announcements: its title, else the URL. */
+function resultName(result: IntrospectResult): string {
+  return result.title === null || result.title === "" ? result.url : result.title;
+}
 
 /** Measure the drop zones while dragging, as they are enabled only then. */
 const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } };
@@ -76,6 +91,7 @@ export function DropProvider({
   profile,
   bundle,
   origin,
+  recordClass,
   disabled,
   onAnnounce,
   children,
@@ -171,6 +187,77 @@ export function DropProvider({
     [labels.facts, targetsFor, link, onAnnounce, t],
   );
 
+  const addUrl = useCallback(
+    (result: IntrospectResult, target: IntrospectTarget) => {
+      if (doc === null || origin === null || disabled || recordClass === null) {
+        return;
+      }
+      const name = resultName(result);
+      try {
+        addIntrospected(doc, result, target, { recordClass, origin });
+        onAnnounce(t("introspect.added", { name, target: t(`introspect.target.${target}`) }));
+      } catch {
+        onAnnounce(t("introspect.add_failed", { name }));
+      }
+    },
+    [doc, origin, disabled, recordClass, onAnnounce, t],
+  );
+
+  const dropUrlOnSlot = useCallback(
+    (slot: ProfileSlot, result: IntrospectResult) => {
+      if (doc === null || origin === null || disabled) {
+        return;
+      }
+      const name = resultName(result);
+      const slotLabel = localized(slot.label, language);
+      if (slot.widget === "digital_object") {
+        try {
+          const added = addToDigitalObjectSlot(doc, slot, result, { base: null, origin });
+          onAnnounce(
+            added === null
+              ? t("workbench.not_here", { name })
+              : t("workbench.linked", { name, target: slotLabel }),
+          );
+        } catch {
+          onAnnounce(t("workbench.link_failed", { name, target: slotLabel }));
+        }
+        return;
+      }
+      const type = referenceClassFor(slot, result);
+      const equivalent = result.fragments.equivalent?.id;
+      const id = typeof equivalent === "string" ? equivalent : result.url;
+      const payload: RefPayload | null = type === null ? null : { id, type, _label: name };
+      const target =
+        payload === null
+          ? undefined
+          : targetsFor(payload, null).find((candidate) => candidate.key === slot.id);
+      if (payload === null || target === undefined) {
+        onAnnounce(t("workbench.not_here", { name }));
+      } else {
+        link(payload, target);
+      }
+    },
+    [doc, origin, disabled, language, targetsFor, link, onAnnounce, t],
+  );
+
+  const wktSlot = useMemo<ProfileSlot | null>(
+    () =>
+      profile?.sections
+        .flatMap((section) => section.slots)
+        .find((slot) => slot.widget === "wkt" && !slot.path.includes(".")) ?? null,
+    [profile],
+  );
+  const setWkt = useCallback(
+    (wkt: string) => {
+      if (doc === null || origin === null || disabled || wktSlot === null) {
+        return;
+      }
+      setScalar(doc, wktSlot.path, wkt, { origin });
+      onAnnounce(t("introspect.wkt_set", { target: localized(wktSlot.label, language) }));
+    },
+    [doc, origin, disabled, wktSlot, onAnnounce, t, language],
+  );
+
   const value = useMemo<EditorDrop>(
     () => ({
       active,
@@ -182,26 +269,46 @@ export function DropProvider({
       link,
       setNativeActive: setNative,
       dropNative,
+      announce: onAnnounce,
+      addUrl,
+      dropUrlOnSlot,
+      wktSlot,
+      setWkt,
     }),
-    [active, activeTargets, disabled, doc, origin, targetsFor, targetName, link, dropNative],
+    [
+      active,
+      activeTargets,
+      disabled,
+      doc,
+      origin,
+      targetsFor,
+      targetName,
+      link,
+      dropNative,
+      onAnnounce,
+      addUrl,
+      dropUrlOnSlot,
+      wktSlot,
+      setWkt,
+    ],
   );
 
-  const nameOf = (data: unknown) => draggedPayload(data)?._label ?? "";
+  const labelOf = (data: unknown) => draggedPayload(data)?._label ?? "";
   const targetOf = (id: string | number | undefined) =>
     activeTargets.find((target) => target.key === id);
   const announcements: Announcements = {
     onDragStart: ({ active: item }) =>
-      t("workbench.dnd.picked_up", { name: nameOf(item.data.current) }),
+      t("workbench.dnd.picked_up", { name: labelOf(item.data.current) }),
     onDragOver: ({ active: item, over }) => {
       const target = targetOf(over?.id);
       return target === undefined
         ? undefined
-        : t("workbench.dnd.over", { name: nameOf(item.data.current), target: targetName(target) });
+        : t("workbench.dnd.over", { name: labelOf(item.data.current), target: targetName(target) });
     },
     // The result of the drop is announced in the page's live region.
     onDragEnd: () => undefined,
     onDragCancel: ({ active: item }) =>
-      t("workbench.dnd.cancelled", { name: nameOf(item.data.current) }),
+      t("workbench.dnd.cancelled", { name: labelOf(item.data.current) }),
   };
 
   const onDragStart = ({ active: item }: DragStartEvent) => {

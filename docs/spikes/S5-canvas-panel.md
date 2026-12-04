@@ -190,7 +190,7 @@ The gaps are listed for the owner in `docs/questions.md` under "Step 0.10".
 | File | Purpose |
 | :-- | :-- |
 | `frontend/src/spikes/CanvasPanelSpike.tsx` | The spike page (not routed from the app shell) |
-| `frontend/src/spikes/canvasPanelElements.ts` | Element and `JSX.IntrinsicElements` typings for React 19 |
+| `frontend/src/widgets/canvasPanelElements.ts` | Element and `JSX.IntrinsicElements` typings for React 19 (moved from `src/spikes/` in Step 2.12, where the editor's `IIIFViewer` uses them) |
 | `frontend/src/spikes/fixtures.ts` | Public IIIF URLs, regions, Content State encoding |
 | `frontend/src/spikes/CanvasPanelSpike.spec.ts` | Playwright proofs and gap tests |
 | `frontend/src/spikes/canvas-panel.html`, `main.tsx` | Page entry |

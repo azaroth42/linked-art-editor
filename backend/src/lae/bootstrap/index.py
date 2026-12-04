@@ -48,6 +48,7 @@ from lae.bootstrap.common import (
     set_sync_state,
 )
 from lae.bootstrap.export import meta_path
+from lae.net.internal import internal_sync_client
 from lae.settings import Settings
 
 QLEVERFILE: Final = Path(__file__).resolve().parents[4] / "deploy" / "Qleverfile"
@@ -101,25 +102,26 @@ def read_meta(nt: Path) -> dict[str, Any] | None:
 
 def sparql_count(port: int) -> int:
     """Run ``SELECT (COUNT(*) AS ?c) WHERE { ?s ?p ?o }`` and return the count."""
-    response = httpx.post(
-        f"http://localhost:{port}",
-        data={"query": COUNT_QUERY},
-        headers={"Accept": "application/sparql-results+json"},
-        timeout=600,
-    )
+    with internal_sync_client(timeout=600) as client:
+        response = client.post(
+            f"http://localhost:{port}",
+            data={"query": COUNT_QUERY},
+            headers={"Accept": "application/sparql-results+json"},
+        )
     response.raise_for_status()
     return int(response.json()["results"]["bindings"][0]["c"]["value"])
 
 
 def _wait_until_ready(port: int, timeout_s: float) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            if httpx.get(f"http://localhost:{port}/ping", timeout=2).status_code == 200:
-                return
-        except httpx.HTTPError:
-            pass
-        time.sleep(0.25)
+    with internal_sync_client(timeout=2) as client:
+        while time.monotonic() < deadline:
+            try:
+                if client.get(f"http://localhost:{port}/ping").status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.25)
     raise IndexBuildError(f"QLever did not answer on port {port} within {timeout_s:.0f} s")
 
 

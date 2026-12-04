@@ -9,6 +9,7 @@ import { localized } from "../widgets/vocab.ts";
 import { carriesPayload } from "../workbench/refPayload.ts";
 import { sectionZoneId, useDropZone, useEditorDrop, zoneClass } from "./dropContext.ts";
 import { focusSlotFrame, useSlotFocus } from "./slotFocus.ts";
+import { useUrlDrop } from "./useUrlDrop.ts";
 import { widgetFor } from "./widgets/registry.ts";
 
 /** Hovering a collapsed section this long during a drag opens its details (spec §6.4). */
@@ -18,7 +19,9 @@ export const EXPAND_DELAY = 400;
  * One slot's widget, in a frame that takes the focus when a diagnostic asks for the slot. While
  * a workbench item is dragged, a slot that takes it is outlined (`data-drop-valid="true"`) and
  * the others are dimmed (`"false"`); the frame is the slot's drop zone (`useDropZone`), except
- * for slots whose targets are inside it (an identifier's "Assigned by").
+ * for slots whose targets are inside it (an identifier's "Assigned by"). A link dragged from
+ * elsewhere onto a `digital_object` or `entity_ref` slot is looked up and added to it
+ * (`useUrlDrop`, Step 2.12).
  */
 function SlotFrame({ slot }: { slot: ProfileSlot }) {
   const Widget = widgetFor(slot.widget);
@@ -26,6 +29,7 @@ function SlotFrame({ slot }: { slot: ProfileSlot }) {
   const { request, done } = useSlotFocus();
   const drop = useEditorDrop();
   const zone = useDropZone(slot.id);
+  const urlDrop = useUrlDrop(slot);
   const { setNodeRef } = zone;
   const setFrame = useCallback(
     (element: HTMLDivElement | null) => {
@@ -50,8 +54,15 @@ function SlotFrame({ slot }: { slot: ProfileSlot }) {
       data-drop-valid={zone.dragging ? String(highlighted) : undefined}
       tabIndex={-1}
       className={`w-full ${zoneClass(zone.dragging, highlighted, zone.isOver)}`}
-      onDragOver={zone.handlers.onDragOver}
-      onDrop={zone.handlers.onDrop}
+      aria-busy={urlDrop.busy || undefined}
+      onDragOver={(event) => {
+        zone.handlers.onDragOver(event);
+        urlDrop.onDragOver(event);
+      }}
+      onDrop={(event) => {
+        zone.handlers.onDrop(event);
+        urlDrop.onDrop(event);
+      }}
     >
       <Widget slot={slot} base={null} />
     </div>

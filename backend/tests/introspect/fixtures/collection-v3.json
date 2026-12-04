@@ -1,0 +1,1 @@
+{"@context": "http://iiif.io/api/presentation/3/context.json", "id": "https://example.org/collection", "type": "Collection", "label": {"none": ["A collection"]}, "items": []}

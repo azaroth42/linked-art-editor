@@ -32,6 +32,8 @@ FIELDS = (
     "crdt_ws_port",
     "crdt_room_idle_seconds",
     "allowed_origins",
+    "egress_allow",
+    "egress_deny",
     "internal_token",
     "oidc_issuer",
     "oidc_client_id",

@@ -13,7 +13,7 @@ import type {
   CanvasPanelElement,
   ContentStateSelectionEvent,
   SequencePanelElement,
-} from "./canvasPanelElements.ts";
+} from "../widgets/canvasPanelElements.ts";
 import {
   API_REGION,
   AUDIO,

@@ -41,6 +41,7 @@ import { PublishDialog } from "./PublishDialog.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
+import { UrlDropZone } from "./UrlDropZone.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
@@ -252,6 +253,7 @@ export function EditorPage() {
       profile={profile.data ?? null}
       bundle={bundle.bundle}
       origin={live.session?.localOrigin ?? null}
+      recordClass={recordClass}
       disabled={!canEdit || !live.synced || deleted}
       onAnnounce={setAnnouncement}
     >
@@ -265,6 +267,7 @@ export function EditorPage() {
               {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
             </div>
           )}
+          {!deleted && mayEdit && <UrlDropZone />}
           <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
             {announcement}
           </div>

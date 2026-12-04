@@ -1,0 +1,12 @@
+{
+ "@context": "http://iiif.io/api/presentation/2/context.json",
+ "@id": "https://manifests.example.org/v2/obj/45567",
+ "@type": "sc:Manifest",
+ "label": "IIIF v2 manifest for \"The Exhibition of the Royal Academy\"",
+ "sequences": [
+  {
+   "@type": "sc:Sequence",
+   "canvases": []
+  }
+ ]
+}

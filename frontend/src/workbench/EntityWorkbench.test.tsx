@@ -12,6 +12,8 @@ import { EntityWorkbench } from "./EntityWorkbench.tsx";
 import type { WorkbenchEntity } from "./refPayload.ts";
 import { rememberRecent, storageKey } from "./workbenchStore.ts";
 
+const RECORD_CLASS = "HumanMadeObject";
+
 const USER = "user-1";
 const REMBRANDT: WorkbenchEntity = {
   id: "https://data.test/id/rembrandt",
@@ -62,6 +64,7 @@ function renderWorkbench(doc: Y.Doc, onAnnounce: (message: string) => void, disa
         profile={PROFILE}
         bundle={BUNDLE}
         origin={ORIGIN}
+        recordClass={RECORD_CLASS}
         disabled={disabled}
         onAnnounce={onAnnounce}
       >

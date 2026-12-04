@@ -17,10 +17,11 @@ import { LangTextWidget } from "../../widgets/LangTextWidget.tsx";
 import { ProductionWidget } from "../../widgets/ProductionWidget.tsx";
 import { StatementWidget } from "../../widgets/StatementWidget.tsx";
 import { TextWidget } from "../../widgets/TextWidget.tsx";
+import { WktMapEditor } from "../../widgets/WktMapEditor.tsx";
 
 export type WidgetName = ProfileSlot["widget"];
 
-/** Every widget name of the profile schema; `wkt` is a plain text field until it has its own. */
+/** Every widget name of the profile schema and its component. */
 export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   text: TextWidget,
   langtext: LangTextWidget,
@@ -30,7 +31,7 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   dimension: DimensionWidget,
   identifier: IdentifierWidget,
   statement: StatementWidget,
-  wkt: TextWidget,
+  wkt: WktMapEditor,
   production: ProductionWidget,
   event: EventWidget,
   digital_object: DigitalObjectWidget,
