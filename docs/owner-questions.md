@@ -158,6 +158,12 @@ Most worth a look: opening the Diagram drawer loads Mermaid lazily, 2.29 MB (680
 per session: acceptable, or look at a smaller Mermaid build later? The drawing caps at 150 nodes
 (the table lists all); Conceptual hides Name/Identifier subtrees; Visual Diff mode is not built.
 
+**B28. Change feed and Memento, Step 2.16** (detail: `questions.md` "Step 2.16", 7 items;
+ADR-0055). Most worth a look: stream pages are blocks of 100 revision ids, not exactly 100
+activities (constant cost at any depth); bulk-loaded records are not in the stream until first
+changed; a source restored by unmerge appears as `Create`; activities carry no actor; a datetime
+before the first version returns the first version (RFC 7089).
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
