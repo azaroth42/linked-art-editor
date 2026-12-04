@@ -254,6 +254,46 @@ def test_class_unions_replace_an_or_of_classes_only() -> None:
     }
 
 
+def test_an_embedded_nodes_own_id_gets_the_nodes_classes() -> None:
+    """ADR-0021: the id an embedded node brought with it is typed like the node, once."""
+    node, own, other = "<urn:n>", "<https://example.org/own>", "<https://example.org/ref>"
+    visual = f"<{CRM}E36_Visual_Item>"
+    lines = {
+        f"{node} <{shacl._RDF_TYPE}> {visual} .",
+        f"{node} <{shacl.LA_EQUIVALENT}> {own} .",
+        f"{node} <{shacl.LA_EQUIVALENT}> {other} .",
+        f"{other} <{shacl._RDF_TYPE}> <{CRM}E21_Person> .",  # a typed reference keeps its class
+    }
+    assert shacl.own_id_type_lines(lines) == {f"{own} <{shacl._RDF_TYPE}> {visual} ."}
+
+
+def test_a_literal_that_quotes_a_triple_is_not_read_as_one() -> None:
+    """Only the predicate of a line counts: text inside a literal never adds a type line."""
+    union = "urn:lae:class-union:x"
+    quoted = f"<{shacl._RDF_TYPE}> <{CRM}E21_Person> and <{shacl.LA_EQUIVALENT}> <urn:y>"
+    lines = {
+        f'<urn:n> <{CRM}P190_has_symbolic_content> "a {quoted} b" .',
+        f"<urn:n> <{shacl._RDF_TYPE}> <{CRM}E33_Linguistic_Object> .",
+    }
+    assert shacl.union_type_lines(lines, {CRM + "E21_Person": (union,)}) == set()
+    assert shacl.own_id_type_lines(lines) == set()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        f"see <{shacl._RDF_TYPE}> <{CRM}E21_Person> for the class",
+        f"see <{shacl._RDF_TYPE}> <{CRM}E21_Person",
+        f"same as <{shacl.LA_EQUIVALENT}> <https://example.org/x> here",
+    ],
+)
+def test_a_statement_that_quotes_a_triple_validates(content: str) -> None:
+    """Such a line was once copied into the data graph, which the store then refused whole
+    (``LAE-SHACL-000``, a violation that blocks publish) (review of #248)."""
+    statement = {"type": "LinguisticObject", "content": content}
+    assert run(base("HumanMadeObject", ["/referred_to_by", [statement]])) == []
+
+
 def test_results_are_the_same_on_every_run() -> None:
     doc = base("HumanMadeObject", ["/identified_by", None], ["/made_of/0/type", "Type"])
     assert found(run(doc)) == found(run(doc))

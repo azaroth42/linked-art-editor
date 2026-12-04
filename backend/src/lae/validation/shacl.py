@@ -242,6 +242,21 @@ def _run_shapes(shapes: Graph) -> RunShapes:
 
 
 _TYPE_INFIX: Final = f" <{_RDF_TYPE}> <"
+_TYPE_PREDICATE: Final = _TYPE_INFIX[1:]
+_EQUIVALENT_PREDICATE: Final = f"<{LA_EQUIVALENT}> <"
+
+
+def _iri_object(line: str, predicate: str) -> tuple[str, str] | None:
+    """Return ``(subject term, text after the object's "<")`` of a line with this predicate.
+
+    ``predicate`` is ``<iri> <``: the predicate and the start of an IRI object. A canonical line
+    is ``<s> <p> o .`` and an IRI holds no space, so the subject ends at the first space and the
+    predicate must follow it there. Searching the whole line for the predicate would also find
+    it inside a literal (a note that quotes a triple), and a line built from that is not
+    N-Triples: the store would refuse the whole data graph.
+    """
+    subject, _, rest = line.partition(" ")
+    return (subject, rest[len(predicate) :]) if rest.startswith(predicate) else None
 
 
 def union_type_lines(
@@ -250,14 +265,12 @@ def union_type_lines(
     """The ``rdf:type`` N-Triples lines of the union classes (``class_unions``) of ``lines``."""
     extra: set[str] = set()
     for line in lines:
-        subject, found, rest = line.partition(_TYPE_INFIX)
-        if found:
+        typed = _iri_object(line, _TYPE_PREDICATE)
+        if typed is not None:
+            subject, rest = typed
             for union in union_types.get(rest[: rest.find(">")], ()):
                 extra.add(f"{subject}{_TYPE_INFIX}{union}> .")
     return extra
-
-
-_EQUIVALENT_INFIX: Final = f" <{LA_EQUIVALENT}> <"
 
 
 def own_id_type_lines(lines: Collection[str]) -> set[str]:
@@ -271,12 +284,13 @@ def own_id_type_lines(lines: Collection[str]) -> set[str]:
     types: dict[str, list[str]] = {}
     equivalents: list[tuple[str, str]] = []
     for line in lines:
-        subject, found, rest = line.partition(_TYPE_INFIX)
-        if found:
-            types.setdefault(subject, []).append(rest)
+        typed = _iri_object(line, _TYPE_PREDICATE)
+        if typed is not None:
+            types.setdefault(typed[0], []).append(typed[1])
             continue
-        subject, found, rest = line.partition(_EQUIVALENT_INFIX)
-        if found:
+        equivalent = _iri_object(line, _EQUIVALENT_PREDICATE)
+        if equivalent is not None:
+            subject, rest = equivalent
             equivalents.append((subject, "<" + rest[: rest.find(">") + 1]))
     return {
         f"{target}{_TYPE_INFIX}{rest}"
