@@ -246,6 +246,8 @@ class EntityLabel(Base):
         # Migration 0010: Value Set membership and metatype lookups (lae.vocab).
         Index("ix_entity_labels_vocab_ids", "vocab_ids", postgresql_using="gin"),
         Index("ix_entity_labels_metatype_uris", "metatype_uris", postgresql_using="gin"),
+        # Migration 0015: the import's exact-label duplicate check (lae.batch.duplicates).
+        Index("ix_entity_labels_type_lower_label", "type", text("lower(default_label)")),
     )
 
     uri: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -596,6 +598,68 @@ class EditBatch(Base):
     reverted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     commit_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
     revert_report: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+
+
+class EditBatchItemKind(StrEnum):
+    """``edit_batch_items.kind`` (migration ``0015``, Step 2.15)."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    INVALID = "invalid"
+
+
+class EditBatchItemDecision(StrEnum):
+    """``edit_batch_items.decision``: what the commit does with a create item."""
+
+    CREATE = "create"
+    SKIP = "skip"
+    LINK = "link"
+
+
+class EditBatchItem(Base):
+    """One staged item of an import batch (migration ``0015``, ``lae.batch.importing``).
+
+    ``record_id`` is minted at staging for a ``create`` item (ADR-0056 item 1), the record to
+    update for an ``update`` item, ``NULL`` for an ``invalid`` one. ``commit_outcome`` and
+    ``revert_outcome`` are written in the chunk transaction that decides the item.
+    """
+
+    __tablename__ = "edit_batch_items"
+    __table_args__ = (
+        CheckConstraint("(kind = 'invalid') = (record IS NULL)", name="record_built"),
+        CheckConstraint("(kind = 'create') = (decision IS NOT NULL)", name="decision_for_create"),
+        CheckConstraint("(duplicate_of IS NULL) OR (kind = 'create')", name="duplicate_for_create"),
+        Index(
+            "ux_edit_batch_items_record",
+            "batch_id",
+            "record_id",
+            unique=True,
+            postgresql_where=text("kind <> 'invalid'"),
+        ),
+    )
+
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("edit_batches.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    source: Mapped[str] = mapped_column(Text)
+    kind: Mapped[EditBatchItemKind] = mapped_column(
+        _pg_enum(EditBatchItemKind, "edit_batch_items_kind")
+    )
+    record_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    version_before: Mapped[int | None] = mapped_column(Integer)
+    source_uri: Mapped[str | None] = mapped_column(Text)
+    record: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+    diagnostics: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=EMPTY_JSON_ARRAY
+    )
+    candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=EMPTY_JSON_ARRAY)
+    duplicate_of: Mapped[str | None] = mapped_column(Text)
+    decision: Mapped[EditBatchItemDecision | None] = mapped_column(
+        _pg_enum(EditBatchItemDecision, "edit_batch_items_decision")
+    )
+    commit_outcome: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
+    revert_outcome: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
 
 
 class CommentThreadStatus(StrEnum):
