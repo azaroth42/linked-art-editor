@@ -289,7 +289,7 @@ describe("SettingsPage", () => {
     await userEvent.click(within(mode).getByRole("button", { name: "Save" }));
     expect(
       await screen.findByText(
-        /Saved \(version 1\).*1 publish that started before is still running/,
+        /Saved \(version 1\).*1 write \(publish, batch, merge or delete\) that started before is still running/,
       ),
     ).toBeTruthy();
     await userEvent.click(

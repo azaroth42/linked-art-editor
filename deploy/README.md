@@ -311,24 +311,30 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
 
 System Admins change the run-time settings on `/admin/settings` (draft lifetime, QLever rebuild
 threshold, public SPARQL timeout and rate limit, egress lists, maintenance mode and the notice
-for editors); every change is versioned and written to `admin_audit_log`, which the application
-cannot alter. `/admin/health` shows PostgreSQL, QLever (delta triples against the threshold),
+for editors); every change is versioned and written to `admin_audit_log`, whose rows the
+application cannot update or delete (triggers; the `lae` role still owns the table, ADR-0058). `/admin/health` shows PostgreSQL, QLever (delta triples against the threshold),
 the sync queue with its dead letters (Retry, Skip), the open rooms and the scheduler's jobs (Run
 now).
 
 **Maintenance mode** (ADR-0058) refuses new record writes: publish, discard, create, clone,
 revert, delete, merge, unmerge and batch commit/revert answer 503 `LAE-OPS-001`, `crdt-ws` keeps
 editors' changes in their browsers until it ends, and the draft reaper pauses. Reading,
-searching, the Public Reader and `/sparql` keep working. It is a gate, not a drain: a publish
+searching, the Public Reader and `/sparql` keep working. It is a gate, not a drain: a write
 that started before the switch still commits. Before a restore or a migration that needs a quiet
 database, wait until `lae_publish_in_flight` is 0 on every `api` process (`GET /metrics`, or the
-dashboard's maintenance panel).
+dashboard's maintenance panel); it counts every record-writing request past the gate (publish,
+batch commit, merge, delete, ...), not publishes alone.
 
 **`/sparql`** is the only public SPARQL endpoint (`GET ?query=` or `POST` form /
 `application/sparql-query`): read-only (updates 403, `SERVICE` 403), no authentication,
-`sparql_public_timeout_s` and `sparql_public_rate_limit` per client address. Route `/sparql` to
-`api` in the reverse proxy; never route QLever's port or `/metrics`. Set `LAE_TRUSTED_PROXIES` to
-the proxy's address so the rate limit counts clients, not the proxy.
+`sparql_public_timeout_s` and `sparql_public_rate_limit` per client address (an IPv6 client is
+its `/64`). Route `/sparql` to `api` in the reverse proxy; never route QLever's port or
+`/metrics`. Set `LAE_TRUSTED_PROXIES` to the proxy's address so the rate limit counts clients,
+not the proxy. `sparql_public_timeout_s` cannot lengthen a query beyond QLever's own
+`default-query-timeout` (`TIMEOUT` in `deploy/Qleverfile`): QLever refuses a longer one from a
+caller without the access token, and the proxy then lets QLever's limit apply. As a second line
+behind the `SERVICE` check, do not let the QLever host open connections to addresses it has no
+reason to reach.
 
 `/health/ready` answers 503 only when PostgreSQL or QLever cannot answer within 2 s; a lagging
 sync queue or an open dead letter makes it `"status": "degraded"` with 200, so a load balancer

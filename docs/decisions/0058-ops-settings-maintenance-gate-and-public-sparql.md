@@ -43,8 +43,11 @@ accepts `cmd=` and update requests.
    same 503. The scheduler's reaper skips its pass. **The race:** a request whose gate ran before
    the setting committed finishes and commits; a room update already inside `Room.write` is
    persisted. Nothing inside a transaction is interrupted. `publishes_in_flight` (`OpsState`,
-   `lae_publish_in_flight`, shown by the settings answer and the dashboard) counts the publishes
+   `lae_publish_in_flight`, shown by the settings answer and the dashboard) counts the requests
    of this `api` process past the gate, so an operator who needs a quiet database waits for 0.
+   Added in review: it counts every gated write, not publishes alone (the names are kept): a
+   batch commit writes in several transactions of one request, so a count of publishes read 0
+   while it still wrote.
    Reads (`/id`, search, the Public Reader, `/sparql`, `/activity/stream`, validation, opening a
    draft) and the settings themselves stay open.
 4. **The audit log is append-only.** `admin_audit_log(id, actor_id, action, target, before,
@@ -54,7 +57,11 @@ accepts `cmd=` and update requests.
    `insufficient_privilege`. Writers: settings, outbox Retry and Skip, Run Now, and `lae labels
    relabel` (`labels.relabel`, Step 2.14's admin actions connect through
    `lae.admin.audit.write_admin_audit`). A later retention job must drop the triggers in its own
-   migration.
+   migration. What this does not give (noted in review): the application role owns the table, so
+   it can still disable the triggers, replace their function or drop the table; the log is safe
+   from the application's `UPDATE`/`DELETE` statements and from SQL injected into one, not from
+   someone who holds the application's database credentials. That needs a migration role that
+   owns the tables and a run-time role that does not (`docs/questions.md`, Step 2.17).
 5. **Health and metrics.** `/health/ready` adds `sync`: `degraded` (200, listed in `degraded`)
    while the oldest pending event is ≥ 60 s old or an **open** dead letter exists (failed, still
    its record's latest event, not acknowledged with Skip); `error` (503) only when a component
@@ -63,6 +70,8 @@ accepts `cmd=` and update requests.
    `LAE-OPS-011`); without a token it is 404 except under `LAE_ENV=development|test` to a loopback
    peer without `X-Forwarded-For`; the reverse proxy does not route it. The sync worker's own
    listener is unchanged. `lae_http_request_duration_seconds` is labelled with route templates.
+   Added in review: an empty `LAE_METRICS_TOKEN` or `LAE_INTERNAL_TOKEN` is read as unset (an
+   empty secret equals the credential of a request that sends none).
 6. **Dead letters.** Retry never sets the old row `pending`: under the record's row lock, and
    only while the dead letter is the record's latest event, it enqueues one `publish` (active) or
    `delete` (deleted, merged) event `from_version = to_version = version` with `drift_check`
@@ -79,6 +88,21 @@ accepts `cmd=` and update requests.
    and `timeout` to `LAE_QLEVER_URL` only, without the access token, cookies or the caller's
    headers, so `cmd=`, `access-token` and update requests cannot pass. Our own timeout equals the
    setting (504), at most 8 queries per process run at once, answers are capped at 16 MiB (502).
+   Added in review, each found by trying it against a real QLever or by timing the parser:
+   - *A carriage return ends a comment for QLever, not for rdflib.* `#x\r SERVICE <…> {…}\n` was
+     one comment to the check and a `SERVICE` QLever ran. A lone CR is now replaced by LF before
+     the parse and in the text sent. Because the check rests on both parsers cutting the same
+     tokens, a second one refuses any text that has the shape `SERVICE [SILENT] <token> {`
+     anywhere, comments and strings included.
+   - *The parser thread cannot be stopped.* A 64 KiB arithmetic expression parses for about 7 s,
+     longer than the 5 s the caller waits, and every other request queues behind it; one address
+     within its rate limit could keep the proxy busy for everyone. The time a parse really took
+     beyond 0.25 s is charged to the caller's bucket (one token per 0.1 s, down to `-rate`).
+   - *IPv6 clients are counted by their `/64`*, and IPv4-mapped addresses as IPv4.
+   - *QLever refuses a `timeout` above its own `default-query-timeout` without the access token*
+     (403). The proxy then sends the query once more without `timeout`: a
+     `sparql_public_timeout_s` above QLever's limit does not lengthen a query, and no longer
+     fails every query.
 
 ## Consequences
 - An operator who turns maintenance mode on for a restore waits for `publishes_in_flight` = 0

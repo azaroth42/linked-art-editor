@@ -2661,3 +2661,32 @@ projection are unchanged: maintenance mode is a check in front of them.
     This step's `0016` now follows Step 2.14's `0014`; Step 2.15's `0015` is rechained by whoever
     merges after (`0015` → `0016`, or `0016` → `0015`). The ADR is ADR-0058 (2.14 took 0057).
     *Default: as described.*
+
+Added by the review of #263:
+
+14. **The audit log is append-only for statements, not for its owner.** The triggers refuse
+    `UPDATE`, `DELETE` and `TRUNCATE` for every role, but the role the processes connect as
+    (`lae`) runs the migrations and owns the table: it can disable the triggers, replace their
+    function or drop the table. Whoever holds the application's database credentials can
+    therefore still rewrite the log. *Default: as built (it stops the application's own
+    statements and SQL injected into one). The alternative is two roles: one that migrates and
+    owns the tables, and a run-time role with `INSERT`/`SELECT` on `admin_audit_log` only; that
+    changes `deploy/` and every installation, so it is a step of its own.*
+15. **A saved `egress_deny` replaces `LAE_EGRESS_DENY`** (question 1). An operator who denies
+    hosts in the environment loses that when a System Admin saves the list on the Settings
+    page, even an empty one. *Default: as built. The alternative for the deny list only: the
+    environment's entries always apply, and the saved list adds to them.*
+16. **`publishes_in_flight` / `lae_publish_in_flight` now count every gated write** (publish,
+    discard, create, clone, revert, delete, merge, unmerge, batch commit and revert), because a
+    batch commit or a merge past the gate writes as well. The names still say "publish".
+    *Default: keep the names (the metric and the API field are already in the dashboard). Say
+    if they should be renamed to `writes_in_flight` / `lae_writes_in_flight`.*
+17. **A `sparql_public_timeout_s` above QLever's own `default-query-timeout`** (`TIMEOUT = 60s`
+    in `deploy/Qleverfile`; 30 s without it) cannot take effect: QLever refuses a longer
+    timeout from a caller without the access token, and the proxy then lets QLever's limit
+    apply. The setting still accepts 1–300. *Default: as built. The alternative is to cap the
+    setting at the Qleverfile's value, which `api` cannot read.*
+18. **Text shaped like `SERVICE … {` is refused even inside a comment or a string** (the second
+    check behind the parse, added because a carriage return hid a real `SERVICE` from rdflib).
+    A query that searches for the literal text `service <x> {` gets 403 `LAE-SPARQL-004`.
+    *Default: as built.*

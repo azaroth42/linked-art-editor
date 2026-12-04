@@ -133,7 +133,7 @@
     "not_a_number": "Enter a whole number.",
     "saved": "Saved (version {version}).",
     "broadcast_failed": "Editors who are signed in now see the change when they next reconnect.",
-    "in_flight": "{count, plural, =0 {No publish is running.} one {# publish that started before is still running.} other {# publishes that started before are still running.}}",
+    "in_flight": "{count, plural, =0 {No write is running.} one {# write (publish, batch, merge or delete) that started before is still running.} other {# writes (publish, batch, merge or delete) that started before are still running.}}",
     "version_default": "Default value (never changed).",
     "version": "Version {version}, changed {when}.",
     "keys": {
