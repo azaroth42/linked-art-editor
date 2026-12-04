@@ -234,6 +234,11 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # as SHACL (ADR-0040, ADR-0042); default profiles/shapes/_generated_vocab.ttl in the checkout.
    # The api user must be able to write it.
    # LAE_VOCAB_SHAPES_FILE=/var/lib/lae/_generated_vocab.ttl
+   # Sidecar datasets (AAT, ULAN, TGN, Wikidata subset, GeoNames; Step 2.14, ADR-0057): raw
+   # downloads, uploads, and each loaded version's N-Quads, which `lae bootstrap export-nt`
+   # copies into a rebuilt index. Default deploy/data/sidecars in the checkout; the api user must
+   # be able to write it, and "Load a version" only reads server paths inside it.
+   # LAE_SIDECAR_DIR=/var/lib/lae/sidecars
    # Required in production: signs the session cookie (shared by api and crdt-ws).
    LAE_SESSION_SECRET=<output of: openssl rand -hex 32>
    # Required in production: shared secret of the internal RPC between api (and scheduler)
@@ -256,7 +261,7 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    # LAE_EGRESS_ALLOW=iiif.example.org,media.example.org
    # LAE_EGRESS_DENY=tracker.example.com
    # api's Prometheus GET /metrics (lae_outbox_pending, lae_qlever_delta_triples, lae_rooms_open,
-   # lae_http_request_duration_seconds, ...; ADR-0057). With a token the scraper must send
+   # lae_http_request_duration_seconds, ...; ADR-0058). With a token the scraper must send
    # `Authorization: Bearer <token>`; without one /metrics answers 404 in production. Do not
    # route /metrics through the reverse proxy either way.
    # LAE_METRICS_TOKEN=<output of: openssl rand -hex 32>
@@ -311,7 +316,7 @@ cannot alter. `/admin/health` shows PostgreSQL, QLever (delta triples against th
 the sync queue with its dead letters (Retry, Skip), the open rooms and the scheduler's jobs (Run
 now).
 
-**Maintenance mode** (ADR-0057) refuses new record writes: publish, discard, create, clone,
+**Maintenance mode** (ADR-0058) refuses new record writes: publish, discard, create, clone,
 revert, delete, merge, unmerge and batch commit/revert answer 503 `LAE-OPS-001`, `crdt-ws` keeps
 editors' changes in their browsers until it ends, and the draft reaper pauses. Reading,
 searching, the Public Reader and `/sparql` keep working. It is a gate, not a drain: a publish

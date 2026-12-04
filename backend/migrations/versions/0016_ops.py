@@ -7,7 +7,7 @@
 - ``admin_audit_log``: one row per administrative change (``lae.admin.audit``): ``id``
   (bigint identity), ``actor_id`` (a user id; no foreign key, so that the log outlives the
   user and never has to be updated), ``action``, ``target``, ``before``, ``after`` (JSONB),
-  ``created_at``. **Append-only** (ADR-0056): a ``BEFORE UPDATE OR DELETE`` row trigger and a
+  ``created_at``. **Append-only** (ADR-0058): a ``BEFORE UPDATE OR DELETE`` row trigger and a
   ``BEFORE TRUNCATE`` statement trigger raise ``insufficient_privilege``, and ``UPDATE``,
   ``DELETE`` and ``TRUNCATE`` are revoked from ``PUBLIC`` and from the role that runs the
   migrations, which owns the table and is the role the processes connect as (``lae`` in
@@ -25,7 +25,7 @@ when this step was written: migrations chain by ``down_revision``, not by number
 adds ``0014`` in parallel; whichever merges second puts its migration on top of the other.
 
 Revision ID: 0016
-Revises: 0013
+Revises: 0014
 Create Date: 2026-12-04
 """
 
@@ -36,7 +36,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0016"
-down_revision: str | Sequence[str] | None = "0013"
+down_revision: str | Sequence[str] | None = "0014"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

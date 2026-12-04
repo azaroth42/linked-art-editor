@@ -38,7 +38,8 @@ def test_the_source_language_is_the_fallback() -> None:
     assert default_label_from_labels({"en": "paintings"}, "fr", SOURCE_LANGUAGES["aat"]) == (
         "paintings"
     )
-    assert SOURCE_LANGUAGES == {"aat": "en"}
+    # AAT (contract 1.19b), ULAN and TGN (Step 2.14, ADR-0057); never Wikidata or GeoNames.
+    assert SOURCE_LANGUAGES == {"aat": "en", "ulan": "en", "tgn": "en"}
 
 
 def test_no_usable_label_gives_none() -> None:

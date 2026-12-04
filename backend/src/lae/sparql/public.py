@@ -1,4 +1,4 @@
-"""What the public ``/sparql`` proxy lets through, and how fast (Phase 2 Step 2.17, ADR-0056).
+"""What the public ``/sparql`` proxy lets through, and how fast (Phase 2 Step 2.17, ADR-0058).
 
 **Only queries, decided by a real parse.** ``classify(text)`` parses the request with rdflib's
 SPARQL 1.1 grammar (``parseQuery``: one ``Prologue`` then exactly one ``SELECT``, ``ASK``,

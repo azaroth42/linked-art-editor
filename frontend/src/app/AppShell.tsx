@@ -19,10 +19,11 @@ const MAIN_CONTENT_ID = "main-content";
 /**
  * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
  * signed-in user also gets the navigation (Search, the Review Inbox for Editors and the
- * Vocabulary Manager for those who may use them), the command palette (`Cmd+K` / `Ctrl+K`, or
- * its header button) and the notification bell (Step 2.9). Users with `manage_system` get the
- * Health dashboard and the system settings (Step 2.17). Every signed-in user listens to
- * `/ws/system` and sees the maintenance notice ({@link MaintenanceNotice}).
+ * Vocabulary Manager and the Sidecar Dataset Manager for those who may use them), the command
+ * palette (`Cmd+K` / `Ctrl+K`, or its header button) and the notification bell (Step 2.9).
+ * Users with `manage_system` also get the Health dashboard and the system settings (Step
+ * 2.17). Every signed-in user listens to `/ws/system` and sees the maintenance notice
+ * ({@link MaintenanceNotice}).
  */
 export function AppShell() {
   const { t } = useTranslation("common");
@@ -63,6 +64,9 @@ export function AppShell() {
                 </Link>
               </RequirePermission>
               <RequirePermission permission="manage_system">
+                <Link to="/admin/sidecars" className={STANDALONE_LINK}>
+                  {t("nav.sidecars")}
+                </Link>
                 <Link to={HEALTH_PATH} className={STANDALONE_LINK}>
                   {t("nav.health")}
                 </Link>

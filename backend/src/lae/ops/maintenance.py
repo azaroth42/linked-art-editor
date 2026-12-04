@@ -1,4 +1,4 @@
-"""Read-only maintenance mode: the gate in front of every record write (Step 2.17, ADR-0056).
+"""Read-only maintenance mode: the gate in front of every record write (Step 2.17, ADR-0058).
 
 When the setting ``maintenance_mode`` is true (``lae.settings_store``):
 

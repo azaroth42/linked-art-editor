@@ -1,4 +1,49 @@
 {
+  "sidecars": {
+    "title": "Sidecar datasets",
+    "intro": "Authority datasets loaded beside the records: their entities appear in autocomplete, Value Set membership and the gazetteer. Load a new version from a JSONL file of Linked Art records; the current version stays live until the new one is ready.",
+    "caption": "Sidecar datasets with their live version, entity count, load time and status",
+    "list_failed": "The sidecar datasets could not be read.",
+    "list_loading": "Reading the sidecar datasets…",
+    "column": {
+      "dataset": "Dataset",
+      "version": "Version",
+      "count": "Entities",
+      "loaded_at": "Loaded",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "dataset": {
+      "aat": "Getty AAT",
+      "ulan": "Getty ULAN",
+      "tgn": "Getty TGN",
+      "wikidata": "Wikidata subset",
+      "geonames": "GeoNames"
+    },
+    "status": {
+      "loading": "Loading",
+      "active": "Active",
+      "failed": "Failed",
+      "unloaded": "Not loaded"
+    },
+    "none": "—",
+    "last_failure": "Loading version {version} failed ({code}).",
+    "load_version": "Load a version",
+    "load_form": "Load a version of {dataset}",
+    "version": "Version",
+    "version_help": "Letters, digits, dots, hyphens and underscores, e.g. 2026-12.",
+    "file": "JSONL file to upload",
+    "path": "Or a file on the server",
+    "path_help": "A path inside the server's sidecar directory.",
+    "prune": "Delete entities the new version lacks",
+    "start_load": "Start loading",
+    "load_failed": "The load could not be started.",
+    "unload": "Unload",
+    "unload_confirm": "Unload {dataset}? Its entities' labels and its graph are removed; records keep their references.",
+    "unload_yes": "Unload now",
+    "unload_failed": "The dataset could not be unloaded.",
+    "cancel": "Cancel"
+  },
   "health": {
     "title": "System health",
     "loading": "Checking the system…",

@@ -1,0 +1,721 @@
+"""The sidecar ingestion cascade: ``ingest(dataset_id, source_path, version)`` (ADR-0057).
+
+The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz``; LUX's
+``<identifier>\\t{"data": ...}`` export lines are read too), as the source adapters in
+``lae.sidecar.sources`` write it. In order:
+
+1. **Begin** (``begin_load``). Check the dataset id and version; take the dataset's advisory
+   lock (``pg_try_advisory_lock(SIDECAR_LOCK, hashtext(id))``, held by the load's own database
+   connection until it ends; ``LAE-SIDECAR-004`` if another load or unload holds it); refuse a
+   version that is already live (``LAE-SIDECAR-005``); set ``sidecar_datasets.status`` to
+   ``loading`` and commit, so the admin page shows the load at once. The live version, its
+   graph and its ``entity_labels`` rows are untouched until step 4.
+2. **Build** (``lae.sidecar.build``, in a process pool when ``workers > 1``, else in one
+   thread beside the event loop): each record
+   becomes N-Quads in the staging graph ``urn:graph:sidecar:<id>:<version>`` and one
+   ``entity_labels`` row. Results are taken in file order, so of two lines with the same ``id``
+   the first is kept (``LAE-SIDECAR-013``). Rejected lines go to ``<version>.report.jsonl``. Rows
+   and metatype pairs are copied into temporary tables; the N-Quads are written to
+   ``<version>.nq.gz`` (``lae.sidecar.datasets``), which a rebuilt index reads (``lae bootstrap
+   export-nt``).
+3. **Graph.** With QLever, the staging graph is emptied (``DROP SILENT GRAPH``) and filled with
+   ``INSERT DATA { GRAPH <staging> { ... } }`` updates of ``QLEVER_CHUNK`` triples as batches
+   come in. QLever's text index does not see these literals (Spike S1): until the next index
+   build, autocomplete finds the new rows through its Postgres overlay. Without QLever the graph
+   is left to the next index build (``manifest.graph_built`` is false).
+4. **Swap, in one Postgres transaction:** upsert the rows into ``entity_labels`` (``source =
+   <id>``, ``status = published``; a row owned by another source is left alone and counted as a
+   conflict; an unchanged row keeps its ``updated_at``, so the overlay does not grow on a
+   reload); with ``prune``, delete this source's rows the new version lacks; add the metatypes
+   the records state (their own, and inline on referenced concepts) and those published records
+   state inline on the new rows (``harvest_all_metatypes``, ADR-0032); point
+   ``sidecar_datasets`` at the new version and graph (``status = active``, ``entity_count``,
+   ``loaded_at``, ``manifest``); run ``refresh_membership`` for every ``rule`` Value Set (through
+   QLever when there is one); write the audit entry. Then commit.
+5. **Drop the previous graph** in QLever. Until then QLever holds both versions, so the
+   membership refresh of step 4 sees their union: a concept the new version removed stays a
+   member until the next refresh.
+
+**Failure.** Anything that fails before the commit drops the staging graph (best effort) and
+deletes the unfinished N-Quads file; the row goes back to ``active`` if a version was live (the
+old one still is) and to ``failed`` otherwise, with ``manifest.last_failure``. QLever failures are
+``LAE-SIDECAR-006``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import gzip
+import json
+import multiprocessing
+import time
+from collections import Counter, deque
+from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import IO, Any, Final
+from uuid import UUID
+
+import httpx
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import create_async_engine as _create_async_engine
+from sqlalchemy.pool import NullPool
+
+from lae.admin.audit import write_admin_audit
+from lae.db.models import SidecarDataset, SidecarDatasetStatus, Vocabulary, VocabularyMode
+from lae.logging import get_logger
+from lae.settings import Settings
+from lae.sidecar.build import BuiltBatch, Rejected, build_batch
+from lae.sidecar.datasets import (
+    DATASET_BUSY,
+    DUPLICATE_ID,
+    NO_RECORDS,
+    QLEVER_FAILED,
+    SOURCE_UNREADABLE,
+    VERSION_ACTIVE,
+    SidecarError,
+    check_dataset,
+    check_version,
+    nquads_path,
+    report_path,
+    version_graph,
+)
+from lae.sparql.updates import build_drop_graph, build_graph_insert
+from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.vocab.membership import refresh_membership
+from lae.vocab.metatypes import harvest_all_metatypes
+
+SIDECAR_LOCK: Final = 0x51DE_CA12
+"""First key of the per-dataset advisory lock; the second is ``hashtext(<dataset id>)``."""
+
+BATCH_LINES: Final = 200
+"""Input lines per build task."""
+QLEVER_CHUNK: Final = 20_000
+"""Triples per ``INSERT DATA`` update."""
+QLEVER_UPDATE_TIMEOUT_S: Final = 300.0
+
+logger = get_logger(__name__)
+
+_STAGE_TABLES: Final = (
+    "DROP TABLE IF EXISTS sidecar_stage",
+    "DROP TABLE IF EXISTS sidecar_stage_metatypes",
+    "CREATE TEMPORARY TABLE sidecar_stage (uri text PRIMARY KEY, type text, labels jsonb, "
+    "default_label text, primary_classification text)",
+    "CREATE TEMPORARY TABLE sidecar_stage_metatypes (uri text, metatype text)",
+)
+_DROP_STAGE: Final = (
+    "DROP TABLE IF EXISTS sidecar_stage",
+    "DROP TABLE IF EXISTS sidecar_stage_metatypes",
+)
+
+_CONFLICTS: Final = text(
+    "SELECT count(*) FROM sidecar_stage AS s JOIN entity_labels AS e USING (uri) "
+    "WHERE e.source <> :source"
+)
+_UPSERT: Final = text(
+    """
+INSERT INTO entity_labels AS e
+    (uri, type, labels, default_label, primary_classification, source, status)
+SELECT s.uri, s.type, s.labels, s.default_label, s.primary_classification, :source, 'published'
+FROM sidecar_stage AS s
+ON CONFLICT (uri) DO UPDATE SET
+    type = EXCLUDED.type,
+    labels = EXCLUDED.labels,
+    default_label = EXCLUDED.default_label,
+    primary_classification = EXCLUDED.primary_classification,
+    status = EXCLUDED.status,
+    updated_at = now()
+WHERE e.source = EXCLUDED.source
+  AND (e.type, e.labels, e.default_label, e.primary_classification, e.status)
+      IS DISTINCT FROM
+      (EXCLUDED.type, EXCLUDED.labels, EXCLUDED.default_label, EXCLUDED.primary_classification,
+       EXCLUDED.status)
+RETURNING (xmax = 0) AS inserted
+"""
+)
+_STALE: Final = (
+    "FROM entity_labels AS e WHERE e.source = :source "
+    "AND NOT EXISTS (SELECT 1 FROM sidecar_stage AS s WHERE s.uri = e.uri)"
+)
+_COUNT_STALE: Final = text(f"SELECT count(*) {_STALE}")
+_PRUNE: Final = text(f"DELETE {_STALE}")
+_METATYPES: Final = text(
+    """
+WITH h AS (
+    SELECT uri, array_agg(DISTINCT metatype) AS metatypes
+    FROM sidecar_stage_metatypes GROUP BY uri
+)
+UPDATE entity_labels AS e
+SET metatype_uris = ARRAY(SELECT DISTINCT m FROM unnest(e.metatype_uris || h.metatypes) AS m
+                          ORDER BY m)
+FROM h
+WHERE e.uri = h.uri AND NOT e.metatype_uris @> h.metatypes
+"""
+)
+_COUNT_SOURCE: Final = text("SELECT count(*) FROM entity_labels WHERE source = :source")
+
+
+@dataclass
+class LoadPlan:
+    """A load that ``begin_load`` admitted; ``run_load`` carries it out."""
+
+    dataset_id: str
+    version: str
+    source: Path
+    graph: str
+    prune: bool
+    previous_version: str | None
+    previous_graph: str | None
+    previous_status: SidecarDatasetStatus
+    started: float = field(default_factory=time.perf_counter)
+
+
+@dataclass
+class _Progress:
+    """Counts of one load, written to the manifest."""
+
+    lines: int = 0
+    entities: int = 0
+    triples: int = 0
+    rejected: Counter[str] = field(default_factory=Counter)
+    metatype_pairs: int = 0
+    cpu_s: float = 0.0
+    graph_triples_sent: int = 0
+
+
+def load_engine(settings: Settings) -> AsyncEngine:
+    """An engine for one load: no pool, so its connection (lock, temp tables) ends with it."""
+    return _create_async_engine(settings.database_url, poolclass=NullPool)
+
+
+async def _lock(conn: AsyncConnection, dataset_id: str) -> bool:
+    got = await conn.scalar(
+        text("SELECT pg_try_advisory_lock(:key, hashtext(:id))"),
+        {"key": SIDECAR_LOCK, "id": dataset_id},
+    )
+    await conn.commit()
+    return bool(got)
+
+
+async def unlock(conn: AsyncConnection, dataset_id: str) -> None:
+    """Release the dataset's advisory lock taken by ``begin_load`` or ``lock_dataset``."""
+    await conn.execute(
+        text("SELECT pg_advisory_unlock(:key, hashtext(:id))"),
+        {"key": SIDECAR_LOCK, "id": dataset_id},
+    )
+    await conn.commit()
+
+
+@contextlib.asynccontextmanager
+async def lock_dataset(conn: AsyncConnection, dataset_id: str) -> AsyncIterator[None]:
+    """Hold the dataset's advisory lock for the block, or raise ``LAE-SIDECAR-004``."""
+    if not await _lock(conn, dataset_id):
+        raise SidecarError(DATASET_BUSY, {"dataset_id": dataset_id})
+    try:
+        yield
+    finally:
+        await unlock(conn, dataset_id)
+
+
+async def dataset_row(session: AsyncSession, dataset_id: str) -> SidecarDataset:
+    """The dataset's ``sidecar_datasets`` row, created (``unloaded``) if it has none."""
+    row = await session.get(SidecarDataset, dataset_id, populate_existing=True)
+    if row is None:
+        row = SidecarDataset(
+            id=dataset_id,
+            status=SidecarDatasetStatus.UNLOADED,
+            entity_count=0,
+            manifest={},
+        )
+        session.add(row)
+        await session.flush()
+    return row
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+async def begin_load(
+    conn: AsyncConnection,
+    dataset_id: str,
+    source_path: Path,
+    version: str,
+    *,
+    prune: bool = False,
+) -> LoadPlan:
+    """Step 1 of the module docstring. On success the lock is held: call ``run_load`` next.
+
+    Raises ``SidecarError`` (``001``–``005``) without holding the lock.
+    """
+    check_dataset(dataset_id)
+    check_version(version)
+    if not await asyncio.to_thread(source_path.is_file):
+        raise SidecarError(SOURCE_UNREADABLE, {"path": str(source_path)})
+    graph = version_graph(dataset_id, version)
+    if not await _lock(conn, dataset_id):
+        raise SidecarError(DATASET_BUSY, {"dataset_id": dataset_id})
+    try:
+        async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+            row = await dataset_row(session, dataset_id)
+            if row.status == SidecarDatasetStatus.ACTIVE and row.graph_iri == graph:
+                raise SidecarError(VERSION_ACTIVE, {"dataset_id": dataset_id, "version": version})
+            plan = LoadPlan(
+                dataset_id=dataset_id,
+                version=version,
+                source=source_path,
+                graph=graph,
+                prune=prune,
+                previous_version=row.version,
+                previous_graph=row.graph_iri,
+                previous_status=row.status,
+            )
+            row.status = SidecarDatasetStatus.LOADING
+            row.manifest = {
+                **row.manifest,
+                "loading": {"version": version, "source": str(source_path), "started_at": _now()},
+            }
+            await session.commit()
+    except BaseException:
+        await unlock(conn, dataset_id)
+        raise
+    return plan
+
+
+def _open_source(path: Path) -> IO[str]:
+    with path.open("rb") as probe:
+        magic = probe.read(2)
+    if magic == b"\x1f\x8b":
+        return gzip.open(path, "rt", encoding="utf-8")
+    return path.open("r", encoding="utf-8")
+
+
+def _batches(handle: IO[str]) -> Iterator[list[tuple[int, str]]]:
+    batch: list[tuple[int, str]] = []
+    for number, line in enumerate(handle, start=1):
+        if not line.strip():
+            continue
+        batch.append((number, line))
+        if len(batch) >= BATCH_LINES:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+class _GraphWriter:
+    """Sends a version's triples to QLever in ``QLEVER_CHUNK`` updates."""
+
+    def __init__(self, qlever: QLeverClient | None, graph: str) -> None:
+        self.qlever = qlever
+        self.graph = graph
+        self.suffix = f" <{graph}> ."
+        self.pending: list[str] = []
+        self.sent = 0
+
+    async def start(self) -> None:
+        if self.qlever is not None:
+            await self.qlever.update(build_drop_graph(self.graph))
+
+    async def add(self, nquads: str) -> None:
+        if self.qlever is None:
+            return
+        for quad in nquads.splitlines():
+            self.pending.append(quad[: -len(self.suffix)] + " .")
+        if len(self.pending) >= QLEVER_CHUNK:
+            await self.flush()
+
+    async def flush(self) -> None:
+        if self.qlever is None or not self.pending:
+            return
+        update = build_graph_insert(self.graph, self.pending)
+        self.sent += len(self.pending)
+        self.pending = []
+        await self.qlever.update(update)
+
+
+async def _copy(conn: AsyncConnection, table: str, rows: list[tuple[Any, ...]], *cols: str) -> None:
+    if not rows:
+        return
+    raw = await conn.get_raw_connection()
+    driver = raw.driver_connection
+    assert driver is not None
+    await driver.copy_records_to_table(table, records=rows, columns=list(cols))
+
+
+async def _build(
+    conn: AsyncConnection,
+    plan: LoadPlan,
+    *,
+    settings: Settings,
+    graph: _GraphWriter,
+    workers: int,
+    nquads_tmp: Path,
+    report: Path,
+) -> _Progress:
+    """Step 2 and 3: build every record, stage the rows, write the files, fill the graph."""
+    progress = _Progress()
+    for statement in _STAGE_TABLES:
+        await conn.execute(text(statement))
+    await conn.commit()
+    seen: set[str] = set()
+    executor: Executor = (
+        ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
+        if workers > 1
+        # One worker: a thread, so that the event loop (the api's, for an admin load) runs on.
+        else ThreadPoolExecutor(1, thread_name_prefix="sidecar-build")
+    )
+    loop = asyncio.get_running_loop()
+    inflight: deque[asyncio.Future[BuiltBatch]] = deque()
+
+    async def collect(batch: BuiltBatch) -> None:
+        rows: list[tuple[Any, ...]] = []
+        pairs: list[tuple[str, str]] = []
+        rejected = list(batch.rejected)
+        quads: list[str] = []
+        for entity in batch.entities:
+            if entity.uri in seen:
+                rejected.append(Rejected(0, DUPLICATE_ID, entity.uri, []))
+                continue
+            seen.add(entity.uri)
+            rows.append(
+                (
+                    entity.uri,
+                    entity.type,
+                    entity.labels,
+                    entity.default_label,
+                    entity.primary_classification,
+                )
+            )
+            pairs.extend(entity.metatypes)
+            quads.append(entity.nquads)
+            progress.entities += 1
+            progress.triples += entity.triples
+        await _copy(
+            conn,
+            "sidecar_stage",
+            rows,
+            "uri",
+            "type",
+            "labels",
+            "default_label",
+            "primary_classification",
+        )
+        await _copy(conn, "sidecar_stage_metatypes", pairs, "uri", "metatype")
+        await conn.commit()
+        progress.metatype_pairs += len(pairs)
+        progress.cpu_s += batch.cpu_s
+        text_out = "".join(quads)
+        if text_out:
+            nquads_out.write(text_out.encode("utf-8"))
+        for item in rejected:
+            progress.rejected[item.code] += 1
+            report_out.write(json.dumps(item._asdict(), ensure_ascii=False) + "\n")
+        for chunk in quads:
+            await graph.add(chunk)
+
+    try:
+        with (
+            _open_source(plan.source) as source,
+            gzip.open(nquads_tmp, "wb", compresslevel=1) as nquads_out,
+            report.open("w", encoding="utf-8") as report_out,
+        ):
+            await graph.start()
+            for batch in _batches(source):
+                progress.lines += len(batch)
+                inflight.append(
+                    asyncio.wrap_future(
+                        executor.submit(
+                            build_batch,
+                            batch,
+                            plan.dataset_id,
+                            plan.graph,
+                            settings.context_version,
+                            settings.label_language,
+                        ),
+                        loop=loop,
+                    )
+                )
+                if len(inflight) >= 2 * max(workers, 1):
+                    await collect(await inflight.popleft())
+            while inflight:
+                await collect(await inflight.popleft())
+            await graph.flush()
+    finally:
+        for pending in inflight:
+            pending.cancel()
+        executor.shutdown(wait=False, cancel_futures=True)
+    progress.graph_triples_sent = graph.sent
+    return progress
+
+
+async def rule_value_sets(session: AsyncSession) -> list[str]:
+    """The ids of every ``rule`` Value Set, sorted."""
+    return list(
+        await session.scalars(
+            select(Vocabulary.id)
+            .where(Vocabulary.mode == VocabularyMode.RULE)
+            .order_by(Vocabulary.id)
+        )
+    )
+
+
+async def _swap(
+    conn: AsyncConnection,
+    plan: LoadPlan,
+    progress: _Progress,
+    *,
+    settings: Settings,
+    qlever: QLeverClient | None,
+    actor_id: UUID | None,
+    files: dict[str, str],
+) -> dict[str, Any]:
+    """Step 4: the one transaction that makes the new version live."""
+    source = {"source": plan.dataset_id}
+    async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+        conflicts = int(await session.scalar(_CONFLICTS, source) or 0)
+        upserted = list(await session.execute(_UPSERT, source))
+        inserted = sum(1 for row in upserted if row.inserted)
+        stale = int(await session.scalar(_COUNT_STALE, source) or 0)
+        pruned = 0
+        if plan.prune and stale:
+            await session.execute(_PRUNE, source)
+            pruned, stale = stale, 0
+        metatype_rows = int(getattr(await session.execute(_METATYPES), "rowcount", 0) or 0)
+        raw = await (await session.connection()).get_raw_connection()
+        assert raw.driver_connection is not None
+        harvested = await harvest_all_metatypes(raw.driver_connection)
+        count = int(await session.scalar(_COUNT_SOURCE, source) or 0)
+        memberships = {}
+        for vocabulary_id in await rule_value_sets(session):
+            memberships[vocabulary_id] = await refresh_membership(
+                session, vocabulary_id, qlever=qlever, context_version=settings.context_version
+            )
+        manifest: dict[str, Any] = {
+            "version": plan.version,
+            "graph": plan.graph,
+            "graph_built": qlever is not None,
+            "source": str(plan.source),
+            **files,
+            "lines": progress.lines,
+            "entities": progress.entities,
+            "triples": progress.triples,
+            "rejected": dict(sorted(progress.rejected.items())),
+            "inserted": inserted,
+            "updated": len(upserted) - inserted,
+            "unchanged": progress.entities - len(upserted) - conflicts,
+            "conflicts": conflicts,
+            "stale": stale,
+            "pruned": pruned,
+            "metatype_pairs": progress.metatype_pairs,
+            "metatype_rows": metatype_rows,
+            "metatypes_harvested": harvested,
+            "memberships": memberships,
+            "previous_version": plan.previous_version,
+            "loaded_by": str(actor_id) if actor_id is not None else None,
+            "seconds": round(time.perf_counter() - plan.started, 2),
+            "worker_cpu_s": round(progress.cpu_s, 2),
+        }
+        row = await dataset_row(session, plan.dataset_id)
+        before = {"version": row.version, "graph_iri": row.graph_iri, "status": row.status.value}
+        row.version = plan.version
+        row.graph_iri = plan.graph
+        row.entity_count = count
+        row.loaded_at = datetime.now(UTC)
+        row.status = SidecarDatasetStatus.ACTIVE
+        row.manifest = manifest
+        await write_admin_audit(
+            session,
+            actor_id=actor_id,
+            action="sidecar.load",
+            target=plan.dataset_id,
+            before=before,
+            after={"version": plan.version, "graph_iri": plan.graph, "entity_count": count},
+        )
+        await session.commit()
+    return manifest
+
+
+async def _fail(
+    conn: AsyncConnection, plan: LoadPlan, error: BaseException, actor_id: UUID | None
+) -> None:
+    """Put the row back (``active`` if a version is live, else ``failed``) with the failure."""
+    with contextlib.suppress(Exception):
+        await conn.rollback()
+    code = error.code if isinstance(error, SidecarError) else type(error).__name__
+    async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+        row = await dataset_row(session, plan.dataset_id)
+        live = plan.previous_status == SidecarDatasetStatus.ACTIVE
+        row.status = SidecarDatasetStatus.ACTIVE if live else SidecarDatasetStatus.FAILED
+        manifest = {key: value for key, value in row.manifest.items() if key != "loading"}
+        manifest["last_failure"] = {
+            "version": plan.version,
+            "code": code,
+            "detail": str(error)[:500],
+            "at": _now(),
+            "by": str(actor_id) if actor_id is not None else None,
+        }
+        row.manifest = manifest
+        await session.commit()
+
+
+async def run_load(
+    conn: AsyncConnection,
+    plan: LoadPlan,
+    *,
+    settings: Settings,
+    qlever: QLeverClient | None = None,
+    workers: int = 1,
+    actor_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Steps 2–5 of the module docstring for an admitted ``plan``; return the manifest.
+
+    Releases the dataset lock whatever happens. Raises ``SidecarError`` (``LAE-SIDECAR-006``
+    when QLever fails, ``LAE-SIDECAR-007`` when no record could be loaded) after putting the
+    row back.
+    """
+    target = nquads_path(settings, plan.dataset_id, plan.version)
+    report = report_path(settings, plan.dataset_id, plan.version)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    nquads_tmp = target.with_name(target.name + ".tmp")
+    graph = _GraphWriter(qlever, plan.graph)
+    try:
+        try:
+            progress = await _build(
+                conn,
+                plan,
+                settings=settings,
+                graph=graph,
+                workers=workers,
+                nquads_tmp=nquads_tmp,
+                report=report,
+            )
+            if progress.entities == 0:
+                raise SidecarError(
+                    NO_RECORDS,
+                    {"read": progress.lines, "rejected": sum(progress.rejected.values())},
+                )
+            nquads_tmp.replace(target)
+            manifest = await _swap(
+                conn,
+                plan,
+                progress,
+                settings=settings,
+                qlever=qlever,
+                actor_id=actor_id,
+                files={"nquads": str(target), "report": str(report)},
+            )
+        except QLeverError as error:
+            failure = SidecarError(QLEVER_FAILED, {"dataset_id": plan.dataset_id})
+            await _abandon(conn, plan, failure, qlever, nquads_tmp, actor_id)
+            raise failure from error
+        except BaseException as error:
+            await _abandon(conn, plan, error, qlever, nquads_tmp, actor_id)
+            raise
+        await _drop_previous(conn, plan, qlever, manifest)
+        logger.info(
+            "sidecar_loaded",
+            dataset_id=plan.dataset_id,
+            version=plan.version,
+            entities=manifest["entities"],
+            seconds=manifest["seconds"],
+        )
+        return manifest
+    finally:
+        with contextlib.suppress(Exception):
+            for statement in _DROP_STAGE:
+                await conn.execute(text(statement))
+            await conn.commit()
+        with contextlib.suppress(Exception):
+            await unlock(conn, plan.dataset_id)
+
+
+async def _abandon(
+    conn: AsyncConnection,
+    plan: LoadPlan,
+    error: BaseException,
+    qlever: QLeverClient | None,
+    nquads_tmp: Path,
+    actor_id: UUID | None,
+) -> None:
+    logger.warning(
+        "sidecar_load_failed",
+        dataset_id=plan.dataset_id,
+        version=plan.version,
+        error=f"{type(error).__name__}: {error}"[:500],
+    )
+    if qlever is not None and plan.graph != plan.previous_graph:
+        with contextlib.suppress(Exception):
+            await qlever.update(build_drop_graph(plan.graph))
+    await asyncio.to_thread(nquads_tmp.unlink, missing_ok=True)
+    with contextlib.suppress(Exception):
+        await _fail(conn, plan, error, actor_id)
+
+
+async def _drop_previous(
+    conn: AsyncConnection,
+    plan: LoadPlan,
+    qlever: QLeverClient | None,
+    manifest: dict[str, Any],
+) -> None:
+    """Step 5; a failure is recorded in the manifest (``orphan_graph``) and logged."""
+    previous = plan.previous_graph
+    if qlever is None or previous is None or previous == plan.graph:
+        return
+    try:
+        await qlever.update(build_drop_graph(previous))
+    except QLeverError as error:
+        logger.error("sidecar_drop_graph_failed", graph=previous, error=str(error)[:500])
+        manifest["orphan_graph"] = previous
+        async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+            row = await dataset_row(session, plan.dataset_id)
+            row.manifest = {**row.manifest, "orphan_graph": previous}
+            await session.commit()
+
+
+async def ingest(
+    dataset_id: str,
+    source_path: Path,
+    version: str,
+    *,
+    settings: Settings,
+    qlever: QLeverClient | None = None,
+    workers: int = 1,
+    prune: bool = False,
+    actor_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Load ``source_path`` as ``version`` of ``dataset_id`` (the module docstring); return the
+    manifest. ``lae sidecar load`` and the admin API both end here."""
+    engine = load_engine(settings)
+    try:
+        async with engine.connect() as conn:
+            plan = await begin_load(conn, dataset_id, source_path, version, prune=prune)
+            return await run_load(
+                conn, plan, settings=settings, qlever=qlever, workers=workers, actor_id=actor_id
+            )
+    finally:
+        await engine.dispose()
+
+
+def qlever_for_updates(
+    settings: Settings, http_client: httpx.AsyncClient | None = None
+) -> QLeverClient | None:
+    """A QLever client for graph updates, or ``None`` without QLever.
+
+    ``http_client`` is the api's shared internal client; without one the client opens its own
+    (close it with ``aclose``).
+    """
+    if not settings.qlever_url:
+        return None
+    token = settings.qlever_access_token
+    return QLeverClient(
+        settings.qlever_url,
+        settings.qlever_update_url,
+        token.get_secret_value() if token is not None else None,
+        http_client=http_client,
+        timeout=QLEVER_UPDATE_TIMEOUT_S,
+    )

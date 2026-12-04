@@ -246,6 +246,13 @@ class EntityLabel(Base):
         # Migration 0010: Value Set membership and metatype lookups (lae.vocab).
         Index("ix_entity_labels_vocab_ids", "vocab_ids", postgresql_using="gin"),
         Index("ix_entity_labels_metatype_uris", "metatype_uris", postgresql_using="gin"),
+        # Migration 0014: the overlay's ILIKE over sidecar rows loaded after the index (ADR-0057).
+        Index(
+            "ix_entity_labels_default_label_trgm",
+            "default_label",
+            postgresql_using="gin",
+            postgresql_ops={"default_label": "gin_trgm_ops"},
+        ),
     )
 
     uri: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -733,6 +740,47 @@ class DraftValidation(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
 
 
+class SidecarDatasetStatus(StrEnum):
+    """``sidecar_datasets.status`` (migration ``0014``, Step 2.14)."""
+
+    LOADING = "loading"
+    ACTIVE = "active"
+    FAILED = "failed"
+    UNLOADED = "unloaded"
+
+
+SIDECAR_DATASET_IDS: tuple[str, ...] = ("aat", "ulan", "tgn", "wikidata", "geonames")
+"""The datasets ``sidecar_datasets.id`` admits (spec: AAT, ULAN, TGN, the Wikidata subset,
+GeoNames); each is also the ``entity_labels.source`` of its entities."""
+
+
+class SidecarDataset(Base):
+    """One authority dataset loaded beside the records (``lae.sidecar``, Step 2.14, ADR-0057).
+
+    ``graph_iri`` is the live QLever graph (``urn:graph:sidecar:<id>:<version>``) and ``version``
+    the version in it. A load that is running or failed leaves both alone and says so in
+    ``status`` and ``manifest``.
+    """
+
+    __tablename__ = "sidecar_datasets"
+    __table_args__ = (
+        CheckConstraint(
+            "id IN ('aat', 'ulan', 'tgn', 'wikidata', 'geonames')", name="known_dataset"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    version: Mapped[str | None] = mapped_column(Text)
+    graph_iri: Mapped[str | None] = mapped_column(Text)
+    entity_count: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[SidecarDatasetStatus] = mapped_column(
+        _pg_enum(SidecarDatasetStatus, "sidecar_datasets_status"),
+        server_default=SidecarDatasetStatus.UNLOADED.value,
+    )
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=EMPTY_JSON_OBJECT)
+
+
 class SystemSetting(Base):
     """One setting an administrator changed from its default (migration ``0016``, Step 2.17).
 
@@ -751,7 +799,7 @@ class SystemSetting(Base):
 
 
 class AdminAuditEntry(Base):
-    """One administrative change (``lae.admin.audit``); the table is append-only (ADR-0056).
+    """One administrative change (``lae.admin.audit``); the table is append-only (ADR-0058).
 
     ``actor_id`` has no foreign key: the log outlives its users and is never updated.
     """

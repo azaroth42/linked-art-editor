@@ -180,6 +180,14 @@ keeps the dropped URL); a URL dropped on a one-class reference slot becomes a re
 class whatever it is (the reviewer would restrict it); no per-user rate limit on
 `/api/introspect` yet (the reviewer suggests 2 at a time); HEAD 5 s + GET 10 s vs one shared 10 s.
 
+**B30. Sidecar datasets, Step 2.14** (detail: `questions.md` "Step 2.14", 12 items; ADR-0057).
+Only samples are loaded so far. Most worth a look: full AAT/ULAN/TGN should come from LUX's Getty
+cache with QLever off, then an index rebuild (hours; SPARQL Update is unsuited at that size); full
+GeoNames needs `hierarchy.zip` or places have no parent; the Wikidata LMDB must be requested from
+the LUX team; TGN has no coordinates, so map seeding uses GeoNames only; autocomplete ranking
+without a type filter puts short GeoNames names ahead of ULAN (Rembrandt 11th); prune is off by
+default; ULAN/TGN default labels fall back to English.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

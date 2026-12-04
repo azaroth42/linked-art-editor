@@ -65,6 +65,7 @@ def test_expected_commands_exist() -> None:
         "bootstrap",
         "vocab",
         "relabel",
+        "sidecar",
     }
 
 

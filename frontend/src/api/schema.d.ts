@@ -624,6 +624,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search/gazetteer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gazetteer
+         * @description TGN and GeoNames places with a geometry, by name (see the module docstring).
+         */
+        get: operations["gazetteer_api_search_gazetteer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -1390,6 +1410,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/sidecars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sidecars
+         * @description Every sidecar dataset, loaded or not.
+         */
+        get: operations["get_sidecars_api_admin_sidecars_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/sidecars/{dataset_id}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load Sidecar
+         * @description Admit a load of ``version`` and run it after answering (see the module docstring).
+         */
+        post: operations["load_sidecar_api_admin_sidecars__dataset_id__load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/sidecars/{dataset_id}/unload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unload Sidecar
+         * @description Remove the dataset's labels and graph.
+         */
+        post: operations["unload_sidecar_api_admin_sidecars__dataset_id__unload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/health": {
         parameters: {
             query?: never;
@@ -1856,6 +1936,30 @@ export interface components {
              * @description Value Set *.yaml files or zip files
              */
             files: string[];
+        };
+        /** Body_load_sidecar_api_admin_sidecars__dataset_id__load_post */
+        Body_load_sidecar_api_admin_sidecars__dataset_id__load_post: {
+            /**
+             * Version
+             * @description Version name, e.g. 2026-12
+             */
+            version: string;
+            /**
+             * File
+             * @description JSONL or .jsonl.gz to load
+             */
+            file?: string | null;
+            /**
+             * Path
+             * @description A file on the server, inside LAE_SIDECAR_DIR
+             */
+            path?: string | null;
+            /**
+             * Prune
+             * @description Delete rows the new version lacks
+             * @default false
+             */
+            prune: boolean;
         };
         /**
          * BundleBinding
@@ -2380,6 +2484,32 @@ export interface components {
             new_label?: string | null;
             /** @default find_replace */
             kind: components["schemas"]["EditBatchKind"];
+        };
+        /**
+         * GazetteerAnswer
+         * @description The answer of ``GET /api/search/gazetteer``.
+         */
+        GazetteerAnswer: {
+            /** Available */
+            available: boolean;
+            /** Results */
+            results: components["schemas"]["GazetteerResult"][];
+        };
+        /**
+         * GazetteerResult
+         * @description One place with a geometry.
+         */
+        GazetteerResult: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Context */
+            context: string | null;
+            /** Source */
+            source: string;
+            /** Wkt */
+            wkt: string;
         };
         /**
          * GridColumn
@@ -3363,6 +3493,33 @@ export interface components {
             broadcast: "sent" | "failed" | "not_needed";
             /** Publishes In Flight */
             publishes_in_flight: number;
+        };
+        /**
+         * SidecarDatasetStatus
+         * @description ``sidecar_datasets.status`` (migration ``0014``, Step 2.14).
+         * @enum {string}
+         */
+        SidecarDatasetStatus: "loading" | "active" | "failed" | "unloaded";
+        /**
+         * SidecarDatasetView
+         * @description One sidecar dataset as the admin page shows it.
+         */
+        SidecarDatasetView: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string | null;
+            /** Graph Iri */
+            graph_iri: string | null;
+            /** Entity Count */
+            entity_count: number;
+            /** Loaded At */
+            loaded_at: string | null;
+            status: components["schemas"]["SidecarDatasetStatus"];
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
         };
         /**
          * SkipResult
@@ -4963,6 +5120,46 @@ export interface operations {
                 };
             };
             /** @description LAE-SEARCH-001, LAE-SEARCH-002 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SEARCH-003 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    gazetteer_api_search_gazetteer_get: {
+        parameters: {
+            query?: {
+                /** @description Place name typed; omit to ask only `available`. */
+                q?: string;
+                limit?: number;
+                /** @description BCP 47 tag tried first. */
+                locale?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GazetteerAnswer"];
+                };
+            };
+            /** @description LAE-SEARCH-001 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6651,6 +6848,132 @@ export interface operations {
             };
             /** @description LAE-NET-009 */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_sidecars_api_admin_sidecars_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidecarDatasetView"][];
+                };
+            };
+        };
+    };
+    load_sidecar_api_admin_sidecars__dataset_id__load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description aat, ulan, tgn, wikidata or geonames */
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_load_sidecar_api_admin_sidecars__dataset_id__load_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidecarDatasetView"];
+                };
+            };
+            /** @description LAE-SIDECAR-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-002, LAE-SIDECAR-003, LAE-SIDECAR-008 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-006 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unload_sidecar_api_admin_sidecars__dataset_id__unload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description aat, ulan, tgn, wikidata or geonames */
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidecarDatasetView"];
+                };
+            };
+            /** @description LAE-SIDECAR-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-002, LAE-SIDECAR-003, LAE-SIDECAR-008 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SIDECAR-006 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

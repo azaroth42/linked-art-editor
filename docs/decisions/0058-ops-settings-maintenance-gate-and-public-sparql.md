@@ -1,4 +1,4 @@
-# ADR-0057: System settings, the maintenance gate, the append-only audit log and the public SPARQL proxy
+# ADR-0058: System settings, the maintenance gate, the append-only audit log and the public SPARQL proxy
 
 **Status:** Accepted · **Date:** 2026-12-04 · **Decided by:** Claude Opus 5.5 as implementer of Step 2.17 (issue #53), on the orchestrator's brief (gate in front of publish and room writes; no change to publish, rooms, sync or projection) · **Recorded by:** Claude
 

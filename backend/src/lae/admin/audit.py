@@ -8,20 +8,21 @@ commits or rolls back with the change it describes. It also writes the structure
 trail before Step 2.17. ``write_admin_audit_conn`` does the same on a raw ``asyncpg``
 connection (``lae relabel``).
 
-The table is append-only (ADR-0056): nothing in ``lae`` updates or deletes a row, and the
+The table is append-only (ADR-0058): nothing in ``lae`` updates or deletes a row, and the
 database refuses it (triggers, revoked privileges).
 
 **The hook for later writers.** An administrative mutation that does not call one of these
-two functions is a bug (Phase 4 guide). A step that logged its mutations to a Python logger
-"until Step 2.17" (Step 2.14's sidecar loads, ``TODO(2.17)``) replaces that logging with a call
-to ``write_admin_audit`` in the mutation's transaction; nothing else changes.
+two functions in its transaction is a bug (Phase 4 guide). Step 2.14's sidecar loads and
+unloads called ``write_admin_audit`` before the table existed; since migration ``0016`` the same
+calls store their rows.
 
 Actions are ``<area>.<verb>`` (``vocab.update``, ``vocab.delete``, ``vocab.terms``,
 ``vocab.refresh``, ``vocab.bindings``, ``vocab.import``, ``record.delete``, ``record.merge``,
 ``record.unmerge``, ``settings.update``, ``outbox.retry``, ``outbox.skip``, ``daemon.run``,
-``labels.relabel``); ``target`` names what changed (a Value Set id, a record id, a setting key,
-an outbox event id, a job name); ``before`` and ``after`` are JSON values (``None`` for a
-creation or a deletion). UUIDs and datetimes in them are stored as strings.
+``labels.relabel``, ``sidecar.load``, ``sidecar.unload``); ``target`` names what changed (a
+Value Set id, a record id, a setting key, an outbox event id, a job name, a dataset id);
+``before`` and ``after`` are JSON values (``None`` for a creation or a deletion). UUIDs
+and datetimes in them are stored as strings.
 """
 
 from __future__ import annotations
