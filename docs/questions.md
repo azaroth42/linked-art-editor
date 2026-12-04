@@ -2285,3 +2285,60 @@ session's local origin, so Undo takes a drop back in one step.
    editor's existing live region. `@dnd-kit`'s own region announces pick-up and cancel.
 7. **Linking is idempotent per target URI**: dropping or linking the same record again writes
    nothing and says it is already there, for every target kind.
+
+## Issue #217
+
+SHACL shapes for every class, generated from the JSON Schema and the ontology (owner decision B4;
+ADR-0053). `scripts/generate_shapes.py` merges each class's schema definitions into one model and
+writes 145 shapes in 42 files; the schema's constraints are violations, the ontology's warnings
+where stricter. Every disagreement between the two is in
+`docs/upstream/schema-ontology-mismatches.md` (31 rows).
+
+**Evidence: the golden corpus** (`scripts/shacl_corpus_report.py`, 276 records). Through the
+publish pipeline (schema-valid records only) the counts are unchanged: `LAE-SHACL-001` 46,
+`-002` 7, `-014` 1, `-015` 18, `-018` 2, `-020` 3, all warnings, no violation. SHACL over every
+record, schema-invalid ones included, adds six `LAE-SHACL-022` violations, each where the schema
+already fails (`tests/corpus/KNOWN_FAILURES.md`): `event-early_roman-1` and
+`text-koot_nightwatch-1` `/part_of/0` (a Period, a PropositionalObject: not an allowed parent),
+`person-rembrandt-10` (`used_specific_object` is a LinguisticObject; the schema allows a
+HumanMadeObject or a Set), `provenance-transfer-1` `/part/0` (a `Transfer`, not an allowed part),
+`set-2` and `set-24477_16_objects-2` `/dimension/0` (a MonetaryAmount; those two also lose their
+`LAE-SHACL-008` warning, as the node is not a Dimension). `-026` and `-027` never fire on the
+corpus. Validation time (`validate_shacl`, runs interleaved with the code of `main`): median 2.5 to
+4.6 ms, the largest LUX record (`person-2107305b`, 1,159 triples) 60 to 67 ms.
+
+1. **The schema wins over the ontology on a dimension's class.** In CIDOC-CRM a MonetaryAmount
+   (E97) is a Dimension (E54); the schema allows only `Dimension` in `dimension`, so a
+   MonetaryAmount there is a violation (`set-2`, already schema-invalid). *Default: as built
+   (decision B4); listed upstream if Linked Art wants prices as dimensions.*
+2. **A HumanMadeObject or an activity has at most one `part_of`** (violation), because the schema
+   allows one; the Linked Art profile of CIDOC-CRM allows several (`P46i`, `P9i`). No corpus
+   record has two. *Default: as built; one of the 17 cardinality rows upstream.*
+3. **Domain mismatches are reported, not warned.** The schema allows `carried_out_by`,
+   `technique`, `used_specific_object`, `influenced_by`, `participant` and `caused_by` on an
+   `Event` or a `Period`, where CIDOC-CRM's domain is Activity or Event (12 rows). A warning on
+   every such record would be noise the editor's own forms create. *Default: report only.*
+4. **The Name recommendations are not extended to the new record classes.** `LAE-SHACL-001`,
+   `-015`, `-018` and `-020` (has a Name) target HumanMadeObject, Person, Place and the concepts.
+   For Group, Set, the works and the activities a shape on the class would also fire on every
+   embedded node of that class (statements are LinguisticObjects, a provenance entry's parts are
+   activities), most of which have no name. A record-root-only recommendation needs a SPARQL
+   target. *Default: not extended; say if you want it for some classes.*
+5. **`LAE-SHACL-020` and `-021` now cover all five concept classes** (Material, Language,
+   MeasurementUnit and Currency records as well as Type); no corpus change. *Default: as built.*
+6. **`LAE-SHACL-005` is on every Production,** not only on the one under an object's
+   `produced_by` (the shape is now `laes:Production-carried_out_by`; same meaning, a Production
+   occurs nowhere else in the schema). *Default: as built.*
+7. **`Encounter` `part_of`:** `provenance.json` allows it, but the context has no `part_of` term
+   on Encounter, so expansion drops it without a word. Upstream (context or schema). *Default:
+   no shape; listed upstream.*
+8. **Speed.** Validation is about 2 ms slower per record (4.6 ms median). pyshacl re-reads the
+   shapes graph on every run; caching its parsed form would save about 1.5 ms but needs
+   pyshacl internals. *Default: not done; a follow-up if publish latency matters.*
+9. **A reference that carries `equivalent` is not checked against the registry** (review of
+   #248). `{"id", "type", "_label", "equivalent"}` of a class that can be embedded (a VisualItem,
+   a LinguisticObject, an Activity) is schema-valid, and expansion writes it as a node of the
+   record (ADR-0021), so its class is the `type` it declares: `entity_labels` is not asked, and
+   a `shows` whose target the registry knows as a Person passes `LAE-SHACL-022`. Before #217
+   nothing checked the class of `shows` at all, so nothing got weaker. *Default: as built; say
+   if the id of such a node should take the registry's class when it has one.*

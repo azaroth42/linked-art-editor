@@ -1,0 +1,96 @@
+# Hand-written recommendations for HumanMadeObject nodes, which neither the JSON Schema nor the ontology
+# states. scripts/generate_shapes.py copies the shapes below (without the @prefix lines) into
+# profiles/shapes/HumanMadeObject.ttl; edit them here, then regenerate. Codes: source/codes.json.
+
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix crm:  <http://www.cidoc-crm.org/cidoc-crm/> .
+@prefix aat:  <http://vocab.getty.edu/aat/> .
+@prefix lae:  <urn:lae:ns:> .
+@prefix laes: <urn:lae:shape:> .
+
+# 1. "It is strongly RECOMMENDED that every entity that should be rendered to an end user also
+#    have at least one specific name" (Name in identified_by). Warning, not Violation: 66 of the
+#    99 corpus objects are documentation snippets without a Name.
+laes:HumanMadeObject-name
+    a sh:NodeShape ;
+    lae:code "LAE-SHACL-001" ;
+    sh:targetClass crm:E22_Human-Made_Object ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "An object should have at least one Name in identified_by."@en ;
+        sh:prefixes laes: ;
+        sh:select """
+            SELECT $this (crm:P1_is_identified_by AS ?path)
+            WHERE {
+                FILTER NOT EXISTS {
+                    $this crm:P1_is_identified_by ?name .
+                    ?name a crm:E33_E41_Linguistic_Appellation .
+                }
+                FILTER EXISTS {
+                    $this ?property ?value .
+                    FILTER (?property NOT IN (rdf:type, rdfs:label))
+                }
+            }
+            """ ;
+    ] .
+
+# 2. "If there is more than one name given, then there should be one that is classified_as the
+#    primary name" (aat:300404670). Checked whenever the object has a Name at all.
+laes:HumanMadeObject-primary-name
+    a sh:NodeShape ;
+    lae:code "LAE-SHACL-002" ;
+    sh:targetClass crm:E22_Human-Made_Object ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "One of the object's Names should be classified as Primary Name (aat:300404670)."@en ;
+        sh:prefixes laes: ;
+        sh:select """
+            SELECT $this (crm:P1_is_identified_by AS ?path)
+            WHERE {
+                FILTER EXISTS {
+                    $this crm:P1_is_identified_by ?name .
+                    ?name a crm:E33_E41_Linguistic_Appellation .
+                }
+                FILTER NOT EXISTS {
+                    $this crm:P1_is_identified_by ?primary .
+                    ?primary a crm:E33_E41_Linguistic_Appellation ;
+                        crm:P2_has_type aat:300404670 .
+                }
+            }
+            """ ;
+    ] .
+
+# 3. "There SHOULD be exactly one primary name given per language." Two Primary Names that share
+#    a language, or that both have none, are reported. SHACL-SPARQL (cross-node comparison).
+laes:HumanMadeObject-primary-name-per-language
+    a sh:NodeShape ;
+    lae:code "LAE-SHACL-003" ;
+    sh:targetClass crm:E22_Human-Made_Object ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The object has more than one Primary Name in the same language ({?language})."@en ;
+        sh:prefixes laes: ;
+        sh:select """
+            SELECT DISTINCT $this (crm:P1_is_identified_by AS ?path) ?language
+            WHERE {
+                $this crm:P1_is_identified_by ?first, ?second .
+                FILTER (?first != ?second)
+                ?first a crm:E33_E41_Linguistic_Appellation ; crm:P2_has_type aat:300404670 .
+                ?second a crm:E33_E41_Linguistic_Appellation ; crm:P2_has_type aat:300404670 .
+                OPTIONAL {
+                    ?first crm:P72_has_language ?language .
+                    ?second crm:P72_has_language ?language .
+                }
+                FILTER (
+                    BOUND(?language)
+                    || (NOT EXISTS { ?first crm:P72_has_language ?l1 }
+                        && NOT EXISTS { ?second crm:P72_has_language ?l2 })
+                )
+            }
+            """ ;
+    ] .

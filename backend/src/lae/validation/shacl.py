@@ -53,6 +53,8 @@ Sharing the shapes graph between threads is safe (S4 §3.7).
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import time
 from collections.abc import Collection, Iterator, Mapping
@@ -70,7 +72,7 @@ from rdflib.term import Node
 from lae.ids import NODE_PATH, is_internal_node_iri
 from lae.logging import get_logger
 from lae.rdf import ExpansionError
-from lae.rdf.expand import rdf_triples, repair_iri
+from lae.rdf.expand import LA_EQUIVALENT, rdf_triples, repair_iri
 from lae.settings import get_settings
 from lae.validation.diagnostics import Diagnostic, Severity, child, diagnostic, ordered
 from lae.validation.expansion import expand_or_diagnose
@@ -118,9 +120,12 @@ def shape_codes(shapes: Graph) -> dict[URIRef, str]:
     """Return ``{shape IRI: lae:code}`` for every targeted shape, checking the authoring rules.
 
     Every shape with a target must be an IRI and carry exactly one ``lae:code`` of the form
-    ``LAE-SHACL-NNN``, unique across all files (``profiles/shapes/README.md``).
+    ``LAE-SHACL-NNN``, unique across all files (``profiles/shapes/README.md``), except a code
+    declared with ``lae:sharedCode`` (the code of a kind of generated shape, ADR-0053), which
+    every shape that has it must tell apart with ``lae:params``.
     """
     codes: dict[URIRef, str] = {}
+    shared = {str(value) for value in shapes.objects(None, LAE.sharedCode)}
     targeted = {shape for target in _TARGETS for shape in shapes.subjects(target, None)}
     for shape in sorted(targeted, key=str):
         values = [str(value) for value in shapes.objects(shape, LAE.code)]
@@ -128,10 +133,32 @@ def shape_codes(shapes: Graph) -> dict[URIRef, str]:
             raise ShapesError(f"a targeted shape is a blank node (lae:code {values})")
         if len(values) != 1 or not SHAPE_CODE.fullmatch(values[0]):
             raise ShapesError(f"{shape} must have exactly one lae:code LAE-SHACL-NNN: {values}")
-        if values[0] in codes.values() or values[0] == SHACL_ENGINE_FAILURE:
-            raise ShapesError(f"{shape}: lae:code {values[0]} is already used")
-        codes[shape] = values[0]
+        code = values[0]
+        params = shape_params(shapes, shape)  # raises if malformed, whatever the code
+        if code in shared:
+            if params is None:
+                raise ShapesError(f"{shape}: a shared lae:code {code} needs lae:params")
+        elif code in codes.values() or code == SHACL_ENGINE_FAILURE:
+            raise ShapesError(f"{shape}: lae:code {code} is already used")
+        codes[shape] = code
     return codes
+
+
+def shape_params(shapes: Graph, shape: Node) -> dict[str, Any] | None:
+    """Return the JSON object of a shape's ``lae:params``; ``None`` without one.
+
+    ``ShapesError`` if there is more than one, or it is not a JSON object.
+    """
+    values = list(shapes.objects(shape, LAE.params))
+    if not values:
+        return None
+    try:
+        params = json.loads(str(values[0])) if len(values) == 1 else None
+    except json.JSONDecodeError:
+        params = None
+    if not isinstance(params, dict):
+        raise ShapesError(f"{shape}: lae:params must be one JSON object")
+    return params
 
 
 GENERATED_PREFIX: Final = "_"
@@ -161,6 +188,116 @@ def _shapes() -> tuple[Graph, dict[URIRef, str]]:
 def shapes_graph() -> Graph:
     """Return the shapes graph of ``profiles/shapes``, loaded once per process."""
     return _shapes()[0]
+
+
+UNION_NAMESPACE: Final = "urn:lae:class-union:"
+
+
+@dataclass(frozen=True)
+class RunShapes:
+    """The shapes as pyshacl runs them: ``class_unions`` of the loaded shapes graph."""
+
+    graph: Graph
+    union_types: Mapping[str, tuple[str, ...]]
+    """Class IRI -> the union classes it is a member of."""
+
+
+def class_unions(shapes: Graph) -> RunShapes:
+    """Rewrite every ``sh:or ( [ sh:class A ] [ sh:class B ] ... )`` as ``sh:class U``.
+
+    pyshacl evaluates every member of an ``sh:or`` for every value and builds a full result for
+    each member that fails (``docs/spikes/S4-shacl.md``), which made the generated class
+    constraints (``Person`` or ``Group``, ``Name`` or ``Identifier``) a fifth of the validation
+    time (issue #217). ``U`` is a synthetic class (``UNION_NAMESPACE`` and a hash of the member
+    classes), and ``run_shapes`` gives every node and reference of one of the member classes the
+    type ``U`` in the data graph, so the result is the same: the same focus node, value and
+    source shape. The shapes on disk stay plain SHACL; only the copy pyshacl runs is rewritten.
+    """
+    graph = Graph()
+    for triple in shapes:
+        graph.add(triple)
+    union_types: dict[str, set[str]] = {}
+    for shape, members_list in list(graph.subject_objects(SH["or"])):
+        members = list(RdfList(graph, members_list))
+        classes = [graph.value(member, SH["class"]) for member in members]
+        plain = all(
+            isinstance(member, BNode) and len(list(graph.predicate_objects(member))) == 1
+            for member in members
+        )
+        if not members or not plain or not all(isinstance(c, URIRef) for c in classes):
+            continue
+        names = sorted({str(c) for c in classes})
+        digest = hashlib.sha1(" ".join(names).encode(), usedforsecurity=False).hexdigest()[:16]
+        union = URIRef(UNION_NAMESPACE + digest)
+        graph.remove((shape, SH["or"], members_list))
+        graph.add((shape, SH["class"], union))
+        for name in names:
+            union_types.setdefault(name, set()).add(str(union))
+    return RunShapes(graph, {c: tuple(sorted(u)) for c, u in union_types.items()})
+
+
+@lru_cache(maxsize=4)
+def _run_shapes(shapes: Graph) -> RunShapes:
+    return class_unions(shapes)
+
+
+_TYPE_INFIX: Final = f" <{_RDF_TYPE}> <"
+_TYPE_PREDICATE: Final = _TYPE_INFIX[1:]
+_EQUIVALENT_PREDICATE: Final = f"<{LA_EQUIVALENT}> <"
+
+
+def _iri_object(line: str, predicate: str) -> tuple[str, str] | None:
+    """Return ``(subject term, text after the object's "<")`` of a line with this predicate.
+
+    ``predicate`` is ``<iri> <``: the predicate and the start of an IRI object. A canonical line
+    is ``<s> <p> o .`` and an IRI holds no space, so the subject ends at the first space and the
+    predicate must follow it there. Searching the whole line for the predicate would also find
+    it inside a literal (a note that quotes a triple), and a line built from that is not
+    N-Triples: the store would refuse the whole data graph.
+    """
+    subject, _, rest = line.partition(" ")
+    return (subject, rest[len(predicate) :]) if rest.startswith(predicate) else None
+
+
+def union_type_lines(
+    lines: Collection[str], union_types: Mapping[str, Collection[str]]
+) -> set[str]:
+    """The ``rdf:type`` N-Triples lines of the union classes (``class_unions``) of ``lines``."""
+    extra: set[str] = set()
+    for line in lines:
+        typed = _iri_object(line, _TYPE_PREDICATE)
+        if typed is not None:
+            subject, rest = typed
+            for union in union_types.get(rest[: rest.find(">")], ()):
+                extra.add(f"{subject}{_TYPE_INFIX}{union}> .")
+    return extra
+
+
+def own_id_type_lines(lines: Collection[str]) -> set[str]:
+    """The ``rdf:type`` lines that give an untyped ``la:equivalent`` its subject's classes.
+
+    An embedded node that arrived with an id of its own is written under a derived node IRI with
+    ``la:equivalent`` to that id (ADR-0021); the id is the same entity, but nothing in the data
+    graph types it, so the generated class constraint on ``equivalent`` would fail on it. A
+    reference in ``equivalent`` is typed by ``reference_type_triples`` and keeps its classes.
+    """
+    types: dict[str, list[str]] = {}
+    equivalents: list[tuple[str, str]] = []
+    for line in lines:
+        typed = _iri_object(line, _TYPE_PREDICATE)
+        if typed is not None:
+            types.setdefault(typed[0], []).append(typed[1])
+            continue
+        equivalent = _iri_object(line, _EQUIVALENT_PREDICATE)
+        if equivalent is not None:
+            subject, rest = equivalent
+            equivalents.append((subject, "<" + rest[: rest.find(">") + 1]))
+    return {
+        f"{target}{_TYPE_INFIX}{rest}"
+        for subject, target in equivalents
+        if target not in types
+        for rest in types.get(subject, ())
+    }
 
 
 def all_shape_codes() -> frozenset[str]:
@@ -604,7 +741,10 @@ def _result_diagnostics(
     if value == focus:
         # pyshacl reports the focus node as the value of a SHACL-SPARQL result without ?value.
         value = None
+    # A code that several generated shapes share is told apart by the shape's lae:params.
     params: dict[str, Any] = {}
+    if isinstance(shape, URIRef):
+        params.update(shape_params(ctx.shapes, shape) or {})
     if value is not None and not isinstance(value, BNode) and not _is_ours(value, ctx):
         # A node of the record is named by ``path``; its IRI is internal and stays out of params.
         params["value"] = _value_param(value)
@@ -623,11 +763,14 @@ def run_shapes(
 ) -> list[Diagnostic]:
     """Validate expanded triples against the shapes and return the mapped diagnostics."""
     shapes, codes = _shapes()
-    store = _store(triples | reference_type_triples(index, referenced_types, context_version))
+    run = _run_shapes(shapes)
+    lines = triples | reference_type_triples(index, referenced_types, context_version)
+    lines |= own_id_type_lines(lines)
+    store = _store(lines | union_type_lines(lines, run.union_types))
     # pyshacl takes a pyoxigraph Store as the data graph (S4 §2.1); its annotations do not say so.
     _, report, _ = pyshacl.validate(
         store,  # type: ignore[arg-type]
-        shacl_graph=shapes,
+        shacl_graph=run.graph,
         advanced=False,
         inference="none",
     )
