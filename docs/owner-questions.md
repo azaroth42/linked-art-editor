@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-03). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-04). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -9,7 +9,14 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-No open decisions.
+**A11. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 9 items; contract
+`docs/contracts/2.15-batch-import.md`, ADR-0056). Being implemented now with these defaults;
+answer before it merges if you want a change. Most worth a look: a probable duplicate (exact
+default label, same class, local or sidecar) is skipped unless someone decides otherwise; ids
+are minted at staging; JSON-LD only creates, updates come from CSV (a column replaces the slot,
+an empty cell leaves it); no event or digital-object columns yet, dates EDTF level 0; warnings
+are accepted for the whole batch; reverting deletes the created records (tombstones), so it
+needs `delete` and QLever; imports run inside one request and staged imports are never cleaned.
 
 ## B. Implemented defaults to confirm or overturn
 
