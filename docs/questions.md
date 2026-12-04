@@ -2246,6 +2246,46 @@ changed); no room, epoch or publish code was touched.
     (`EditorRoute`), so a "published" or "reverted" notice of the previous record is not shown
     on the clone it opens.
 
+## Step 2.11
+
+Entity Workbench drag-and-drop with keyboard equivalents. Frontend only: no endpoint, migration
+or room code changed. Every write goes through the widgets' own `paths.ts` write paths with the
+session's local origin, so Undo takes a drop back in one step.
+
+1. **Which widgets take a drop** (`frontend/src/editor/dropTargets.ts`). `entity_ref` (a payload
+   of one of the slot's `allowed_classes`; a single-valued slot is replaced), `production`
+   (a Person or Group becomes a new contributor: a `part` carried out by it, through
+   `production.ts`, old-shape agents moving into parts in the same undo step, ADR-0051),
+   `identifier` on `identified_by` (a Group or Person becomes "Assigned by" of one identifier,
+   one target per identifier, ADR-0052), and `classification` (a concept routed by
+   `routeClassification` to the card the slot renders, so a single-binding path claims every
+   concept, ADR-0048). Not drop targets: the production's technique and period sub-fields, the
+   agents and places inside event widgets (acquisitions, uses, encounters…), dimension units and
+   digital objects. *Default: as built; those can be added target by target.*
+2. **A concept is not offered to a card whose rule names other classes.** On `made_of` the single
+   binding `vocab:material` claims every value (ADR-0048), so routing alone would offer a `Type`
+   such as *Baroque* to Materials, where the JSON Schema refuses it. A card whose rule lists
+   `classes` takes only payloads of those classes; rules with no classes (Type of Work, Style,
+   Occupation…) are unchanged. *Default: as built.*
+3. **The guide's e2e target no longer exists.** `produced_by.carried_out_by` is not a slot since
+   ADR-0051; the e2e test links a pinned Person as a contributor of the production instead
+   (owner instruction for this step), and a second test drags one there with a pointer.
+4. **Two kinds of drag.** An item is dragged with `@dnd-kit` by its grip (pointer only; slots
+   are highlighted, collapsed sections open after 400 ms), and its label link is a native HTML5
+   drag carrying `application/x-linked-art-ref+json` and `text/uri-list`, for another tab or
+   window. `@dnd-kit` prevents native drags on its own draggables, so one element cannot be both.
+   A native drop from another tab is checked when it lands (its data cannot be read before), so
+   slots are not highlighted for it. *Default: as built.*
+5. **Recent** is the records opened in the editor in this browser (newest first, 20), kept in
+   `localStorage` per user like Pinned; there is no server-side history yet. **Search** lists
+   published records only (`GET /api/search`, Step 2.7), so a never-published draft is found
+   through Recent. *Default: as built.*
+6. **Announcements.** Spec §6.9 lists the events the polite live region announces; the guide
+   asks for drops to be announced too ("Linked X to Y.", "X is already in Y."), so they use the
+   editor's existing live region. `@dnd-kit`'s own region announces pick-up and cancel.
+7. **Linking is idempotent per target URI**: dropping or linking the same record again writes
+   nothing and says it is already there, for every target kind.
+
 ## Issue #217
 
 SHACL shapes for every class, generated from the JSON Schema and the ontology (owner decision B4;
@@ -2295,3 +2335,10 @@ corpus. Validation time (`validate_shacl`, runs interleaved with the code of `ma
 8. **Speed.** Validation is about 2 ms slower per record (4.6 ms median). pyshacl re-reads the
    shapes graph on every run; caching its parsed form would save about 1.5 ms but needs
    pyshacl internals. *Default: not done; a follow-up if publish latency matters.*
+9. **A reference that carries `equivalent` is not checked against the registry** (review of
+   #248). `{"id", "type", "_label", "equivalent"}` of a class that can be embedded (a VisualItem,
+   a LinguisticObject, an Activity) is schema-valid, and expansion writes it as a node of the
+   record (ADR-0021), so its class is the `type` it declares: `entity_labels` is not asked, and
+   a `shows` whose target the registry knows as a Person passes `LAE-SHACL-022`. Before #217
+   nothing checked the class of `shows` at all, so nothing got weaker. *Default: as built; say
+   if the id of such a node should take the registry's class when it has one.*

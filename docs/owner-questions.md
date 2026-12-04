@@ -139,7 +139,7 @@ second warning after Extend TTL; notifications are kept forever (no retention ye
    than sample values; no assigner is prefilled (your decision 3 on the pattern ranking).
 4. The composite "Object and its visual content" asks for a title, which both records get.
 
-**B25. SHACL shapes for every class, #217** (detail: `questions.md` "Issue #217", 8 items;
+**B25. SHACL shapes for every class, #217** (detail: `questions.md` "Issue #217", 9 items;
 ADR-0053). Publish is unchanged on the corpus. Most worth a look: the "has a Name" warnings are
 not extended to Group, Set, works and activities (they would fire on embedded statements and
 parts); the schema's single `part_of` on objects and activities is a violation though CIDOC-CRM

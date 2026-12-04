@@ -23,11 +23,15 @@ import {
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
 import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
+import { EntityWorkbench } from "../workbench/EntityWorkbench.tsx";
+import { entityFromRecord } from "../workbench/refPayload.ts";
+import { rememberRecent } from "../workbench/workbenchStore.ts";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { CommentThreads, type PendingAnchor } from "./CommentThreads.tsx";
 import { CreateSimilarButton } from "./CreateSimilarButton.tsx";
 import { DeleteButton } from "./DeleteButton.tsx";
 import { DiscardButton } from "./DiscardButton.tsx";
+import { DropProvider } from "./DropProvider.tsx";
 import { UnmergeButton } from "./UnmergeButton.tsx";
 import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./links.ts";
 import { PresenceList } from "./PresenceList.tsx";
@@ -73,6 +77,11 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECT
  *
  * Step 2.10: "Create similar" in the record header, for users who may edit drafts, on a record
  * that has been published (`CreateSimilarButton`): it opens the new copy in the editor.
+ *
+ * Step 2.11: the Entity Workbench beside the form, for users who may edit drafts: records from
+ * search, recently opened ones (this record is added when it loads) and pinned ones, dragged onto
+ * a slot or linked to one with "Link to slot…" (`DropProvider`, `dropTargets.ts`). The live region
+ * also announces what a drop or link did.
  */
 export function EditorPage() {
   const { t } = useTranslation(["editor", "errors"]);
@@ -130,6 +139,15 @@ export function EditorPage() {
   const epoch = record.data?.draftEpoch ?? null;
   const doc = live.session?.doc ?? null;
   const reverted = revertedFrom(location.state);
+  const userId = user?.id ?? null;
+
+  // Opening a record puts it first in the Entity Workbench's Recent tab.
+  useEffect(() => {
+    const entity = userId === null || jsonld === undefined ? null : entityFromRecord(id, jsonld);
+    if (userId !== null && entity !== null) {
+      rememberRecent(userId, entity);
+    }
+  }, [userId, id, jsonld]);
 
   // A new epoch is loaded: whatever this page ended is over.
   useEffect(() => {
@@ -228,224 +246,240 @@ export function EditorPage() {
   const ending = endingEpoch !== null && endingEpoch === epoch;
 
   return (
-    <div className="flex flex-col items-start gap-4">
-      <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
-      <p className="text-slate-700">{t("page.record_id", { id })}</p>
-      {!deleted && user !== null && (
-        <div className="flex flex-wrap items-start gap-2">
-          <WatchButton id={id} />
-          {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
-        </div>
-      )}
-      <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
-        {announcement}
-      </div>
-      {reverted !== null && reverted.draftEpoch === epoch && (
-        <p
-          className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-slate-900"
-          data-testid="reverted"
-        >
-          {t("revert.notice", { version: reverted.version })}
-        </p>
-      )}
-      {published !== null && (
-        <p className="text-slate-700" data-testid="published">
-          {t("publish.done", { version: published.version })}{" "}
-          <a
-            href={publicRecordPath(id)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={STANDALONE_LINK}
-          >
-            {t("publish.view", { version: published.version })}
-          </a>
-        </p>
-      )}
-      {deleted && (
-        <p
-          className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900"
-          data-testid="deleted"
-        >
-          {t("deleted.notice")}
-        </p>
-      )}
-      {record.isError && !deleted && (
-        <p className="text-red-800">{errorMessage(record.error) ?? t("page.load_error")}</p>
-      )}
-      {!deleted && live.session !== null && doc !== null && labelLanguage !== null && (
-        <>
-          <p className="text-slate-700" data-testid="connection-status">
-            {ending ? t("publish.reloading") : status}
-          </p>
-          {live.readOnly && <p className="text-slate-700">{t("read_only")}</p>}
-          <PresenceList peers={live.peers} />
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={SECONDARY_BUTTON}
-              onClick={live.undo}
-              disabled={!canEdit || !live.canUndo}
-            >
-              {t("undo")}
-            </button>
-            <button
-              type="button"
-              className={SECONDARY_BUTTON}
-              onClick={live.redo}
-              disabled={!canEdit || !live.canRedo}
-            >
-              {t("redo")}
-            </button>
-            <button
-              type="button"
-              className={SECONDARY_BUTTON}
-              aria-expanded={inspecting}
-              aria-controls={INSPECTOR_ID}
-              onClick={() => setInspecting((open) => !open)}
-            >
-              {t(inspecting ? "raw_inspector.hide" : "raw_inspector.show")}
-            </button>
-            {mayPublish && (
-              <>
-                <button
-                  ref={publishButton}
-                  type="button"
-                  className={PRIMARY_BUTTON}
-                  disabled={!usable || ending}
-                  onClick={() => setPublishing(true)}
-                >
-                  {t("publish.open")}
-                </button>
-                <DiscardButton
-                  recordId={id}
-                  draftEpoch={epoch}
-                  disabled={!usable || ending}
-                  onStart={() => setEndingEpoch(epoch)}
-                  onDiscarded={onDiscarded}
-                  onFailed={() => setEndingEpoch(null)}
-                />
-              </>
-            )}
-            {mayDelete && wasPublished && (
-              <DeleteButton
-                recordId={id}
-                draftEpoch={epoch}
-                disabled={!usable || ending}
-                onStart={() => {
-                  setRefusal(null);
-                  setEndingEpoch(epoch);
-                }}
-                onDeleted={onDeleted}
-                onReferenced={onReferenced}
-                onSuperseded={() => setSuperseded(true)}
-                onFailed={() => setEndingEpoch(null)}
-              />
-            )}
-            {mayUnmerge && wasPublished && (
-              <UnmergeButton
-                recordId={id}
-                disabled={!usable || ending}
-                onStart={() => setEndingEpoch(epoch)}
-                onUnmerged={() => {
-                  void record.refetch(); // the unmerge ended the draft's epoch
-                  void revisions.refetch();
-                }}
-                onFailed={() => setEndingEpoch(null)}
-              />
-            )}
-          </div>
-          {refusal !== null && (
-            <p
-              ref={refusalRef}
-              tabIndex={-1}
-              className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-900"
-              data-testid="delete-refused"
-            >
-              {refusal}
-            </p>
-          )}
-          <BacklinksPanel
-            recordId={id}
-            expanded={backlinksOpen}
-            onToggle={setBacklinksOpen}
-            reloadKey={backlinksReload}
-          />
-          {inspecting && (
-            <RawInspector
-              doc={doc}
-              id={INSPECTOR_ID}
-              labelLanguage={labelLanguage}
-              origin={canEdit && live.synced ? live.session.localOrigin : null}
-            />
-          )}
-          {mayEdit && recordUri !== "" && (
-            <CommentThreads
-              recordId={id}
-              recordUri={recordUri}
-              pending={commentAnchor}
-              onPendingChange={setCommentAnchor}
-              canComment={mayEdit}
-            />
-          )}
-          {mayEdit && (
-            <ValidationDrawer
-              recordId={id}
-              recordClass={recordClass}
-              doc={doc}
-              labelLanguage={labelLanguage}
-              profile={profile.data ?? null}
-              ready={live.synced}
-              onJump={jump}
-              onAnnounce={setAnnouncement}
-            />
-          )}
-          {profile.isError && (
-            <p className="text-red-800">{errorMessage(profile.error) ?? t("profile.load_error")}</p>
-          )}
-          {bundle.isError && <p className="text-red-800">{t("profile.vocab_error")}</p>}
-          {profile.data !== undefined && (
-            <div className="w-full" data-anchor-iri={recordUri === "" ? undefined : recordUri}>
-              <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>
-                <ProfileRenderer
-                  profile={profile.data}
-                  doc={doc}
-                  origin={live.session.localOrigin}
-                  disabled={!canEdit || !live.synced}
-                  bundle={bundle.bundle}
-                  refLabels={refLabels}
-                  focus={focus}
-                  profileClasses={profileClasses.data ?? null}
-                />
-              </CommentAnchorContext.Provider>
+    <DropProvider
+      doc={doc}
+      profile={profile.data ?? null}
+      bundle={bundle.bundle}
+      origin={live.session?.localOrigin ?? null}
+      disabled={!canEdit || !live.synced || deleted}
+      onAnnounce={setAnnouncement}
+    >
+      <div className="flex w-full flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
+          <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
+          <p className="text-slate-700">{t("page.record_id", { id })}</p>
+          {!deleted && user !== null && (
+            <div className="flex flex-wrap items-start gap-2">
+              <WatchButton id={id} />
+              {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
             </div>
           )}
-          {publishing && (
-            <PublishDialog
-              recordId={id}
-              recordUri={recordUri}
-              profile={profile.data ?? null}
-              snapshot={snapshot}
-              onClose={closePublish}
-              onPublished={onPublished}
-              onJump={(slotId) => {
-                setPublishing(false);
-                jump(slotId);
-              }}
+          <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
+            {announcement}
+          </div>
+          {reverted !== null && reverted.draftEpoch === epoch && (
+            <p
+              className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-slate-900"
+              data-testid="reverted"
+            >
+              {t("revert.notice", { version: reverted.version })}
+            </p>
+          )}
+          {published !== null && (
+            <p className="text-slate-700" data-testid="published">
+              {t("publish.done", { version: published.version })}{" "}
+              <a
+                href={publicRecordPath(id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={STANDALONE_LINK}
+              >
+                {t("publish.view", { version: published.version })}
+              </a>
+            </p>
+          )}
+          {deleted && (
+            <p
+              className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900"
+              data-testid="deleted"
+            >
+              {t("deleted.notice")}
+            </p>
+          )}
+          {record.isError && !deleted && (
+            <p className="text-red-800">{errorMessage(record.error) ?? t("page.load_error")}</p>
+          )}
+          {!deleted && live.session !== null && doc !== null && labelLanguage !== null && (
+            <>
+              <p className="text-slate-700" data-testid="connection-status">
+                {ending ? t("publish.reloading") : status}
+              </p>
+              {live.readOnly && <p className="text-slate-700">{t("read_only")}</p>}
+              <PresenceList peers={live.peers} />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={SECONDARY_BUTTON}
+                  onClick={live.undo}
+                  disabled={!canEdit || !live.canUndo}
+                >
+                  {t("undo")}
+                </button>
+                <button
+                  type="button"
+                  className={SECONDARY_BUTTON}
+                  onClick={live.redo}
+                  disabled={!canEdit || !live.canRedo}
+                >
+                  {t("redo")}
+                </button>
+                <button
+                  type="button"
+                  className={SECONDARY_BUTTON}
+                  aria-expanded={inspecting}
+                  aria-controls={INSPECTOR_ID}
+                  onClick={() => setInspecting((open) => !open)}
+                >
+                  {t(inspecting ? "raw_inspector.hide" : "raw_inspector.show")}
+                </button>
+                {mayPublish && (
+                  <>
+                    <button
+                      ref={publishButton}
+                      type="button"
+                      className={PRIMARY_BUTTON}
+                      disabled={!usable || ending}
+                      onClick={() => setPublishing(true)}
+                    >
+                      {t("publish.open")}
+                    </button>
+                    <DiscardButton
+                      recordId={id}
+                      draftEpoch={epoch}
+                      disabled={!usable || ending}
+                      onStart={() => setEndingEpoch(epoch)}
+                      onDiscarded={onDiscarded}
+                      onFailed={() => setEndingEpoch(null)}
+                    />
+                  </>
+                )}
+                {mayDelete && wasPublished && (
+                  <DeleteButton
+                    recordId={id}
+                    draftEpoch={epoch}
+                    disabled={!usable || ending}
+                    onStart={() => {
+                      setRefusal(null);
+                      setEndingEpoch(epoch);
+                    }}
+                    onDeleted={onDeleted}
+                    onReferenced={onReferenced}
+                    onSuperseded={() => setSuperseded(true)}
+                    onFailed={() => setEndingEpoch(null)}
+                  />
+                )}
+                {mayUnmerge && wasPublished && (
+                  <UnmergeButton
+                    recordId={id}
+                    disabled={!usable || ending}
+                    onStart={() => setEndingEpoch(epoch)}
+                    onUnmerged={() => {
+                      void record.refetch(); // the unmerge ended the draft's epoch
+                      void revisions.refetch();
+                    }}
+                    onFailed={() => setEndingEpoch(null)}
+                  />
+                )}
+              </div>
+              {refusal !== null && (
+                <p
+                  ref={refusalRef}
+                  tabIndex={-1}
+                  className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-900"
+                  data-testid="delete-refused"
+                >
+                  {refusal}
+                </p>
+              )}
+              <BacklinksPanel
+                recordId={id}
+                expanded={backlinksOpen}
+                onToggle={setBacklinksOpen}
+                reloadKey={backlinksReload}
+              />
+              {inspecting && (
+                <RawInspector
+                  doc={doc}
+                  id={INSPECTOR_ID}
+                  labelLanguage={labelLanguage}
+                  origin={canEdit && live.synced ? live.session.localOrigin : null}
+                />
+              )}
+              {mayEdit && recordUri !== "" && (
+                <CommentThreads
+                  recordId={id}
+                  recordUri={recordUri}
+                  pending={commentAnchor}
+                  onPendingChange={setCommentAnchor}
+                  canComment={mayEdit}
+                />
+              )}
+              {mayEdit && (
+                <ValidationDrawer
+                  recordId={id}
+                  recordClass={recordClass}
+                  doc={doc}
+                  labelLanguage={labelLanguage}
+                  profile={profile.data ?? null}
+                  ready={live.synced}
+                  onJump={jump}
+                  onAnnounce={setAnnouncement}
+                />
+              )}
+              {profile.isError && (
+                <p className="text-red-800">
+                  {errorMessage(profile.error) ?? t("profile.load_error")}
+                </p>
+              )}
+              {bundle.isError && <p className="text-red-800">{t("profile.vocab_error")}</p>}
+              {profile.data !== undefined && (
+                <div className="w-full" data-anchor-iri={recordUri === "" ? undefined : recordUri}>
+                  <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>
+                    <ProfileRenderer
+                      profile={profile.data}
+                      doc={doc}
+                      origin={live.session.localOrigin}
+                      disabled={!canEdit || !live.synced}
+                      bundle={bundle.bundle}
+                      refLabels={refLabels}
+                      focus={focus}
+                      profileClasses={profileClasses.data ?? null}
+                    />
+                  </CommentAnchorContext.Provider>
+                </div>
+              )}
+              {publishing && (
+                <PublishDialog
+                  recordId={id}
+                  recordUri={recordUri}
+                  profile={profile.data ?? null}
+                  snapshot={snapshot}
+                  onClose={closePublish}
+                  onPublished={onPublished}
+                  onJump={(slotId) => {
+                    setPublishing(false);
+                    jump(slotId);
+                  }}
+                />
+              )}
+            </>
+          )}
+          <Link to={historyPath(id)} className={STANDALONE_LINK}>
+            {t("page.history_link")}
+          </Link>
+          {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
+            superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
+          {live.closeCode === CLOSE_UNPROJECTABLE_UPDATE && live.session !== null && (
+            <UnprojectableUpdateDialog
+              whenLocalCopyDiscarded={() =>
+                live.session?.whenLocalCopyDiscarded() ?? Promise.resolve()
+              }
+              onReload={() => globalThis.location.reload()}
             />
           )}
-        </>
-      )}
-      <Link to={historyPath(id)} className={STANDALONE_LINK}>
-        {t("page.history_link")}
-      </Link>
-      {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
-        superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
-      {live.closeCode === CLOSE_UNPROJECTABLE_UPDATE && live.session !== null && (
-        <UnprojectableUpdateDialog
-          whenLocalCopyDiscarded={() => live.session?.whenLocalCopyDiscarded() ?? Promise.resolve()}
-          onReload={() => globalThis.location.reload()}
-        />
-      )}
-    </div>
+        </div>
+        {userId !== null && mayEdit && !deleted && <EntityWorkbench userId={userId} />}
+      </div>
+    </DropProvider>
   );
 }

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { addNode, removeEntry } from "../crdt/paths.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
+import { entryTargetKey } from "../editor/dropTargets.ts";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { IdentifierEntry } from "./IdentifierEntry.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
@@ -10,7 +11,8 @@ import { defaultClassification, subFieldVocabulary } from "./vocab.ts";
 /**
  * `identifier`: `Identifier` nodes, each with its `content`, its type from the Value Set and,
  * for the entity's own identifiers (`identified_by`), who assigned it (issue #239,
- * {@link AssignerField}). Contact points (`contact_point`) have no assigner.
+ * {@link AssignerField}). Contact points (`contact_point`) have no assigner. Each identifier of a
+ * slot at the record root is a drop target for who assigned it (Step 2.11).
  */
 export function IdentifierWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -49,6 +51,7 @@ export function IdentifierWidget({ slot, base }: WidgetProps) {
           name={t("widgets.entry", { label, number: index + 1 })}
           typeVocabulary={typeVocabulary}
           assigner={assigner}
+          dropKey={base === null ? entryTargetKey(slot.id, key) : null}
           onRemove={() => removeEntry(env.doc, slot.path, key, { base, origin: env.origin })}
         />
       ))}
