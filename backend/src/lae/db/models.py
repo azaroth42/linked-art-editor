@@ -731,3 +731,76 @@ class DraftValidation(Base):
     warnings: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     code: Mapped[str | None] = mapped_column(Text)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class SystemSetting(Base):
+    """One setting an administrator changed from its default (migration ``0016``, Step 2.17).
+
+    Written only by ``lae.settings_store.SettingsStore.set``, which bumps ``version`` and writes
+    an ``admin_audit_log`` row in the same transaction. A key without a row has its default.
+    """
+
+    __tablename__ = "system_settings"
+    __table_args__ = (CheckConstraint("version >= 1", name="version_positive"),)
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class AdminAuditEntry(Base):
+    """One administrative change (``lae.admin.audit``); the table is append-only (ADR-0056).
+
+    ``actor_id`` has no foreign key: the log outlives its users and is never updated.
+    """
+
+    __tablename__ = "admin_audit_log"
+    __table_args__ = (Index("ix_admin_audit_log_action_target", "action", "target"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    action: Mapped[str] = mapped_column(Text)
+    target: Mapped[str] = mapped_column(Text)
+    before: Mapped[Any | None] = mapped_column(NULLABLE_JSONB)
+    after: Mapped[Any | None] = mapped_column(NULLABLE_JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+
+
+class BackupJobKind(StrEnum):
+    """``backup_jobs.kind`` (migration ``0016``; Step 2.19 writes the rows)."""
+
+    SCHEDULED = "scheduled"
+    ON_DEMAND = "on_demand"
+    VERIFY = "verify"
+
+
+class BackupJobStatus(StrEnum):
+    """``backup_jobs.status``."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class BackupJob(Base):
+    """One backup or restore-verification run (Step 2.19)."""
+
+    __tablename__ = "backup_jobs"
+    __table_args__ = (Index("ix_backup_jobs_created_at", text("created_at DESC")),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    kind: Mapped[BackupJobKind] = mapped_column(_pg_enum(BackupJobKind, "backup_jobs_kind"))
+    status: Mapped[BackupJobStatus] = mapped_column(
+        _pg_enum(BackupJobStatus, "backup_jobs_status"),
+        server_default=BackupJobStatus.QUEUED.value,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    location: Mapped[str | None] = mapped_column(Text)
+    checksum: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    log: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
