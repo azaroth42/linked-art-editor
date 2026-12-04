@@ -13,8 +13,10 @@ import { EntityRefAutocomplete } from "../../widgets/EntityRefAutocomplete.tsx";
 import { EventWidget } from "../../widgets/EventWidget.tsx";
 import type { WidgetProps } from "../../widgets/environment.ts";
 import { IdentifierWidget } from "../../widgets/IdentifierWidget.tsx";
+import { LanguagesWidget } from "../../widgets/LanguagesWidget.tsx";
 import { LangTextWidget } from "../../widgets/LangTextWidget.tsx";
 import { ProductionWidget } from "../../widgets/ProductionWidget.tsx";
+import { PublicationWidget } from "../../widgets/PublicationWidget.tsx";
 import { StatementWidget } from "../../widgets/StatementWidget.tsx";
 import { TextWidget } from "../../widgets/TextWidget.tsx";
 import { WktMapEditor } from "../../widgets/WktMapEditor.tsx";
@@ -35,6 +37,8 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   production: ProductionWidget,
   event: EventWidget,
   digital_object: DigitalObjectWidget,
+  publication: PublicationWidget,
+  language: LanguagesWidget,
 };
 
 /** The component for a slot's widget. */

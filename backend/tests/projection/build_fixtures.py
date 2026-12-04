@@ -401,6 +401,119 @@ CASES["dimension-part-measured"] = case(
     {"a": A, "b": B},
 )
 
+PUBLISHING, EDTF = AAT + "300054686", "http://id.loc.gov/datatypes/edtf"
+ENGLISH = AAT + "300388277"
+LUX_PUBLISHING = "https://example.org/concept/publishing"
+MEULENHOFF = "https://example.org/id/group-meulenhoff"
+YALE_PRESS = "https://example.org/id/group-yale-press"
+AMSTERDAM, NEW_HAVEN = (
+    "https://example.org/id/place-amsterdam",
+    "https://example.org/id/place-new-haven",
+)
+PUBLICATION = "used_for[Activity]"
+
+
+def text_record(**properties: Any) -> dict[str, Any]:
+    """A ``LinguisticObject`` record with a root ``_label``, which the schema requires."""
+    return {**record(**properties), "type": "LinguisticObject", "_label": "Koot's Night Watch"}
+
+
+CASES["text-publication"] = case(
+    "The publication widget (issue #204) on a text that LUX published: one publication, typed "
+    "with LUX's own Publishing concept (an equivalent of aat:300054686), with a display date and "
+    "a place but no publisher. Client a gives it a publisher. Meanwhile client b presses 'Add "
+    "publication' (an Activity typed Publishing, one add_node), gives it a publisher, the date "
+    "1969 (the bounds and the EDTF name, as the edtf widget writes them) and a place, and adds "
+    "the text's language. The new publication has the shape of the linked.art Document page "
+    "and the LUX publication keeps everything it had.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    text_record(
+        used_for=[
+            {
+                "id": n(1),
+                "type": "Activity",
+                "classified_as": [
+                    {
+                        "id": LUX_PUBLISHING,
+                        "type": "Type",
+                        "_label": "Publishing",
+                        "equivalent": [ref(PUBLISHING)],
+                    }
+                ],
+                "timespan": {
+                    "id": n(2),
+                    "type": "TimeSpan",
+                    "identified_by": [name(3, "1994")],
+                    "begin_of_the_begin": "1994-01-01T00:00:00Z",
+                    "end_of_the_end": "1994-12-31T23:59:59Z",
+                },
+                "took_place_at": [ref(NEW_HAVEN, "Place")],
+            }
+        ]
+    ),
+    [
+        op(
+            "a",
+            "add_reference",
+            path="carried_out_by",
+            uri=YALE_PRESS,
+            type="Group",
+            base=entry_of("used_for", 1),
+        ),
+        op(
+            "b",
+            "add_node",
+            path=PUBLICATION,
+            node={"type": "Activity", "classified_as": [ref(PUBLISHING)]},
+            mint=[n(10)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="carried_out_by",
+            uri=MEULENHOFF,
+            type="Group",
+            base=entry_of("used_for", 10),
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="timespan.begin_of_the_begin",
+            value="1969-01-01T00:00:00Z",
+            base=entry_of("used_for", 10),
+            mint=[n(11)],
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="timespan.end_of_the_end",
+            value="1969-12-31T23:59:59Z",
+            base=entry_of("used_for", 10),
+        ),
+        op(
+            "b",
+            "add_node",
+            path="timespan.identified_by[Name]",
+            node={"content": "1969", "classified_as": [ref(EDTF)]},
+            base=entry_of("used_for", 10),
+            mint=[n(12)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="took_place_at",
+            uri=AMSTERDAM,
+            type="Place",
+            base=entry_of("used_for", 10),
+        ),
+        op("b", "add_reference", path="language", uri=ENGLISH, type="Language"),
+        sync("a", "b"),
+        op("a", "get_path", path=f"{PUBLICATION}.carried_out_by"),
+        op("b", "get_path", path=f"{PUBLICATION}.timespan.identified_by[Name].content"),
+    ],
+    {"a": A, "b": B},
+)
+
 CASES["rebalance-after-tie"] = case(
     "Two clients insert at the same position and both get the midpoint 0.5; the entry key "
     "breaks the tie. An insert between the two tied entries renumbers the property to 0, 1, 2, "

@@ -2672,7 +2672,7 @@ export interface components {
              * Widget
              * @enum {string}
              */
-            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object";
+            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object" | "publication" | "language";
             /** Value Set */
             value_set?: string | null;
             /** Allowed Classes */
