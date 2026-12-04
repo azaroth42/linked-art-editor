@@ -146,6 +146,13 @@ parts); the schema's single `part_of` on objects and activities is a violation t
 allows several; domain mismatches (an Event `carried_out_by`) are reported upstream, not warned;
 validation costs about 2 ms more per record.
 
+**B26. Entity Workbench drag-and-drop, Step 2.11** (detail: `questions.md` "Step 2.11", 7 items).
+Most worth a look: drop targets are `entity_ref`, production contributors, identifier "Assigned
+by" and classification cards, not the agents/places inside event widgets, technique, period,
+dimension units or digital objects (addable target by target); a concept goes only to a card
+whose rule names its class; Recent is per browser (`localStorage`), Search finds published
+records only.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
