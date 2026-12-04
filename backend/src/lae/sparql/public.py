@@ -316,7 +316,7 @@ def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 def _counted(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
     """The name of the bucket ``address`` is counted in: itself, or its IPv6 ``/64``."""
     if isinstance(address, ipaddress.IPv6Address):
-        return str(ipaddress.ip_network((int(address), IPV6_CLIENT_PREFIX), strict=False))
+        return str(ipaddress.IPv6Network((int(address), IPV6_CLIENT_PREFIX), strict=False))
     return str(address)
 
 
