@@ -18,6 +18,17 @@ an empty cell leaves it); no event or digital-object columns yet, dates EDTF lev
 are accepted for the whole batch; reverting deletes the created records (tombstones), so it
 needs `delete` and QLever; imports run inside one request and staged imports are never cleaned.
 
+**A12. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 12 items;
+contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059). Implementation starts after
+Step 2.17 (#263) merges, with these defaults; answer before it merges if you want a change. Most
+worth a look: each record's first edit after a rebuild is a full REPLACE (no per-revision
+expander-version column); sidecar loads are refused during a rebuild and rollback is refused
+after a sidecar change; the legacy index is never stopped by a rebuild; green is restarted by the
+scheduler, not systemd; a rebuild still swaps after 2 minutes with one blocked event; disk check
+needs 2× the index size free; rollback window 10–20 minutes, one step back; single host only; a
+label written across the snapshot is missing from search until the next rebuild; the export no
+longer writes never-published records (a fix).
+
 ## B. Implemented defaults to confirm or overturn
 
 **B5. Seed Value Sets** (Step 2.1 item 3). Linked Art recommended and required terms; enforcement
