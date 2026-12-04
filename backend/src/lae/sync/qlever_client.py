@@ -32,6 +32,8 @@ from typing import Any, Final, Self
 
 import httpx
 
+from lae.net.internal import internal_client
+
 QLEVER_RESULTS_JSON: Final = "application/qlever-results+json"
 """The media type ``query`` asks for: QLever's own result format (``selected`` and ``res``)."""
 
@@ -120,7 +122,7 @@ class QLeverClient:
         self.access_token = access_token
         self.timeout = timeout
         self._owns_client = http_client is None
-        self._client = http_client or httpx.AsyncClient(timeout=timeout)
+        self._client = http_client or internal_client(timeout=timeout)
 
     async def __aenter__(self) -> Self:
         return self

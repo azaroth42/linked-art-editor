@@ -7,7 +7,8 @@ structured ``{code, path, params}`` body, and the 404 handler that redirects a r
 record alias to the record (``not_found_handler``, ADR-0030). Its lifespan owns the two
 process-wide resources, both kept on ``app.state``: the SQLAlchemy async engine (with its
 session factory, see ``lae.db.session.get_session``) and one ``httpx.AsyncClient`` for outgoing
-calls (QLever, ``crdt-ws``).
+calls to QLever and ``crdt-ws`` (``lae.net.internal``; user-supplied URLs go through
+``lae.net.egress`` instead, ADR-0054).
 
 The built Public Reader script is mounted under ``/reader/assets`` (``lae.reader.assets``).
 
@@ -37,6 +38,7 @@ from lae.auth.setup import install_auth
 from lae.crdt.client import CrdtWsClient
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import RequestContextMiddleware, get_logger
+from lae.net.internal import internal_client
 from lae.reader.assets import mount_assets
 from lae.settings import Settings
 
@@ -191,7 +193,8 @@ def create_app(
         await asyncio.to_thread(warm_up_profiles)
         await asyncio.to_thread(warm_up_templates)
         engine = create_engine(settings.database_url)
-        http_client = httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
+        # QLever and crdt-ws only (operator-configured, ADR-0054); never a user-supplied URL.
+        http_client = internal_client(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
         app.state.engine = engine
         app.state.sessionmaker = create_sessionmaker(engine)
         app.state.http_client = http_client

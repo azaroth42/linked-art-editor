@@ -124,6 +124,19 @@ class Settings(BaseSettings):
     URIs. ``crdt-ws`` refuses a WebSocket handshake whose ``Origin`` is none of these.
     """
 
+    egress_allow: Annotated[list[str], NoDecode] = []
+    """Hosts user-supplied URLs may be fetched from (comma-separated; ADR-0054).
+
+    Each entry is a host name, which covers its subdomains (``example.org``, ``*.example.org``),
+    or an IP network in CIDR form. Empty means any host the deny list and the fixed blocks allow.
+    The Resource Introspection Proxy uses it (Step 2.12); ``system_settings`` takes over in Step
+    2.17. No entry opens a private, loopback, link-local or other blocked address.
+    """
+
+    egress_deny: Annotated[list[str], NoDecode] = []
+    """Hosts user-supplied URLs are never fetched from (comma-separated; checked before the
+    allow list; same entry syntax as ``egress_allow``)."""
+
     internal_token: SecretStr | None = None
     """Shared secret for ``/internal/`` endpoints, sent as ``X-Internal-Token`` (conventions §2)."""
 
@@ -163,13 +176,27 @@ class Settings(BaseSettings):
     SHACL; default ``profiles/shapes/_generated_vocab.ttl`` (``lae.vocab.shapes``, Step 2.4)."""
 
     @field_validator(
-        "github_allowed_orgs", "github_allowed_users", "allowed_origins", mode="before"
+        "github_allowed_orgs",
+        "github_allowed_users",
+        "allowed_origins",
+        "egress_allow",
+        "egress_deny",
+        mode="before",
     )
     @classmethod
     def _split_list(cls, value: object) -> object:
         """Read a comma- or whitespace-separated string (the environment's form) as a list."""
         if isinstance(value, str):
             return [item for item in value.replace(",", " ").split() if item]
+        return value
+
+    @field_validator("egress_allow", "egress_deny")
+    @classmethod
+    def _check_egress_rules(cls, value: list[str]) -> list[str]:
+        """Every entry must be a host name or an IP network (``lae.net.egress.HostRule``)."""
+        from lae.net.egress import parse_rules
+
+        parse_rules(value)
         return value
 
     @field_validator("label_language", mode="before")

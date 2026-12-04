@@ -34,12 +34,11 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Final
 
-import httpx
-
 from lae.collab import summary
 from lae.crdt.server import EXIT_CONFIG_ERROR, TOKEN_REQUIRED_ENVS
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import get_logger
+from lae.net.internal import internal_client
 from lae.scheduler import reaper
 from lae.scheduler.jobs import DailyAt, Every, Job, JobContext, read_job_state, run_job, utcnow
 from lae.settings import Settings
@@ -211,7 +210,7 @@ async def main(settings: Settings, *, jobs: Sequence[Job] | None = None) -> int:
     for signum in STOP_SIGNALS:
         loop.add_signal_handler(signum, stop, signum)
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as http:
+        async with internal_client(timeout=HTTP_TIMEOUT_SECONDS) as http:
             ctx = JobContext(
                 settings=settings,
                 engine=engine,
