@@ -1,5 +1,6 @@
 /**
- * Spike S5: TypeScript surface for the Canvas Panel web components under React 19.
+ * Spike S5, used by the editor's `IIIFViewer` since Step 2.12: TypeScript surface for the Canvas
+ * Panel web components under React 19.
  *
  * `@digirati/canvas-panel-web-components` ships Preact-based typings that do not describe the
  * custom elements as DOM elements, so the editor declares the subset it uses here. Attribute

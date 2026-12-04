@@ -1304,6 +1304,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/introspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Introspect Url
+         * @description Fetch ``url`` through the egress policy and say what it is and how to add it.
+         */
+        post: operations["introspect_url_api_introspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2101,6 +2121,43 @@ export interface components {
             membership: {
                 [key: string]: number;
             };
+        };
+        /**
+         * IntrospectRequest
+         * @description Body of ``POST /api/introspect``.
+         */
+        IntrospectRequest: {
+            /** Url */
+            url: string;
+        };
+        /**
+         * IntrospectResult
+         * @description What the resource at ``url`` is, and the Linked Art it becomes.
+         */
+        IntrospectResult: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "iiif_manifest" | "iiif_image" | "image" | "html" | "linked_data" | "unknown";
+            /** Url */
+            url: string;
+            /** Final Url */
+            final_url: string;
+            /** Content Type */
+            content_type: string | null;
+            /** Title */
+            title: string | null;
+            /** Suggested */
+            suggested: ("representation" | "subject_of" | "equivalent") | null;
+            /** Fragments */
+            fragments: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Reference Type */
+            reference_type?: string | null;
         };
         /**
          * LeftReason
@@ -5972,6 +6029,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    introspect_url_api_introspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntrospectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntrospectResult"];
+                };
+            };
+            /** @description LAE-NET-001 … LAE-NET-012 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-NET-010, LAE-INTRO-001 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-NET-009 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

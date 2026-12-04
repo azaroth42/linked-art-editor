@@ -12,7 +12,7 @@ import type {
   CanvasPanelElement,
   SequencePanelElement,
   XywhRegion,
-} from "./canvasPanelElements.ts";
+} from "../widgets/canvasPanelElements.ts";
 import {
   API_REGION,
   AUDIO,

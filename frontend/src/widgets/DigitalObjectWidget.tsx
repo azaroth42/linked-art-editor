@@ -5,6 +5,7 @@ import { addNode, removeEntry, type YMap } from "../crdt/paths.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
 import { DigitalObjectFields } from "./DigitalObjectFields.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
+import { IiifPreview } from "./IiifPreview.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ENTRY, SMALL_BUTTON } from "./styles.ts";
 import { subFieldVocabulary } from "./vocab.ts";
@@ -66,7 +67,9 @@ function EmbedObjects({ slot, entry, carrier, name, typeVocabulary, focusOnMount
  * the focus to its web address. A node with several digital objects shows each; every other
  * property stays in the record untouched. The digital object's type takes the Value Set bound to
  * `<slot path>.<carrier>[DigitalObject].classified_as` (or the slot's `value_set`), else a
- * concept search.
+ * concept search. An entry whose digital object is a IIIF Manifest or image service can be shown
+ * in the IIIF viewer (`IiifPreview`, Step 2.12), and a link dropped on the slot is looked up and
+ * added (`useUrlDrop`).
  */
 export function DigitalObjectWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -113,6 +116,7 @@ export function DigitalObjectWidget({ slot, base }: WidgetProps) {
               typeVocabulary={typeVocabulary}
               focusOnMount={key === added}
             />
+            <IiifPreview base={entry} carrier={carrier} name={name} />
             <div>
               <button
                 type="button"

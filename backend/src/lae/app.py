@@ -38,6 +38,7 @@ from lae.auth.setup import install_auth
 from lae.crdt.client import CrdtWsClient
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import RequestContextMiddleware, get_logger
+from lae.net.egress import EgressPolicy
 from lae.net.internal import internal_client
 from lae.reader.assets import mount_assets
 from lae.settings import Settings
@@ -208,6 +209,8 @@ def create_app(
 
     app = FastAPI(title="Laertes", version=lae.__version__, lifespan=lifespan)
     app.state.settings = settings
+    # User-supplied URLs (the Resource Introspection Proxy) are fetched only under this policy.
+    app.state.egress_policy = EgressPolicy.from_settings(settings)
     install_auth(app, settings, http_transport)
     app.add_middleware(RequestContextMiddleware)
     app.add_exception_handler(ApiError, api_error_handler)

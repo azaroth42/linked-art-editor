@@ -1,0 +1,10 @@
+{
+ "@context": "http://iiif.io/api/image/2/context.json",
+ "@id": "https://ids.example.edu/ids/iiif/47174896",
+ "protocol": "http://iiif.io/api/image",
+ "width": 2400,
+ "height": 3000,
+ "profile": [
+  "http://iiif.io/api/image/2/level2.json"
+ ]
+}

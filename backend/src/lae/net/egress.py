@@ -432,6 +432,8 @@ class EgressPolicy:
     max_bytes: int = MAX_BYTES
     timeout: float = TIMEOUT_SECONDS
     max_redirects: int = MAX_REDIRECTS
+    network: httpcore.AsyncNetworkBackend | None = None
+    """What ``PinnedBackend`` connects through (``None``: the real network; tests replace it)."""
     headers: Mapping[str, str] = field(
         default_factory=lambda: {
             "User-Agent": USER_AGENT,
@@ -527,18 +529,20 @@ class EgressPolicy:
         *,
         method: str = "GET",
         headers: Mapping[str, str] | None = None,
+        read_body: Callable[[httpx.Headers], bool] | None = None,
         backend: PinnedBackend | None = None,
     ) -> Fetched:
         """Fetch ``url`` under the policy (every hop checked, body and time capped).
 
         Raise ``EgressError`` when the policy refuses a hop or the fetch fails. A response of
-        any status is returned; the caller decides what a 404 means.
+        any status is returned; the caller decides what a 404 means. ``read_body`` sees the
+        final response's headers; when it says no, the body is not read (``content`` is empty).
         """
-        pinned = backend or PinnedBackend(self.ip_check)
+        pinned = backend or PinnedBackend(self.ip_check, self.network)
         async with self.client(pinned) as client:
             try:
                 async with asyncio.timeout(self.timeout):
-                    return await self._follow(client, pinned, url, method, headers or {})
+                    return await self._follow(client, pinned, url, method, headers or {}, read_body)
             except TimeoutError as exc:
                 raise EgressError(TIMED_OUT, {"seconds": self.timeout}) from exc
             except httpx.TimeoutException as exc:
@@ -554,6 +558,7 @@ class EgressPolicy:
         url: str,
         method: str,
         headers: Mapping[str, str],
+        read_body: Callable[[httpx.Headers], bool] | None,
     ) -> Fetched:
         current: str | httpx.URL = url
         redirects: list[str] = []
@@ -573,7 +578,10 @@ class EgressPolicy:
                     if response.status_code == 303 and method != "HEAD":
                         method = "GET"
                     continue
-                content = b"" if method == "HEAD" else await read_limited(response, self.max_bytes)
+                skip = method == "HEAD" or (
+                    read_body is not None and not read_body(response.headers)
+                )
+                content = b"" if skip else await read_limited(response, self.max_bytes)
                 return Fetched(
                     url=str(checked.url),
                     status=response.status_code,

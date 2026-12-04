@@ -6,9 +6,11 @@
 import { useDroppable } from "@dnd-kit/core";
 import { createContext, type DragEvent, useContext, useId } from "react";
 
+import type { ProfileSlot } from "../api/hooks/editing.ts";
 import type { EntityLabelRouting } from "../vocab/useVocabBundle.ts";
 import { carriesPayload, readDragData, type RefPayload } from "../workbench/refPayload.ts";
 import type { DropTarget } from "./dropTargets.ts";
+import type { IntrospectResult, IntrospectTarget } from "./introspection.ts";
 
 export interface EditorDrop {
   /** The payload being dragged (with `@dnd-kit`, or natively from this tab), or `null`. */
@@ -29,6 +31,16 @@ export interface EditorDrop {
   setNativeActive: (payload: RefPayload | null) => void;
   /** A native drop on target `key` (the payload is read from the drop). */
   dropNative: (key: string, payload: RefPayload | null) => void;
+  /** Say something in the page's polite live region. */
+  announce: (message: string) => void;
+  /** Add an introspected URL at the record's root as `target` (header drop, Smart Paste). */
+  addUrl: (result: IntrospectResult, target: IntrospectTarget) => void;
+  /** Add an introspected URL to the slot it was dropped on (`digital_object`, `entity_ref`). */
+  dropUrlOnSlot: (slot: ProfileSlot, result: IntrospectResult) => void;
+  /** The record's `wkt` slot at its root, if its profile has one (Smart Paste of WKT). */
+  wktSlot: ProfileSlot | null;
+  /** Write a (normalized) WKT literal into {@link wktSlot}. */
+  setWkt: (wkt: string) => void;
 }
 
 export const EditorDropContext = createContext<EditorDrop | null>(null);

@@ -160,5 +160,18 @@
   "LAE-VOCAB-003": "The value set was not saved. Problems found: {count}.",
   "LAE-VOCAB-004": "The value set {vocabulary_id} cannot be deleted while bindings use it. Bindings: {bindings}.",
   "LAE-VOCAB-005": "The search index is not available right now. Please try again later.",
-  "LAE-VOCAB-006": "Nothing was imported. Problems found in the value set files: {count}."
+  "LAE-VOCAB-006": "Nothing was imported. Problems found in the value set files: {count}.",
+  "LAE-NET-001": "Only http and https addresses can be looked up, not {scheme}.",
+  "LAE-NET-002": "Addresses with a user name or password cannot be looked up.",
+  "LAE-NET-003": "{host} is a private or reserved address and cannot be looked up.",
+  "LAE-NET-004": "{host} is on the blocked list of this installation.",
+  "LAE-NET-005": "{host} is not on the list of sites this installation may look up.",
+  "LAE-NET-006": "The site {host} could not be found.",
+  "LAE-NET-007": "The address redirects more than {max} times.",
+  "LAE-NET-008": "The resource is larger than {max_bytes} bytes and cannot be looked up.",
+  "LAE-NET-009": "The site did not answer within {seconds} seconds.",
+  "LAE-NET-010": "The site {host} could not be reached.",
+  "LAE-NET-011": "This is not a web address that can be looked up.",
+  "LAE-NET-012": "The site sent its answer in an encoding that cannot be read ({encoding}).",
+  "LAE-INTRO-001": "The site answered with error {status}."
 }

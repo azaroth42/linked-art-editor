@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 import { removeValue, setScalar } from "../crdt/paths.ts";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { FIELD, HELP, INPUT, LABEL } from "./styles.ts";
+import { useSmartPaste } from "./useSmartPaste.tsx";
 
 /**
- * `text` (and, until it has its own widget, `wkt`): the one string literal the slot path
- * addresses, a last-writer-wins value. Clearing the field removes the property.
+ * `text`: the one string literal the slot path addresses, a last-writer-wins value. Clearing the
+ * field removes the property. Pasting a URL or WKT into it offers Smart Paste (Step 2.12).
  */
 export function TextWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -16,6 +17,7 @@ export function TextWidget({ slot, base }: WidgetProps) {
   const helpId = useId();
   const { label, help } = useSlotText(slot);
   const value = useValue(env.doc, slot.path, base);
+  const smartPaste = useSmartPaste();
 
   const onChange = (next: string) => {
     if (next === "") {
@@ -38,12 +40,14 @@ export function TextWidget({ slot, base }: WidgetProps) {
         disabled={env.disabled}
         aria-describedby={help === "" ? undefined : helpId}
         onChange={(event) => onChange(event.target.value)}
+        onPaste={smartPaste.onPaste}
       />
       {help !== "" && (
         <p id={helpId} className={HELP}>
           {help}
         </p>
       )}
+      {smartPaste.offer}
     </div>
   );
 }

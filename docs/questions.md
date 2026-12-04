@@ -2383,3 +2383,45 @@ or room code changed. The editor shows a collapsed "Diagram" drawer under the va
    should a smaller Mermaid build be looked at later?*
 7. **Verify command.** The guide's `pnpm test --filter diagram` is not a Vitest option; the
    equivalent `corepack pnpm test diagram` runs the 28 diagram tests.
+
+## Step 2.12
+
+Resource Introspection Proxy (`POST /api/introspect`), the SSRF egress policy (`lae/net/`,
+ADR-0054), the header drop zone and Smart Paste, the IIIF viewer (Canvas Panel) and the WKT map
+editor.
+
+1. **The fixed blocks cannot be opened.** Private, loopback, link-local (cloud metadata), CGNAT,
+   multicast and reserved addresses, in every IPv4 and IPv6 spelling, are refused before the
+   allow list is read; `LAE_EGRESS_ALLOW` only narrows the public internet. A IIIF server on an
+   intranet address therefore cannot be introspected. *Default: as built (ADR-0054); a separate,
+   explicit "trusted private ranges" setting could be added in Step 2.17 if needed.*
+2. **Where the type, title and name go.** Spec §6.4 reads as if a web page's type and title sit
+   on the `LinguisticObject`; the fragments put `classified_as` (Digital Image aat:300215302,
+   Web Page aat:300264578), `format` and the `Name` on the `DigitalObject`, where the
+   `digital_object` widget edits them, where `vocab:digital_types` is bound and where Yale's
+   records put them. *Default: as built.*
+3. **"Seed from gazetteer" is stubbed.** The WKT editor's button is hidden behind
+   `gazetteerAvailable()` (returns `false`, `TODO(Step 2.14)` in
+   `frontend/src/widgets/WktMapEditor.tsx`) until the TGN/GeoNames sidecars of Step 2.14 exist.
+   *Default: wire it in Step 2.14.*
+4. **Regions and time segments become new images.** A region taken in the IIIF viewer is added
+   as a new `representation` `VisualItem` whose `DigitalObject` (Digital Image) has the Image
+   API region request (`{service}/x,y,w,h/max/0/default.jpg`, `conforms_to` the Image API) as
+   its `access_point`; without an image service, the Canvas id with `#xywh=` (or `#t=start,end`
+   for audio/video). The alternative is a `SpecificResource`-like part of the existing
+   `VisualItem`, which Linked Art has no pattern for. *Default: as built.*
+5. **No base map.** The map draws on a blank style with a 30° graticule, so the editor sends no
+   request to a tile server. Which tile source (self-hosted, or a provider with its own privacy
+   terms) should it use? *Default: blank until decided.*
+6. **WKT Smart Paste is client-side.** Pasting WKT into a text field offers it for the record's
+   `defined_by` after normalizing it in the browser; only pasted URLs go to `/api/introspect`.
+   *Default: as built.*
+7. **The e2e test answers `/api/introspect` itself.** The policy refuses loopback, so a local
+   stub server cannot stand in for a remote site in the browser test, and the suite must not use
+   the internet. `frontend/e2e/introspection.spec.ts` answers the endpoint with `page.route`;
+   the server side is covered by `backend/tests/introspect/` against recorded fixtures through a
+   fake network backend, and `backend/tests/net/` against a loopback stub server with a
+   loopback-only test policy. *Default: as built.*
+8. **Timeouts.** HEAD gets 5 s and the bounded GET 10 s (2 MB), so a slow server can hold a
+   request for up to 15 s; the policy's own cap (10 s connect and total, per fetch) holds for
+   each. *Default: as built; one 10 s budget for both is the alternative.*

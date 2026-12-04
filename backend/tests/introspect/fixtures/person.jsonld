@@ -1,0 +1,12 @@
+{
+ "@context": "https://linked.art/ns/v1/linked-art.json",
+ "id": "https://data.example.org/person/rembrandt",
+ "type": "Person",
+ "_label": "Rembrandt van Rijn",
+ "identified_by": [
+  {
+   "type": "Name",
+   "content": "Rembrandt van Rijn"
+  }
+ ]
+}
