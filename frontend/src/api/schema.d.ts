@@ -478,6 +478,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/id/{record_uuid}/timemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Timemap
+         * @description The record's TimeMap (RFC 7089 §5): every published version with its datetime.
+         *
+         *     The status is checked as ``/id/{uuid}`` checks it: a deleted record is 410, a merged one 301
+         *     to the TimeMap of the record it was merged into, a never-published one 404.
+         */
+        get: operations["timemap_id__record_uuid__timemap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/id/{record_uuid}/node/{node_id}": {
         parameters: {
             query?: never;
@@ -490,6 +513,46 @@ export interface paths {
          * @description Redirect (303) an internal or derived node IRI to the record that owns it.
          */
         get: operations["dereference_node_id__record_uuid__node__node_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream
+         * @description The change feed's ``OrderedCollection`` (``first`` and ``last`` page).
+         */
+        get: operations["stream_activity_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/stream/page/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Page
+         * @description One ``OrderedCollectionPage``: the activities with ids in the page's block.
+         */
+        get: operations["stream_page_activity_stream_page__page__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4208,7 +4271,66 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Malformed Accept-Datetime (LAE-REC-011) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description LAE-REC-001, LAE-REC-004 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Deleted (LAE-REC-002) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    timemap_id__record_uuid__timemap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/link-format": unknown;
+                };
+            };
+            /** @description Merged (LAE-REC-003): the TimeMap of the record it was merged into */
+            301: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-001 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4253,6 +4375,64 @@ export interface operations {
                 content?: never;
             };
             /** @description LAE-REC-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_activity_stream_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/ld+json;profile=\"http://iiif.io/api/discovery/1/context.json\"": unknown;
+                };
+            };
+        };
+    };
+    stream_page_activity_stream_page__page__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/ld+json;profile=\"http://iiif.io/api/discovery/1/context.json\"": unknown;
+                };
+            };
+            /** @description LAE-STREAM-001 */
             404: {
                 headers: {
                     [name: string]: unknown;
