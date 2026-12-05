@@ -207,6 +207,39 @@ class Settings(BaseSettings):
     the repository (git-ignored; ``lae.sidecar.datasets``, Step 2.14). The admin API loads
     server-side files only from inside it."""
 
+    backup_stanza: str | None = None
+    """pgBackRest stanza of this installation's database (``deploy/pgbackrest/pgbackrest.conf``,
+    Step 2.19). Unset: backups are not configured, the scheduler registers no backup job and
+    ``POST /api/admin/backups`` answers 409 ``LAE-OPS-013``."""
+
+    backup_command: str = "pgbackrest"
+    """How ``backup``, ``info`` and ``repo-get`` run pgBackRest, split like a shell word list;
+    in production usually ``sudo -n -u postgres /usr/bin/pgbackrest`` (deploy/README.md)."""
+
+    backup_restore_command: str | None = None
+    """How the verify job runs ``pgbackrest restore`` into its scratch cluster, which belongs to
+    this process's user; default ``backup_command``. In production ``/usr/bin/pgbackrest``."""
+
+    backup_config: Path | None = None
+    """pgBackRest configuration file (``--config``); default pgBackRest's own search."""
+
+    backup_pg_bin_dir: Path | None = None
+    """Directory of ``initdb`` and ``pg_ctl`` for the verify job's scratch cluster (the server's
+    major version); default ``PATH``, then ``pg_config --bindir``."""
+
+    backup_scratch_dir: Path | None = None
+    """Where the verify job creates its scratch cluster (a full restore: needs the database's
+    size free); default the system temporary directory."""
+
+    backup_verify_port: Annotated[int, Field(ge=1024, le=65535)] = 5499
+    """Port of the verify job's scratch cluster; the job refuses to run while it is in use."""
+
+    backup_timeout_seconds: Annotated[int, Field(ge=60)] = 6 * 3600
+    """Longest a ``pgbackrest backup`` may run before it is stopped and the job fails."""
+
+    backup_verify_timeout_seconds: Annotated[int, Field(ge=60)] = 3 * 3600
+    """Longest the verify job's restore plus recovery may take."""
+
     @field_validator(
         "github_allowed_orgs",
         "github_allowed_users",

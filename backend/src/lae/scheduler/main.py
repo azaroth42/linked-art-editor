@@ -69,7 +69,11 @@ def registered_jobs(settings: Settings) -> list[Job]:
     - ``refresh_draft_validations``, every ``LAE_DRAFT_VALIDATION_INTERVAL_SECONDS``: the
       Review Inbox's validation summaries (``lae.collab.summary``, Step 2.9).
     - ``expiring_soon``, daily: ``draft_expiring`` notifications (``lae.scheduler.reaper``).
+    - ``backup_incremental`` (daily), ``backup_full`` and ``backup_verify`` (weekly), only when
+      ``LAE_BACKUP_STANZA`` is set (``lae.backup.jobs``, Step 2.19).
     """
+    from lae.backup.jobs import scheduler_jobs as backup_jobs
+
     return [
         Job(reaper.JOB_NAME, reaper.run, Every(reaper.INTERVAL)),
         Job(usage.JOB_NAME, usage.run_job, DailyAt(usage.JOB_TIME)),
@@ -79,6 +83,7 @@ def registered_jobs(settings: Settings) -> list[Job]:
             Every(timedelta(seconds=settings.draft_validation_interval_seconds)),
         ),
         Job(reaper.EXPIRING_JOB_NAME, reaper.run_expiring, DailyAt(reaper.EXPIRING_TIME)),
+        *backup_jobs(settings),
     ]
 
 

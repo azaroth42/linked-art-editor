@@ -28,6 +28,7 @@ const SIGNED_IN_ROUTES = [
   { path: "/inbox", heading: "Review Inbox", title: "Review Inbox – Laertes" },
   { path: "/admin/health", heading: "System health", title: "System health – Laertes" },
   { path: "/admin/settings", heading: "System settings", title: "System settings – Laertes" },
+  { path: "/admin/backups", heading: "Backups", title: "Backups – Laertes" },
   { path: "/no/such/page", heading: "Page not found", title: "Page not found – Laertes" },
 ];
 

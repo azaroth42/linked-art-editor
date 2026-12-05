@@ -1,3 +1,7 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { defineConfig, devices } from "@playwright/test";
 
 import { E2E_DEV_USER_SETTING } from "./e2e/devUser.ts";
@@ -24,6 +28,14 @@ const ci = Boolean(process.env.CI);
 /** Shared secret of the api → crdt-ws RPC (`POST /api/records` opens the draft through it). */
 const internalToken = "e2e-internal-token";
 const devUser = E2E_DEV_USER_SETTING;
+/**
+ * Backups (Step 2.19) run a stand-in for pgBackRest that keeps its "repository" in a directory
+ * of its own (`backend/tests/backup/fake_pgbackrest.py`): there is no pgBackRest on the runner.
+ */
+const fakePgBackRest = fileURLToPath(
+  new URL("../backend/tests/backup/fake_pgbackrest.py", import.meta.url),
+);
+const fakePgBackRestDir = join(tmpdir(), `lae-e2e-pgbackrest-${String(apiPort)}`);
 
 export default defineConfig({
   testDir: "e2e",
@@ -48,6 +60,9 @@ export default defineConfig({
         LAE_BASE_URI: READER_BASE_URI,
         LAE_CRDT_WS_URL: crdtWsURL,
         LAE_INTERNAL_TOKEN: internalToken,
+        LAE_BACKUP_STANZA: "e2e",
+        LAE_BACKUP_COMMAND: `python3 ${fakePgBackRest}`,
+        FAKE_PGBACKREST_DIR: fakePgBackRestDir,
       },
       url: `${apiURL}/health/live`,
       reuseExistingServer: !ci,

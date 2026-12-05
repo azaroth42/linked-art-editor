@@ -5,6 +5,8 @@
  */
 import { Navigate, type RouteObject, useParams } from "react-router";
 
+import { BACKUPS_PATH } from "../admin/backupPaths.ts";
+import { BackupsPage } from "../admin/BackupsPage.tsx";
 import { HealthDashboard } from "../admin/ops/HealthDashboard.tsx";
 import { HEALTH_PATH, SETTINGS_PATH } from "../admin/ops/opsPaths.ts";
 import { SettingsPage } from "../admin/ops/SettingsPage.tsx";
@@ -142,6 +144,16 @@ export const routes: RouteObject[] = [
           <RequireAuth>
             <RequirePermission permission="manage_system" fallback={<ForbiddenPage />}>
               <SidecarsPage />
+            </RequirePermission>
+          </RequireAuth>
+        ),
+      },
+      {
+        path: BACKUPS_PATH,
+        element: (
+          <RequireAuth>
+            <RequirePermission permission="manage_backups" fallback={<ForbiddenPage />}>
+              <BackupsPage />
             </RequirePermission>
           </RequireAuth>
         ),

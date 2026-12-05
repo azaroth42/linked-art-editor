@@ -45,7 +45,8 @@
     "inbox": "Review Inbox",
     "import": "Import",
     "health": "Health",
-    "settings": "Settings"
+    "settings": "Settings",
+    "backups": "Backups"
   },
   "palette": {
     "open": "Commands",

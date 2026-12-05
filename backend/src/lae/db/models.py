@@ -916,3 +916,5 @@ class BackupJob(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     log: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
+    # Migration 0018: the run's facts as data (``lae.backup.jobs.BackupDetails``).
+    details: Mapped[dict[str, Any] | None] = mapped_column(NULLABLE_JSONB)
