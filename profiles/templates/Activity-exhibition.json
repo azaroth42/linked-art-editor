@@ -1,0 +1,91 @@
+{
+  "label": {
+    "en": "Exhibition"
+  },
+  "description": {
+    "en": "An exhibition at one venue, with a new concept (the idea of the exhibition, an abstract work that influences it) and a new set for the objects it shows. All three are published together when the exhibition is."
+  },
+  "records": [
+    {
+      "type": "PropositionalObject",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300417531",
+          "type": "Type",
+          "_label": "Exhibition"
+        }
+      ]
+    },
+    {
+      "type": "Set",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300378926",
+          "type": "Type",
+          "_label": "Exhibition Collection"
+        }
+      ]
+    },
+    {
+      "type": "Activity",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300054766",
+          "type": "Type",
+          "_label": "Exhibition"
+        }
+      ],
+      "influenced_by": [
+        {
+          "id": "lae-template:0",
+          "type": "PropositionalObject"
+        }
+      ],
+      "used_specific_object": [
+        {
+          "id": "lae-template:1",
+          "type": "Set"
+        }
+      ]
+    }
+  ]
+}

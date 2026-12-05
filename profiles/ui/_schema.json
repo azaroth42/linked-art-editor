@@ -125,7 +125,8 @@
         "digital_object",
         "publication",
         "language",
-        "provenance"
+        "provenance",
+        "exhibition"
       ]
     },
     "LocalId": {
@@ -151,7 +152,7 @@
       "pattern": "^[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?(?:\\.[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?)*$"
     },
     "RecordClass": {
-      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json).",
+      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json), and PropositionalObject, an abstract work such as the concept of an exhibition, which abstract.json validates as a record (ADR-0065).",
       "enum": [
         "HumanMadeObject",
         "DigitalObject",
@@ -168,11 +169,12 @@
         "Currency",
         "Period",
         "Event",
-        "Activity"
+        "Activity",
+        "PropositionalObject"
       ]
     },
     "ReferenceClass": {
-      "description": "A class a slot may refer to: a record class, or PropositionalObject (an abstract work, which the schema lets a VisualItem or LinguisticObject be conceptually_part_of; it is not a record class of the editor, so it is only linked to by URL).",
+      "description": "A class a slot may refer to: any record class (ADR-0061; since ADR-0065 the same list as RecordClass, PropositionalObject included).",
       "enum": [
         "HumanMadeObject",
         "DigitalObject",

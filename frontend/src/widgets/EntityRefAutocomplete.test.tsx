@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -196,11 +196,11 @@ describe("EntityRefAutocomplete", () => {
     expect(requests.filter((request) => request.url.includes("autocomplete"))).toEqual([]);
   });
 
-  it("never searches a link-only class, and links to its URL", async () => {
-    // Issue #205: a VisualItem is `conceptually_part_of` a PropositionalObject, which is not a
-    // record class of the editor (the autocomplete endpoint would refuse it).
+  it("searches abstract works and offers to create one, and links to a URL", async () => {
+    // Issue #205 made `PropositionalObject` link-only; since issue #208 (ADR-0065) it is a
+    // record class with a profile: the concept of an exhibition, searched and created like any.
     const user = userEvent.setup();
-    const requests = stubFetch({});
+    const requests = stubFetch({ "GET /api/search/autocomplete": () => Response.json([]) });
     const doc = draft({ type: "VisualItem" });
     const work = slot({
       id: "conceptually_part_of",
@@ -216,17 +216,20 @@ describe("EntityRefAutocomplete", () => {
       name: "Search to add to Part of Abstract Work",
     });
     await user.type(input, "Night Watch series");
-    expect(
-      await screen.findByText("Paste the web address of the record to link to it."),
-    ).toBeTruthy();
-    expect(screen.queryByRole("option")).toBeNull();
+    expect(await screen.findByRole("option", { name: /Create new Abstract work/ })).toBeTruthy();
+    await waitFor(() => {
+      const searched = requests.filter((request) => request.url.includes("autocomplete"));
+      expect(searched.length).toBeGreaterThan(0);
+      expect(new URL(searched.at(-1)?.url ?? "").searchParams.get("types")).toBe(
+        "PropositionalObject",
+      );
+    });
     await user.clear(input);
     await user.type(input, "https://example.org/work/1");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(projected(doc).conceptually_part_of).toEqual([
       { id: "https://example.org/work/1", type: "PropositionalObject" },
     ]);
-    expect(requests.filter((request) => request.url.includes("autocomplete"))).toEqual([]);
   });
 
   it("writes one reference object to an empty single-valued property", async () => {

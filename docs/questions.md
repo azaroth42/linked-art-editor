@@ -2953,6 +2953,52 @@ provenance (`docs/pattern-ranking.md`).
 8. **Grid columns:** title, type, Provenance (one line per part: "Acquisition: Spring, Manet →
    Proust"; "Payment: 3,000 French Francs, Proust → Manet"), date, place. *Default: as built.*
 
+## Wave 3: exhibitions
+
+Exhibitions (pattern ranking Wave 3 item 9, issue #208; ADR-0065), as the linked.art Exhibitions
+page models them: the activity (typed Exhibition, aat:300054766), its concept (a
+`PropositionalObject` typed Exhibition, aat:300417531, that the activity is `influenced_by`), the
+`Set` of the objects it shows (`used_specific_object`), and the venues of an exhibition at
+several venues (exhibitions `part_of` it). Data: the golden corpus has 8 exhibition activities,
+3 concepts and 17 sets; the YUAG and YCBA exhibitions have a set but no concept; LUX's sample has
+few (`docs/pattern-ranking.md`).
+
+1. **`PropositionalObject` is now a record class.** It is not in linked.art's
+   `record-types.json` (there is no API endpoint for it), but `abstract.json` validates it and
+   the concept of an exhibition needs a record of its own; ADR-0061 had made it link-only. It can
+   now be created, searched, imported and published like any record. *Default: as built.*
+2. **Venues are separate records `part_of` the exhibition, never embedded `part`s.** The issue
+   wording ("venues as parts") follows the docs' model only this way: `event.json` has no `part`,
+   and each venue has its own place, dates, organizer and set. *Default: as built.*
+3. **The concept and the set are created as records**: by the "Exhibition" starter template (all
+   three, published together) or by the widget's "Create exhibition concept" / "Create set of
+   exhibited objects", named like the exhibition. Undoing the reference leaves the new record as
+   an unpublished draft, which can be deleted. *Default: as built.*
+4. **Objects join an exhibition's set from their own record** (`member_of`, "Collections and
+   Sets"), or many at once with a Grid batch edit; the exhibition and the set never write into the
+   objects (conventions §10: no writes to records other than the one edited). An "Add objects"
+   action would be a batch edit started from the exhibition. *Default: as built; such an action
+   later, as a batch.*
+5. **Types.** An exhibition is recognised by Exhibition or Exhibition at Several Venues; a new
+   set is typed Exhibition Collection (aat:300378926, the docs' type), while YUAG and YCBA type
+   their sets Exhibition (aat:300054766, YUAG with the `aat/page/` spelling), which is kept. Should
+   new sets follow Yale's practice instead? *Default: the docs' type.*
+6. **No new Value Set or binding.** The activity's type is on `vocab:activity_types` and a set's
+   on `vocab:set_types` (both already bound); the concept's type is a concept search (the docs use
+   only Exhibition). *Default: as built.*
+7. **The Exhibition section is in every activity's form** (as the Provenance section is): on any
+   other activity it offers only "Make this an exhibition". Together with ADR-0064 this is the
+   question there of a profile chosen by type as well as class. *Default: one profile.*
+8. **Not covered yet:** exhibition-specific titles of objects (the Assertion page's context
+   specific assertions), the custody transfers of loans `part_of` an exhibition (the provenance
+   widget's TransferOfCustody covers each one, without a link from the exhibition), and an
+   object's list of its exhibitions (two hops: the object's sets, then the exhibitions using
+   them). A set's typical members (`members_exemplified_by`, item 13) is a plain reference slot;
+   embedded descriptions of a typical member are kept and edited in the inspector. *Default: a
+   later wave.*
+9. **Unpublished concepts and sets are shown by their URI** in the exhibition until they are
+   published and have a label (drafts have no `entity_labels` row, A18). *Default: as built.*
+
 ## Step 2.19
 
 Backups with pgBackRest, backup jobs, and the LOUD export (ADR-0063; deploy/README.md,

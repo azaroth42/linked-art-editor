@@ -1,0 +1,343 @@
+{
+  "description": "The PropositionalObject profile (issue #208) on the concept of an exhibition, as the linked.art Exhibitions page models it ('Exhibition Concept', 'Known Artist without Known Objects'). Client a gives it its subjects (beauty, and Manet) and, through the Influenced By field of its creation, the artist whose works were shown (the first write through created_by creates the single Creation, R21); client b adds a curator as a contributor (a part of the creation, ADR-0051).",
+  "rules": [
+    "R4",
+    "R7",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "PropositionalObject",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Manet and Modern Beauty"
+      }
+    ],
+    "classified_as": [
+      {
+        "id": "http://vocab.getty.edu/aat/300417531",
+        "type": "Type"
+      }
+    ],
+    "_label": "Manet and Modern Beauty"
+  },
+  "initial_update": "AQ6J767dzdn7CgAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3E1Byb3Bvc2l0aW9uYWxPYmplY3QnAQZyZWNvcmR5WyJpZGVudGlmaWVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEiXQEoAInvrt3N2fsKAwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDVhKACJ767dzdn7CgMEdHlwZQF3BE5hbWUnAInvrt3N2fsKAwdjb250ZW50AgQAie+u3c3Z+woGF01hbmV0IGFuZCBNb2Rlcm4gQmVhdXR5KACJ767dzdn7CgMGX29yZGVyAXwAAAAAJwEGcmVjb3JkOFsiY2xhc3NpZmllZF9hcyIsImh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDQxNzUzMSJdASgAie+u3c3Z+wofAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwNDE3NTMxKACJ767dzdn7Ch8EdHlwZQF3BFR5cGUoAInvrt3N2fsKHwZfb3JkZXIBfAAAAAAoAQZyZWNvcmQGX2xhYmVsAXcXTWFuZXQgYW5kIE1vZGVybiBCZWF1dHkA",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300417531\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300417531"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Manet and Modern Beauty"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "PropositionalObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "about",
+        "uri": "http://vocab.getty.edu/aat/300055821",
+        "type": "Type"
+      },
+      "returns": "[\"about\",\"http://vocab.getty.edu/aat/300055821\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "about",
+        "uri": "https://example.org/id/person-manet",
+        "type": "Person"
+      },
+      "returns": "[\"about\",\"https://example.org/id/person-manet\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "created_by.influenced_by",
+        "uri": "https://example.org/id/person-manet",
+        "type": "Person",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"influenced_by\",\"https://example.org/id/person-manet\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "created_by.part",
+        "node": {
+          "type": "Creation",
+          "carried_out_by": [
+            {
+              "id": "https://example.org/id/person-allan",
+              "type": "Person"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ]
+      },
+      "returns": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "created_by.influenced_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/person-manet",
+          "type": "Person"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "created_by.part.carried_out_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/person-allan",
+          "type": "Person"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "type": "PropositionalObject",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "_label": "Manet and Modern Beauty",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "created_by": {
+      "type": "Creation",
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+      "part": [
+        {
+          "type": "Creation",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+          "carried_out_by": [
+            {
+              "type": "Person",
+              "id": "https://example.org/id/person-allan"
+            }
+          ]
+        }
+      ],
+      "influenced_by": [
+        {
+          "id": "https://example.org/id/person-manet",
+          "type": "Person"
+        }
+      ]
+    },
+    "about": [
+      {
+        "id": "http://vocab.getty.edu/aat/300055821",
+        "type": "Type"
+      },
+      {
+        "type": "Person",
+        "id": "https://example.org/id/person-manet"
+      }
+    ],
+    "identified_by": [
+      {
+        "type": "Name",
+        "content": "Manet and Modern Beauty",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+      }
+    ],
+    "classified_as": [
+      {
+        "id": "http://vocab.getty.edu/aat/300417531",
+        "type": "Type"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"about\",\"http://vocab.getty.edu/aat/300055821\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300055821"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"about\",\"https://example.org/id/person-manet\"]": {
+        "map": {
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/person-manet"
+          },
+          "type": {
+            "plain": "Person"
+          }
+        }
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300417531\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300417531"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Manet and Modern Beauty"
+      },
+      "created_by": {
+        "map": {
+          "[\"influenced_by\",\"https://example.org/id/person-manet\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-manet"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/person-allan\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/person-allan"
+                  },
+                  "type": {
+                    "plain": "Person"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+              },
+              "type": {
+                "plain": "Creation"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "type": {
+            "plain": "Creation"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "PropositionalObject"
+      }
+    }
+  }
+}

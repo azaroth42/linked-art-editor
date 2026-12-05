@@ -1,0 +1,221 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for Set: a collection, an archival grouping, the objects of an auction lot or the
+# objects shown in an exhibition. A record is a member of a set through its own `member_of`, so
+# the members are not edited here (they are listed by the set's backlinks and its Grid). Path
+# syntax and the per-widget path contract are in profiles/README.md; property names follow the
+# Linked Art model (linked.art docs/model/collection/, docs/model/exhibition/ "Objects"). Issue
+# #208, ADR-0065.
+class: Set
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: "Names of the set, for example \"Objects in Manet and Modern Beauty\". Mark the main name in each language as the Primary Name."
+        path: identified_by[Name]
+        widget: langtext
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers assigned to the set, for example a collection code.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: set_type
+        label:
+          en: Type of Set
+        help_text:
+          en: "What kind of set this is, for example a collection, an archival grouping or the objects shown in an exhibition (Exhibition Collection)."
+        path: classified_as
+        widget: classification
+        value_set: vocab:set_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Descriptions and other statements about the set, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subjects
+        label:
+          en: About
+        help_text:
+          en: What the set is about, for example the theme of a collection.
+        path: about
+        widget: entity_ref
+        allowed_classes:
+          - Type
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - LinguisticObject
+          - VisualItem
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+          - PropositionalObject
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Creation and Use
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: "When and by whom the set was brought together, for example the date an exhibition's checklist was drawn up."
+        path: created_by
+        widget: event
+        multiple: false
+        required: false
+        advanced: false
+      - id: used_for
+        label:
+          en: Used For
+        help_text:
+          en: "Activities the set was used for and that are recorded in the set itself, for example the curating of a collection. An exhibition refers to its set from its own record."
+        path: used_for[Activity]
+        widget: event
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the set, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the set, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: dimensions
+    label:
+      en: Dimensions
+    advanced: true
+    slots:
+      - id: dimensions
+        label:
+          en: Dimensions
+        help_text:
+          en: Dimensions of the set, for example the number of its members, each with a type, a value and a unit.
+        path: dimension
+        widget: dimension
+        value_set: vocab:dimension_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: member_of
+        label:
+          en: Part of Sets
+        help_text:
+          en: Larger sets this set belongs to, for example the archive of an archival grouping.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: members_contained_by
+        label:
+          en: Members Contained By
+        help_text:
+          en: Physical objects, such as a box or a folder, that hold the members of the set.
+        path: members_contained_by
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: members_exemplified_by
+        label:
+          en: Typical Members
+        help_text:
+          en: "Records that exemplify the members of the set. Descriptions of a typical member written inside the set are kept as they are; they are edited in the JSON-LD inspector."
+        path: members_exemplified_by
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same set. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: identifiers
+  - slot: set_type
+  - slot: description

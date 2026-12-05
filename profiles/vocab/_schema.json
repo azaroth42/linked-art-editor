@@ -167,7 +167,7 @@
       "pattern": "^[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?(?:\\.[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?)*$"
     },
     "RecordClass": {
-      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json).",
+      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json), and PropositionalObject, an abstract work such as the concept of an exhibition, which abstract.json validates as a record (ADR-0065).",
       "enum": [
         "HumanMadeObject",
         "DigitalObject",
@@ -184,7 +184,8 @@
         "Currency",
         "Period",
         "Event",
-        "Activity"
+        "Activity",
+        "PropositionalObject"
       ]
     },
     "ValueSetId": {
