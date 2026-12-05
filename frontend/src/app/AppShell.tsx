@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -24,6 +25,13 @@ const MAIN_CONTENT_ID = "main-content";
  * Users with `manage_system` also get the Health dashboard and the system settings (Step
  * 2.17). Every signed-in user listens to `/ws/system` and sees the maintenance notice
  * ({@link MaintenanceNotice}).
+ *
+ * The page has its own `Suspense` boundary (issue #258). A page can suspend after it has shown,
+ * typically when a part that mounts once its data arrives needs a translation namespace not
+ * loaded yet. Without this boundary the nearest one is the root's (`main.tsx`), and React hides
+ * everything under it, header included: an open command palette vanished and lost the keyboard
+ * focus, so the keys typed next went nowhere. Now only the page waits; the header and its
+ * dialogs stay.
  */
 export function AppShell() {
   const { t } = useTranslation("common");
@@ -110,7 +118,9 @@ export function AppShell() {
       </header>
       <MaintenanceNotice status={maintenance} />
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6 outline-none">
-        <Outlet />
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

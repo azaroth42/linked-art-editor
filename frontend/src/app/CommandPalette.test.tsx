@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Suspense } from "react";
+import { Suspense, use, useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDITOR, type Routes, stubFetch } from "../api/testing.ts";
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
 import { App } from "./App.tsx";
+import { AppShell } from "./AppShell.tsx";
 import { isPaletteShortcut } from "./CommandPalette.tsx";
 import { routes } from "./routes.tsx";
 
@@ -287,5 +288,69 @@ describe("CommandPalette", () => {
       );
       expect(await post?.json()).toEqual({ title: "The Harbour" });
     });
+  });
+});
+
+describe("CommandPalette while the page suspends (issue #258)", () => {
+  /** Mounts, when `reveal` is called, a part that never finishes loading (say, a namespace). */
+  let reveal: () => void = () => undefined;
+  const LATE_PAGE = "Late page";
+  const never = new Promise<never>(() => undefined);
+
+  function Loading(): never {
+    return use(never);
+  }
+
+  function LatePage() {
+    const [late, setLate] = useState(false);
+    reveal = () => setLate(true);
+    return (
+      <>
+        <h1>{LATE_PAGE}</h1>
+        {late && <Loading />}
+      </>
+    );
+  }
+
+  /** Whether `element` or an ancestor is hidden the way React hides suspended content. */
+  function hidden(element: Element): boolean {
+    for (let node: Element | null = element; node !== null; node = node.parentElement) {
+      if (node instanceof HTMLElement && node.style.display === "none") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  it("keeps the open palette shown and focused when the page suspends after showing", async () => {
+    const user = userEvent.setup();
+    stubFetch(api);
+    const router = createMemoryRouter(
+      [{ element: <AppShell />, children: [{ path: "/late", element: <LatePage /> }] }],
+      { initialEntries: ["/late"] },
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <I18nextProvider i18n={createI18n(DEFAULT_LANGUAGE)}>
+        <Suspense fallback={null}>
+          <App router={router} queryClient={queryClient} />
+        </Suspense>
+      </I18nextProvider>,
+    );
+    const page = await screen.findByRole("heading", { level: 1, name: LATE_PAGE });
+    await screen.findByRole("button", { name: "Commands" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Go to" });
+    const input = within(dialog).getByRole("combobox", { name: "Find a record or an action" });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+
+    // An update that is not a transition (data arriving) mounts a part that suspends. Only the
+    // page may wait: were the header hidden too, the browser would take the palette's focus.
+    act(() => reveal());
+    await waitFor(() => expect(hidden(page)).toBe(true));
+    expect(hidden(input)).toBe(false);
+    expect(document.activeElement).toBe(input);
+    await user.keyboard("rem");
+    expect(input).toHaveProperty("value", "rem");
   });
 });
