@@ -244,6 +244,13 @@ repository and cipher pass; a restore check whose record count differs is report
 backups are allowed in maintenance mode; full Sunday 01:00, incremental daily 02:00, check Sunday
 05:00 UTC, 4 fulls kept; the LOUD export lists tombstones and has no transcluded labels.
 
+**B37. Provenance events, Wave 3 item 8, #209** (detail: `questions.md` "Issue #209", 8 items;
+ADR-0064). Most worth a look: one Activity profile for provenance events and other activities;
+date and place go on the event, not on its parts; new advisory `vocab:currencies` (26 AAT
+currencies, no Euro yet) and `vocab:provenance_part_types`, both unbound; rights acquisition,
+promises, auctions and the before/after sequence are not edited yet; the object's Provenance panel
+shows published events only (backlinks, 25 per property); a new event starts untitled.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
