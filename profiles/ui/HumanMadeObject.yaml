@@ -2,7 +2,7 @@
 # UI Profile for HumanMadeObject. Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/object/).
 class: HumanMadeObject
-version: 6
+version: 7
 sections:
   - id: identification
     label:
@@ -74,6 +74,16 @@ sections:
         path: produced_by.took_place_at
         widget: entity_ref
         allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Attribution History and Other Assertions
+        help_text:
+          en: "Statements about the object that someone made at some time without them being the record's own: an earlier or alternative attribution of the whole object (relationship produced_by, with who it says made it), a related object, a material once recorded. Each says what is assigned, to which property, who made the assertion and when. Possible or former artists of the production belong above, under Uncertain and former attributions."
+        path: attributed_by[AttributeAssignment]
+        widget: event
         multiple: true
         required: false
         advanced: false
@@ -231,16 +241,6 @@ sections:
         path: equivalent
         widget: entity_ref
         allowed_classes: [HumanMadeObject]
-        multiple: true
-        required: false
-        advanced: false
-      - id: attributed_by
-        label:
-          en: Other Relationships
-        help_text:
-          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
-        path: attributed_by[AttributeAssignment]
-        widget: event
         multiple: true
         required: false
         advanced: false

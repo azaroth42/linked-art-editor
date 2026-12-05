@@ -325,18 +325,121 @@ describe("EventWidget", () => {
       attributed_by: [{ type: "AttributeAssignment", assigned_property: "member_of" }],
     });
     renderWidget(<EventWidget slot={RELATIONSHIPS} base={null} />, doc);
-    const property = await screen.findByRole("textbox", {
+    const property = await screen.findByRole("combobox", {
       name: "Relationship (Other Relationships 1)",
     });
     expect(property).toHaveProperty("value", "member_of");
-    await user.clear(property);
-    await user.type(property, "shows");
+    await user.selectOptions(property, "shows");
     expect(projected(doc).attributed_by).toEqual([
       { type: "AttributeAssignment", id: "<node>", assigned_property: "shows" },
     ]);
     expect(
       screen.getByRole("combobox", { name: "Search to add to Related to (Other Relationships 1)" }),
     ).toBeTruthy();
+    // "Not set" removes the property.
+    await user.selectOptions(property, "");
+    expect(projected(doc).attributed_by).toEqual([{ type: "AttributeAssignment", id: "<node>" }]);
+  });
+
+  it("offers the properties the schema allows on the record's class, and only those", async () => {
+    // Owner decision A3: a fixed list, the properties in the schema (`schemaProperties.json`).
+    const doc = draft({ attributed_by: [{ type: "AttributeAssignment" }] });
+    renderWidget(<EventWidget slot={RELATIONSHIPS} base={null} />, doc);
+    const property = await screen.findByRole("combobox", {
+      name: "Relationship (Other Relationships 1)",
+    });
+    const options = within(property)
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+    expect(options[0]).toBe("");
+    expect(options).toContain("produced_by");
+    expect(options).toContain("made_of");
+    expect(options).not.toContain("part");
+    expect(options).not.toContain("born");
+    expect(options).not.toContain("_label");
+    // On a person's assignments, a person's properties.
+    cleanup();
+    renderWidget(
+      <EventWidget slot={RELATIONSHIPS} base={null} />,
+      draft({ type: "Person", attributed_by: [{ type: "AttributeAssignment" }] }),
+      { recordClass: "Person" },
+    );
+    const personal = await screen.findByRole("combobox", {
+      name: "Relationship (Other Relationships 1)",
+    });
+    const personOptions = within(personal)
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+    expect(personOptions).toContain("born");
+    expect(personOptions).not.toContain("produced_by");
+  });
+
+  it("keeps a relationship outside the list and shows it as such", async () => {
+    const doc = draft({
+      attributed_by: [{ type: "AttributeAssignment", assigned_property: "part" }],
+    });
+    renderWidget(<EventWidget slot={RELATIONSHIPS} base={null} />, doc);
+    const property = await screen.findByRole("combobox", {
+      name: "Relationship (Other Relationships 1)",
+    });
+    expect(property).toHaveProperty("value", "part");
+    expect(
+      within(property).getByRole("option", { name: "part (not a property of this class)" }),
+    ).toBeTruthy();
+    expect(projected(doc).attributed_by).toEqual([
+      { type: "AttributeAssignment", id: "<node>", assigned_property: "part" },
+    ]);
+  });
+
+  it("records an earlier attribution of the object as a production its agents carried out", async () => {
+    // The object was formerly said to be produced by a production Rembrandt carried out:
+    // assigned_property produced_by, the assigned value an embedded Production.
+    const user = userEvent.setup();
+    const rembrandt = "https://data.test/id/rembrandt";
+    const doc = draft({
+      attributed_by: [
+        { type: "AttributeAssignment", identified_by: [{ type: "Name", content: "Earlier" }] },
+      ],
+    });
+    renderWidget(<EventWidget slot={RELATIONSHIPS} base={null} />, doc);
+    const property = await screen.findByRole("combobox", {
+      name: "Relationship (Other Relationships 1)",
+    });
+    expect(
+      screen.queryByRole("combobox", { name: "Search to add to Made by (Other Relationships 1)" }),
+    ).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Name (Other Relationships 1)" })).toHaveProperty(
+      "value",
+      "Earlier",
+    );
+    await user.selectOptions(property, "produced_by");
+    const agents = await screen.findByRole("combobox", {
+      name: "Search to add to Made by (Other Relationships 1)",
+    });
+    await user.type(agents, rembrandt);
+    await user.click(await screen.findByRole("option", { name: `Link to ${rembrandt} as Person` }));
+    const assignment = (projected(doc).attributed_by as Record<string, unknown>[])[0];
+    expect(assignment).toEqual({
+      type: "AttributeAssignment",
+      id: "<node>",
+      identified_by: [{ type: "Name", id: "<node>", content: "Earlier" }],
+      assigned_property: "produced_by",
+      assigned: [
+        {
+          type: "Production",
+          id: "<node>",
+          carried_out_by: [{ id: rembrandt, type: "Person" }],
+        },
+      ],
+    });
+    // Removing the only agent removes the production it was all of, in the same undo step.
+    await user.click(screen.getByRole("button", { name: `Remove ${rembrandt}` }));
+    expect((projected(doc).attributed_by as Record<string, unknown>[])[0]).toEqual({
+      type: "AttributeAssignment",
+      id: "<node>",
+      identified_by: [{ type: "Name", id: "<node>", content: "Earlier" }],
+      assigned_property: "produced_by",
+    });
   });
 
   it("shows an Occupation card next to the activity types when occupation is bound too", async () => {

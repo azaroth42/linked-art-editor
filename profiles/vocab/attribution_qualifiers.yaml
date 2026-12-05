@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:attribution_qualifiers and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:attribution_qualifiers
+    version: 1
+    label:
+      en: Attribution qualifiers
+    scope_note:
+      en: How certain an uncertain or former attribution of a production to an artist is (the type of
+        the AttributeAssignment on the production), as the linked.art Assertion page and LUX type it.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://vocab.getty.edu/aat/300404272
+        label:
+          en: Possibly by
+        scope_note:
+          en: The artist possibly made the work; the attribution is a guess.
+      - uri: http://vocab.getty.edu/aat/300404271
+        label:
+          en: Probably by
+        scope_note:
+          en: The artist probably made the work; the attribution is likely but not certain.
+      - uri: http://vocab.getty.edu/aat/300404269
+        label:
+          en: Attributed to
+        scope_note:
+          en: The work is attributed to the artist on stylistic or other evidence.
+      - uri: http://vocab.getty.edu/aat/300404270
+        label:
+          en: Formerly attributed to
+        scope_note:
+          en: The work was once attributed to the artist; the attribution is no longer held.

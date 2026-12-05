@@ -175,8 +175,10 @@
       },
       "formation": {
         "carried_out_by": "Formed by ({name})",
-        "add": "Add formation"
-      }
+        "add": "Add formation",
+        "influenced_by": "Workshop, studio or followers of ({name})"
+      },
+      "influenced_by": "Influenced by ({name})"
     },
     "publication": {
       "publication": "Publication {number}",
@@ -297,6 +299,27 @@
       "statement_activity": "Statement ({name})",
       "move_up": "Move {name} up",
       "move_down": "Move {name} down"
+    },
+    "attribution": {
+      "list": "Uncertain and former attributions ({name})",
+      "list_help": "Artists the work is possibly, probably or formerly attributed to, each with who made the attribution and when. The contributors above are the current attribution.",
+      "add": "Add uncertain or former attribution",
+      "entry": "Attribution {number}",
+      "qualifier": "Qualifier ({name})",
+      "agent": "Person or group ({name})",
+      "property": "Relationship ({name})",
+      "assigned": "Related to ({name})",
+      "carried_out_by": "Attributed by ({name})",
+      "carried_out_by_help": "Who made the attribution: a scholar, a curator or an institution.",
+      "timespan": "Date of the attribution ({name})",
+      "statement": "Attribution statement ({name})"
+    },
+    "assertion": {
+      "other_property": "{current} (not a property of this class)",
+      "property_help": "One of the properties a {subject} has in the Linked Art schema.",
+      "property_help_any": "A property of the Linked Art schema.",
+      "assigned_agents": "Made by ({name})",
+      "assigned_agents_help": "The people or groups this assertion says made it, for an earlier or alternative attribution."
     }
   },
   "classes": {

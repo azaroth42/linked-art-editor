@@ -277,6 +277,15 @@ while green was active can keep old-form triples (item 18; the nightly audit rep
 contract defaults of A12 (first edit after a rebuild is a full REPLACE, sidecar loads refused
 during a rebuild, legacy index never stopped, 2× disk check, one-step rollback, single host).
 
+**B41. Uncertain and former attributions, Wave 3 item 10** (detail: `questions.md` "Wave 3:
+attribution", 10 items; ADR-0067). Most worth a look: the qualifiers (Possibly by, Probably by,
+Attributed to, Formerly attributed to) in a new advisory `vocab:attribution_qualifiers`, not
+bound; a new attribution writes `assigned_property: "part"` as the Assertion page does (LUX omits
+it); `assigned_property` is checked by the editor only, not by validation; "Workshop of" is the
+Group as the agent, with "Workshop, studio or followers of" on the Group's formation; **two
+schema/docs gaps to raise upstream** (item 6: `object.json`'s Production has no `attributed_by`;
+the merged Creation has no `part`); removing an attribution removes a production it leaves empty.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

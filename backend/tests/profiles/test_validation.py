@@ -206,8 +206,8 @@ def test_repository_profiles_are_valid() -> None:
 
 
 def test_human_made_object_has_the_core_slots() -> None:
-    """The Step 0.12 core slots, `shows` (#205) and `encountered_by` (#198); every other slot
-    waits behind "Add details"."""
+    """The Step 0.12 core slots, `shows` (#205), `encountered_by` (#198) and the attribution
+    history (`attributed_by`, ADR-0067); every other slot waits behind "Add details"."""
     data = hmo(PROFILES)
     assert data["class"] == "HumanMadeObject"
     core = [section for section in data["sections"] if not section.get("advanced", False)]
@@ -227,6 +227,8 @@ def test_human_made_object_has_the_core_slots() -> None:
         "shows": "shows",
         # Issue #198: the find spot or collecting event of 89% of natural-history specimens.
         "encountered_by": "encountered_by[Encounter]",
+        # Wave 3 item 10 (ADR-0067): the object's attribution history, next to its production.
+        "attributed_by": "attributed_by[AttributeAssignment]",
     }
 
 

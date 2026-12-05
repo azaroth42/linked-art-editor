@@ -32,6 +32,7 @@ export type EventField =
   | "diminished"
   | "carried_out_by"
   | "possessed_by"
+  | "influenced_by"
   | "timespan"
   | "took_place_at";
 
@@ -57,7 +58,7 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
   ["Dissolution", LIFE_EVENT_FIELDS],
   ["Birth", LIFE_EVENT_FIELDS],
   ["Death", LIFE_EVENT_FIELDS],
-  ["Formation", ["timespan", "took_place_at", "carried_out_by", "classified_as"]],
+  ["Formation", ["timespan", "took_place_at", "carried_out_by", "influenced_by", "classified_as"]],
   [
     "Acquisition",
     [
@@ -72,7 +73,14 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
   ["PartRemoval", ["classified_as", "diminished", "carried_out_by", "timespan", "took_place_at"]],
   [
     "AttributeAssignment",
-    ["classified_as", "assigned", "assigned_property", "carried_out_by", "timespan"],
+    [
+      "classified_as",
+      "identified_by",
+      "assigned_property",
+      "assigned",
+      "carried_out_by",
+      "timespan",
+    ],
   ],
   ["Right", ["classified_as", "identified_by", "possessed_by"]],
   ["Encounter", ["took_place_at", "carried_out_by", "timespan", "classified_as"]],
@@ -85,7 +93,10 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
 const CLASS_LABELS: ReadonlyMap<string, { prefix: string; fields: ReadonlySet<EventField> }> =
   new Map([
     ["Encounter", { prefix: "encounter", fields: new Set(["took_place_at", "carried_out_by"]) }],
-    ["Formation", { prefix: "formation", fields: new Set(["carried_out_by"]) }],
+    [
+      "Formation",
+      { prefix: "formation", fields: new Set<EventField>(["carried_out_by", "influenced_by"]) },
+    ],
   ]);
 
 /** The i18n key of the label of `field` on a node of `nodeClass` (`widgets.event.…`). */
@@ -154,6 +165,7 @@ const FIELD_SPECS: Record<EventField, FieldSpec> = {
   diminished: { widget: "entity_ref", allowed_classes: ["HumanMadeObject"], multiple: false },
   carried_out_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   possessed_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  influenced_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   timespan: { widget: "edtf", multiple: false },
   took_place_at: { widget: "entity_ref", allowed_classes: ["Place"], multiple: true },
 };
