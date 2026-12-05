@@ -24,11 +24,11 @@ tests 1–61; ADR-0059):
 | `test_rebuild_replay.py` | 6–16 (settled horizon, replay, `replayed_through`, blocked events, green checks) | PostgreSQL |
 | `test_events_built_through.py` | 17–22 (translation with `built_through`: first touch, dead letters, owned subjects) | PostgreSQL |
 | `test_rebuild_swap.py` | 23–27 (one transaction, lock order, retry, refusals, the watermark) | PostgreSQL |
-| `test_rebuild_worker.py` | 28–33 (the generation check in every recording transaction, switching targets) | PostgreSQL |
+| `test_rebuild_worker.py` | 28–33 (the generation check in every recording transaction, switching targets); review of #279: a batch in flight across a swap and a rollback to its URL | PostgreSQL |
 | `test_rebuild_no_loss.py` | 34–35 (the oracle across the swap; 40 fixed random schedules) | PostgreSQL |
 | `test_rebuild_rollback.py` | 36–39 | PostgreSQL |
-| `test_rebuild_process.py` | 40–48 (lock, resume after a crash, stop requests, stopping servers, directories) | PostgreSQL |
-| `test_rebuild_interlocks.py` | 49–51 (sidecar loads, bulk loads, `build_index`) | PostgreSQL |
+| `test_rebuild_process.py` | 40–48 (lock, resume after a crash, stop requests, stopping servers, directories); review of #279: a crash between the build and its record | PostgreSQL |
+| `test_rebuild_interlocks.py` | 49–51 (sidecar loads, bulk loads, `build_index`); review of #279: the sidecar check of a rebuild resumed in `exporting` | PostgreSQL |
 | `test_rebuild_trigger.py` | 52–53 (the threshold rule, the admin endpoints) | PostgreSQL |
 | `../curation/test_referrers.py` | 54–55 (delete protection across a swap) | PostgreSQL |
 | `test_active.py` | 56–57 (every live client from the active index; an unreadable row) | PostgreSQL |

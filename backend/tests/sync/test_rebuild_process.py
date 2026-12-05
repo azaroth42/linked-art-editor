@@ -154,6 +154,41 @@ async def test_an_interrupted_rebuild_resumes_at_each_phase(
     await world.assert_exact(await world.active_store(), records)
 
 
+async def test_a_crash_between_the_build_and_its_record_builds_again_from_the_export(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 36 (review of #279): the process dies after ``qlever index`` succeeded and before
+    ``starting`` was recorded. The resumed ``building`` phase builds again, so the export must
+    still be there: it is removed only once ``starting`` is recorded (it used to be removed
+    first, and the resumed build then had no input)."""
+    records = [(await world.publish("Built Bower"))[0]]
+    await world.sync()
+    await world.to_phase(RebuildPhase.BUILDING)
+    real = rebuild._commit_phase
+
+    async def dying(conn: Any, state: Any, **changes: Any) -> Any:
+        if changes.get("phase") == RebuildPhase.STARTING:
+            monkeypatch.setattr(rebuild, "_commit_phase", real)
+            raise Crash
+        return await real(conn, state, **changes)
+
+    monkeypatch.setattr(rebuild, "_commit_phase", dying)
+    with pytest.raises(Crash):
+        await world.run()
+    state = await world.state()
+    assert state.phase == RebuildPhase.BUILDING and state.export is not None
+    export = Path(state.export["path"])
+    assert export.is_file()  # noqa: ASYNC240
+    records.append((await world.publish("Built After Crash"))[0])
+    state = await world.run()
+    assert state.phase == RebuildPhase.SWAPPED
+    assert not export.exists()  # noqa: ASYNC240  (removed once `starting` was recorded)
+    assert Path(f"{export}.meta.json").is_file()  # noqa: ASYNC240
+    assert len(world.control.starts()) == 1
+    await world.sync()
+    await world.assert_exact(await world.active_store(), records)
+
+
 async def test_a_resume_with_another_expander_version_fails_and_cleans_up(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -9,9 +9,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 import pytest
 
-from lae.bootstrap.common import BOOTSTRAP_REWRITE_SINCE
+from lae.bootstrap.common import BOOTSTRAP_REWRITE_SINCE, asyncpg_dsn
 from lae.bootstrap.index import IndexBuildError, build_index
 from lae.sidecar import ingest as ingest_module
 from lae.sidecar import service as service_module
@@ -119,6 +120,46 @@ async def test_a_sidecar_load_and_a_rebuild_never_overlap(
     else:
         assert rebuild_proceeded and state.phase == RebuildPhase.SWAPPED
         assert side_outcome == "refused"
+
+
+class Crash(Exception):
+    """A crash of the process (not a ``RebuildError``: the phase stays)."""
+
+
+async def test_a_rebuild_resumed_in_exporting_looks_for_sidecar_locks_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, db_url: str
+) -> None:
+    """Item 45 across a crash (review of #279): the process dies after it committed
+    ``exporting`` and before it looked for sidecar locks. A load that took its lock and read
+    ``requested`` goes on, so the resumed rebuild must look again before it exports; it used
+    to export next to the running load."""
+    await world.publish("Resumed Ruiz")
+    await world.sync()
+    await world.request()
+    loader = await asyncpg.connect(asyncpg_dsn(db_url))
+    try:
+        # A sidecar load that began while the rebuild was still `requested`: it holds its lock.
+        assert await loader.fetchval(
+            "SELECT pg_try_advisory_lock($1, hashtext($2))", ingest_module.SIDECAR_LOCK, "ulan"
+        )
+        real = rebuild.sidecar_locks_held
+
+        async def dying(conn: Any) -> Any:
+            monkeypatch.setattr(rebuild, "sidecar_locks_held", real)
+            raise Crash
+
+        monkeypatch.setattr(rebuild, "sidecar_locks_held", dying)
+        with pytest.raises(Crash):
+            await world.run()
+        assert (await world.state()).phase == RebuildPhase.EXPORTING  # committed, not checked
+        state = await world.run()
+    finally:
+        await loader.close()
+    assert state.phase == RebuildPhase.FAILED
+    assert state.error is not None and state.error["code"] == rebuild.SIDECAR_BUSY
+    assert state.error["params"]["datasets"] == ["ulan"]
+    assert [call for call in world.control.calls if call[0] in ("build", "start")] == []
+    assert (await world.active()).generation == 0
 
 
 async def test_a_bulk_load_blocks_the_rebuild_and_the_swap(world: World) -> None:

@@ -18,7 +18,8 @@ failure before the swap leaves everything live as it was (item 5).
 ``W``, published records only, the live sidecar graphs) into ``<LAE_QLEVER_DATA_DIR>/r<UTC
 timestamp>`` with ``deploy/Qleverfile`` (text index included), name ``lae-r<timestamp>``, and
 started with ``--persist-updates`` on the rebuild port the active index does not use. The
-export file is removed once ``qlever index`` succeeded.
+export file is removed once ``qlever index`` succeeded and ``starting`` is recorded (a run
+that resumes in ``building`` needs it).
 
 **Replay** (``replay_into_green``, one pass). ``H = settled_outbox_horizon()``; every event
 with ``replayed_through < id <= H`` that is ``pending`` or ``done`` when its batch is read is
@@ -800,7 +801,11 @@ async def sidecar_locks_held(conn: asyncpg.Connection) -> list[str]:
 async def _leave_requested(
     conn: asyncpg.Connection, settings: Settings, state: RebuildState
 ) -> RebuildState:
-    """``requested`` → ``exporting`` (item 36), then the sidecar check of item 45."""
+    """``requested`` → ``exporting`` (item 36).
+
+    The sidecar check of item 45 follows this commit as the first step of ``_export``, so a
+    run that resumes in ``exporting`` makes it too.
+    """
     check_configured(settings)
     if await _value(conn, BOOTSTRAP_REWRITE_SINCE) is not None:
         raise RebuildError(BULK_LOAD, reason="bulk_load_unfinished")
@@ -833,18 +838,25 @@ async def _leave_requested(
         started_at=now,
     )
     logger.info("qlever_rebuild_started", rebuild_id=state.id, name=state.name, port=port)
-    busy = await sidecar_locks_held(conn)  # after the commit: item 45
-    if busy:
-        raise RebuildError(SIDECAR_BUSY, datasets=busy)
     return state
 
 
 async def _export(
     conn: asyncpg.Connection, settings: Settings, state: RebuildState
 ) -> RebuildState:
-    """``exporting`` → ``building``: a fresh export of this rebuild (§3.1 items 1-4)."""
+    """``exporting`` → ``building``: a fresh export of this rebuild (§3.1 items 1-4).
+
+    First the sidecar check of item 45: ``exporting`` is committed, so a load or unload that
+    takes its lock from now on refuses; one that holds its lock read an earlier phase and goes
+    on, and the rebuild fails (``LAE-QLEVER-011``). The check is made here and not where the
+    phase is committed so that a run resuming in ``exporting`` (the process died between the
+    commit and the check) makes it as well.
+    """
     from lae.bootstrap.export import export_nt
 
+    busy = await sidecar_locks_held(conn)  # after the commit of `exporting`: item 45
+    if busy:
+        raise RebuildError(SIDECAR_BUSY, datasets=busy)
     assert state.dir is not None
     name = Path(state.dir).name
     out = export_path(settings, name)
@@ -883,7 +895,11 @@ async def _build(
     state: RebuildState,
     should_stop: Callable[[], bool],
 ) -> RebuildState:
-    """``building`` → ``starting``: ``qlever index`` in this rebuild's emptied directory."""
+    """``building`` → ``starting``: ``qlever index`` in this rebuild's emptied directory.
+
+    The export file is removed only after ``starting`` is recorded: a run that resumes in
+    ``building`` builds again and needs it (item 36).
+    """
     assert state.dir is not None and state.name is not None and state.export is not None
     index_dir = Path(state.dir)
     remove_rebuild_path(index_dir, settings, protected=await _protected_dirs(conn, settings))
@@ -891,14 +907,25 @@ async def _build(
     summary = await asyncio.to_thread(
         control.build, export, index_dir, state.name, should_stop=should_stop
     )
-    with contextlib.suppress(FileNotFoundError):  # the .meta.json and the report stay
-        remove_rebuild_path(export, settings, protected=())
-    return await _commit_phase(
+    state = await _commit_phase(
         conn,
         state,
         phase=RebuildPhase.STARTING,
         export={**state.export, "build": _json(summary)},
     )
+    _remove_export(state, settings)
+    return state
+
+
+def _remove_export(state: RebuildState, settings: Settings) -> None:
+    """Remove the export file of a rebuild whose index is built (its ``.meta.json`` and report
+    stay; item 41). Best effort: a file left behind goes with the rebuild's directory later."""
+    if state.export is None or not state.export.get("path"):
+        return
+    try:
+        remove_rebuild_path(Path(state.export["path"]), settings, protected=())
+    except (OSError, ValueError) as error:
+        logger.warning("qlever_export_not_removed", rebuild_id=state.id, error=str(error)[:500])
 
 
 async def _start(control: IndexControl, state: RebuildState) -> None:
@@ -1478,6 +1505,7 @@ async def _run_phases(
             elif state.phase == RebuildPhase.BUILDING:
                 state = await _build(conn, settings, control, state, should_stop)
             elif state.phase == RebuildPhase.STARTING:
+                _remove_export(state, settings)  # left by a run that died after the build
                 await _start(control, state)
                 state = await _commit_phase(conn, state, phase=RebuildPhase.REPLAYING)
             elif state.phase == RebuildPhase.REPLAYING:
