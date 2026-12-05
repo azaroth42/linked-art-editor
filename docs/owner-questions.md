@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-04). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-05). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -293,6 +293,16 @@ the docs and LUX write, but `event.json` refuses both (the form follows the sche
 object" only, no typical texts yet (item 1); the "should have a name" warning no longer applies to
 a typical member; condition assessment and conservation are not built (no data; item 11), nor an
 Event profile (item 10).
+
+**B43. Integers the SPARQL index cannot hold** (issue #293, detail: `questions.md` "Issue #293",
+2 items; ADR-0069). QLever 0.6.0 keeps integers in 60 bits: 2⁶⁴−1 failed the whole index build,
+and values past 2⁵⁹ were stored wrapped. Such a value is now written to the index (only) as an
+`xsd:decimal`, which SPARQL sees to about 15 significant digits; the record keeps the exact value.
+Item 1: `LAE-RDF-007` is a **warning**, not a violation (a violation would refuse records import
+and publish accept today). Item 2: non-digit typed integer literals and decimals beyond the double
+range would still fail a build; none can come from JSON numbers, but bulk loads could carry one;
+left as is. Also: an index built before the fix keeps wrapped values until its next rebuild (the
+audit reports them).
 
 ## C. Technical questions waiting on a yes/no
 
