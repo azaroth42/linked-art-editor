@@ -286,6 +286,14 @@ Group as the agent, with "Workshop, studio or followers of" on the Group's forma
 schema/docs gaps to raise upstream** (item 6: `object.json`'s Production has no `attributed_by`;
 the merged Creation has no `part`); removing an attribution removes a production it leaves empty.
 
+**B42. Typical members of sets, name parts, periods, Wave 3 items 13–14** (detail: `questions.md`
+"Wave 3: sets, names, periods, condition", 11 items; ADR-0068). Most worth a look: **item 7, raise
+upstream:** a period `part_of` another period, and a period's `equivalent` typed Period, are what
+the docs and LUX write, but `event.json` refuses both (the form follows the schema); "Add typical
+object" only, no typical texts yet (item 1); the "should have a name" warning no longer applies to
+a typical member; condition assessment and conservation are not built (no data; item 11), nor an
+Event profile (item 10).
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
