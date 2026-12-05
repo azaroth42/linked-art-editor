@@ -10,7 +10,7 @@ session factory, see ``lae.db.session.get_session``) and one ``httpx.AsyncClient
 calls to QLever and ``crdt-ws`` (``lae.net.internal``; user-supplied URLs go through
 ``lae.net.egress`` instead, ADR-0054). It also keeps the process's ``SettingsStore``
 (``system_settings``, Step 2.17), its ``OpsState`` (publishes past the maintenance gate) and the
-``DaemonRunner`` of the dashboard's Run Now.
+``DaemonRunner`` of the dashboard's Run Now and the ``BackupRunner`` of on-demand backups.
 
 ``GET /health/ready`` checks PostgreSQL, QLever and the sync queue (``lae.ops.health``);
 ``GET /metrics`` serves Prometheus text to an authorised scraper (``lae.ops.metrics``).
@@ -198,11 +198,12 @@ def create_app(
         # Validation's schemas and shapes (Step 1.9), the Public Reader's template and strings
         # (Step 1.21), the UI Profiles (Step 1.18) and the starter templates (Step 2.10) are
         # loaded now, so that a broken file stops the start instead of failing the first request.
-        from lae.api.profiles import warm_up as warm_up_profiles
-
         # lae.api.validation imports lae.publish.service, which imports lae.api.records, which
         # imports this module: imported here, not at the top.
+        from lae.api.backups import BACKUPS_STATE
+        from lae.api.profiles import warm_up as warm_up_profiles
         from lae.api.validation import SNAPSHOT_SOURCE_STATE
+        from lae.backup.runner import BackupRunner
         from lae.ops.daemons import DaemonRunner
         from lae.profiles.templates import warm_up as warm_up_templates
         from lae.reader.render import warm_up as warm_up_reader
@@ -231,11 +232,15 @@ def create_app(
             http=http_client,
         )
         setattr(app.state, DAEMONS_STATE, daemons)
+        # On-demand backups and restore checks (Step 2.19).
+        backups = BackupRunner(settings, engine=engine, sessions=sessions)
+        setattr(app.state, BACKUPS_STATE, backups)
         # Live drafts are read from crdt-ws (decision A4); validation's SnapshotReader.
         setattr(app.state, SNAPSHOT_SOURCE_STATE, CrdtWsClient.from_settings(settings, http_client))
         try:
             yield
         finally:
+            await backups.stop()
             await daemons.stop()
             await http_client.aclose()
             await engine.dispose()

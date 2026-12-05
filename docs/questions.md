@@ -2930,3 +2930,102 @@ encounter, always one untyped `Encounter` ("Collecting Event") with a place (100
    image's address with the service beside it, as a drop does. *Default: as built.*
 8. **The image service field is shown on images only** (`representation`), not on web pages,
    and a service's own standard is never replaced. *Default: as built.*
+
+## Issue #209
+
+Provenance events (pattern ranking Wave 3 item 8; ADR-0064): an `Activity` record typed
+Provenance Activity (aat:300055863) whose parts are acquisitions (object, from, to), payments
+(amount and currency, payer, payee) and transfers of custody, as the linked.art Acquisition and
+Custody pages model them. Data: the golden corpus has 26 provenance activities (Acquisition parts
+in 10, Payment in 4, TransferOfCustody in 5, RightAcquisition in 4); LUX has no structured
+provenance (`docs/pattern-ranking.md`).
+
+1. **One Activity profile for provenance events and other activities.** A profile is chosen by
+   the record's `type`, and both are `Activity`; the profile covers `provenance.json` and
+   `event.json`. The Provenance section is in every activity's form; on an activity not typed
+   Provenance Activity it offers only "Make this a provenance event". Issue #208 (exhibitions,
+   periods) will add its sections to the same profile. *Default: one profile; a profile chosen
+   by type as well as class only if #208 finds the shared form confusing.*
+2. **The date and place are the event's, not the parts'.** Every linked.art example puts them on
+   the provenance activity; the schema also allows them on each part, and the widget keeps them
+   there but has no field for them. *Default: as built.*
+3. **`vocab:currencies` is named, not bound,** with the 26 AAT currencies cromulent names (no
+   Euro: cromulent has none). A currency outside it is shown and kept, but cannot be picked: the
+   select offers the set only. Add currencies (Euro, Japanese Yen) or a free web address? Bind it
+   on `part.paid_amount.currency` (`advisory`)? *Default: no binding; add terms on request.*
+4. **One Value Set for the kinds of all parts** (`vocab:provenance_part_types`: Purchase; Loan,
+   Long-term Loan, Return of Loan, Theft, Looting, Loss, Sale of Stolen Goods; Commission), so a
+   transfer of custody is offered Purchase too. Split it per class? Add Gift, Bequest, Exchange
+   (the AAT has them; cromulent does not)? *Default: one advisory set, as built.*
+5. **Not yet edited:** right acquisitions (`RightAcquisition`, whose schema refers to a
+   `LegalRight` that `core.json` lacks: an upstream defect, `tests/corpus/KNOWN_FAILURES.md`),
+   promises, moves and encounters as parts, auctions (the auction of a lot is a `caused_by`
+   reference; the lot's objects a `used_specific_object` Set), a payment's lower and upper value
+   limits, and the provenance sequence (`before`/`after` are plain reference slots). They are
+   kept untouched and editable in the raw inspector. *Default: as listed, for a later wave.*
+6. **The object's Provenance panel reads the backlinks**: only published events, a few moments
+   behind, at most 25 per property ("and N more"). A draft event for the object does not appear
+   until it is published. *Default: as built; no new endpoint.*
+7. **"New provenance event for this object" starts with an untitled event** (validation shows the
+   missing title) whose one acquisition is of the object; the cataloguer adds the parties, the
+   payment and the date. *Default: as built.*
+8. **Grid columns:** title, type, Provenance (one line per part: "Acquisition: Spring, Manet →
+   Proust"; "Payment: 3,000 French Francs, Proust → Manet"), date, place. *Default: as built.*
+
+## Step 2.19
+
+Backups with pgBackRest, backup jobs, and the LOUD export (ADR-0063; deploy/README.md,
+"Backups (pgBackRest)"). Each item has the default the code follows; none blocks the step.
+
+1. **Owner action: the point-in-time recovery Verify was not run.** pgBackRest is not installed
+   on the development Mac, and installing it, or archiving WAL from the running server, was
+   out of bounds for the agent. Everything else ran: the backup and check jobs against a
+   stand-in for pgBackRest, the check restoring (a file copy) into a real scratch cluster that
+   it starts, counts, compares with `alembic heads`, stops and removes. To run the guide's
+   Verify (a backup, the check with matching counts, a row deleted and brought back by a
+   restore to the moment before): `brew install pgbackrest`, then in `backend/`
+   `LAE_TEST_PGBACKREST_PORT=5455 uv run pytest -rs tests/backup/test_pgbackrest_real.py`
+   (throwaway clusters under `/tmp`, nothing running is touched, everything removed after).
+   The production commands for a restore to a moment are in deploy/README.md, "Point-in-time
+   recovery". *Default: run the test once before relying on the backups.*
+2. **How `lae` runs pgBackRest in production.** Backups run as `postgres` through
+   `sudo -n -u postgres /usr/bin/pgbackrest` (a sudoers rule for exactly that program with the
+   stanza first), from both `lae-api` (on request) and `lae-scheduler`. The units'
+   `NoNewPrivileges=true` forbids `sudo`, so both get the drop-in
+   `deploy/systemd/lae-backups.conf` with `NoNewPrivileges=false`. The alternative keeps
+   `lae-api` hardened: the API only queues a request and the scheduler runs it (a few seconds
+   to a minute later, and the scheduler must be running). *Default: the drop-in on both.*
+3. **`lae` is in the `postgres` group.** The check restores as `lae` into a cluster `lae` owns,
+   so it must read the repository and pgBackRest's configuration, including the cipher
+   passphrase and S3 keys (`conf.d/`, mode 0640). `lae` already owns the database, so this
+   gives it a copy of what it has, but also the passphrase. The alternative is restoring as
+   `postgres` and starting the scratch cluster as `postgres` through more `sudo` rules.
+   *Default: the group.*
+4. **A different record count is reported, not failed.** The check compares the restored
+   `records` count with the count the backup's run read when it finished; writes during the
+   backup can move it by a few, and a backup without a recorded count (taken outside `lae`)
+   has nothing to compare with. The check fails on a schema revision other than `alembic heads`,
+   a missing table or column, or a copy that cannot be started or read. *Default: report
+   (`records_match`).*
+5. **Maintenance mode allows backups and checks.** Neither writes a record, and a backup is what
+   an operator takes before maintenance work. *Default: allowed.*
+6. **The checksum is the SHA-256 of the backup's manifest** (`backup.manifest`, read with
+   `pgbackrest repo-get`, never stored), which lists every file with its own checksum; it
+   identifies the backup and changes if any file does. pgBackRest checks the files themselves
+   on restore. *Default: as stated.*
+7. **Schedule (UTC):** full on Sunday 01:00, incremental daily 02:00, check on Sunday 05:00;
+   four full backups kept (`repo1-retention-full=4`), so a restore to any moment of about the
+   last four weeks. The times are constants, not settings. *Default: as stated.*
+8. **The LOUD export does not transclude labels of referenced entities** (a reference is its
+   `id`, with `_label` only where storage keeps one: unresolved references). Labels depend on
+   the reader's language, and every local entity is in the export with all its names.
+   *Default: no transcluded labels.*
+9. **Deleted and merged records are listed, without data,** in `tombstones.jsonl.gz` (`id`,
+   `status`, `merged_into`), so that a consumer of an older export can remove or redirect them.
+   *Default: listed.*
+10. **Embedded nodes are anonymous in the export:** their internal `/node/` IRIs are removed
+    (`strip_internal_iris`, as `/id/{uuid}` serves them) and they are blank nodes
+    `_:r<record uuid>b<n>` in the N-Triples, the same labels in every export of the same data.
+    *Default: as stated.*
+11. **Check port 5499** (`LAE_BACKUP_VERIFY_PORT`); the check refuses to run while anything uses
+    it. *Default: 5499.*

@@ -105,6 +105,26 @@ class DailyAt:
         return candidate if candidate > base else candidate + timedelta(days=1)
 
 
+@dataclass(frozen=True, slots=True)
+class WeeklyAt:
+    """Run once a week on ``weekday`` (0 = Monday, 6 = Sunday) at ``at`` (UTC); like ``DailyAt``,
+    a job that never ran waits for the next such time (Step 2.19's weekly backups)."""
+
+    weekday: int
+    at: time
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.weekday <= 6:
+            raise ValueError(f"weekday must be 0 (Monday) to 6 (Sunday), not {self.weekday}")
+
+    def next_run(self, last_run: datetime | None, now: datetime) -> datetime:
+        """The first ``weekday`` at ``at`` after the last run (after ``now`` if it never ran)."""
+        base = (now if last_run is None else last_run).astimezone(UTC)
+        day = base.date() + timedelta(days=(self.weekday - base.weekday()) % 7)
+        candidate = datetime.combine(day, self.at.replace(tzinfo=None), tzinfo=UTC)
+        return candidate if candidate > base else candidate + timedelta(days=7)
+
+
 @dataclass(slots=True)
 class JobContext:
     """What a job may use: settings, the database, the HTTP client, and the stop signal."""

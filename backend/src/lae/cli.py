@@ -13,7 +13,9 @@ recomputes ``entity_labels.default_label`` under ``LAE_LABEL_LANGUAGE`` (``lae.l
 Step 1.19b): run by the administrator after changing the setting and restarting ``api`` and
 ``crdt-ws``; it has no language option, is not a process, and exits 1 when rows were locked by
 other transactions (run it again); ``import <format> <path> --stage --user <who>`` stages a
-batch import (``lae.batch.cli``, Step 2.15) and prints its summary; ``api``
+batch import (``lae.batch.cli``, Step 2.15) and prints its summary; ``backup run|verify|list``
+takes a pgBackRest backup or checks the newest one in a scratch cluster (``lae.backup.cli``,
+Step 2.19); ``export loud --out <dir>`` writes the preservation export (``lae.export.cli``); ``api``
 configures JSON logging and runs uvicorn on ``lae.app.create_app``, and refuses to start (exit
 ``EXIT_CONFIG_ERROR``) when the authentication settings are unsafe, e.g. ``LAE_DEV_USER`` with
 ``LAE_ENV=production`` (``lae.auth.setup.AuthConfigError``).
@@ -40,9 +42,11 @@ import uvicorn
 
 from lae.app import create_app
 from lae.auth.setup import AuthConfigError
+from lae.backup import cli as backup_cli
 from lae.batch import cli as import_cli
 from lae.bootstrap import cli as bootstrap_cli
 from lae.db import migrate
+from lae.export import cli as export_cli
 from lae.logging import configure_logging
 from lae.settings import Settings, get_settings
 from lae.sidecar import cli as sidecar_cli
@@ -62,6 +66,8 @@ COMMANDS: dict[str, str] = {
     "import": "Stage a batch import of JSON-LD or CSV records.",
     "sidecar": "Load, unload and list sidecar authority datasets (AAT, ULAN, TGN, ...).",
     "qlever": "Blue/green QLever rebuilds: rebuild, status, rollback, abandon, audit.",
+    "backup": "Take a pgBackRest backup, verify the newest one, or list backup jobs.",
+    "export": "Export the published records (loud: JSON-LD Lines and N-Triples).",
 }
 
 PROCESS_MODULES: dict[str, tuple[str, str]] = {
@@ -142,6 +148,10 @@ def build_parser() -> argparse.ArgumentParser:
             add_relabel_arguments(subparser)
         elif name == "import":
             import_cli.add_arguments(subparser)
+        elif name == "backup":
+            backup_cli.add_arguments(subparser)
+        elif name == "export":
+            export_cli.add_arguments(subparser)
     return parser
 
 
@@ -227,6 +237,18 @@ def run_import(args: argparse.Namespace) -> int:
     return import_cli.run(args)
 
 
+def run_backup(args: argparse.Namespace) -> int:
+    """``lae backup run|verify|list``: pgBackRest backups and the restore check (Step 2.19)."""
+    configure_logging(get_settings().log_level, stream=sys.stderr)
+    return backup_cli.run(args)
+
+
+def run_export(args: argparse.Namespace) -> int:
+    """``lae export loud --out <dir>``: the preservation export (Step 2.19)."""
+    configure_logging(get_settings().log_level, stream=sys.stderr)
+    return export_cli.run(args)
+
+
 def run_api(args: argparse.Namespace) -> int:
     """``lae api``: serve ``create_app(settings)`` with uvicorn until interrupted."""
     settings = get_settings()
@@ -288,6 +310,8 @@ HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "import": run_import,
     "sidecar": run_sidecar,
     "qlever": run_qlever,
+    "backup": run_backup,
+    "export": run_export,
 }
 """Sub-commands implemented in this module; the others are in ``PROCESS_MODULES``."""
 

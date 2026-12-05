@@ -74,7 +74,11 @@ def registered_jobs(settings: Settings) -> list[Job]:
       index, restart a dead managed one, the delta-triples trigger, run the rebuild;
       ``lae.sync.rebuild_jobs``, Step 2.18).
     - ``qlever_audit``, daily: the QLever consistency audit (``lae.sync.audit``, Step 2.18).
+    - ``backup_incremental`` (daily), ``backup_full`` and ``backup_verify`` (weekly), only when
+      ``LAE_BACKUP_STANZA`` is set (``lae.backup.jobs``, Step 2.19).
     """
+    from lae.backup.jobs import scheduler_jobs as backup_jobs
+
     return [
         Job(reaper.JOB_NAME, reaper.run, Every(reaper.INTERVAL)),
         Job(usage.JOB_NAME, usage.run_job, DailyAt(usage.JOB_TIME)),
@@ -94,6 +98,7 @@ def registered_jobs(settings: Settings) -> list[Job]:
             rebuild_jobs.qlever_audit,
             DailyAt(rebuild_jobs.AUDIT_TIME),
         ),
+        *backup_jobs(settings),
     ]
 
 

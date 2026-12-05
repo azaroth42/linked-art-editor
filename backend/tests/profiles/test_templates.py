@@ -25,6 +25,7 @@ from lae.profiles.templates import (
 from lae.projection import assign_node_iris
 from lae.validation import validate_document
 from lae.validation.engine import ReferenceFacts
+from lae.validation.schema_map import is_provenance_activity, schema_name_for
 from lae.validation.vocab_rules import compile_bindings
 from tests.validation.test_vocab_rules import seed_bundle
 
@@ -36,6 +37,7 @@ OVERALL = f"{AAT}300404389"
 ARTIST = f"{AAT}300025103"
 
 EXPECTED = {
+    "Activity-provenance": ["Activity"],
     "HumanMadeObject-painting": ["HumanMadeObject"],
     "HumanMadeObject-print": ["HumanMadeObject"],
     "HumanMadeObject-with-visual-item": ["VisualItem", "HumanMadeObject"],
@@ -144,6 +146,13 @@ def test_the_art_object_templates_follow_the_common_patterns() -> None:
     painting = load_templates()["HumanMadeObject-painting"].records[0]
     assert painting["produced_by"]["part"][0]["classified_as"][0]["id"] == ARTIST
     assert painting["dimension"][0]["assigned_by"][0]["classified_as"][0]["id"] == OVERALL
+
+
+def test_the_provenance_template_is_a_provenance_activity() -> None:
+    """Issue #209: a new provenance event is validated by ``provenance.json`` from the start."""
+    (record,) = load_templates()["Activity-provenance"].records
+    assert is_provenance_activity(record)
+    assert schema_name_for(record) == "provenance.json"
 
 
 def test_the_composite_refers_to_its_visual_item() -> None:

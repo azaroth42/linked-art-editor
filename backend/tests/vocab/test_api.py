@@ -63,7 +63,7 @@ async def test_the_bundle_has_every_value_set_and_binding(
     assert response.headers["cache-control"] == "private, no-cache"
     body = response.json()
     by_id = {v["id"]: v for v in body["vocabularies"]}
-    assert len(by_id) == 23
+    assert len(by_id) == 25
     parts = by_id["vocab:person_name_parts"]
     assert parts["mode"] == "enumerated" and parts["enforcement"] == "extensible"
     given = parts["terms"][0]

@@ -16,6 +16,7 @@ def routers() -> list[APIRouter]:
         activity,
         admin_ops,
         admin_qlever,
+        backups,
         batches,
         collab,
         curation,
@@ -67,5 +68,6 @@ def routers() -> list[APIRouter]:
         sidecars.router,
         admin_ops.router,
         admin_qlever.router,
+        backups.router,
         sparql_public.router,
     ]

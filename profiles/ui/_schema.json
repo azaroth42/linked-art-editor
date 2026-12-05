@@ -124,7 +124,8 @@
         "event",
         "digital_object",
         "publication",
-        "language"
+        "language",
+        "provenance"
       ]
     },
     "LocalId": {

@@ -86,9 +86,12 @@ function schemaFile(name: string): Record<string, unknown> {
   return contents;
 }
 
-/** The answer of `GET /api/profiles/schema/{class}` for `recordClass`. */
-export function servedSchema(recordClass: string): RecordSchema {
-  const entry = SCHEMA_BY_TYPE[recordClass] ?? "";
+/**
+ * The answer of `GET /api/profiles/schema/{class}` for `recordClass`, with the entry-point file
+ * `file` (default: the class's; `provenance.json` for a provenance `Activity`, issue #209).
+ */
+export function servedSchema(recordClass: string, file?: string): RecordSchema {
+  const entry = file ?? SCHEMA_BY_TYPE[recordClass] ?? "";
   return {
     class: recordClass,
     entry: BASE + entry,

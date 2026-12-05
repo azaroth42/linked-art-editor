@@ -213,5 +213,95 @@
         "help": "Shown at the top of every page of every signed-in editor, in their language when you give it. Empty: no notice."
       }
     }
+  },
+  "backups": {
+    "title": "Backups",
+    "intro": "pgBackRest backs up the database every night (incremental) and every Sunday (full), and every Sunday restores the newest backup into a scratch database to check it. You can also take a backup or run the check now. Every request needs a reason, which is kept with the job and in the audit log.",
+    "not_configured": "Backups are not configured on this server: LAE_BACKUP_STANZA is not set. See “Backups” in deploy/README.md.",
+    "list_failed": "The backup jobs could not be read.",
+    "list_loading": "Reading the backup jobs…",
+    "reason": "Reason",
+    "reason_required": "Give a reason.",
+    "type_label": "Backup type",
+    "type": {
+      "incr": "Incremental",
+      "diff": "Differential",
+      "full": "Full"
+    },
+    "start_failed": "The request could not be started.",
+    "backup": {
+      "title": "Back up now",
+      "help": "Takes a pgBackRest backup of the database while it keeps running. Incremental is fastest; the first backup is always full.",
+      "submit": "Start backup",
+      "started": "The backup has started. Its progress appears in the table below."
+    },
+    "verify": {
+      "title": "Check the newest backup",
+      "help": "Restores the newest backup into a scratch database on this server, counts its records, compares its schema with this version of Laertes, then removes the scratch database.",
+      "submit": "Restore and check",
+      "started": "The check has started. Its result appears in the table below."
+    },
+    "jobs_title": "Backup jobs",
+    "no_jobs": "No backup has run yet.",
+    "caption": "Backup and restore-check jobs, newest first, with their status, result and reason",
+    "column": {
+      "requested": "Requested",
+      "kind": "Kind",
+      "status": "Status",
+      "finished": "Finished",
+      "result": "Result",
+      "reason": "Reason",
+      "log": "Log"
+    },
+    "kind": {
+      "scheduled": "Scheduled backup",
+      "on_demand": "Backup on request",
+      "verify": "Restore check"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed"
+    },
+    "trigger": {
+      "schedule": "On schedule",
+      "request": "On request",
+      "cli": "From the command line"
+    },
+    "none": "—",
+    "outcome": {
+      "label": "Backup {label}",
+      "records": "{count, plural, one {# record} other {# records}} when the backup ended",
+      "restored": "{count, plural, one {# record} other {# records}} restored",
+      "restored_match": "{restored, number} records restored, as many as when the backup ended ({expected, number})",
+      "restored_mismatch": "{restored, number} records restored; {expected, number} when the backup ended (records were written during the backup)",
+      "schema_ok": "Schema matches this version of Laertes",
+      "cleaned": "Scratch database removed"
+    },
+    "error": {
+      "backup_failed": "pgBackRest could not take the backup; see the log.",
+      "timeout": "The run took longer than allowed and was stopped.",
+      "backup_not_found": "pgBackRest does not list the backup this run made.",
+      "pgbackrest_missing": "pgBackRest is not installed or cannot be run (LAE_BACKUP_COMMAND).",
+      "pgbackrest_error": "pgBackRest answered with an error; see the log.",
+      "no_backup": "There is no backup to check yet.",
+      "port_in_use": "The scratch database's port is in use, so the check did not start (LAE_BACKUP_VERIFY_PORT).",
+      "pg_binary_missing": "initdb or pg_ctl was not found (LAE_BACKUP_PG_BIN_DIR).",
+      "scratch_path_too_long": "The scratch directory's path is too long (LAE_BACKUP_SCRATCH_DIR).",
+      "initdb_failed": "The scratch database could not be created; see the log.",
+      "restore_failed": "The backup could not be restored; see the log.",
+      "start_failed": "The restored database did not start; see the log.",
+      "check_failed": "The restored database could not be read; see the log.",
+      "schema_mismatch": "The restored schema does not match this version of Laertes.",
+      "cleanup_incomplete": "The scratch database could not be removed completely; see the log.",
+      "interrupted": "The run was stopped because the server shut down.",
+      "internal_error": "The run failed unexpectedly; see the log."
+    },
+    "show_log": "Show log",
+    "hide_log": "Hide log",
+    "log_loading": "Reading the log…",
+    "log_failed": "The log could not be read.",
+    "no_log": "No log yet."
   }
 }

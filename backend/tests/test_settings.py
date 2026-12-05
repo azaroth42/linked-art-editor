@@ -55,6 +55,15 @@ FIELDS = (
     "reader_assets_dir",
     "vocab_shapes_file",
     "sidecar_dir",
+    "backup_stanza",
+    "backup_command",
+    "backup_restore_command",
+    "backup_config",
+    "backup_pg_bin_dir",
+    "backup_scratch_dir",
+    "backup_verify_port",
+    "backup_timeout_seconds",
+    "backup_verify_timeout_seconds",
 )
 
 SECRETS = (

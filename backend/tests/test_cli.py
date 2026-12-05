@@ -75,6 +75,8 @@ def test_expected_commands_exist() -> None:
         "import",
         "sidecar",
         "qlever",
+        "backup",
+        "export",
     }
 
 

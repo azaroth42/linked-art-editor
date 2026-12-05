@@ -6,6 +6,11 @@ JSON Schema that validates the class (``lae.validation.schema_map.SCHEMA_BY_TYPE
 authoritative list: each top-level property of the entry-point schema is either the first key of
 some slot path in ``profiles/ui/<Class>.yaml`` or listed in :data:`NOT_SLOTS` with the reason it
 is deliberately not editable through a slot.
+
+``Activity`` is the one class two entry-point schemas validate (``schema_name_for``): a provenance
+activity ``provenance.json``, any other ``event.json``. Its one profile serves both (issue #209,
+ADR-0064), so it must cover the properties of both: ``part`` (provenance only) and
+``participant`` (other activities only) as well as the ones they share.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ import pytest
 
 from lae.profiles.paths import parse_path
 from lae.profiles.validation import load_yaml
-from lae.validation.schema_map import SCHEMA_BY_TYPE, SCHEMA_DIR
+from lae.validation.schema_map import PROVENANCE_SCHEMA, SCHEMA_BY_TYPE, SCHEMA_DIR
 
 UI_DIR: Final = Path(__file__).resolve().parents[3] / "profiles" / "ui"
 
@@ -68,9 +73,28 @@ def _slots(record_class: str) -> list[dict[str, Any]]:
     return [slot for section in _profile(record_class)["sections"] for slot in section["slots"]]
 
 
-def _properties(record_class: str) -> dict[str, Any]:
-    properties: dict[str, Any] = _schema(SCHEMA_BY_TYPE[record_class])["properties"]
+EXTRA_SCHEMAS: Final[Mapping[str, tuple[str, ...]]] = {"Activity": (PROVENANCE_SCHEMA,)}
+"""Entry-point schemas besides ``SCHEMA_BY_TYPE`` that validate records of a class."""
+
+
+def _schema_names(record_class: str) -> tuple[str, ...]:
+    return (SCHEMA_BY_TYPE[record_class], *EXTRA_SCHEMAS.get(record_class, ()))
+
+
+def _properties(record_class: str) -> dict[str, tuple[Any, str]]:
+    """Every top-level property of the class's schemas: its schema node and the file it is in."""
+    properties: dict[str, tuple[Any, str]] = {}
+    for name in _schema_names(record_class):
+        for key, node in _schema(name)["properties"].items():
+            properties.setdefault(key, (node, name))
     return properties
+
+
+def test_an_activity_profile_covers_provenance_and_other_activities() -> None:
+    """Both schemas of ``Activity`` are covered: the provenance parts and the participants."""
+    properties = _properties("Activity")
+    assert properties["part"][1] == PROVENANCE_SCHEMA
+    assert properties["participant"][1] == SCHEMA_BY_TYPE["Activity"]
 
 
 def test_every_profiled_class_has_a_schema() -> None:
@@ -111,12 +135,12 @@ def test_top_level_reference_slots_match_the_schema_cardinality(record_class: st
     ``current_location`` of an object) and array entries otherwise.
     """
     properties = _properties(record_class)
-    file = SCHEMA_BY_TYPE[record_class]
     wrong = []
     for slot in _slots(record_class):
         segments = parse_path(slot["path"])
         if slot["widget"] != "entity_ref" or len(segments) != 1:
             continue
-        if _is_array(properties[segments[0].key], file) != slot["multiple"]:
+        node, file = properties[segments[0].key]
+        if _is_array(node, file) != slot["multiple"]:
             wrong.append(slot["id"])
     assert wrong == [], f"{record_class}: `multiple` differs from the schema for {wrong}"

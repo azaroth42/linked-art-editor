@@ -58,6 +58,9 @@ SEED_SETS = {
     "vocab:right_types",
     # Issue #206: the standard a digital object conforms to (IIIF), named by the widget only.
     "vocab:digital_standards",
+    # Issue #209: a payment's currency and the kind of a provenance part, named by slots only.
+    "vocab:currencies",
+    "vocab:provenance_part_types",
 }
 
 
