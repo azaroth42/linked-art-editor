@@ -14,6 +14,7 @@ from lae.projection.canonical_json import canonical_json
 from lae.projection.hydrate import assign_node_iris
 from lae.projection.project import strip_internal_iris
 from lae.projection.rules import entry_key, parse_key
+from lae.validation.engine import validate_document
 from tests.projection.build_fixtures import AAT, CASES, RECORD, n
 from tests.projection.fixture_runner import fixture_files, run_fixture
 
@@ -47,7 +48,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 15
+    assert len(FILES) == 16
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -434,3 +435,49 @@ def test_dimension_part_measured() -> None:
     (statement,) = fixture["expected"]["referred_to_by"]
     assert statement["classified_as"] == [{"id": AAT + "300435430", "type": "Type"}]
     assert errors(fixture) == []
+
+
+def test_text_publication() -> None:
+    """Issue #204: "Add publication" writes an Activity typed Publishing; its publisher, date
+    and place make the linked.art Document page's shape; LUX's publication keeps its own type
+    and display date and gains the publisher another client gave it; the result passes the
+    vendored JSON Schema and the generated SHACL shapes."""
+    fixture = load("text-publication")
+    lux, new = fixture["expected"]["used_for"]
+    public = strip_internal_iris(fixture["expected"], RECORD)["used_for"][1]
+    assert new["id"] == n(10)
+    assert public == {
+        "type": "Activity",
+        "classified_as": [{"id": AAT + "300054686", "type": "Type"}],
+        "carried_out_by": [{"id": "https://example.org/id/group-meulenhoff", "type": "Group"}],
+        "timespan": {
+            "type": "TimeSpan",
+            "begin_of_the_begin": "1969-01-01T00:00:00Z",
+            "end_of_the_end": "1969-12-31T23:59:59Z",
+            "identified_by": [
+                {
+                    "type": "Name",
+                    "content": "1969",
+                    "classified_as": [{"id": "http://id.loc.gov/datatypes/edtf", "type": "Type"}],
+                }
+            ],
+        },
+        "took_place_at": [{"id": "https://example.org/id/place-amsterdam", "type": "Place"}],
+    }
+    assert lux["classified_as"] == fixture["initial"]["used_for"][0]["classified_as"]
+    assert lux["timespan"] == fixture["initial"]["used_for"][0]["timespan"]
+    assert lux["carried_out_by"] == [
+        {"id": "https://example.org/id/group-yale-press", "type": "Group"}
+    ]
+    assert fixture["expected"]["language"] == [{"id": AAT + "300388277", "type": "Language"}]
+    # Every client reads both publishers through one path.
+    assert [ref["id"] for ref in returns(fixture, "get_path")[0]] == [
+        "https://example.org/id/group-yale-press",
+        "https://example.org/id/group-meulenhoff",
+    ]
+    assert errors(fixture) == []
+
+    found = validate_document(fixture["expected"], RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]

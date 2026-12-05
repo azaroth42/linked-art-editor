@@ -1,0 +1,659 @@
+{
+  "description": "The publication widget (issue #204) on a text that LUX published: one publication, typed with LUX's own Publishing concept (an equivalent of aat:300054686), with a display date and a place but no publisher. Client a gives it a publisher. Meanwhile client b presses 'Add publication' (an Activity typed Publishing, one add_node), gives it a publisher, the date 1969 (the bounds and the EDTF name, as the edtf widget writes them) and a place, and adds the text's language. The new publication has the shape of the linked.art Document page and the LUX publication keeps everything it had.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "LinguisticObject",
+    "used_for": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Activity",
+        "classified_as": [
+          {
+            "id": "https://example.org/concept/publishing",
+            "type": "Type",
+            "_label": "Publishing",
+            "equivalent": [
+              {
+                "id": "http://vocab.getty.edu/aat/300054686",
+                "type": "Type"
+              }
+            ]
+          }
+        ],
+        "timespan": {
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+          "type": "TimeSpan",
+          "identified_by": [
+            {
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003",
+              "type": "Name",
+              "content": "1994"
+            }
+          ],
+          "begin_of_the_begin": "1994-01-01T00:00:00Z",
+          "end_of_the_end": "1994-12-31T23:59:59Z"
+        },
+        "took_place_at": [
+          {
+            "id": "https://example.org/id/place-new-haven",
+            "type": "Place"
+          }
+        ]
+      }
+    ],
+    "_label": "Koot's Night Watch"
+  },
+  "initial_update": "ASDJ4rfv7NOYDgAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3EExpbmd1aXN0aWNPYmplY3QnAQZyZWNvcmR0WyJ1c2VkX2ZvciIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAxIl0BKADJ4rfv7NOYDgMCaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSgAyeK37+zTmA4DBHR5cGUBdwhBY3Rpdml0eScAyeK37+zTmA4DOlsiY2xhc3NpZmllZF9hcyIsImh0dHBzOi8vZXhhbXBsZS5vcmcvY29uY2VwdC9wdWJsaXNoaW5nIl0BKADJ4rfv7NOYDgYCaWQBdyZodHRwczovL2V4YW1wbGUub3JnL2NvbmNlcHQvcHVibGlzaGluZygAyeK37+zTmA4GBHR5cGUBdwRUeXBlKADJ4rfv7NOYDgYGX2xhYmVsAXcKUHVibGlzaGluZycAyeK37+zTmA4GNVsiZXF1aXZhbGVudCIsImh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDA1NDY4NiJdASgAyeK37+zTmA4KAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMDU0Njg2KADJ4rfv7NOYDgoEdHlwZQF3BFR5cGUoAMnit+/s05gOCgZfb3JkZXIBfAAAAAAoAMnit+/s05gOBgZfb3JkZXIBfAAAAAAnAMnit+/s05gOAwh0aW1lc3BhbgEoAMnit+/s05gODwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAyKADJ4rfv7NOYDg8EdHlwZQF3CFRpbWVTcGFuJwDJ4rfv7NOYDg95WyJpZGVudGlmaWVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDMiXQEoAMnit+/s05gOEgJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAzKADJ4rfv7NOYDhIEdHlwZQF3BE5hbWUnAMnit+/s05gOEgdjb250ZW50AgQAyeK37+zTmA4VBDE5OTQoAMnit+/s05gOEgZfb3JkZXIBfAAAAAAoAMnit+/s05gODxJiZWdpbl9vZl90aGVfYmVnaW4BdxQxOTk0LTAxLTAxVDAwOjAwOjAwWigAyeK37+zTmA4PDmVuZF9vZl90aGVfZW5kAXcUMTk5NC0xMi0zMVQyMzo1OTo1OVonAMnit+/s05gOAzpbInRvb2tfcGxhY2VfYXQiLCJodHRwczovL2V4YW1wbGUub3JnL2lkL3BsYWNlLW5ldy1oYXZlbiJdASgAyeK37+zTmA4dAmlkAXcmaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC9wbGFjZS1uZXctaGF2ZW4oAMnit+/s05gOHQR0eXBlAXcFUGxhY2UoAMnit+/s05gOHQZfb3JkZXIBfAAAAAAoAMnit+/s05gOAwZfb3JkZXIBfAAAAAAoAQZyZWNvcmQGX2xhYmVsAXcSS29vdCdzIE5pZ2h0IFdhdGNoAA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"classified_as\",\"https://example.org/concept/publishing\"]": {
+            "map": {
+              "[\"equivalent\",\"http://vocab.getty.edu/aat/300054686\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300054686"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_label": {
+                "plain": "Publishing"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/concept/publishing"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"took_place_at\",\"https://example.org/id/place-new-haven\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-new-haven"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1994"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1994-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1994-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Koot's Night Watch"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "LinguisticObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/group-yale-press",
+        "type": "Group",
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-yale-press\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "used_for[Activity]",
+        "node": {
+          "type": "Activity",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300054686",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/group-meulenhoff",
+        "type": "Group",
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-meulenhoff\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "1969-01-01T00:00:00Z",
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "1969-12-31T23:59:59Z",
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "1969",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "took_place_at",
+        "uri": "https://example.org/id/place-amsterdam",
+        "type": "Place",
+        "base": [
+          {
+            "path": "used_for",
+            "key": "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"took_place_at\",\"https://example.org/id/place-amsterdam\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "language",
+        "uri": "http://vocab.getty.edu/aat/300388277",
+        "type": "Language"
+      },
+      "returns": "[\"language\",\"http://vocab.getty.edu/aat/300388277\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "used_for[Activity].carried_out_by"
+      },
+      "returns": [
+        {
+          "type": "Group",
+          "id": "https://example.org/id/group-yale-press"
+        },
+        {
+          "type": "Group",
+          "id": "https://example.org/id/group-meulenhoff"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "used_for[Activity].timespan.identified_by[Name].content"
+      },
+      "returns": [
+        "1994",
+        "1969"
+      ]
+    }
+  ],
+  "expected": {
+    "_label": "Koot's Night Watch",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "LinguisticObject",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "used_for": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "timespan": {
+          "type": "TimeSpan",
+          "begin_of_the_begin": "1994-01-01T00:00:00Z",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+          "end_of_the_end": "1994-12-31T23:59:59Z",
+          "identified_by": [
+            {
+              "type": "Name",
+              "content": "1994",
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+            }
+          ]
+        },
+        "type": "Activity",
+        "classified_as": [
+          {
+            "_label": "Publishing",
+            "id": "https://example.org/concept/publishing",
+            "type": "Type",
+            "equivalent": [
+              {
+                "type": "Type",
+                "id": "http://vocab.getty.edu/aat/300054686"
+              }
+            ]
+          }
+        ],
+        "carried_out_by": [
+          {
+            "type": "Group",
+            "id": "https://example.org/id/group-yale-press"
+          }
+        ],
+        "took_place_at": [
+          {
+            "id": "https://example.org/id/place-new-haven",
+            "type": "Place"
+          }
+        ]
+      },
+      {
+        "timespan": {
+          "type": "TimeSpan",
+          "end_of_the_end": "1969-12-31T23:59:59Z",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "begin_of_the_begin": "1969-01-01T00:00:00Z",
+          "identified_by": [
+            {
+              "type": "Name",
+              "content": "1969",
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c",
+              "classified_as": [
+                {
+                  "id": "http://id.loc.gov/datatypes/edtf",
+                  "type": "Type"
+                }
+              ]
+            }
+          ]
+        },
+        "type": "Activity",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "took_place_at": [
+          {
+            "type": "Place",
+            "id": "https://example.org/id/place-amsterdam"
+          }
+        ],
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300054686",
+            "type": "Type"
+          }
+        ],
+        "carried_out_by": [
+          {
+            "type": "Group",
+            "id": "https://example.org/id/group-meulenhoff"
+          }
+        ]
+      }
+    ],
+    "language": [
+      {
+        "type": "Language",
+        "id": "http://vocab.getty.edu/aat/300388277"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"language\",\"http://vocab.getty.edu/aat/300388277\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300388277"
+          },
+          "type": {
+            "plain": "Language"
+          }
+        }
+      },
+      "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"carried_out_by\",\"https://example.org/id/group-yale-press\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-yale-press"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "[\"classified_as\",\"https://example.org/concept/publishing\"]": {
+            "map": {
+              "[\"equivalent\",\"http://vocab.getty.edu/aat/300054686\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300054686"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_label": {
+                "plain": "Publishing"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/concept/publishing"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"took_place_at\",\"https://example.org/id/place-new-haven\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-new-haven"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1994"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1994-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1994-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "[\"used_for\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+        "map": {
+          "[\"carried_out_by\",\"https://example.org/id/group-meulenhoff\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-meulenhoff"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300054686\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300054686"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"took_place_at\",\"https://example.org/id/place-amsterdam\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-amsterdam"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]": {
+                "map": {
+                  "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://id.loc.gov/datatypes/edtf"
+                      },
+                      "type": {
+                        "plain": "Type"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1969"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1969-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1969-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Koot's Night Watch"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "LinguisticObject"
+      }
+    }
+  }
+}

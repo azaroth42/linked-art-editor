@@ -122,7 +122,9 @@
         "wkt",
         "production",
         "event",
-        "digital_object"
+        "digital_object",
+        "publication",
+        "language"
       ]
     },
     "LocalId": {

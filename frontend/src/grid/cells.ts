@@ -9,6 +9,9 @@
  */
 import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
 import { parsePath, PathSyntaxError } from "../crdt/pathSyntax.ts";
+import { intlLocale } from "../i18n/formatters.ts";
+import { languageName } from "../widgets/languages.ts";
+import { type PublicationSummary, publicationSummaries } from "../widgets/publication.ts";
 import { type Reference, readReference, referenceLabel } from "../widgets/vocab.ts";
 
 type Json = Record<string, unknown>;
@@ -205,6 +208,44 @@ export function contributorSummaries(
       ...read(activity.carried_out_by).map((agent) => ({ agents: [agent], after: [], roles: [] })),
     ])
     .filter((summary) => summary.agents.length > 0 || summary.after.length > 0);
+}
+
+/**
+ * The activities of a `publication` column's cell (issue #204), one per activity the text is
+ * `used_for`: whether it is a publication, its other types, publishers, places and date.
+ */
+export function publicationCell(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): PublicationSummary[] {
+  return publicationSummaries(valuesAt(record, slot.path), (value) => {
+    const reference = readReference(value);
+    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+  });
+}
+
+/**
+ * The languages of a `language` column's cell (issue #204): an AAT language by its name in the
+ * UI language, any other by its label.
+ */
+export function languageCell(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): string[] {
+  return valuesAt(record, slot.path)
+    .map(readReference)
+    .filter((reference): reference is Reference => reference !== null)
+    .map(
+      (reference) =>
+        languageName(reference.id, intlLocale(language)) ??
+        referenceLabel(reference, bundle, labels, language),
+    );
 }
 
 /** The record's own title: its first name's content, else its `_label`, else `null`. */

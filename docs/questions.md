@@ -2746,3 +2746,48 @@ ADR-0059. Each item has the default the contract follows; none blocks the implem
 12. **Verify at scale.** The guide's check (publish continuously during a rebuild of 1M
     records, no non-200 answer, the edits present after the swap) is run by hand on the dev
     stack on test ports, with the log pasted into the PR; Step 2.20 repeats it at 10M.
+
+## Issue #204
+
+The LinguisticObject profile and the publication widget (pattern ranking Wave 2 item 4;
+ADR-0060). A text's publication is an `Activity` it is `used_for`, typed Publishing
+(aat:300054686), with publisher, date and place; its languages come from the AAT language
+table the editor already uses. Data: an offline sample of the LUX dump (every 30th line of
+`export_full_3`, 21,393 texts): one publication on 85%, its place 80%, its date 79%, a
+publisher 0.3%; `language` 94%; `about` 74%.
+
+1. **No binding of `vocab:activity_types` for texts.** The slot names the set (it has Publishing
+   and Editing), but it is not bound on LinguisticObject `used_for[Activity].classified_as`. As
+   that path's only binding it would claim every value (ADR-0048), and LUX's own Publishing
+   concept is not a member, so 85% of LUX texts would get an `extensible` warning (see B21.3:
+   should a concept whose `equivalent` is in the set count as in it?). Without the binding,
+   LUX's concept sits on the type's Other Classifications card and is kept. *Default: no
+   binding until B21.3 is answered.*
+2. **Languages are the AAT table, not a Value Set.** The `language` widget offers the 57 AAT
+   languages of `frontend/src/widgets/languages.ts` by name (the table of the Name and statement
+   language selects) and shows any other language by its label. It offers no search of local
+   `Language` records. *Default: as built; a search can be added if libraries need languages
+   outside the table.*
+3. **Publisher only, no publication statement.** LUX names a publisher on only 0.3% of its
+   publications. The widget edits who, when, where and the type; statements on an activity (YUAG's "Editor: …") are kept but have no field.
+   *Default: as built.*
+4. **Other activities share the slot.** YUAG's texts are `used_for` Editing activities. They are
+   listed in the Publication slot as "Activity n" with "Carried out by", and "Add other
+   activity" adds one. An editor could also be a contributor of the creation with the role
+   Editor (`vocab:production_roles`). *Default: as built; both shapes are read.*
+5. **Subjects.** `about` accepts every record class the profile schema knows (`PropositionalObject`
+   is not in its `RecordClass` list, so it is not offered). LUX's and YUL's compound subject
+   headings (embedded `Type` nodes without an `id`; two thirds of LUX subjects) are listed by
+   their label and can be removed, not edited; the schema refuses them anyway
+   (`tests/corpus/KNOWN_FAILURES.md`). *Default: as built.*
+6. **Page counts have no unit list.** `vocab:measurement_units` is bound for HumanMadeObject only
+   and lacks Pages (aat:300194222), which the linked.art Document page uses for a page count.
+   The dimension of a text therefore has no unit picker. Add Pages to the set and bind it (and
+   `vocab:dimension_types`, which has Count Of) for texts? *Default: not now; the unit of
+   existing data is shown and kept.*
+7. **Rights are minimal.** `subject_to[Right]` is the `event` widget with the right's type and
+   holder (`possessed_by`); a right's name and statements are kept but have no field, until the
+   shared Rights construct of epic #197. *Default: as built.*
+8. **Grid columns:** title, identifiers, Authors (`created_by`), Published (one line per
+   activity: "Meulenhoff International, Amsterdam, 1969"; another type is prefixed, "Editing:
+   M. Gorniak") and languages. *Default: as built.*

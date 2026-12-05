@@ -78,6 +78,11 @@
     "language": {
       "none": "No language"
     },
+    "languages": {
+      "choose": "Language to add to {label}",
+      "none": "Choose a language",
+      "add": "Add to {label}"
+    },
     "text": {
       "language": "Language of {name}",
       "direction": "Text direction of {name}",
@@ -152,8 +157,16 @@
       "transferred_title_to": "Ownership to ({name})",
       "diminished": "Removed from ({name})",
       "carried_out_by": "Carried out by ({name})",
+      "possessed_by": "Held by ({name})",
       "timespan": "Date ({name})",
       "took_place_at": "Place ({name})"
+    },
+    "publication": {
+      "publication": "Publication {number}",
+      "activity": "Activity {number}",
+      "publisher": "Publisher ({name})",
+      "add_publication": "Add publication",
+      "add_activity": "Add other activity"
     },
     "digital_object": {
       "url": "Web address of {name}",

@@ -92,6 +92,7 @@ describe("event fields", () => {
     expect(eventFields("Dissolution")).not.toContain("carried_out_by");
     expect(eventFields("Formation")).toContain("carried_out_by");
     expect(eventFields("Acquisition")).toContain("transferred_title_to");
+    expect(eventFields("Right")).toEqual(["classified_as", "possessed_by"]);
     expect(eventFields(null)).toEqual([
       "classified_as",
       "carried_out_by",
@@ -123,6 +124,24 @@ describe("EventWidget", () => {
     expect(screen.getByLabelText(`Date (${name})`)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: `Remove ${name}` }));
     expect(projected(doc).changed_ownership_through).toBeUndefined();
+  });
+
+  it("edits a right's type and holder, not an event's date or place (issue #204)", async () => {
+    const user = userEvent.setup();
+    const doc = draft();
+    const rights = slot({
+      id: "subject_to",
+      label: { en: "Rights" },
+      path: "subject_to[Right]",
+      widget: "event",
+    });
+    renderWidget(<EventWidget slot={rights} base={null} />, doc);
+    await user.click(await screen.findByRole("button", { name: "Add to Rights" }));
+    expect(projected(doc).subject_to).toEqual([{ type: "Right", id: "<node>" }]);
+    expect(screen.getByRole("group", { name: "Type (Rights 1)" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Held by (Rights 1)" })).toBeTruthy();
+    expect(screen.queryByLabelText("Date (Rights 1)")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Place (Rights 1)" })).toBeNull();
   });
 
   it("reaches through a single destruction, which has no actors", async () => {
