@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import pyoxigraph
@@ -104,3 +105,33 @@ def test_a_double_is_compared_by_its_binary_value(expanded: str, answered: str) 
     assert cell_term(f'"0.1"^^<{float_type}>') == cell_term(f'"1.0000000149E-1"^^<{float_type}>')
     assert cell_term(f'"INF"^^<{DOUBLE}>') == cell_term(f'"INF"^^<{DOUBLE}>')
     assert cell_term(f'"NaN"^^<{DOUBLE}>') == cell_term(f'"NaN"^^<{DOUBLE}>')
+
+
+@pytest.mark.parametrize(
+    ("expanded", "answered"),
+    [
+        ("5.94E1", "59.4"),
+        ("8.800000000000001E0", "8.8"),
+        ("7.240000000000001E1", "72.4"),
+        ("9.209999999999999E1", "92.1"),
+        ("7.62E0", "7.62"),
+        ("1.0E-1", "0.1"),
+        ("1.0E20", "100000000000000000000.0"),
+    ],
+)
+def test_a_double_matches_the_decimal_qlever_answers(expanded: str, answered: str) -> None:
+    """Issue #294: QLever 0.6 holds ``xsd:double`` and ``xsd:decimal`` as one double and answers
+    both as an ``xsd:decimal`` in the double's shortest form (the cells below are what it
+    answered for these doubles, built or inserted). Before the fix ``"59.4"^^xsd:decimal`` was
+    compared as the decimal 59.4, not the double 59.4, and a rebuilt index was reported as
+    differing from the corpus records that hold such a dimension."""
+    decimal = f"{DOUBLE[: -len('double')]}decimal"
+    line = f'<http://x.test/a> <{WEIGHT}> "{expanded}"^^<{DOUBLE}> .'
+    ((key, _),) = triples_of([line]).items()
+    assert key[2] == cell_term(f'"{answered}"^^<{decimal}>')
+    # Another double is still another value, and a decimal is not its string.
+    neighbour = math.nextafter(float(answered), math.inf)
+    assert key[2] != cell_term(f'"{neighbour!r}"^^<{decimal}>')
+    assert key[2] != cell_term(f'"{answered}"')
+    # An expected decimal compares by the double QLever holds for it, too.
+    assert cell_term(f'"{answered}000000000000000000001"^^<{decimal}>') == key[2]
