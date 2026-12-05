@@ -2524,6 +2524,41 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
    items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
    (any user holding `publish`), since whoever runs it already has the database password.
    *Default: as stated; a background job with progress and a cleanup of stale batches later.*
+10. **Reverting an import needs QLever when it created records.** Before deleting a created
+    record, the revert asks QLever whether another record now cites it. Without QLever (the
+    browser test stack in CI has none) the revert refuses with "cannot be checked" and changes
+    nothing, so the browser test checks that answer; the tombstone and the "gone" answer are
+    checked by the backend tests. *Default: as stated; the referrer check is never skipped.*
+
+Added by the review of #267:
+
+11. **An item PostgreSQL cannot give back is refused when the file is staged.** A text with the
+    character U+0000, or a number beyond 64 bits (`1e30`), made the whole staging fail, or
+    staged and then failed every commit of its chunk. Such an item (or CSV row) is now reported
+    as "not a record" (`LAE-IMPORT-010`, reason `nul` or `number_range`) and the rest of the
+    file is staged. A CSV with a header and no data row is refused as empty. *Default: as
+    built.*
+12. **A commit that keeps failing leaves its import half written, and nothing can undo it.**
+    An import is committed 200 records at a time. If one chunk fails every time (a bug, a
+    record the database refuses), the chunks before it stay published, the batch stays
+    "staged", its decisions stay frozen, and Revert is refused because the batch is not
+    "committed". The review removed the two ways it found to get there (item 11), but the state
+    itself is still possible. *Default: as built. The alternative: let Revert work on a partly
+    committed import (it would revert what was written and close the batch), as a step of its
+    own with a contract, since it changes when a batch may be reverted.*
+13. **An import can make an outside URI an alias of a new record.** A JSON-LD item whose `id`
+    is, say, an AAT or ULAN URI is created as a local record, and that URI becomes its alias:
+    from then on every reference to the URI in a record that is published is rewritten to the
+    local record (ADR-0030, as for a bulk load). The duplicate check only catches it when the
+    labels are equal. Revert takes the record away again, but not the rewritten references in
+    records published in between. *Default: as built (staging needs `publish` and the wizard
+    shows the source URI). The alternative: refuse a source URI that `entity_labels` knows as a
+    sidecar or vocabulary entity, or that published records already cite (`LAE-IMPORT-012`).*
+14. **Uploads are written to disk before their size is checked.** The 50 MiB limit is applied
+    when the file is read, but the web framework has already received the whole request by
+    then, also for a caller who is not signed in. The same holds for the Value Set and sidecar
+    uploads. *Default: as built; a request size limit belongs in the reverse proxy
+    (`deploy/README.md`) or in the hardening step (2.12), for every upload route at once.*
 
 ## Step 2.14
 

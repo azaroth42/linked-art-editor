@@ -107,8 +107,11 @@ def inline_metatypes(jsonld: Mapping[str, Any]) -> dict[str, set[str]]:
     """Return concept URI → the metatype URIs ``jsonld`` gives it (see the module docstring)."""
     found: dict[str, set[str]] = {}
     for node in _objects(jsonld):
-        concept = node.get("id")
-        if node.get("type") not in CONCEPT_CLASSES or not isinstance(concept, str):
+        concept, kind = node.get("id"), node.get("type")
+        # A ``type`` that is not a string (a list, an object) is a schema violation, not a class.
+        if not isinstance(kind, str) or kind not in CONCEPT_CLASSES:
+            continue
+        if not isinstance(concept, str):
             continue
         for entry in _as_list(node.get(CLASSIFIED_AS)):
             if isinstance(entry, Mapping) and isinstance(entry.get("id"), str):

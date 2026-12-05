@@ -82,7 +82,16 @@ class Settings(BaseSettings):
 
     A selection with more records is refused (409 ``LAE-BATCH-003``). A batch commits in chunks
     of 200 records, one transaction each, so the limit bounds the batch's size, not a lock.
+    An import (Step 2.15) counts every input item against it, invalid ones too.
     """
+
+    import_max_bytes: Annotated[int, Field(ge=1)] = 50 * 1024 * 1024
+    """Most input bytes one import staging reads, after gzip decompression
+    (``LAE_IMPORT_MAX_BYTES``; Step 2.15). More: 413 ``LAE-IMPORT-002``, nothing staged."""
+
+    import_max_record_bytes: Annotated[int, Field(ge=1)] = 1024 * 1024
+    """Largest ``canonical_json`` of one built import document (``LAE_IMPORT_MAX_RECORD_BYTES``).
+    More: ``LAE-IMPORT-017`` on the item."""
 
     draft_validation_interval_seconds: Annotated[int, Field(ge=1)] = 60
     """How often the scheduler refreshes draft validation summaries (Step 2.9, ADR-0050)."""

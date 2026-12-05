@@ -43,6 +43,7 @@
     "vocab_manager": "Vocabulary Manager",
     "sidecars": "Sidecar datasets",
     "inbox": "Review Inbox",
+    "import": "Import",
     "health": "Health",
     "settings": "Settings"
   },

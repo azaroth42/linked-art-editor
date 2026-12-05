@@ -28,6 +28,10 @@ What ``publish`` does, in order:
    own snapshots to be the states the caller validated, exactly (else 409 ``LAE-PUB-004``,
    before any answer about diagnostics). A violation anywhere refuses the whole bundle; every
    warning must be among the request's accepted ``(record, code, path)`` triples.
+   ``check_new_bundle`` is the same two steps for records that do not exist yet (a batch import,
+   Step 2.15, contract 2.15 §2.4): the documents given are the bundle, each resolved by the
+   helper ``_collect`` uses (``_resolve``) and validated by ``_validate``. Publish itself only
+   ever calls ``check_bundle``.
 3. **Write** (``_write_bundle``), one transaction: lock every ``records`` row of the bundle
    ``FOR UPDATE`` and every row the bundle refers to ``FOR SHARE``, in one UUID order
    (``lae.db.locks.lock_records``); then, in the same order, require of every draft that it is
@@ -131,7 +135,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -154,7 +158,7 @@ from lae.crdt import errors as crdt_errors
 from lae.crdt import store
 from lae.crdt.client import CrdtWsClient
 from lae.crdt.rooms import Snapshot
-from lae.curation.resolve import merge_ends, resolve_document
+from lae.curation.resolve import Resolved, merge_ends, resolve_document
 from lae.db.locks import lock_records
 from lae.db.models import (
     OutboxEvent,
@@ -399,6 +403,17 @@ async def _resolve_aliases(session: AsyncSession, jsonld: dict[str, Any]) -> dic
     return rewrite_references(jsonld, to_record)
 
 
+async def _resolve(session: AsyncSession, jsonld: dict[str, Any], record_id: UUID) -> Resolved:
+    """The document a record's draft is validated and stored as (step 1, for one document).
+
+    Every reference to an alias becomes its record's URI (``_resolve_aliases``), then every
+    reference to a merged record its merge end, except the record's own merged-in records
+    (``resolve_document``: **kept**). ``_collect`` and ``check_new_bundle`` resolve every
+    document through this one function.
+    """
+    return await resolve_document(session, await _resolve_aliases(session, jsonld), record_id)
+
+
 async def _collect(
     record_id: UUID, session: AsyncSession, crdt: SnapshotReader
 ) -> dict[UUID, _Document]:
@@ -418,9 +433,7 @@ async def _collect(
     snapshot = await crdt.snapshot(record_id)
     if snapshot is None:
         raise errors.no_draft(record_id)
-    resolved = await resolve_document(
-        session, await _resolve_aliases(session, snapshot.jsonld), record_id
-    )
+    resolved = await _resolve(session, snapshot.jsonld, record_id)
     jsonld = resolved.document
     bundle = {record_id: _Document(record_id, uri, snapshot, jsonld, kept=resolved.kept)}
     seen: set[str] = {uri}
@@ -437,9 +450,7 @@ async def _collect(
             stub_snapshot = await crdt.snapshot(stub_id)
             if stub_snapshot is None:
                 raise errors.no_draft(stub_id)
-            stub_resolved = await resolve_document(
-                session, await _resolve_aliases(session, stub_snapshot.jsonld), stub_id
-            )
+            stub_resolved = await _resolve(session, stub_snapshot.jsonld, stub_id)
             stub_jsonld = stub_resolved.document
             bundle[stub_id] = _Document(
                 stub_id, stub_uri, stub_snapshot, stub_jsonld, kept=stub_resolved.kept
@@ -500,6 +511,62 @@ async def check_bundle(
     bundle = await _collect(record_id, session, snapshots)
     await _validate(bundle, session, context_version)
     return CheckedBundle(record_id, bundle)
+
+
+@dataclass(frozen=True, slots=True)
+class NewDocument:
+    """A record that does not exist yet, as an import would publish it (Step 2.15).
+
+    ``jsonld`` is the document with the batch's own references already resolved (contract 2.15
+    §3.2 item 9); its root ``id`` is ``uri``.
+    """
+
+    record_id: UUID
+    uri: str
+    jsonld: dict[str, Any]
+
+
+async def check_new_bundle(
+    documents: Sequence[NewDocument], *, session: AsyncSession, context_version: int
+) -> CheckedBundle:
+    """Resolve and validate records that do not exist yet as one bundle (contract 2.15 §2.4).
+
+    The variant of ``check_bundle`` that ``docs/questions.md`` "Issue #214" item 4 allows: the
+    members are ``documents``, by definition (whether a ``records`` row exists for one does not
+    matter); each is resolved by ``_resolve``, as ``_collect`` resolves a draft, and the bundle
+    is validated by ``_validate``, unchanged. A reference to a ``version = 0`` record that is not
+    a member raises 409 ``LAE-PUB-001`` naming the smallest such record: an import never
+    publishes somebody else's unpublished record (ADR-0049 item 2). Returns the bundle keyed by
+    member id, ``record_id`` the smallest member. Writes nothing, locks nothing.
+    """
+    if not documents:
+        raise ValueError("check_new_bundle needs at least one document")
+    bundle: dict[UUID, _Document] = {}
+    for document in documents:
+        resolved = await _resolve(session, document.jsonld, document.record_id)
+        snapshot = Snapshot(
+            record_id=document.record_id,
+            jsonld=document.jsonld,
+            contributors=[],
+            draft_epoch=0,
+            base_version=0,
+            last_update_id=0,
+        )
+        bundle[document.record_id] = _Document(
+            document.record_id, document.uri, snapshot, resolved.document, kept=resolved.kept
+        )
+    members = {member.uri for member in bundle.values()}
+    targets: set[str] = set()
+    for member in bundle.values():
+        targets |= reference_ids(member.jsonld)
+    targets -= members
+    if targets:
+        rows = await session.execute(_UNPUBLISHED_TARGETS, {"uris": sorted(targets)})
+        unpublished = sorted(row[0] for row in rows if row[0] not in bundle)
+        if unpublished:
+            raise errors.no_draft(unpublished[0])
+    await _validate(bundle, session, context_version)
+    return CheckedBundle(min(bundle), bundle)
 
 
 def _require_validated_state(checked: CheckedBundle, given: Collection[DraftState]) -> None:

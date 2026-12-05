@@ -599,7 +599,7 @@ async def test_finishing_a_finished_batch_again_notifies_nobody(
         batch_id,
         current_user(editor),
         revert=False,
-        expected_rows=ids,
+        completeness=batch_service._rows_complete(ids, revert=False),
     )
 
     assert again.status.value == "committed"
