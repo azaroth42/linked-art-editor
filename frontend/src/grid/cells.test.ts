@@ -229,6 +229,38 @@ describe("text columns (issue #204)", () => {
   });
 });
 
+describe("visual item columns (issue #205)", () => {
+  const VISUAL = {
+    id: "https://data.test/id/3",
+    type: "VisualItem",
+    represents: [
+      { id: PERSON, type: "Person" },
+      { id: `${AAT}300025943`, type: "Type", _label: "Woman" },
+    ],
+    subject_to: [
+      {
+        type: "Right",
+        _label: "Copyright of Visual Work",
+        classified_as: [{ id: "https://creativecommons.org/publicdomain/zero/1.0/", type: "Type" }],
+        identified_by: [{ type: "Name", content: "No Copyright - United States" }],
+      },
+      { type: "Right", _label: "Copyright of Image" },
+    ],
+  };
+
+  it("lists what is depicted and each right by its name, else its label", () => {
+    const represents = slot({ id: "represents", path: "represents", widget: "entity_ref" });
+    expect(cellTexts(VISUAL, represents, null, LABELS, "en")).toEqual(["Rembrandt", "Woman"]);
+    expect(isFillable(represents)).toBe(true);
+    const rights = slot({ id: "subject_to", path: "subject_to[Right]", widget: "event" });
+    expect(cellTexts(VISUAL, rights, null, LABELS, "en")).toEqual([
+      "No Copyright - United States",
+      "Copyright of Image",
+    ]);
+    expect(isFillable(rights)).toBe(false);
+  });
+});
+
 describe("grid params", () => {
   const SET = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
 

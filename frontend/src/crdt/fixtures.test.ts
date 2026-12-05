@@ -67,7 +67,7 @@ function runFixture(fixture: Fixture): Map<string, Y.Doc> {
 }
 
 describe("the shared projection fixtures", () => {
-  it("are all sixteen files of backend/tests/projection/fixtures", () => {
+  it("are all seventeen files of backend/tests/projection/fixtures", () => {
     expect(FIXTURES.map(([stem]) => stem)).toEqual([
       "concurrent-first-inserts",
       "dimension-part-measured",
@@ -84,6 +84,7 @@ describe("the shared projection fixtures", () => {
       "text-code-points",
       "text-publication",
       "text-surrogates-and-combining",
+      "visual-depiction",
       "write-forbidden-keys",
     ]);
   });

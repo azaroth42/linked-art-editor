@@ -131,7 +131,8 @@
       "searching": "Searching…",
       "search_failed": "Search is unavailable right now.",
       "no_results": "No matching records. You can create a new one.",
-      "no_results_no_create": "No matching records."
+      "no_results_no_create": "No matching records.",
+      "url_only": "Paste the web address of the record to link to it."
     },
     "classification": {
       "terms": "{label} terms",
@@ -151,6 +152,7 @@
     },
     "event": {
       "classified_as": "Type ({name})",
+      "identified_by": "Name ({name})",
       "assigned": "Related to ({name})",
       "assigned_property": "Relationship ({name})",
       "transferred_title_from": "Ownership from ({name})",
@@ -217,7 +219,8 @@
     "Currency": "Currency",
     "Period": "Period",
     "Event": "Event",
-    "Activity": "Activity"
+    "Activity": "Activity",
+    "PropositionalObject": "Abstract work"
   },
   "raw_inspector": {
     "show": "Show JSON-LD",

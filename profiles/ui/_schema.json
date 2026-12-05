@@ -67,7 +67,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "$ref": "#/$defs/RecordClass" }
+          "items": { "$ref": "#/$defs/ReferenceClass" }
         },
         "multiple": {
           "description": "The slot holds an ordered collection of entries rather than at most one.",
@@ -168,6 +168,28 @@
         "Period",
         "Event",
         "Activity"
+      ]
+    },
+    "ReferenceClass": {
+      "description": "A class a slot may refer to: a record class, or PropositionalObject (an abstract work, which the schema lets a VisualItem or LinguisticObject be conceptually_part_of; it is not a record class of the editor, so it is only linked to by URL).",
+      "enum": [
+        "HumanMadeObject",
+        "DigitalObject",
+        "LinguisticObject",
+        "VisualItem",
+        "Set",
+        "Person",
+        "Group",
+        "Place",
+        "Type",
+        "Language",
+        "Material",
+        "MeasurementUnit",
+        "Currency",
+        "Period",
+        "Event",
+        "Activity",
+        "PropositionalObject"
       ]
     },
     "ValueSetId": {

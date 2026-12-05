@@ -2,7 +2,7 @@
 # UI Profile for HumanMadeObject. Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/object/).
 class: HumanMadeObject
-version: 4
+version: 5
 sections:
   - id: identification
     label:
@@ -118,6 +118,21 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: visual_content
+    label:
+      en: Visual Content
+    slots:
+      - id: shows
+        label:
+          en: Shows Visual Work
+        help_text:
+          en: "The visual content the object shows (its image or composition), a record of its own with what it depicts, its subjects, its style and its rights. Search for one, or type a title and create a new one."
+        path: shows
+        widget: entity_ref
+        allowed_classes: [VisualItem]
+        multiple: true
+        required: false
+        advanced: false
   - id: digital
     label:
       en: Images and Web Pages
@@ -169,17 +184,6 @@ sections:
         path: member_of
         widget: entity_ref
         allowed_classes: [Set]
-        multiple: true
-        required: false
-        advanced: false
-      - id: shows
-        label:
-          en: Shows Visual Work
-        help_text:
-          en: The visual content (image, composition) that the object shows, as its own record.
-        path: shows
-        widget: entity_ref
-        allowed_classes: [VisualItem]
         multiple: true
         required: false
         advanced: false

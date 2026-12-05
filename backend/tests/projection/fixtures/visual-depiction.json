@@ -1,0 +1,533 @@
+{
+  "description": "The VisualItem profile (issue #205) on the visual content of Manet's Spring, which has a title and a right as YUAG writes it (typed CC0, with a Name). Client a records what it depicts (represents Jeanne Demarsy, represents_instance_of_type Parasol), what it is about (Spring, the season) and its style (Impressionism), each an entity_ref or a card. Meanwhile client b presses 'Add' in Rights (a Right, one add_node), picks In Copyright from vocab:right_types, types its name (the first character creates the Name, R21) and names who holds it. The result has the shapes of the linked.art Aboutness and Rights pages, and the first right is unchanged.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R21"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "VisualItem",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Name",
+        "content": "Visual Content of Spring"
+      }
+    ],
+    "subject_to": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "type": "Right",
+        "_label": "Copyright of Visual Work",
+        "classified_as": [
+          {
+            "id": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "type": "Type",
+            "_label": "Public Domain"
+          }
+        ],
+        "identified_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003",
+            "type": "Name",
+            "content": "Public Domain"
+          }
+        ]
+      }
+    ],
+    "_label": "Visual Content of Spring"
+  },
+  "initial_update": "ARqa6JGLroO8AQAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3ClZpc3VhbEl0ZW0nAQZyZWNvcmR5WyJpZGVudGlmaWVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiXQEoAJrokYuug7wBAwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAxKACa6JGLroO8AQMEdHlwZQF3BE5hbWUnAJrokYuug7wBAwdjb250ZW50AgQAmuiRi66DvAEGGFZpc3VhbCBDb250ZW50IG9mIFNwcmluZygAmuiRi66DvAEDBl9vcmRlcgF8AAAAACcBBnJlY29yZHZbInN1YmplY3RfdG8iLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMiJdASgAmuiRi66DvAEgAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIoAJrokYuug7wBIAR0eXBlAXcFUmlnaHQoAJrokYuug7wBIAZfbGFiZWwBdxhDb3B5cmlnaHQgb2YgVmlzdWFsIFdvcmsnAJrokYuug7wBIEZbImNsYXNzaWZpZWRfYXMiLCJodHRwczovL2NyZWF0aXZlY29tbW9ucy5vcmcvcHVibGljZG9tYWluL3plcm8vMS4wLyJdASgAmuiRi66DvAEkAmlkAXcyaHR0cHM6Ly9jcmVhdGl2ZWNvbW1vbnMub3JnL3B1YmxpY2RvbWFpbi96ZXJvLzEuMC8oAJrokYuug7wBJAR0eXBlAXcEVHlwZSgAmuiRi66DvAEkBl9sYWJlbAF3DVB1YmxpYyBEb21haW4oAJrokYuug7wBJAZfb3JkZXIBfAAAAAAnAJrokYuug7wBIHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMyJdASgAmuiRi66DvAEpAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDMoAJrokYuug7wBKQR0eXBlAXcETmFtZScAmuiRi66DvAEpB2NvbnRlbnQCBACa6JGLroO8ASwNUHVibGljIERvbWFpbigAmuiRi66DvAEpBl9vcmRlcgF8AAAAACgAmuiRi66DvAEgBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdxhWaXN1YWwgQ29udGVudCBvZiBTcHJpbmcA",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Visual Content of Spring"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"classified_as\",\"https://creativecommons.org/publicdomain/zero/1.0/\"]": {
+            "map": {
+              "_label": {
+                "plain": "Public Domain"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://creativecommons.org/publicdomain/zero/1.0/"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "Public Domain"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "_label": {
+            "plain": "Copyright of Visual Work"
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Right"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Visual Content of Spring"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "VisualItem"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "represents",
+        "uri": "https://example.org/id/person-jeanne",
+        "type": "Person"
+      },
+      "returns": "[\"represents\",\"https://example.org/id/person-jeanne\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "represents_instance_of_type",
+        "uri": "http://vocab.getty.edu/aat/300046218",
+        "type": "Type"
+      },
+      "returns": "[\"represents_instance_of_type\",\"http://vocab.getty.edu/aat/300046218\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "about",
+        "uri": "http://vocab.getty.edu/aat/300133097",
+        "type": "Type"
+      },
+      "returns": "[\"about\",\"http://vocab.getty.edu/aat/300133097\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://vocab.getty.edu/aat/300021503",
+        "type": "Type"
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300021503\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "subject_to[Right]",
+        "node": {
+          "type": "Right"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://rightsstatements.org/vocab/InC/1.0/",
+        "type": "Type",
+        "base": [
+          {
+            "path": "subject_to",
+            "key": "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://rightsstatements.org/vocab/InC/1.0/\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "identified_by[Name].content",
+        "value": "In Copyright",
+        "base": [
+          {
+            "path": "subject_to",
+            "key": "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "possessed_by",
+        "uri": "https://example.org/id/group-rights-holder",
+        "type": "Group",
+        "base": [
+          {
+            "path": "subject_to",
+            "key": "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"possessed_by\",\"https://example.org/id/group-rights-holder\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "subject_to[Right].identified_by[Name].content"
+      },
+      "returns": [
+        "Public Domain",
+        "In Copyright"
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "represents"
+      },
+      "returns": [
+        {
+          "type": "Person",
+          "id": "https://example.org/id/person-jeanne"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "_label": "Visual Content of Spring",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "VisualItem",
+    "classified_as": [
+      {
+        "id": "http://vocab.getty.edu/aat/300021503",
+        "type": "Type"
+      }
+    ],
+    "subject_to": [
+      {
+        "_label": "Copyright of Visual Work",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+        "type": "Right",
+        "classified_as": [
+          {
+            "type": "Type",
+            "_label": "Public Domain",
+            "id": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        ],
+        "identified_by": [
+          {
+            "type": "Name",
+            "content": "Public Domain",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+          }
+        ]
+      },
+      {
+        "type": "Right",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "possessed_by": [
+          {
+            "type": "Group",
+            "id": "https://example.org/id/group-rights-holder"
+          }
+        ],
+        "classified_as": [
+          {
+            "id": "http://rightsstatements.org/vocab/InC/1.0/",
+            "type": "Type"
+          }
+        ],
+        "identified_by": [
+          {
+            "type": "Name",
+            "content": "In Copyright",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+          }
+        ]
+      }
+    ],
+    "represents_instance_of_type": [
+      {
+        "id": "http://vocab.getty.edu/aat/300046218",
+        "type": "Type"
+      }
+    ],
+    "identified_by": [
+      {
+        "content": "Visual Content of Spring",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Name"
+      }
+    ],
+    "about": [
+      {
+        "type": "Type",
+        "id": "http://vocab.getty.edu/aat/300133097"
+      }
+    ],
+    "represents": [
+      {
+        "id": "https://example.org/id/person-jeanne",
+        "type": "Person"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"about\",\"http://vocab.getty.edu/aat/300133097\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300133097"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300021503\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300021503"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Visual Content of Spring"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"represents\",\"https://example.org/id/person-jeanne\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/person-jeanne"
+          },
+          "type": {
+            "plain": "Person"
+          }
+        }
+      },
+      "[\"represents_instance_of_type\",\"http://vocab.getty.edu/aat/300046218\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300046218"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+        "map": {
+          "[\"classified_as\",\"https://creativecommons.org/publicdomain/zero/1.0/\"]": {
+            "map": {
+              "_label": {
+                "plain": "Public Domain"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://creativecommons.org/publicdomain/zero/1.0/"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "Public Domain"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000003"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "_label": {
+            "plain": "Copyright of Visual Work"
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Right"
+          }
+        }
+      },
+      "[\"subject_to\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://rightsstatements.org/vocab/InC/1.0/\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://rightsstatements.org/vocab/InC/1.0/"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "In Copyright"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "[\"possessed_by\",\"https://example.org/id/group-rights-holder\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-rights-holder"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "type": {
+            "plain": "Right"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Visual Content of Spring"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "VisualItem"
+      }
+    }
+  }
+}

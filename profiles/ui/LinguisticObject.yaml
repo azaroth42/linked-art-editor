@@ -269,9 +269,10 @@ sections:
         label:
           en: Rights
         help_text:
-          en: Rights and licences the text is subject to, each with its type (for example a Creative Commons licence) and who holds it.
+          en: Rights and licences the text is subject to, each with its type (for example a Creative Commons licence), a name to display and who holds it.
         path: subject_to[Right]
         widget: event
+        value_set: vocab:right_types
         multiple: true
         required: false
         advanced: false

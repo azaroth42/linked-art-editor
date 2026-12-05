@@ -1,15 +1,15 @@
-import { useId, useRef } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { BundleVocabulary, ProfileSlot } from "../api/hooks/editing.ts";
-import { removeEntry, removeValue, setScalar, type YMap } from "../crdt/paths.ts";
+import { removeValue, setScalar, type YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
-import { useEntries, useWidgetEnv } from "./environment.ts";
+import { useWidgetEnv } from "./environment.ts";
+import { NameField } from "./NameField.tsx";
 import { FIELD, HELP, INPUT, LABEL, ROW } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { UrlReferenceField } from "./UrlReferenceField.tsx";
-import { useBoundText } from "./useBoundText.ts";
 import { TYPE_FIELD } from "./vocab.ts";
 
 /** The class of an `access_point` reference (a web address of a digital object). */
@@ -49,29 +49,8 @@ export function DigitalObjectFields({
 }: DigitalObjectFieldsProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
-  const titleId = useId();
   const formatId = useId();
   const formatHelpId = useId();
-
-  const namesPath = `${prefix}identified_by[Name]`;
-  const names = useEntries(env.doc, namesPath, base);
-  const { json: contents } = useYPath(env.doc, `${namesPath}.content`, { base });
-  const title = typeof contents[0] === "string" ? contents[0] : "";
-  const titleField = useRef<HTMLInputElement>(null);
-  useBoundText(titleField, title);
-  const writeTitle = (text: string) => {
-    const first = names[0];
-    if (first === undefined) {
-      if (text !== "") {
-        setScalar(env.doc, `${namesPath}.content`, text, { base, origin: env.origin });
-      }
-    } else if (text === "") {
-      // An empty name would not pass validation (LAE-RULE-003); the field means "no title".
-      removeEntry(env.doc, namesPath, first[0], { base, origin: env.origin });
-    } else {
-      setScalar(env.doc, "content", text, { base: first[1], origin: env.origin });
-    }
-  };
 
   const formatPath = `${prefix}format`;
   const { json: formats } = useYPath(env.doc, formatPath, { base });
@@ -106,20 +85,11 @@ export function DigitalObjectFields({
         focusOnMount={focusOnMount}
       />
       <div className={ROW}>
-        <div className={FIELD}>
-          <label htmlFor={titleId} className={LABEL}>
-            {t("widgets.digital_object.title", { name })}
-          </label>
-          <input
-            id={titleId}
-            type="text"
-            ref={titleField}
-            className={INPUT}
-            defaultValue={title}
-            disabled={env.disabled}
-            onChange={(event) => writeTitle(event.target.value)}
-          />
-        </div>
+        <NameField
+          label={t("widgets.digital_object.title", { name })}
+          base={base}
+          namesPath={`${prefix}identified_by[Name]`}
+        />
         <div className={FIELD}>
           <label htmlFor={formatId} className={LABEL}>
             {t("widgets.digital_object.format", { name })}

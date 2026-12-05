@@ -92,7 +92,7 @@ describe("event fields", () => {
     expect(eventFields("Dissolution")).not.toContain("carried_out_by");
     expect(eventFields("Formation")).toContain("carried_out_by");
     expect(eventFields("Acquisition")).toContain("transferred_title_to");
-    expect(eventFields("Right")).toEqual(["classified_as", "possessed_by"]);
+    expect(eventFields("Right")).toEqual(["classified_as", "identified_by", "possessed_by"]);
     expect(eventFields(null)).toEqual([
       "classified_as",
       "carried_out_by",
@@ -142,6 +142,96 @@ describe("EventWidget", () => {
     expect(screen.getByRole("group", { name: "Held by (Rights 1)" })).toBeTruthy();
     expect(screen.queryByLabelText("Date (Rights 1)")).toBeNull();
     expect(screen.queryByRole("group", { name: "Place (Rights 1)" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Name (Rights 1)" })).toHaveProperty("value", "");
+  });
+
+  it("edits a right's licence from the slot's Value Set and its display name", async () => {
+    // Issue #205: an image's rights as the linked.art Rights page and YUAG/LUX write them, a
+    // Right typed by a Creative Commons or RightsStatements.org URI with a Name.
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const user = userEvent.setup();
+    const cc0 = "https://creativecommons.org/publicdomain/zero/1.0/";
+    const inCopyright = "http://rightsstatements.org/vocab/InC/1.0/";
+    const rightTypes: BundleVocabulary = {
+      id: "vocab:right_types",
+      version: 1,
+      label: { en: "Rights and licences" },
+      mode: "enumerated",
+      enforcement: "advisory",
+      terms: [
+        [cc0, "Public Domain (CC0)"],
+        ["https://creativecommons.org/publicdomain/mark/1.0/", "Public Domain Mark"],
+        ["https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0"],
+        ["https://creativecommons.org/licenses/by-sa/4.0/", "CC BY-SA 4.0"],
+        ["https://creativecommons.org/licenses/by-nc/4.0/", "CC BY-NC 4.0"],
+        ["https://creativecommons.org/licenses/by-nd/4.0/", "CC BY-ND 4.0"],
+        [inCopyright, "In Copyright"],
+      ].map(([uri = "", label = ""]) => ({
+        uri,
+        label: { en: label },
+        default_label: label,
+        is_default: false,
+        deprecated: false,
+      })),
+    };
+    const doc = draft({
+      type: "VisualItem",
+      subject_to: [
+        {
+          type: "Right",
+          _label: "Copyright of Visual Work",
+          classified_as: [{ id: cc0, type: "Type", _label: "Public Domain" }],
+          identified_by: [{ type: "Name", content: "Public Domain" }],
+        },
+      ],
+    });
+    const rights = slot({
+      id: "subject_to",
+      label: { en: "Rights" },
+      path: "subject_to[Right]",
+      widget: "event",
+      value_set: rightTypes.id,
+    });
+    renderWidget(<EventWidget slot={rights} base={null} />, doc, {
+      bundle: { ...BUNDLE, vocabularies: [...BUNDLE.vocabularies, rightTypes] },
+      recordClass: "VisualItem",
+    });
+
+    // The licence is on the set's card, not a concept search; the name is a text field.
+    const type = await screen.findByRole("group", { name: "Type (Rights 1)" });
+    expect(screen.queryByRole("combobox", { name: "Search to add to Type (Rights 1)" })).toBeNull();
+    expect(await within(type).findByRole("button", { name: /Remove Public Domain/ })).toBeTruthy();
+    const name = screen.getByRole("textbox", { name: "Name (Rights 1)" });
+    expect(name).toHaveProperty("value", "Public Domain");
+
+    // Another licence from the list, by keyboard, and a new name.
+    await user.click(within(type).getByRole("button", { name: /Remove Public Domain/ }));
+    const search = within(type).getByRole("combobox", { name: /Search terms for/ });
+    await user.click(search);
+    await user.type(search, "In Copy");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.clear(name);
+    await user.type(name, "In Copyright");
+    expect(projected(doc).subject_to).toEqual([
+      {
+        type: "Right",
+        id: "<node>",
+        _label: "Copyright of Visual Work",
+        classified_as: [{ id: inCopyright, type: "Type" }],
+        identified_by: [{ type: "Name", id: "<node>", content: "In Copyright" }],
+      },
+    ]);
+
+    // Clearing the name removes it: an empty name would not validate (LAE-RULE-003).
+    await user.clear(name);
+    expect(projected(doc).subject_to).toEqual([
+      {
+        type: "Right",
+        id: "<node>",
+        _label: "Copyright of Visual Work",
+        classified_as: [{ id: inCopyright, type: "Type" }],
+      },
+    ]);
   });
 
   it("reaches through a single destruction, which has no actors", async () => {
