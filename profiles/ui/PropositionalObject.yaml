@@ -1,0 +1,257 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for PropositionalObject: an abstract work that is neither text nor image, above all
+# the concept of an exhibition (classified as Exhibition, aat:300417531), which the exhibition
+# activities are `influenced_by`; also a performance or the "work" of a text. Path syntax and the
+# per-widget path contract are in profiles/README.md; property names follow the Linked Art model
+# (linked.art docs/model/exhibition/ "Exhibition Concept", "Known Artist without Known Objects").
+# Issue #208, ADR-0066.
+class: PropositionalObject
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: "Names of the work, for example \"Manet and Modern Beauty\". Mark the main name in each language as the Primary Name."
+        path: identified_by[Name]
+        widget: langtext
+        value_set: vocab:work_title_types
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers assigned to the work, for example an exhibition number.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: work_type
+        label:
+          en: Type of Work
+        help_text:
+          en: "What kind of abstract work this is. The concept of an exhibition is typed Exhibition (aat:300417531)."
+        path: classified_as
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+  - id: subjects
+    label:
+      en: Subjects
+    slots:
+      - id: subjects
+        label:
+          en: About
+        help_text:
+          en: "What the work is about: for an exhibition its theme, or the artist it is about."
+        path: about
+        widget: entity_ref
+        allowed_classes:
+          - Type
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - LinguisticObject
+          - VisualItem
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+          - PropositionalObject
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Creation
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: Who conceived the work, each with a role, for example the curators of an exhibition.
+        path: created_by
+        widget: production
+        value_set: vocab:production_roles
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_date
+        label:
+          en: Creation Date
+        help_text:
+          en: "When the work was conceived, as an EDTF date such as 2017 or 2016/2018."
+        path: created_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_influences
+        label:
+          en: Influenced By
+        help_text:
+          en: "People or things that influenced the work: for an exhibition, an artist whose works were shown when the works themselves are not known."
+        path: created_by.influenced_by
+        widget: entity_ref
+        allowed_classes:
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - Type
+          - VisualItem
+          - LinguisticObject
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - PropositionalObject
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Descriptions and other statements about the work, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the work, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the work, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: dimensions
+    label:
+      en: Dimensions
+    advanced: true
+    slots:
+      - id: dimensions
+        label:
+          en: Dimensions
+        help_text:
+          en: Dimensions of the work, for example a duration, each with a type, a value and a unit.
+        path: dimension
+        widget: dimension
+        value_set: vocab:dimension_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: conceptually_part_of
+        label:
+          en: Part of Abstract Work
+        help_text:
+          en: A larger abstract work this one is a component of, for example a series of exhibitions.
+        path: conceptually_part_of
+        widget: entity_ref
+        allowed_classes: [PropositionalObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Sets the work belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same work. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [PropositionalObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: rights
+    label:
+      en: Rights
+    advanced: true
+    slots:
+      - id: subject_to
+        label:
+          en: Rights
+        help_text:
+          en: The copyright status or licence of the work, with who holds the right.
+        path: subject_to[Right]
+        widget: event
+        value_set: vocab:right_types
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: work_type
+  - slot: subjects
+  - slot: created_by
+    label:
+      en: Conceived By

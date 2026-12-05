@@ -76,6 +76,7 @@ RECORD_CLASSES = {
     "Period": f"{CRM}E4_Period",
     "Person": f"{CRM}E21_Person",
     "Place": f"{CRM}E53_Place",
+    "PropositionalObject": f"{CRM}E89_Propositional_Object",
     "Set": "https://linked.art/ns/terms/Set",
     "Type": f"{CRM}E55_Type",
     "VisualItem": f"{CRM}E36_Visual_Item",

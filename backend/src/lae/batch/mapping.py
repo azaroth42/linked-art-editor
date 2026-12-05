@@ -71,10 +71,19 @@ CELL_VALUE_CHARS: Final = 200
 """Characters of a cell kept in ``LAE-IMPORT-011``'s ``value``."""
 
 UNSUPPORTED_WIDGETS: Final = frozenset(
-    {"event", "digital_object", "publication", "language", "provenance", "professional_activity"}
+    {
+        "event",
+        "digital_object",
+        "publication",
+        "language",
+        "provenance",
+        "professional_activity",
+        "exhibition",
+    }
 )
-"""Widgets no CSV column fills. A single event slot's date, place and agents are slots of their
-own (``lae.profiles.event_parts``), which a column can fill."""
+"""Widgets no CSV column fills (an exhibition's concept and set are records of their own). A
+single event slot's date, place and agents are slots of their own (``lae.profiles.event_parts``),
+which a column can fill."""
 
 _OPTIONS_BY_WIDGET: Final[Mapping[str, frozenset[str]]] = {
     "text": frozenset(),

@@ -587,6 +587,7 @@ def test_every_widget_is_placed_or_refused() -> None:
         ("Group", "formation"),
         ("LinguisticObject", "publication"),
         ("LinguisticObject", "language"),
+        ("Activity", "exhibition"),
     ],
 )
 def test_whole_events_and_activity_lists_are_refused(record_class: str, slot: str) -> None:

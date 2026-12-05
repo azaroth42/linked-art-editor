@@ -37,6 +37,7 @@ OVERALL = f"{AAT}300404389"
 ARTIST = f"{AAT}300025103"
 
 EXPECTED = {
+    "Activity-exhibition": ["PropositionalObject", "Set", "Activity"],
     "Activity-provenance": ["Activity"],
     "HumanMadeObject-painting": ["HumanMadeObject"],
     "HumanMadeObject-print": ["HumanMadeObject"],
@@ -153,6 +154,25 @@ def test_the_provenance_template_is_a_provenance_activity() -> None:
     (record,) = load_templates()["Activity-provenance"].records
     assert is_provenance_activity(record)
     assert schema_name_for(record) == "provenance.json"
+
+
+def test_the_exhibition_template_links_its_concept_and_its_objects() -> None:
+    """Issue #208 (linked.art Exhibitions): the exhibition activity, typed Exhibition, is
+    ``influenced_by`` its concept (a ``PropositionalObject`` typed Exhibition, aat:300417531) and
+    ``used_specific_object`` its objects (a ``Set`` typed Exhibition Collection); the title names
+    all three, and the activity is validated by ``event.json``."""
+    template = load_templates()["Activity-exhibition"]
+    uris = uris_for(template)
+    concept, objects, exhibition = instantiate(template, uris, "Manet and Modern Beauty")
+    assert exhibition["influenced_by"] == [{"id": uris[0], "type": "PropositionalObject"}]
+    assert exhibition["used_specific_object"] == [{"id": uris[1], "type": "Set"}]
+    assert [c["id"] for c in exhibition["classified_as"]] == [AAT + "300054766"]
+    assert [c["id"] for c in concept["classified_as"]] == [AAT + "300417531"]
+    assert [c["id"] for c in objects["classified_as"]] == [AAT + "300378926"]
+    for record in (concept, objects, exhibition):
+        assert record["identified_by"][0]["content"] == "Manet and Modern Beauty"
+    assert schema_name_for(exhibition) == "event.json"
+    assert schema_name_for(concept) == "abstract.json"
 
 
 def test_the_composite_refers_to_its_visual_item() -> None:
