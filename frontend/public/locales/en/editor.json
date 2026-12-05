@@ -172,6 +172,10 @@
         "took_place_at": "Find spot ({name})",
         "carried_out_by": "Found or collected by ({name})",
         "add": "Add find spot or collecting event"
+      },
+      "formation": {
+        "carried_out_by": "Formed by ({name})",
+        "add": "Add formation"
       }
     },
     "publication": {
@@ -201,6 +205,14 @@
       "other_part": "The editor does not edit this kind of part yet; it is kept as it is. Use \"Edit JSON-LD\" to change it.",
       "not_provenance": "Acquisitions, payments and transfers of custody are parts of a provenance event: an activity typed Provenance Activity.",
       "make_provenance": "Make this a provenance event"
+    },
+    "professional_activity": {
+      "entry": "Professional activity {number}",
+      "activity": "Activity {number}",
+      "timespan": "Active ({name})",
+      "took_place_at": "Active in ({name})",
+      "add": "Add professional activity",
+      "add_activity": "Add other activity"
     },
     "digital_object": {
       "url": "Web address of {name}",
@@ -657,6 +669,11 @@
     "not_imported": "Not imported",
     "id_column": "Column {header}: the record each row updates (its URI); rows without one create records.",
     "unsupported": "{label} (cannot be imported)",
+    "event_part": {
+      "date": "{label}: date",
+      "place": "{label}: place",
+      "agents": "{label}: carried out by"
+    },
     "preview_caption": "The first rows of the file",
     "loading": "Loading the import…",
     "load_error": "The import could not be loaded.",

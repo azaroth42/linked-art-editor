@@ -19,8 +19,12 @@
  *   names `classes` the concept is not of (a `Type` is not offered to Materials, where the JSON
  *   Schema refuses it).
  *
- * Every other widget (text, dates, dimensions, statements, events, digital objects) takes no
- * drop. Every write is keyed by the payload's URI: a reference the target already holds is
+ * - `event` on a single event (`born`, `formed_by`; issues #199, #200): a `Place` goes to its
+ *   place, a `Person` or `Group` to its agents where its class has them (a formation), through
+ *   the event's parts (`eventParts.ts`); the target is the event slot's frame.
+ *
+ * Every other widget (text, dates, dimensions, statements, lists of events, digital objects)
+ * takes no drop. Every write is keyed by the payload's URI: a reference the target already holds is
  * left as it is ("present"), so dropping twice changes nothing.
  */
 import type * as Y from "yjs";
@@ -38,6 +42,7 @@ import {
   getVocabulary,
   routeClassification,
 } from "../vocab/useVocabBundle.ts";
+import { eventParts } from "./eventParts.ts";
 import { slotsFor } from "./profileSlots.ts";
 
 /** The classes of concepts: what `classification` slots take. */
@@ -59,6 +64,9 @@ export type DropKind = "reference" | "contributor" | "assigner" | "classificatio
 export interface DropTarget {
   /** The slot id, or for one identifier `<slot id>#<entry key>` ({@link entryTargetKey}). */
   key: string;
+  /** The id of the profile slot whose frame holds the target (outlined while dragging). */
+  slotId: string;
+  /** The slot written: the profile slot, or the place or agents of a single event. */
   slot: ProfileSlot;
   kind: DropKind;
   /** The identifier's entry key (`assigner`), else `null`. */
@@ -160,18 +168,35 @@ function matchSlot(
   }
 }
 
+/** A slot that takes the payload: its frame's id, the slot written, and how. */
+interface Matched {
+  /** The id of the profile slot whose frame takes the drop. */
+  key: string;
+  /** The slot the drop writes: the profile slot, or a part of a single event slot. */
+  slot: ProfileSlot;
+  match: SlotMatch;
+}
+
 function matches(
   payload: RefPayload,
   cls: string,
   profile: UiProfile,
   bundle: VocabBundle | null,
   facts: EntityLabelRouting | null,
-): [ProfileSlot, SlotMatch][] {
+): Matched[] {
   const groups = classificationGroups(profile, bundle);
   const routing = payloadRouting(payload, facts);
-  return slotsFor(profile, { advanced: true }).flatMap((slot) => {
+  return slotsFor(profile, { advanced: true }).flatMap((slot): Matched[] => {
+    // A single event (a birth, a formation) takes a place, and the agents its class has, in
+    // its own parts (`eventParts.ts`); the first part that takes the payload is the target.
+    for (const { slot: part } of eventParts(slot)) {
+      const match = matchSlot(payload, cls, part, bundle, groups, routing);
+      if (match !== null) {
+        return [{ key: slot.id, slot: part, match }];
+      }
+    }
     const match = matchSlot(payload, cls, slot, bundle, groups, routing);
-    return match === null ? [] : [[slot, match] as [ProfileSlot, SlotMatch]];
+    return match === null ? [] : [{ key: slot.id, slot, match }];
   });
 }
 
@@ -186,7 +211,7 @@ export function validTargets(
   bundle: VocabBundle | null,
   facts: EntityLabelRouting | null = null,
 ): Set<string> {
-  return new Set(matches(payload, cls, profile, bundle, facts).map(([slot]) => slot.id));
+  return new Set(matches(payload, cls, profile, bundle, facts).map(({ key }) => key));
 }
 
 /**
@@ -201,11 +226,12 @@ export function dropTargets(
   facts: EntityLabelRouting | null = null,
 ): DropTarget[] {
   return matches(payload, profile.class, profile, bundle, facts).flatMap(
-    ([slot, match]): DropTarget[] => {
+    ({ key, slot, match }): DropTarget[] => {
       if (match.kind !== "assigner") {
         return [
           {
-            key: slot.id,
+            key,
+            slotId: key,
             slot,
             kind: match.kind,
             entryKey: null,
@@ -216,6 +242,7 @@ export function dropTargets(
       }
       return listEntries(doc, slot.path).map(([entryKey], index) => ({
         key: entryTargetKey(slot.id, entryKey),
+        slotId: slot.id,
         slot,
         kind: match.kind,
         entryKey,

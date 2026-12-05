@@ -53,6 +53,7 @@ from lae.batch.sources import ImportFormat, unstorable
 from lae.db.models import EntityLabel, Record, RecordAlias, RecordStatus
 from lae.ids import NODE_PATH
 from lae.labels.derive import normalize_label
+from lae.profiles.event_parts import EventPart, event_parts
 from lae.profiles.validation import _StrictLoader
 from lae.projection import ProjectionError, hydrate, ops, project
 from lae.sparql import iri
@@ -69,7 +70,11 @@ ID_HEADER: Final = "id"
 CELL_VALUE_CHARS: Final = 200
 """Characters of a cell kept in ``LAE-IMPORT-011``'s ``value``."""
 
-UNSUPPORTED_WIDGETS: Final = frozenset({"event", "digital_object"})
+UNSUPPORTED_WIDGETS: Final = frozenset(
+    {"event", "digital_object", "publication", "language", "provenance", "professional_activity"}
+)
+"""Widgets no CSV column fills. A single event slot's date, place and agents are slots of their
+own (``lae.profiles.event_parts``), which a column can fill."""
 
 _OPTIONS_BY_WIDGET: Final[Mapping[str, frozenset[str]]] = {
     "text": frozenset(),
@@ -240,8 +245,28 @@ def slot_pointer(path: str) -> str:
     return "/" + "/".join(part.replace("~", "~0").replace("/", "~1") for part in parts)
 
 
+def _part_slot(slot: ProfileSlot, part: EventPart) -> ProfileSlot:
+    return ProfileSlot(
+        id=part.id,
+        label={language: f"{text} ({part.field})" for language, text in slot.label.items()},
+        path=part.path,
+        widget="edtf" if part.widget == "edtf" else "entity_ref",
+        allowed_classes=None if part.allowed_classes is None else list(part.allowed_classes),
+        multiple=part.multiple,
+        required=False,
+        advanced=slot.advanced,
+    )
+
+
 def _profile_slots(profile: UiProfile) -> dict[str, ProfileSlot]:
-    return {slot.id: slot for section in profile.sections for slot in section.slots}
+    """The profile's slots by id, with the date, place and agents of its single event slots."""
+    slots: dict[str, ProfileSlot] = {}
+    for section in profile.sections:
+        for slot in section.slots:
+            slots[slot.id] = slot
+            for part in event_parts(slot.id, slot.path, slot.widget, slot.multiple):
+                slots[part.id] = _part_slot(slot, part)
+    return slots
 
 
 def resolve_mapping(mapping: CsvMapping, headers: Sequence[str]) -> ResolvedMapping:

@@ -8,6 +8,7 @@ import type * as Y from "yjs";
 import type { ProfileSlot, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
 import { classificationGroups } from "../widgets/classifications.ts";
 import type { WidgetEnv } from "../widgets/environment.ts";
+import { withEventParts } from "./eventParts.ts";
 
 export interface SlotsOptions {
   /** Include the slots of `advanced` sections and the `advanced` slots (default: no). */
@@ -37,14 +38,17 @@ export interface GridColumnSlot {
 
 /**
  * The Grid view's columns for `profile`: its `grid_columns` in order (each heading defaults to
- * the slot label), or, without them, every slot the form shows before "Add details".
+ * the slot label), or, without them, every slot the form shows before "Add details". A column
+ * may name the date, place or agents of a single event slot (`eventParts.ts`: `birth_date`).
  */
 export function gridColumnsFor(profile: UiProfile): GridColumnSlot[] {
   const columns = profile.grid_columns ?? null;
   if (columns === null || columns.length === 0) {
     return slotsFor(profile).map((slot) => ({ slot, label: slot.label }));
   }
-  const byId = new Map(slotsFor(profile, { advanced: true }).map((slot) => [slot.id, slot]));
+  const byId = new Map(
+    withEventParts(slotsFor(profile, { advanced: true })).map((slot) => [slot.id, slot]),
+  );
   return columns.flatMap((column) => {
     const slot = byId.get(column.slot);
     return slot === undefined ? [] : [{ slot, label: column.label ?? slot.label }];

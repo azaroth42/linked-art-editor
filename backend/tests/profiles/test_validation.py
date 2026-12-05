@@ -414,6 +414,26 @@ def test_grid_column_must_name_a_slot(profiles: Path) -> None:
     assert_error(profiles, "grid_columns[5].slot", "unknown slot 'provenance'")
 
 
+def test_grid_column_may_name_a_part_of_a_single_event(profiles: Path) -> None:
+    """Issues #199, #200: the date and place of a single event slot (``destroyed_by``) are slots
+    a Grid column may name (``lae.profiles.event_parts``); a destruction has no agents."""
+    data = hmo(profiles)
+    data["grid_columns"].append({"slot": "destroyed_by_date"})
+    data["grid_columns"].append({"slot": "destroyed_by_place"})
+    save_hmo(profiles, data)
+    assert validate_profiles_dir(profiles).errors == []
+    data["grid_columns"].append({"slot": "destroyed_by_agents"})
+    save_hmo(profiles, data)
+    assert_error(profiles, "grid_columns[7].slot", "unknown slot 'destroyed_by_agents'")
+
+
+def test_a_slot_may_not_take_the_id_of_an_event_part(profiles: Path) -> None:
+    data = hmo(profiles)
+    slot(data, "identifiers")["id"] = "destroyed_by_place"
+    save_hmo(profiles, data)
+    assert_error(profiles, "slot id 'destroyed_by_place' is taken by a part of an event slot")
+
+
 def test_section_may_be_advanced(profiles: Path) -> None:
     data = hmo(profiles)
     data["sections"][2]["advanced"] = True

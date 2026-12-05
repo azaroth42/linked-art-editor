@@ -44,11 +44,20 @@ const ACTIVITY_FIELDS: readonly EventField[] = [
 
 const NO_ACTOR_FIELDS: readonly EventField[] = ["classified_as", "timespan", "took_place_at"];
 
+/**
+ * The life events of a person or group (issues #199, #200): one date-and-place widget each, the
+ * date first, then the place, who formed a group (a `Formation` has `carried_out_by`; `Birth`,
+ * `Death` and `Dissolution` have not), and the type last, as the linked.art Actors page orders
+ * them ("Birth and Death / Formation and Dissolution").
+ */
+const LIFE_EVENT_FIELDS: readonly EventField[] = ["timespan", "took_place_at", "classified_as"];
+
 const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
   ["Destruction", NO_ACTOR_FIELDS],
-  ["Dissolution", NO_ACTOR_FIELDS],
-  ["Birth", NO_ACTOR_FIELDS],
-  ["Death", NO_ACTOR_FIELDS],
+  ["Dissolution", LIFE_EVENT_FIELDS],
+  ["Birth", LIFE_EVENT_FIELDS],
+  ["Death", LIFE_EVENT_FIELDS],
+  ["Formation", ["timespan", "took_place_at", "carried_out_by", "classified_as"]],
   [
     "Acquisition",
     [
@@ -76,6 +85,7 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
 const CLASS_LABELS: ReadonlyMap<string, { prefix: string; fields: ReadonlySet<EventField> }> =
   new Map([
     ["Encounter", { prefix: "encounter", fields: new Set(["took_place_at", "carried_out_by"]) }],
+    ["Formation", { prefix: "formation", fields: new Set(["carried_out_by"]) }],
   ]);
 
 /** The i18n key of the label of `field` on a node of `nodeClass` (`widgets.event.…`). */

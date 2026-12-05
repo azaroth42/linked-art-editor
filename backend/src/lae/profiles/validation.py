@@ -17,6 +17,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 
+from lae.profiles.event_parts import event_parts
 from lae.profiles.paths import parse_path
 
 SCHEMA_FILE = "_schema.json"
@@ -234,10 +235,22 @@ def _check_profile(profile: _Loaded, report: ValidationReport) -> None:
     section_ids = [section["id"] for section in data["sections"]]
     for dupe in _duplicates(section_ids):
         report.errors.append(f"{profile.label}: duplicate section id {dupe!r}")
-    slot_ids = [slot["id"] for section in data["sections"] for slot in section["slots"]]
+    slots = [slot for section in data["sections"] for slot in section["slots"]]
+    slot_ids = [slot["id"] for slot in slots]
     for dupe in _duplicates(slot_ids):
         report.errors.append(f"{profile.label}: duplicate slot id {dupe!r}")
-    known_slots = set(slot_ids)
+    # The date, place and agents of a single event slot are slots too (``event_parts``).
+    part_ids = [
+        part.id
+        for slot in slots
+        for part in event_parts(slot["id"], slot["path"], slot["widget"], slot["multiple"])
+    ]
+    for part_id in part_ids:
+        if part_id in slot_ids:
+            report.errors.append(
+                f"{profile.label}: slot id {part_id!r} is taken by a part of an event slot"
+            )
+    known_slots = set(slot_ids) | set(part_ids)
     columns = data.get("grid_columns", [])
     for index, column in enumerate(columns):
         if column["slot"] not in known_slots:

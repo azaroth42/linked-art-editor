@@ -1,0 +1,756 @@
+{
+  "description": "Birth and death as one date-and-place widget each (issue #199): the event widget on the single-valued born and died writes through born.timespan and born.took_place_at, the paths of the separate date and place slots it replaces. The person has a birth and a death with a place and no date, as YUAG writes them. Client a gives the birth its date 1811 (the time-span is created inside the existing Birth, R21). Meanwhile client b gives the death a date, links a second place to it, and adds a professional activity: an Activity typed Professional Activities (one add_node), with its dates and a more specific type, and a group membership (member_of, a plain reference). Every life event keeps what it had.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "Person",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Asa Willard"
+      }
+    ],
+    "born": {
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+      "type": "Birth",
+      "took_place_at": [
+        {
+          "id": "http://vocab.getty.edu/tgn/2017460",
+          "type": "Place"
+        }
+      ]
+    },
+    "died": {
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+      "type": "Death",
+      "took_place_at": [
+        {
+          "id": "http://vocab.getty.edu/tgn/7013695",
+          "type": "Place"
+        }
+      ]
+    },
+    "_label": "Asa Willard"
+  },
+  "initial_update": "ARi5lrje7cCxBQAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3BlBlcnNvbicBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgAuZa43u3AsQUDAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoALmWuN7twLEFAwR0eXBlAXcETmFtZScAuZa43u3AsQUDB2NvbnRlbnQCBAC5lrje7cCxBQYLQXNhIFdpbGxhcmQoALmWuN7twLEFAwZfb3JkZXIBfAAAAAAnAQZyZWNvcmQEYm9ybgEoALmWuN7twLEFEwJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAxKAC5lrje7cCxBRMEdHlwZQF3BUJpcnRoJwC5lrje7cCxBRM2WyJ0b29rX3BsYWNlX2F0IiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS90Z24vMjAxNzQ2MCJdASgAuZa43u3AsQUWAmlkAXciaHR0cDovL3ZvY2FiLmdldHR5LmVkdS90Z24vMjAxNzQ2MCgAuZa43u3AsQUWBHR5cGUBdwVQbGFjZSgAuZa43u3AsQUWBl9vcmRlcgF8AAAAACcBBnJlY29yZARkaWVkASgAuZa43u3AsQUaAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIoALmWuN7twLEFGgR0eXBlAXcFRGVhdGgnALmWuN7twLEFGjZbInRvb2tfcGxhY2VfYXQiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L3Rnbi83MDEzNjk1Il0BKAC5lrje7cCxBR0CaWQBdyJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L3Rnbi83MDEzNjk1KAC5lrje7cCxBR0EdHlwZQF3BVBsYWNlKAC5lrje7cCxBR0GX29yZGVyAXwAAAAAKAEGcmVjb3JkBl9sYWJlbAF3C0FzYSBXaWxsYXJkAA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Asa Willard"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Asa Willard"
+      },
+      "born": {
+        "map": {
+          "[\"took_place_at\",\"http://vocab.getty.edu/tgn/2017460\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/tgn/2017460"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Birth"
+          }
+        }
+      },
+      "died": {
+        "map": {
+          "[\"took_place_at\",\"http://vocab.getty.edu/tgn/7013695\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/tgn/7013695"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "type": {
+            "plain": "Death"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Person"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "born.timespan.begin_of_the_begin",
+        "value": "1811-01-01T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "born.timespan.end_of_the_end",
+        "value": "1811-12-31T23:59:59Z"
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "born.timespan.identified_by[Name]",
+        "node": {
+          "content": "1811",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "died.timespan.begin_of_the_begin",
+        "value": "1881-01-01T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "died.timespan.end_of_the_end",
+        "value": "1881-12-31T23:59:59Z"
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "died.timespan.identified_by[Name]",
+        "node": {
+          "content": "1881",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "died.took_place_at",
+        "uri": "http://vocab.getty.edu/tgn/7007567",
+        "type": "Place"
+      },
+      "returns": "[\"took_place_at\",\"http://vocab.getty.edu/tgn/7007567\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "carried_out[Activity]",
+        "node": {
+          "type": "Activity",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300393177",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e"
+        ]
+      },
+      "returns": "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "1832-01-01T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001f"
+        ],
+        "base": [
+          {
+            "path": "carried_out",
+            "key": "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "1832-12-31T23:59:59Z",
+        "base": [
+          {
+            "path": "carried_out",
+            "key": "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "1832",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000020"
+        ],
+        "base": [
+          {
+            "path": "carried_out",
+            "key": "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]"
+          }
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000020\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://vocab.getty.edu/aat/300025136",
+        "type": "Type",
+        "base": [
+          {
+            "path": "carried_out",
+            "key": "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]"
+          }
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300025136\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "member_of",
+        "uri": "https://example.org/id/group-guild-of-st-luke",
+        "type": "Group"
+      },
+      "returns": "[\"member_of\",\"https://example.org/id/group-guild-of-st-luke\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "born.took_place_at"
+      },
+      "returns": [
+        {
+          "type": "Place",
+          "id": "http://vocab.getty.edu/tgn/2017460"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "died.took_place_at"
+      },
+      "returns": [
+        {
+          "id": "http://vocab.getty.edu/tgn/7013695",
+          "type": "Place"
+        },
+        {
+          "id": "http://vocab.getty.edu/tgn/7007567",
+          "type": "Place"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "_label": "Asa Willard",
+    "born": {
+      "type": "Birth",
+      "timespan": {
+        "type": "TimeSpan",
+        "end_of_the_end": "1811-12-31T23:59:59Z",
+        "begin_of_the_begin": "1811-01-01T00:00:00Z",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "identified_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+            "content": "1811",
+            "type": "Name",
+            "classified_as": [
+              {
+                "type": "Type",
+                "id": "http://id.loc.gov/datatypes/edtf"
+              }
+            ]
+          }
+        ]
+      },
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+      "took_place_at": [
+        {
+          "type": "Place",
+          "id": "http://vocab.getty.edu/tgn/2017460"
+        }
+      ]
+    },
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "Person",
+    "died": {
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+      "timespan": {
+        "type": "TimeSpan",
+        "end_of_the_end": "1881-12-31T23:59:59Z",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+        "begin_of_the_begin": "1881-01-01T00:00:00Z",
+        "identified_by": [
+          {
+            "content": "1881",
+            "type": "Name",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015",
+            "classified_as": [
+              {
+                "type": "Type",
+                "id": "http://id.loc.gov/datatypes/edtf"
+              }
+            ]
+          }
+        ]
+      },
+      "type": "Death",
+      "took_place_at": [
+        {
+          "type": "Place",
+          "id": "http://vocab.getty.edu/tgn/7013695"
+        },
+        {
+          "id": "http://vocab.getty.edu/tgn/7007567",
+          "type": "Place"
+        }
+      ]
+    },
+    "identified_by": [
+      {
+        "content": "Asa Willard",
+        "type": "Name",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+      }
+    ],
+    "carried_out": [
+      {
+        "type": "Activity",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e",
+        "timespan": {
+          "type": "TimeSpan",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001f",
+          "begin_of_the_begin": "1832-01-01T00:00:00Z",
+          "end_of_the_end": "1832-12-31T23:59:59Z",
+          "identified_by": [
+            {
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000020",
+              "content": "1832",
+              "type": "Name",
+              "classified_as": [
+                {
+                  "id": "http://id.loc.gov/datatypes/edtf",
+                  "type": "Type"
+                }
+              ]
+            }
+          ]
+        },
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300393177",
+            "type": "Type"
+          },
+          {
+            "id": "http://vocab.getty.edu/aat/300025136",
+            "type": "Type"
+          }
+        ]
+      }
+    ],
+    "member_of": [
+      {
+        "id": "https://example.org/id/group-guild-of-st-luke",
+        "type": "Group"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"carried_out\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300025136\"]": {
+            "map": {
+              "_order": {
+                "plain": 1.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300025136"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300393177\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300393177"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001e"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000020\"]": {
+                "map": {
+                  "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://id.loc.gov/datatypes/edtf"
+                      },
+                      "type": {
+                        "plain": "Type"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1832"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000020"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1832-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1832-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000001f"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Asa Willard"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"member_of\",\"https://example.org/id/group-guild-of-st-luke\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/group-guild-of-st-luke"
+          },
+          "type": {
+            "plain": "Group"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Asa Willard"
+      },
+      "born": {
+        "map": {
+          "[\"took_place_at\",\"http://vocab.getty.edu/tgn/2017460\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/tgn/2017460"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+                "map": {
+                  "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://id.loc.gov/datatypes/edtf"
+                      },
+                      "type": {
+                        "plain": "Type"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1811"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1811-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1811-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Birth"
+          }
+        }
+      },
+      "died": {
+        "map": {
+          "[\"took_place_at\",\"http://vocab.getty.edu/tgn/7007567\"]": {
+            "map": {
+              "_order": {
+                "plain": 1.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/tgn/7007567"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "[\"took_place_at\",\"http://vocab.getty.edu/tgn/7013695\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/tgn/7013695"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]": {
+                "map": {
+                  "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://id.loc.gov/datatypes/edtf"
+                      },
+                      "type": {
+                        "plain": "Type"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1881"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1881-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1881-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Death"
+          }
+        }
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Person"
+      }
+    }
+  }
+}

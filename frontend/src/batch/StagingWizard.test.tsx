@@ -46,6 +46,7 @@ const PROFILE = {
         slot("title", "Title", "text", "identified_by[Name]"),
         slot("production", "Production", "production", "produced_by.part"),
         slot("acquisition", "Acquisition", "event", "acquired_by"),
+        slot("destruction", "Destruction", "event", "destroyed_by"),
       ],
     },
   ],
@@ -260,6 +261,7 @@ describe("StagingWizard", () => {
     await user.selectOptions(await screen.findByLabelText("Record class"), "HumanMadeObject");
 
     // The dropdowns list the class's profile slots; a widget the import cannot fill is disabled.
+    // A single event is one widget, but its date and place can be filled (issues #199, #200).
     const title = await screen.findByRole("combobox", { name: "Column Title" });
     const options = within(title).getAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
@@ -267,12 +269,22 @@ describe("StagingWizard", () => {
       "Title",
       "Production",
       "Acquisition (cannot be imported)",
+      "Destruction (cannot be imported)",
+      "Destruction: date",
+      "Destruction: place",
     ]);
     expect(options.map((option) => (option as HTMLOptionElement).disabled)).toEqual([
       false,
       false,
       false,
       true,
+      true,
+      false,
+      false,
+    ]);
+    expect(options.map((option) => (option as HTMLOptionElement).value).slice(-2)).toEqual([
+      "destruction_date",
+      "destruction_place",
     ]);
     expect(screen.getByTestId("import-id-column").textContent).toContain("updates");
     expect(screen.queryByRole("combobox", { name: "Column id" })).toBeNull();

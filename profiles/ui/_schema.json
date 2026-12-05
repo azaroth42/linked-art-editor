@@ -125,7 +125,8 @@
         "digital_object",
         "publication",
         "language",
-        "provenance"
+        "provenance",
+        "professional_activity"
       ]
     },
     "LocalId": {

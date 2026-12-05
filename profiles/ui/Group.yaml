@@ -3,7 +3,7 @@
 # and the per-widget path contract are in profiles/README.md; property names follow the Linked Art
 # model (linked.art docs/model/actor/).
 class: Group
-version: 2
+version: 3
 sections:
   - id: identification
     label:
@@ -45,59 +45,52 @@ sections:
     label:
       en: Formation and Dissolution
     slots:
-      - id: formation_date
+      - id: formation
         label:
-          en: Formation Date
+          en: Formation
         help_text:
-          en: "When the group was formed, as an EDTF date such as 1753 or 1753-06-07."
-        path: formed_by.timespan
-        widget: edtf
+          en: "When and where the group was formed, and by whom. The date is EDTF, such as 1753 or 1753-06-07."
+        path: formed_by
+        widget: event
         multiple: false
         required: false
         advanced: false
-      - id: formation_place
+      - id: dissolution
         label:
-          en: Formation Place
+          en: Dissolution
         help_text:
-          en: Where the group was formed.
-        path: formed_by.took_place_at
-        widget: entity_ref
-        allowed_classes: [Place]
-        multiple: true
-        required: false
-        advanced: false
-      - id: founders
-        label:
-          en: Founded By
-        help_text:
-          en: The people or groups who formed the group.
-        path: formed_by.carried_out_by
-        widget: entity_ref
-        allowed_classes: [Person, Group]
-        multiple: true
-        required: false
-        advanced: true
-      - id: dissolution_date
-        label:
-          en: Dissolution Date
-        help_text:
-          en: "When the group was dissolved, as an EDTF date such as 1830 or 1830~."
-        path: dissolved_by.timespan
-        widget: edtf
+          en: "When and where the group was dissolved. The date is EDTF, such as 1830 or 1830~."
+        path: dissolved_by
+        widget: event
         multiple: false
         required: false
         advanced: false
-      - id: dissolution_place
+  - id: career
+    label:
+      en: Activity and Membership
+    slots:
+      - id: carried_out
         label:
-          en: Dissolution Place
+          en: Professional Activity
         help_text:
-          en: Where the group was dissolved.
-        path: dissolved_by.took_place_at
-        widget: entity_ref
-        allowed_classes: [Place]
+          en: "When and where the group was active in its professional function, for example as a publisher in London from 1832 to 1860. Other activities the group carried out are listed here too."
+        path: carried_out[Activity]
+        widget: professional_activity
+        value_set: vocab:activity_types
         multiple: true
         required: false
-        advanced: true
+        advanced: false
+      - id: member_of
+        label:
+          en: Member Of
+        help_text:
+          en: Larger groups this group is or was a member of, such as the institution a department belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Group]
+        multiple: true
+        required: false
+        advanced: false
   - id: about
     label:
       en: Description
@@ -145,17 +138,6 @@ sections:
       en: Relationships
     advanced: true
     slots:
-      - id: member_of
-        label:
-          en: Member Of
-        help_text:
-          en: Larger groups this group is or was a member of.
-        path: member_of
-        widget: entity_ref
-        allowed_classes: [Group]
-        multiple: true
-        required: false
-        advanced: false
       - id: equivalent
         label:
           en: Same As
@@ -208,17 +190,6 @@ sections:
       en: Activities
     advanced: true
     slots:
-      - id: carried_out
-        label:
-          en: Activities Carried Out
-        help_text:
-          en: Activities the group carried out, for example an excavation or a publication programme.
-        path: carried_out[Activity]
-        widget: event
-        value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
       - id: participated_in
         label:
           en: Activities Participated In
@@ -234,4 +205,8 @@ grid_columns:
   - slot: names
   - slot: group_type
   - slot: formation_date
+    label:
+      en: Formation Date
   - slot: dissolution_date
+    label:
+      en: Dissolution Date
