@@ -536,7 +536,7 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
     as a double of 60 bits, not the nearest double (review of #296): the audit must know."""
     big, wrapped, low, exact_max = 2**64 - 1, 2**59, -(2**63), 2**59 - 1
     uneven, held = 12345678901234567890, 12345678901234565120
-    _, exported = await publish_new(
+    exported_id, exported = await publish_new(
         served,
         editor,
         measured("Exported Big", big, wrapped, low, exact_max, uneven),
@@ -573,7 +573,13 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
             await quiescent(conn)
             live_values = [float(-(2**59) - 1), 12, float(held)]
             assert await dimension_values(rig.blue_url, settings, live) == live_values
-            await exact(rig, db_engine)
+            # Blue has no ``built_through``, so the audit expects every record's stored lines:
+            # records other tests damaged on purpose differ (``tests/sync/test_batch.py``), and
+            # only these two are this test's.
+            sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+            summary = await audit_index(sessions, IndexClients(settings), sample=1_000_000)
+            assert summary.unsynced == 0 and summary.sampled >= 2
+            assert not {str(exported_id), str(live_id)} & set(summary.records)
             # A blue/green rebuild exports them again (Step 2.18).
             await request_rebuild(conn, trigger="manual", actor=None, reason="issue 293")
             state = await run_rebuild(settings, rig.control)
