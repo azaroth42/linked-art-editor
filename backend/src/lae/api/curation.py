@@ -13,9 +13,10 @@
   QLever.
 
 Both release the request session's connection once the caller is authenticated
-(``lae.api.publish.session_factory``). Their QLever client is ``get_qlever``: built from the
-settings and the application's shared ``httpx.AsyncClient`` with ``QUERY_TIMEOUT_S``; tests
-override that one dependency.
+(``lae.api.publish.session_factory``). Their QLever clients come from ``get_qlever``: an
+``IndexClients`` factory over the settings and the application's shared ``httpx.AsyncClient``
+with ``QUERY_TIMEOUT_S``, which resolves the active index (``sync_state.qlever_active``, Step
+2.18) per request, never once per process; tests override that one dependency.
 """
 
 from __future__ import annotations
@@ -45,7 +46,8 @@ from lae.sparql.backlinks import (
     BacklinkSummary,
     get_backlinks,
 )
-from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.active import ActiveIndexError, IndexClients
+from lae.sync.qlever_client import QLeverError
 
 MAX_LIMIT_PER_PREDICATE = 100
 
@@ -57,19 +59,10 @@ router = APIRouter(prefix="/api/records", tags=["curation"])
 def get_qlever(
     settings: Annotated[Settings, Depends(get_app_settings)],
     http: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> QLeverClient | None:
-    """FastAPI dependency: the QLever client of the referrer check and the panel; ``None``
-    without ``LAE_QLEVER_URL``."""
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-        http_client=http,
-        timeout=QUERY_TIMEOUT_S,
-    )
+) -> IndexClients | None:
+    """FastAPI dependency: the client factory of the referrer check and the panel (the active
+    index is read per request; without it and without ``LAE_QLEVER_URL`` there is no QLever)."""
+    return IndexClients(settings, http_client=http, timeout=QUERY_TIMEOUT_S)
 
 
 @router.delete(
@@ -87,7 +80,7 @@ async def delete_record_route(
     _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     draft_epoch: int | None = None,
 ) -> DeleteResult:
@@ -119,7 +112,7 @@ async def get_record_backlinks(
     record_id: UUID,
     user: Annotated[CurrentUser, Depends(current_user)],
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     chain: Annotated[list[str], Depends(locale_chain)],
     limit_per_predicate: Annotated[
@@ -137,13 +130,17 @@ async def get_record_backlinks(
         uri, version = row
         if version == 0:  # never published: nobody outside can refer to it
             return BacklinkSummary(predicates=[], total=0)
-        if qlever is None:
+        try:
+            client = None if qlever is None else await qlever.current(session)
+        except ActiveIndexError as error:
+            raise referrers_unavailable("qlever_unavailable") from error
+        if client is None:
             raise referrers_unavailable("qlever_not_configured")
         try:
             return await get_backlinks(
                 uri,
                 limit_per_predicate,
-                qlever=qlever,
+                qlever=client,
                 session=session,
                 chain=chain,
                 context_version=settings.context_version,

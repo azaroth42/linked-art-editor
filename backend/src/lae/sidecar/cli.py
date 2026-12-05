@@ -97,39 +97,31 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 async def run_load(settings: Settings, args: argparse.Namespace) -> dict[str, Any]:
     """``lae sidecar load``."""
-    from lae.sidecar.ingest import ingest, qlever_for_updates
+    from lae.sidecar.ingest import ingest
 
-    qlever = qlever_for_updates(settings)
-    try:
-        manifest = await ingest(
-            args.dataset_id,
-            args.path,
-            args.version,
-            settings=settings,
-            qlever=qlever,
-            workers=max(args.workers, 1),
-            prune=args.prune,
-        )
-    finally:
-        if qlever is not None:
-            await qlever.aclose()
+    manifest = await ingest(
+        args.dataset_id,
+        args.path,
+        args.version,
+        settings=settings,
+        active_index=True,
+        workers=max(args.workers, 1),
+        prune=args.prune,
+    )
     return {"action": "load", "dataset_id": args.dataset_id, **manifest}
 
 
 async def run_unload(settings: Settings, dataset_id: str) -> dict[str, Any]:
     """``lae sidecar unload``."""
-    from lae.sidecar.ingest import load_engine, qlever_for_updates
+    from lae.sidecar.ingest import load_engine
     from lae.sidecar.service import unload
 
-    qlever = qlever_for_updates(settings)
     engine = load_engine(settings)
     try:
         async with engine.connect() as conn:
-            row = await unload(conn, dataset_id, settings=settings, qlever=qlever)
+            row = await unload(conn, dataset_id, settings=settings, active_index=True)
     finally:
         await engine.dispose()
-        if qlever is not None:
-            await qlever.aclose()
     return {"action": "unload", **row.model_dump(mode="json")}
 
 

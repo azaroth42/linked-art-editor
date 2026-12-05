@@ -17,6 +17,21 @@ test("the Health dashboard shows its panels against the real API", async ({ page
   await expect(page.getByRole("link", { name: "Health" })).toBeVisible();
 });
 
+// Step 2.18: the blue/green rebuild panel reads GET /api/admin/qlever. Nothing is requested here
+// (a request would be the shared API's one rebuild; tests/sync/test_rebuild_process.py covers
+// the endpoints).
+test("the index rebuild panel shows the active index and has no axe violations", async ({
+  page,
+}) => {
+  await login(page, "/admin/health");
+  const heading = page.getByRole("heading", { level: 2, name: "Index rebuilds" });
+  await expect(heading).toBeVisible();
+  await expect(page.getByTestId("active-index")).toContainText(/Active index|No QLever/);
+  await expect(page.getByRole("button", { name: "Rebuild now" })).toBeVisible();
+  await expect(page.getByLabel("Reason (optional)")).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
 test("a setting is saved with its version", async ({ page }) => {
   await login(page, "/admin/settings");
   const form = page.getByTestId("setting-qlever_rebuild_threshold");

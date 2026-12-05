@@ -46,7 +46,7 @@ from lae.db.models import MergeBatch, Record, RecordStatus
 from lae.logging import bind_log_context
 from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 
 records_router = APIRouter(prefix="/api/records", tags=["merge"])
 batches_router = APIRouter(prefix="/api/merge-batches", tags=["merge"])
@@ -112,7 +112,7 @@ async def merge_into(
     _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     body: MergeRequest | None = None,
     plan: Annotated[bool, Query()] = False,

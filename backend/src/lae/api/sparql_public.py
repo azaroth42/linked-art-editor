@@ -48,8 +48,9 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import Response
 
 from lae.api.errors import ApiError
-from lae.app import get_app_settings, get_http_client
+from lae.app import get_app_settings, get_engine, get_http_client
 from lae.logging import get_logger
+from lae.ops.health import active_qlever_url
 from lae.ops.maintenance import get_settings_store
 from lae.settings import Settings
 from lae.settings_store import SettingsStore
@@ -214,6 +215,19 @@ def _detail(body: bytes) -> str:
     return ""
 
 
+async def _active_url(request: Request, settings: Settings) -> str:
+    """The active index's query URL, read for this request (Step 2.18); without QLever, or
+    with an unreadable ``qlever_active`` row, the query service is unavailable."""
+    try:
+        url = await active_qlever_url(get_engine(request), settings)
+    except Exception as exc:
+        logger.warning("sparql_active_index_unreadable", error=type(exc).__name__)
+        raise Refusal(503, public.QLEVER_UNAVAILABLE) from exc
+    if url is None:
+        raise Refusal(503, public.QLEVER_UNAVAILABLE)
+    return url
+
+
 async def _answer(
     request: Request,
     settings: Settings,
@@ -251,15 +265,12 @@ async def _answer(
 
     try:
         checked = await classify(await _query_text(request), charge_parse)
-        if not settings.qlever_url:
-            raise Refusal(503, public.QLEVER_UNAVAILABLE)
+        qlever_url = await _active_url(request, settings)
         accept = _accept(request.headers.get("accept"), checked.form)
         try:
             async with asyncio.timeout(timeout_s):
                 async with semaphore:
-                    response = await _forward(
-                        client, settings.qlever_url, checked, accept, timeout_s
-                    )
+                    response = await _forward(client, qlever_url, checked, accept, timeout_s)
         except TimeoutError as exc:
             raise Refusal(504, public.TIMED_OUT, {"seconds": timeout_s}) from exc
         except httpx.TimeoutException as exc:

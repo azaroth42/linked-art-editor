@@ -15,9 +15,10 @@ All need ``manage_system`` (the System Admin role):
 Errors are the ``LAE-SIDECAR`` codes of ``lae.sidecar.datasets``: 404 ``001`` (unknown id), 422
 ``002`` (version), ``003`` (unreadable or outside ``LAE_SIDECAR_DIR``), ``008`` (neither or both of
 ``file`` and ``path``), 409 ``004`` (a load or unload is running), ``005`` (that version is live),
-503 ``006`` (QLever failed). A load that fails after it was admitted (``007``, ``006``, any
-other) is reported in the row: ``status`` back to ``active`` (or ``failed``) and
-``manifest.last_failure``.
+``015`` (a QLever rebuild is before its swap, Step 2.18), 503 ``006`` (QLever failed). Graph
+updates go to the active index (``sync_state.qlever_active``), read under the dataset lock. A
+load that fails after it was admitted (``007``, ``006``, any other) is reported in the row:
+``status`` back to ``active`` (or ``failed``) and ``manifest.last_failure``.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from lae.sidecar.datasets import (
     INVALID_VERSION,
     NO_RECORDS,
     QLEVER_FAILED,
+    REBUILD_RUNNING,
     SIDECAR_CODES,
     SOURCE_REQUIRED,
     SOURCE_UNREADABLE,
@@ -53,7 +55,7 @@ from lae.sidecar.datasets import (
     dataset_dir,
     inside_root,
 )
-from lae.sidecar.ingest import LoadPlan, begin_load, load_engine, qlever_for_updates, run_load
+from lae.sidecar.ingest import LoadPlan, begin_load, load_engine, run_load
 from lae.sidecar.service import SidecarDatasetView, get_dataset, list_datasets, unload
 from lae.sync.qlever_client import QLeverClient
 
@@ -67,6 +69,7 @@ STATUS_OF: Final[dict[str, int]] = {
     NO_RECORDS: status.HTTP_422_UNPROCESSABLE_CONTENT,
     DATASET_BUSY: status.HTTP_409_CONFLICT,
     VERSION_ACTIVE: status.HTTP_409_CONFLICT,
+    REBUILD_RUNNING: status.HTTP_409_CONFLICT,
     QLEVER_FAILED: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 assert set(STATUS_OF) == set(SIDECAR_CODES)
@@ -82,7 +85,7 @@ DatasetId = Annotated[str, Path(description="aat, ulan, tgn, wikidata or geoname
 
 _RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     status.HTTP_404_NOT_FOUND: {"description": "LAE-SIDECAR-001"},
-    status.HTTP_409_CONFLICT: {"description": "LAE-SIDECAR-004, LAE-SIDECAR-005"},
+    status.HTTP_409_CONFLICT: {"description": "LAE-SIDECAR-004, LAE-SIDECAR-005, LAE-SIDECAR-015"},
     status.HTTP_422_UNPROCESSABLE_CONTENT: {
         "description": "LAE-SIDECAR-002, LAE-SIDECAR-003, LAE-SIDECAR-008"
     },
@@ -185,7 +188,15 @@ async def load_sidecar(
     engine = load_engine(settings)
     conn = await engine.connect()
     try:
-        plan = await begin_load(conn, dataset_id, source, version, prune=prune)
+        plan = await begin_load(
+            conn,
+            dataset_id,
+            source,
+            version,
+            prune=prune,
+            settings=settings,
+            http_client=http_client,
+        )
     except BaseException as error:
         await conn.close()
         await engine.dispose()
@@ -200,7 +211,7 @@ async def load_sidecar(
         conn,
         plan,
         settings,
-        qlever_for_updates(settings, http_client),
+        plan.qlever,
         user.id,
     )
     return await get_dataset(session, dataset_id)
@@ -217,15 +228,17 @@ async def unload_sidecar(
     bind_log_context(user_id=user.id)
     _known(dataset_id)
     engine = load_engine(settings)
-    qlever = qlever_for_updates(settings, http_client)
     try:
         async with engine.connect() as conn:
             return await unload(
-                conn, dataset_id, settings=settings, qlever=qlever, actor_id=user.id
+                conn,
+                dataset_id,
+                settings=settings,
+                active_index=True,
+                http_client=http_client,
+                actor_id=user.id,
             )
     except SidecarError as error:
         raise api_error(error) from error
     finally:
         await engine.dispose()
-        if qlever is not None:
-            await qlever.aclose()

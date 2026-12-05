@@ -62,6 +62,18 @@ nothing to Postgres, so Step 2.18 can replay into a second index; ``replay`` sti
 first failure. ``process_batch`` and ``catch_up`` are the only writers of ``outbox_events`` and
 ``sync_state``. ``lae sync-worker --failed`` lists the dead letters and only reads.
 
+**The active index** (Step 2.18, ``docs/contracts/2.18-qlever-blue-green.md`` §2.4, §3.4,
+ADR-0059). The worker sends to a ``Target``: the index ``sync_state.qlever_active`` names
+(generation 0, the legacy ``LAE_QLEVER_URL``, when there is no row) and its client. Every
+transaction that records a send (``_record_done``, ``_count_attempt``, ``_CatchUp.acknowledged``,
+``_dead_letter_done``) reads ``qlever_active`` and writes nothing if its generation is no longer
+the target's: the outcome is ``target_changed``, the events stay as they were (a batch in flight
+to the old index at a swap stays ``pending`` and is sent to the new one). Generations are
+compared, never URLs (a rollback can bring a URL back). The loop resolves the active index again
+after ``target_changed``, on every idle poll and on ``NOTIFY outbox`` (the swap notifies), so an
+idle worker switches within one poll. Translation takes the target's ``built_through``
+(``lae.sync.events``). ``--target-url`` still names a target for ``--replay-after`` only.
+
 **Process** (``run``). One ``asyncpg`` connection holds ``pg_try_advisory_lock(SYNC_WORKER_LOCK)``,
 listens on ``outbox`` and makes every read and write. A notification or the 1 s poll wakes the
 loop; with ``BATCH_SIZE`` or more events pending it takes a batch at once, otherwise it first
@@ -118,6 +130,15 @@ from lae.logging import get_logger
 from lae.settings import Settings
 from lae.sparql.updates import build_delete_where_subjects
 from lae.sync import metrics as sync_metrics
+from lae.sync.active import (
+    ACTIVE_KEY,
+    ActiveIndex,
+    ActiveIndexError,
+    ClientMaker,
+    client_for,
+    parse_active,
+    read_active,
+)
 from lae.sync.errors import REJECTED_BODY_CHARS, EventError, rejected
 from lae.sync.events import (
     EVENT_COLUMNS,
@@ -185,7 +206,7 @@ endpoint refuses every update (contract §7 and §8)."""
 
 logger = get_logger(__name__)
 
-Outcome = Literal["empty", "done", "rejected", "unavailable", "stale_watermark"]
+Outcome = Literal["empty", "done", "rejected", "unavailable", "stale_watermark", "target_changed"]
 DatabaseFailure = Literal["connection_lost", "persistent", "other"]
 Command = Literal["run", "once", "replay", "failed"]
 
@@ -233,6 +254,30 @@ class UpdatesRefusedError(QLeverError):
 
 class _StaleWatermark(Exception):
     """The watermark differs from the value read before the batch (rolls the transaction back)."""
+
+
+class TargetChanged(Exception):  # noqa: N818  (the contract's name)
+    """The active index's generation is not the target's: resolve the target again (§2.3).
+
+    Raised by ``catch_up``; ``process_batch`` answers ``target_changed`` instead. Not an error to
+    ``run``, which resolves the target and goes on. Nothing was recorded.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """The index the worker sends to: the descriptor it resolved and a client of it."""
+
+    index: ActiveIndex
+    client: QLeverClient
+
+    @property
+    def generation(self) -> int:
+        return self.index.generation
+
+    @property
+    def built_through(self) -> int | None:
+        return self.index.built_through
 
 
 # -- classification and backoff -----------------------------------------------------------------
@@ -344,6 +389,29 @@ async def _read_watermark(conn: asyncpg.Connection, *, for_update: bool = False)
     return raw
 
 
+async def stored_generation(conn: asyncpg.Connection) -> int:
+    """The generation of ``sync_state.qlever_active`` as committed now (0 without the row).
+
+    Raises ``ActiveIndexError`` when the row does not parse (the worker exits 2).
+    """
+    raw: str | None = await conn.fetchval(
+        "SELECT value::text FROM sync_state WHERE key = $1", ACTIVE_KEY
+    )
+    return 0 if raw is None else parse_active(json.loads(raw)).generation
+
+
+async def _check_generation(conn: asyncpg.Connection, target: Target) -> None:
+    """Inside a recording transaction, after the watermark row is locked: the generation check.
+
+    A new statement, so it sees a swap that committed while the transaction waited for the
+    watermark row (contract 2.18 §3.5 item 23). Raises ``TargetChanged`` (rolls back) when the
+    active generation is not the target's: an update the target acknowledged is then never
+    recorded against another index.
+    """
+    if await stored_generation(conn) != target.generation:
+        raise TargetChanged
+
+
 def watermark_value(raw: str | None) -> int | None:
     """The watermark as an integer, ``None`` if missing; ``WatermarkError`` if not an integer."""
     if raw is None:
@@ -374,13 +442,18 @@ async def _behind(conn: asyncpg.Connection) -> bool:
     return watermark is not None and await _done_above(conn, watermark)
 
 
-async def _write_watermark(conn: asyncpg.Connection, expected: str | None, highest: int) -> str:
-    """Inside a transaction: compare, then set the watermark to ``max(current, highest)``.
+async def _write_watermark(
+    conn: asyncpg.Connection, expected: str | None, highest: int, target: Target
+) -> str:
+    """Inside a transaction: lock, check the generation, compare, then set the watermark to
+    ``max(current, highest)``.
 
-    Raises ``_StaleWatermark`` if the value is not ``expected`` (a missing key is a value too).
-    Returns the JSON text written.
+    Raises ``TargetChanged`` if the active generation is not the target's, ``_StaleWatermark``
+    if the value is not ``expected`` (a missing key is a value too). Returns the JSON text
+    written.
     """
     current = await _read_watermark(conn, for_update=True)
+    await _check_generation(conn, target)
     if current != expected:
         raise _StaleWatermark
     previous = watermark_value(current)
@@ -401,14 +474,16 @@ async def _write_watermark(conn: asyncpg.Connection, expected: str | None, highe
     return value
 
 
-async def _record_done(conn: asyncpg.Connection, ids: Sequence[int], expected: str | None) -> str:
+async def _record_done(
+    conn: asyncpg.Connection, ids: Sequence[int], expected: str | None, target: Target
+) -> str:
     """One transaction: mark ``ids`` done and move the watermark; return the watermark written.
 
-    Raises ``_StaleWatermark`` (rolled back) or ``RecordingError`` (rolled back) if an event was
-    no longer pending.
+    Raises ``TargetChanged`` or ``_StaleWatermark`` (rolled back), or ``RecordingError`` (rolled
+    back) if an event was no longer pending.
     """
     async with conn.transaction():
-        written = await _write_watermark(conn, expected, max(ids))
+        written = await _write_watermark(conn, expected, max(ids), target)
         status = await conn.execute(
             "UPDATE outbox_events SET status = 'done', processed_at = now() "
             "WHERE id = ANY($1::bigint[]) AND status = 'pending'",
@@ -419,12 +494,18 @@ async def _record_done(conn: asyncpg.Connection, ids: Sequence[int], expected: s
     return written
 
 
-async def _count_attempt(conn: asyncpg.Connection, event: Event, error: str) -> tuple[int, bool]:
+async def _count_attempt(
+    conn: asyncpg.Connection, event: Event, error: str, target: Target
+) -> tuple[int, bool]:
     """One transaction: ``attempts + 1`` and ``last_error``; a dead letter at ``MAX_ATTEMPTS``.
 
-    Returns ``(attempts, dead_lettered)``. The watermark is not touched.
+    Returns ``(attempts, dead_lettered)``. The watermark is not changed, but its row is locked
+    first and the generation checked (``TargetChanged``, rolled back): a rejection by an index
+    that is no longer active never counts (contract 2.18 §3.5 item 23).
     """
     async with conn.transaction():
+        await _read_watermark(conn, for_update=True)
+        await _check_generation(conn, target)
         row = await conn.fetchrow(
             """
             UPDATE outbox_events SET
@@ -466,14 +547,19 @@ class _Plan:
         return tuple(event.id for event in self.events)
 
 
-async def _plan(conn: asyncpg.Connection, events: Sequence[Event]) -> _Plan:
-    """Translate ``events`` in order and cut the batch (contract §3 item 11)."""
+async def _plan(
+    conn: asyncpg.Connection, events: Sequence[Event], built_through: int | None = None
+) -> _Plan:
+    """Translate ``events`` in order and cut the batch (contract §3 item 11).
+
+    ``built_through`` is the target index's (``translate_event``, contract 2.18 §3.3).
+    """
     included: list[Event] = []
     updates: list[str] = []
     size = 0
     for event in events:
         try:
-            update = await translate_event(conn, event)
+            update = await translate_event(conn, event, built_through=built_through)
         except EventError as error:
             if not included:
                 return _Plan((event,), ("",), head_error=error)
@@ -534,15 +620,23 @@ async def confirm_rejection(
     return None
 
 
+def _target_changed(done: tuple[int, ...], updates_sent: int) -> BatchResult:
+    return BatchResult("target_changed", done, None, False, updates_sent, None)
+
+
 async def _attempt_failed(
     conn: asyncpg.Connection,
+    target: Target,
     event: Event,
     error: str,
     *,
     done: tuple[int, ...] = (),
     updates_sent: int = 0,
 ) -> BatchResult:
-    attempts, dead = await _count_attempt(conn, event, error)
+    try:
+        attempts, dead = await _count_attempt(conn, event, error, target)
+    except TargetChanged:
+        return _target_changed(done, updates_sent)
     log = logger.error if dead else logger.warning
     log(
         "sync_dead_letter" if dead else "sync_event_failed",
@@ -569,7 +663,7 @@ def _unavailable(
 
 async def _rejected_alone(
     conn: asyncpg.Connection,
-    client: QLeverClient,
+    target: Target,
     event: Event,
     update: str,
     *,
@@ -583,6 +677,7 @@ async def _rejected_alone(
     the probe was rejected) writes nothing; a confirmed rejection counts one attempt with the
     ``LAE-SYNC-004`` of the second send.
     """
+    client = target.client
     try:
         again = await confirm_rejection(conn, client, update)
     except QLeverError as error:  # unavailable at the probe or the second send, or refused
@@ -590,17 +685,18 @@ async def _rejected_alone(
     if again is None:
         return None
     failure = _redact(str(_rejection(event.id, again, client)), client)
-    return await _attempt_failed(conn, event, failure, done=done, updates_sent=updates_sent)
+    return await _attempt_failed(conn, target, event, failure, done=done, updates_sent=updates_sent)
 
 
 async def _send_one_by_one(
-    conn: asyncpg.Connection, client: QLeverClient, plan: _Plan, expected: str | None
+    conn: asyncpg.Connection, target: Target, plan: _Plan, expected: str | None
 ) -> BatchResult:
     """After a rejected batch: send its events alone, in order, recording each (item 21).
 
     The first event rejected alone is confirmed (``_rejected_alone``); if its second send is
     acknowledged, it is recorded like the others and the loop goes on.
     """
+    client = target.client
     done: list[int] = []
     sent = 0
     for event, update in zip(plan.events, plan.updates, strict=True):
@@ -612,13 +708,15 @@ async def _send_one_by_one(
                 if classify(error) == "unavailable":
                     return _unavailable(error, client, tuple(done), sent)
                 failed = await _rejected_alone(
-                    conn, client, event, update, done=tuple(done), updates_sent=sent
+                    conn, target, event, update, done=tuple(done), updates_sent=sent
                 )
                 if failed is not None:
                     return failed
             sent += 1
         try:
-            expected = await _record_done(conn, (event.id,), expected)
+            expected = await _record_done(conn, (event.id,), expected, target)
+        except TargetChanged:
+            return _target_changed(tuple(done), sent)
         except _StaleWatermark:
             return BatchResult("stale_watermark", tuple(done), None, False, sent, None)
         done.append(event.id)
@@ -626,9 +724,15 @@ async def _send_one_by_one(
 
 
 async def process_batch(
-    conn: asyncpg.Connection, client: QLeverClient, *, limit: int = BATCH_SIZE
+    conn: asyncpg.Connection, target: Target, *, limit: int = BATCH_SIZE
 ) -> BatchResult:
-    """Send the next batch of pending events to the live index and record the outcome.
+    """Send the next batch of pending events to the target index and record the outcome.
+
+    When the active index's generation is not the target's (a swap or rollback committed),
+    nothing is sent or written and the outcome is ``target_changed``: the caller resolves the
+    target again. The same answer when the generation changed between the send and the
+    recording transaction: the batch stays pending and goes to the new index (contract 2.18
+    §3.5 items 22 and 23).
 
     When a ``done`` event has an id above the watermark (it was lowered while no batch was in
     flight), nothing is sent or written and the outcome is ``stale_watermark``: the caller must
@@ -642,6 +746,9 @@ async def process_batch(
     the connection closed before sending, and whatever ``asyncpg`` raises when the database is
     gone. The outcomes are described in the module docstring.
     """
+    client = target.client
+    if await stored_generation(conn) != target.generation:
+        return _target_changed((), 0)
     expected = await _read_watermark(conn)
     watermark = watermark_value(expected)
     if watermark is not None and await _done_above(conn, watermark):
@@ -649,9 +756,9 @@ async def process_batch(
     events = await _pending_events(conn, limit)
     if not events:
         return BatchResult("empty", (), None, False, 0, None)
-    plan = await _plan(conn, events)
+    plan = await _plan(conn, events, target.built_through)
     if plan.head_error is not None:
-        return await _attempt_failed(conn, plan.events[0], str(plan.head_error))
+        return await _attempt_failed(conn, target, plan.events[0], str(plan.head_error))
     text = plan.text
     sent = 0
     if text:
@@ -662,13 +769,15 @@ async def process_batch(
             if classify(error) == "unavailable":
                 return _unavailable(error, client, (), 0)
             if len(plan.events) > 1:
-                return await _send_one_by_one(conn, client, plan, expected)
-            failed = await _rejected_alone(conn, client, plan.events[0], plan.updates[0])
+                return await _send_one_by_one(conn, target, plan, expected)
+            failed = await _rejected_alone(conn, target, plan.events[0], plan.updates[0])
             if failed is not None:
                 return failed
         sent = 1
     try:
-        await _record_done(conn, plan.ids, expected)
+        await _record_done(conn, plan.ids, expected, target)
+    except TargetChanged:
+        return _target_changed((), sent)
     except _StaleWatermark:
         return BatchResult("stale_watermark", (), None, False, sent, None)
     return BatchResult("done", plan.ids, None, False, sent, None)
@@ -677,7 +786,13 @@ async def process_batch(
 # -- replay -------------------------------------------------------------------------------------
 
 
-async def apply_event(conn: asyncpg.Connection, event_id: int, client: QLeverClient) -> str:
+async def apply_event(
+    conn: asyncpg.Connection,
+    event_id: int,
+    client: QLeverClient,
+    *,
+    built_through: int | None = None,
+) -> str:
     """Translate one event (in any status) and send it to ``client``; return the text sent.
 
     Writes nothing to Postgres. Returns ``""`` when there was nothing to send. For a caller that
@@ -687,7 +802,7 @@ async def apply_event(conn: asyncpg.Connection, event_id: int, client: QLeverCli
     row = await conn.fetchrow(f"SELECT {EVENT_COLUMNS} FROM outbox_events WHERE id = $1", event_id)
     if row is None:
         raise LookupError(f"no outbox event {event_id}")
-    update = await translate_event(conn, event_from_row(row))
+    update = await translate_event(conn, event_from_row(row), built_through=built_through)
     if update:
         await client.update(update)
     return update
@@ -701,9 +816,12 @@ async def replay_batches(
     through_id: int | None = None,
     statuses: Collection[OutboxEventStatus] = (OutboxEventStatus.DONE,),
     batch_size: int = BATCH_SIZE,
+    built_through: int | None = None,
 ) -> AsyncGenerator[tuple[int, ...]]:
     """Apply the selected events in batches like ``process_batch``'s; yield each batch's ids.
 
+    A batch's ids are yielded only after the target acknowledged it; each event's status is the
+    one it has when its batch is read. ``built_through`` is the target's (``translate_event``).
     Writes nothing to Postgres. Raises the first ``EventError`` or ``QLeverError``.
     """
     last = after_id
@@ -720,7 +838,7 @@ async def replay_batches(
         )
         if not rows:
             return
-        plan = await _plan(conn, [event_from_row(row) for row in rows])
+        plan = await _plan(conn, [event_from_row(row) for row in rows], built_through)
         if plan.head_error is not None:
             raise plan.head_error
         text = plan.text
@@ -738,6 +856,7 @@ async def replay(
     through_id: int | None = None,
     statuses: Collection[OutboxEventStatus] = (OutboxEventStatus.DONE,),
     batch_size: int = BATCH_SIZE,
+    built_through: int | None = None,
 ) -> int:
     """Apply every event with ``after_id < id <= through_id`` in ``statuses`` to ``client``.
 
@@ -753,6 +872,7 @@ async def replay(
         through_id=through_id,
         statuses=statuses,
         batch_size=batch_size,
+        built_through=built_through,
     )
     async with contextlib.aclosing(batches):
         async for ids in batches:
@@ -772,19 +892,24 @@ class _CatchUp:
     """The state of one ``catch_up`` call: the watermark it last read or wrote, and its counts."""
 
     conn: asyncpg.Connection
-    client: QLeverClient
+    target: Target
     metrics: sync_metrics.Metrics | None
     expected: str | None = None
     replayed: int = 0
     dead_letters: int = 0
 
+    @property
+    def client(self) -> QLeverClient:
+        return self.target.client
+
     async def acknowledged(self, ids: Sequence[int], updates_sent: int) -> None:
         """One transaction: the watermark to ``max(ids)``, compared on write (item 28).
 
-        Raises ``_StaleWatermark`` (rolled back) if someone changed it.
+        Raises ``TargetChanged`` (rolled back) if the generation changed, ``_StaleWatermark``
+        (rolled back) if someone changed the watermark.
         """
         async with self.conn.transaction():
-            self.expected = await _write_watermark(self.conn, self.expected, max(ids))
+            self.expected = await _write_watermark(self.conn, self.expected, max(ids), self.target)
         self.replayed += len(ids)
         if self.metrics is not None:
             self.metrics.observe_catch_up(replayed=len(ids), updates_sent=updates_sent)
@@ -797,7 +922,7 @@ class _CatchUp:
         """
         stored = EventError(error.code, **error.params, catch_up=True)
         text = _redact(str(stored), self.client)
-        await _dead_letter_done(self.conn, event.id, text, self.expected)
+        await _dead_letter_done(self.conn, event.id, text, self.expected, self.target)
         self.dead_letters += 1
         if self.metrics is not None:
             self.metrics.observe_catch_up(dead_lettered=True)
@@ -872,7 +997,9 @@ class _CatchUp:
             )
             if not rows:
                 return
-            plan = await _plan(self.conn, [event_from_row(row) for row in rows])
+            plan = await _plan(
+                self.conn, [event_from_row(row) for row in rows], self.target.built_through
+            )
             await self.batch(plan)
             after = plan.events[-1].id
 
@@ -886,15 +1013,18 @@ class _Rejected(Exception):
 
 
 async def _dead_letter_done(
-    conn: asyncpg.Connection, event_id: int, error: str, expected: str | None
+    conn: asyncpg.Connection, event_id: int, error: str, expected: str | None, target: Target
 ) -> None:
-    """One transaction: compare the watermark, then set the ``done`` event ``failed`` (item 29).
+    """One transaction: lock the watermark, check the generation, compare the watermark, then
+    set the ``done`` event ``failed`` (item 29).
 
-    ``attempts`` is not changed and nothing else is written. Raises ``_StaleWatermark`` or
-    ``RecordingError`` (both rolled back).
+    ``attempts`` is not changed and nothing else is written. Raises ``TargetChanged``,
+    ``_StaleWatermark`` or ``RecordingError`` (all rolled back).
     """
     async with conn.transaction():
-        if await _read_watermark(conn, for_update=True) != expected:
+        current = await _read_watermark(conn, for_update=True)
+        await _check_generation(conn, target)
+        if current != expected:
             raise _StaleWatermark
         status = await conn.execute(
             "UPDATE outbox_events SET status = 'failed', processed_at = now(), last_error = $2 "
@@ -908,11 +1038,15 @@ async def _dead_letter_done(
 
 async def catch_up(
     conn: asyncpg.Connection,
-    client: QLeverClient,
+    target: Target,
     *,
     metrics: sync_metrics.Metrics | None = None,
 ) -> int:
-    """Replay the ``done`` events above the watermark into the live index; return how many.
+    """Replay the ``done`` events above the watermark into the target index; return how many.
+
+    Raises ``TargetChanged`` before sending anything when the active generation is not the
+    target's, and when a recording transaction finds it changed (nothing of that batch is
+    recorded; contract 2.18 §3.5 items 22 and 23).
 
     Does nothing without a watermark key. Batches are planned as ``process_batch`` plans them;
     the watermark is written after each acknowledged batch, or event sent alone (compared on
@@ -926,7 +1060,9 @@ async def catch_up(
     probe is rejected), and whatever ``asyncpg`` raises. Never an ``EventError``, and never a
     rejection.
     """
-    state = _CatchUp(conn, client, metrics)
+    if await stored_generation(conn) != target.generation:
+        raise TargetChanged
+    state = _CatchUp(conn, target, metrics)
     while True:
         state.expected = await _read_watermark(conn)
         watermark = watermark_value(state.expected)
@@ -1014,21 +1150,59 @@ def report_database_error(
 
 
 def _config_problem(settings: Settings) -> str | None:
-    if not settings.qlever_url:
-        return "LAE_QLEVER_URL is not set"
+    """A setting the worker cannot start without (``LAE_QLEVER_URL`` is checked with the row)."""
     if settings.qlever_access_token is None or not settings.qlever_access_token.get_secret_value():
         return "LAE_QLEVER_ACCESS_TOKEN is not set (QLever refuses updates without it)"
     return None
 
 
+class NotConfiguredError(RuntimeError):
+    """No ``qlever_active`` row and no ``LAE_QLEVER_URL``: there is no index to send to (exit 2)."""
+
+
+NO_QLEVER: Final = "LAE_QLEVER_URL is not set and sync_state has no qlever_active index"
+
+
+async def resolve_target(
+    conn: asyncpg.Connection,
+    settings: Settings,
+    previous: Target | None,
+    *,
+    make: ClientMaker | None = None,
+) -> Target:
+    """The target the worker sends to: the active index (contract 2.18 §2.3).
+
+    Reads ``qlever_active`` (the legacy index of ``LAE_QLEVER_URL`` without a row). Returns
+    ``previous`` unchanged when the generation is the same; otherwise a new ``Target`` (the old
+    client is closed when this function built it) and logs ``sync_target_changed``. ``make``
+    builds the client of an index instead of ``client_for`` (tests; its clients are not closed,
+    and an index without a URL is accepted). Raises ``ActiveIndexError`` (the row does not
+    parse) and ``NotConfiguredError``.
+    """
+    index = await read_active(conn, settings)
+    if previous is not None and previous.generation == index.generation:
+        return previous
+    if not index.configured and make is None:
+        raise NotConfiguredError(NO_QLEVER)
+    client = make(index) if make is not None else client_for(index, settings)
+    if previous is not None:
+        logger.info(
+            "sync_target_changed",
+            from_generation=previous.generation,
+            to_generation=index.generation,
+            from_url=previous.index.url,
+            to_url=index.url,
+        )
+        if make is None:
+            await previous.client.aclose()
+    return Target(index, client)
+
+
 def live_client(settings: Settings) -> QLeverClient:
-    """The client of the live index: ``LAE_QLEVER_URL``, its update URL, the access token."""
-    assert settings.qlever_url is not None and settings.qlever_access_token is not None
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url or settings.qlever_url,
-        settings.qlever_access_token.get_secret_value(),
-    )
+    """A client of the legacy index (``LAE_QLEVER_URL``); the worker itself uses ``Target``."""
+    from lae.sync.active import legacy_index
+
+    return client_for(legacy_index(settings), settings)
 
 
 class DatabaseUrlError(ValueError):
@@ -1136,17 +1310,47 @@ async def _take_lock(conn: asyncpg.Connection, stop: asyncio.Event) -> bool:
     return False
 
 
+@dataclass
+class _Follow:
+    """The worker's target, resolved again at start, after a change and on every idle poll."""
+
+    conn: asyncpg.Connection
+    settings: Settings
+    make: ClientMaker | None
+    metrics: sync_metrics.Metrics | None = None
+    target: Target | None = None
+
+    async def resolve(self) -> Target:
+        """The current target (``resolve_target``); the metrics gauge follows it."""
+        self.target = await resolve_target(self.conn, self.settings, self.target, make=self.make)
+        if self.metrics is not None:
+            self.metrics.target_generation = self.target.generation
+        return self.target
+
+    async def close(self) -> None:
+        if self.target is not None and self.make is None:
+            await self.target.client.aclose()
+
+
 async def _catch_up_until_done(
     conn: asyncpg.Connection,
-    client: QLeverClient,
+    follow: _Follow,
     stop: asyncio.Event,
     metrics: sync_metrics.Metrics | None = None,
 ) -> None:
-    """``catch_up``, retried with backoff while QLever is unavailable or refuses every update."""
+    """``catch_up``, retried with backoff while QLever is unavailable or refuses every update.
+
+    The target is resolved before every attempt, so a swap during an outage or a catch-up
+    (``TargetChanged``) switches it at once.
+    """
     outages = 0
     while not stop.is_set():
+        target = await follow.resolve()
+        client = target.client
         try:
-            await catch_up(conn, client, metrics=metrics)
+            await catch_up(conn, target, metrics=metrics)
+        except TargetChanged:
+            continue
         except QLeverError as error:
             if classify(error) != "unavailable":
                 raise
@@ -1175,11 +1379,11 @@ async def _catch_up_until_done(
 
 async def _loop(
     conn: asyncpg.Connection,
-    client: QLeverClient,
+    follow: _Follow,
     stop: asyncio.Event,
     metrics: sync_metrics.Metrics,
 ) -> None:
-    """Process batches until ``stop`` is set (contract §3 items 20, 21, 23)."""
+    """Process batches until ``stop`` is set (contract §3 items 20, 21, 23; 2.18 item 22)."""
     wake = asyncio.Event()
 
     def notified(*_: object) -> None:
@@ -1197,19 +1401,27 @@ async def _loop(
             woke = asyncio.get_running_loop().time()
             if stop.is_set():
                 break
+            await follow.resolve()  # every idle poll, and the NOTIFY of a swap (2.18 item 22)
             await metrics.refresh(conn)
             if metrics.pending == 0:
                 if await _behind(conn):  # the watermark was lowered while the queue was empty
                     logger.warning("sync_stale_watermark", done=0)
-                    await _catch_up_until_done(conn, client, stop, metrics)
+                    await _catch_up_until_done(conn, follow, stop, metrics)
                 continue
             if metrics.pending < BATCH_SIZE:
                 await pause(woke + BATCH_WINDOW_S - asyncio.get_running_loop().time(), stop)
                 if stop.is_set():
                     break
-        result = await process_batch(conn, client)
+        target = follow.target if follow.target is not None else await follow.resolve()
+        result = await process_batch(conn, target)
         metrics.observe(result)
-        if result.outcome in ("empty", "done"):
+        if result.outcome == "target_changed":
+            outages = 0
+            await follow.resolve()
+            # A lower watermark of the new index: its catch-up goes first (2.18 item 26).
+            if await _behind(conn):
+                await _catch_up_until_done(conn, follow, stop, metrics)
+        elif result.outcome in ("empty", "done"):
             outages = 0
             if result.done:
                 logger.info("sync_batch_done", events=len(result.done), last_id=result.done[-1])
@@ -1229,7 +1441,7 @@ async def _loop(
         elif result.outcome == "stale_watermark":
             outages = 0
             logger.warning("sync_stale_watermark", done=len(result.done))
-            await _catch_up_until_done(conn, client, stop, metrics)
+            await _catch_up_until_done(conn, follow, stop, metrics)
         else:  # rejected
             outages = 0
             if not result.dead_lettered and result.failed_event is not None:
@@ -1239,9 +1451,31 @@ async def _loop(
                 await pause(backoff_seconds(attempts), stop)
 
 
+async def _once(conn: asyncpg.Connection, follow: _Follow) -> int:
+    """``--once``: catch up, then one batch, on the active index (followed across a swap)."""
+    while True:
+        target = await follow.resolve()
+        try:
+            await catch_up(conn, target)
+        except TargetChanged:
+            continue
+        result = await process_batch(conn, target)
+        if result.outcome != "target_changed":
+            break
+    logger.info(
+        "sync_once",
+        outcome=result.outcome,
+        events=len(result.done),
+        failed_event=result.failed_event,
+        error=result.error,
+        generation=target.generation,
+    )
+    return 0 if result.outcome in ("empty", "done") else EXIT_FAILURE
+
+
 async def _serve(
     conn: asyncpg.Connection,
-    client: QLeverClient,
+    follow: _Follow,
     settings: Settings,
     *,
     once: bool,
@@ -1254,17 +1488,10 @@ async def _serve(
     elif not await _take_lock(conn, stop):
         return 0
     if once:
-        await catch_up(conn, client)
-        result = await process_batch(conn, client)
-        logger.info(
-            "sync_once",
-            outcome=result.outcome,
-            events=len(result.done),
-            failed_event=result.failed_event,
-            error=result.error,
-        )
-        return 0 if result.outcome in ("empty", "done") else EXIT_FAILURE
+        return await _once(conn, follow)
+    await follow.resolve()  # refuses to start (exit 2) before the metrics port is bound
     metrics = sync_metrics.Metrics()
+    follow.metrics = metrics
     server = None
     if settings.sync_metrics_port is not None:  # serving before the first catch-up (§7.5)
         host, port = settings.sync_metrics_host, settings.sync_metrics_port
@@ -1279,8 +1506,8 @@ async def _serve(
             return EXIT_CONFIG_ERROR
     try:
         await metrics.refresh(conn)
-        await _catch_up_until_done(conn, client, stop, metrics)
-        await _loop(conn, client, stop, metrics)
+        await _catch_up_until_done(conn, follow, stop, metrics)
+        await _loop(conn, follow, stop, metrics)
     finally:
         if server is not None:
             server.close()
@@ -1294,26 +1521,36 @@ async def run(
     once: bool = False,
     client: QLeverClient | None = None,
     stop: asyncio.Event | None = None,
+    make_client: ClientMaker | None = None,
 ) -> int:
     """Run the worker until ``stop`` (or one batch with ``once``); return the exit code.
 
-    ``client`` defaults to the live index from the settings; then ``LAE_QLEVER_URL`` and
-    ``LAE_QLEVER_ACCESS_TOKEN`` are required (``EXIT_CONFIG_ERROR`` otherwise). Without ``stop``
-    the process's ``SIGTERM`` and ``SIGINT`` stop it.
+    The target is the active index (``resolve_target``): ``sync_state.qlever_active``, or the
+    legacy ``LAE_QLEVER_URL`` without that row; the worker follows it across swaps and
+    rollbacks (contract 2.18 §3.5). ``LAE_QLEVER_ACCESS_TOKEN`` is required
+    (``EXIT_CONFIG_ERROR`` otherwise, before connecting); no row and no URL, or a row that does
+    not parse, is ``EXIT_CONFIG_ERROR`` too. ``client`` (tests) is used for every index;
+    ``make_client`` (tests) builds the client of each index. Without ``stop`` the process's
+    ``SIGTERM`` and ``SIGINT`` stop it.
     """
-    own_client = client is None
-    if client is None:
+    make = make_client
+    if client is not None:
+        given = client
+
+        def make_given(_: ActiveIndex) -> QLeverClient:
+            return given
+
+        make = make_given
+    if make is None:
         problem = _config_problem(settings)
         if problem is not None:
             print(f"lae sync-worker: refusing to start: {problem}", file=sys.stderr)
             return EXIT_CONFIG_ERROR
-        client = live_client(settings)
     connected = await _open_connection(settings, "once" if once else "run")
     if isinstance(connected, int):
-        if own_client:
-            await client.aclose()
         return connected
     conn = connected
+    follow = _Follow(conn, settings, make)
     loop = asyncio.get_running_loop()
     handle_signals = stop is None
     stopping = stop if stop is not None else asyncio.Event()
@@ -1321,15 +1558,19 @@ async def run(
         for signum in STOP_SIGNALS:
             loop.add_signal_handler(signum, stopping.set)
     logger.info("sync_worker_started", once=once)
+    token = settings.qlever_access_token
+    secret = token.get_secret_value() if token is not None else None
+    if client is not None:
+        secret = client.access_token
     try:
-        return await _serve(conn, client, settings, once=once, stop=stopping)
-    except WatermarkError as error:
+        return await _serve(conn, follow, settings, once=once, stop=stopping)
+    except (WatermarkError, ActiveIndexError, NotConfiguredError) as error:
         print(f"lae sync-worker: refusing to start: {error}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
     except (RecordingError, EventError, QLeverError) as error:
         logger.error(
             "sync_worker_failed",
-            error=_redact(str(error), client),
+            error=_redact_token(str(error), secret),
             error_type=type(error).__name__,
             persistent=False,
             exit_code=EXIT_FAILURE,
@@ -1344,7 +1585,7 @@ async def run(
             error,
             closed=conn.is_closed(),
             command="once" if once else "run",
-            token=client.access_token,
+            token=secret,
         )
     finally:
         if handle_signals:
@@ -1352,8 +1593,7 @@ async def run(
                 loop.remove_signal_handler(signum)
         with contextlib.suppress(Exception):
             await conn.close(timeout=5)
-        if own_client:
-            await client.aclose()
+        await follow.close()
         logger.info("sync_worker_stopped")
 
 
@@ -1380,10 +1620,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--through", type=int, metavar="ID", help="last event id to replay")
     parser.add_argument(
-        "--target-url", metavar="URL", help="QLever to replay into (default: the live index)"
+        "--target-url", metavar="URL", help="QLever to replay into (default: the active index)"
     )
     parser.add_argument(
         "--target-update-url", metavar="URL", help="its update endpoint (default: --target-url)"
+    )
+    parser.add_argument(
+        "--built-through",
+        type=int,
+        metavar="N",
+        help="the export watermark the --target-url index was built from (translation)",
     )
 
 
@@ -1392,36 +1638,46 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="lae sync-worker")
     add_arguments(parser)
     args = parser.parse_args(list(argv))
-    replay_only = (args.through, args.target_url, args.target_update_url)
+    replay_only = (args.through, args.target_url, args.target_update_url, args.built_through)
     if args.replay_after is None and any(value is not None for value in replay_only):
-        parser.error("--through, --target-url and --target-update-url need --replay-after")
+        parser.error(
+            "--through, --target-url, --target-update-url and --built-through need --replay-after"
+        )
     if args.replay_after is not None and args.once:
         parser.error("--once and --replay-after cannot be combined")
     if args.failed and (args.once or args.replay_after is not None):
         parser.error("--failed cannot be combined with --once or --replay-after")
     if args.target_update_url is not None and args.target_url is None:
         parser.error("--target-update-url needs --target-url")
+    if args.built_through is not None and args.target_url is None:
+        parser.error("--built-through needs --target-url (the active index has its own)")
     return args
 
 
 async def _replay_command(settings: Settings, args: argparse.Namespace) -> int:
-    """``--replay-after``: replay into the target, print the last id applied."""
+    """``--replay-after``: replay into the target, print the last id applied.
+
+    Without ``--target-url`` the target is the active index, translated with its
+    ``built_through``; with it, ``--built-through`` (default: none).
+    """
     problem = _config_problem(settings)
-    if problem is not None and not (args.target_url and settings.qlever_access_token):
+    if problem is not None:
         print(f"lae sync-worker: refusing to start: {problem}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
     token = settings.qlever_access_token
     assert token is not None
+    client: QLeverClient | None = None
+    built_through: int | None = args.built_through
     if args.target_url:
         client = QLeverClient(
             args.target_url, args.target_update_url or args.target_url, token.get_secret_value()
         )
-    else:
-        client = live_client(settings)
+    secret = token.get_secret_value()
     last = args.replay_after
     connected = await _open_connection(settings, "replay")
     if isinstance(connected, int):
-        await client.aclose()
+        if client is not None:
+            await client.aclose()
         return connected
     conn = connected
     holding = False  # the connection, and the lock when one is taken: the last id is printed
@@ -1430,26 +1686,39 @@ async def _replay_command(settings: Settings, args: argparse.Namespace) -> int:
             print("lae sync-worker: another worker holds the lock", file=sys.stderr)
             return EXIT_FAILURE
         holding = True
-        batches = replay_batches(conn, client, after_id=args.replay_after, through_id=args.through)
+        if client is None:
+            target = await resolve_target(conn, settings, None)
+            client, built_through = target.client, target.built_through
+        batches = replay_batches(
+            conn,
+            client,
+            after_id=args.replay_after,
+            through_id=args.through,
+            built_through=built_through,
+        )
         async with contextlib.aclosing(batches):
             async for ids in batches:
                 last = ids[-1]
+    except (ActiveIndexError, NotConfiguredError) as error:
+        print(f"lae sync-worker: refusing to start: {error}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
     except (EventError, QLeverError) as error:
         print(last)
-        print(f"lae sync-worker: replay stopped: {_redact(str(error), client)}", file=sys.stderr)
+        text = _redact_token(str(error), secret)
+        print(f"lae sync-worker: replay stopped: {text}", file=sys.stderr)
         return EXIT_FAILURE
     except DATABASE_ERRORS as error:  # reported like run's (contract §8.5 item 43)
-        code = report_database_error(
-            error, closed=conn.is_closed(), command="replay", token=client.access_token
-        )
+        code = report_database_error(error, closed=conn.is_closed(), command="replay", token=secret)
         if holding:
             print(last)
-        print(f"lae sync-worker: replay stopped: {_redact(str(error), client)}", file=sys.stderr)
+        text = _redact_token(str(error), secret)
+        print(f"lae sync-worker: replay stopped: {text}", file=sys.stderr)
         return code
     finally:
         with contextlib.suppress(Exception):
             await conn.close(timeout=5)
-        await client.aclose()
+        if client is not None:
+            await client.aclose()
     print(last)
     return 0
 

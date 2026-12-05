@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 from uuid import UUID
 
+import httpx
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -25,7 +26,13 @@ from lae.db.models import SIDECAR_DATASET_IDS, SidecarDataset, SidecarDatasetSta
 from lae.logging import get_logger
 from lae.settings import Settings
 from lae.sidecar.datasets import QLEVER_FAILED, SidecarError, check_dataset
-from lae.sidecar.ingest import dataset_row, lock_dataset, rule_value_sets
+from lae.sidecar.ingest import (
+    dataset_row,
+    lock_dataset,
+    qlever_for_updates,
+    refuse_during_rebuild,
+    rule_value_sets,
+)
 from lae.sparql.updates import build_drop_graph
 from lae.sync.qlever_client import QLeverClient, QLeverError
 from lae.vocab.membership import refresh_membership
@@ -89,57 +96,82 @@ async def unload(
     *,
     settings: Settings,
     qlever: QLeverClient | None = None,
+    active_index: bool = False,
+    http_client: httpx.AsyncClient | None = None,
     actor_id: UUID | None = None,
 ) -> SidecarDatasetView:
-    """Unload ``dataset_id`` (module docstring); return its row afterwards."""
+    """Unload ``dataset_id`` (module docstring); return its row afterwards.
+
+    Under the dataset lock and before any QLever request it refuses while a rebuild is
+    before its swap (``LAE-SIDECAR-015``, Step 2.18 §2.7). ``active_index``: the graph
+    updates go to the active index, read under the lock (the CLI and the API); else to
+    ``qlever`` (tests).
+    """
     check_dataset(dataset_id)
     async with lock_dataset(conn, dataset_id):
         async with AsyncSession(bind=conn, expire_on_commit=False) as session:
-            row = await dataset_row(session, dataset_id)
-            graph = row.graph_iri
-            before = {"version": row.version, "graph_iri": graph, "status": row.status.value}
-            result = await session.execute(_DELETE_ROWS, {"source": dataset_id})
-            deleted = int(getattr(result, "rowcount", 0) or 0)
-            memberships = {}
+            await refuse_during_rebuild(session)
+            if active_index:
+                qlever = await qlever_for_updates(session, settings, http_client)
             try:
-                for vocabulary_id in await rule_value_sets(session):
-                    memberships[vocabulary_id] = await refresh_membership(
-                        session,
-                        vocabulary_id,
-                        qlever=qlever,
-                        context_version=settings.context_version,
-                    )
-            except QLeverError as error:
-                await session.rollback()
-                raise SidecarError(QLEVER_FAILED, {"dataset_id": dataset_id}) from error
-            row.version = None
-            row.graph_iri = None
-            row.entity_count = 0
-            row.status = SidecarDatasetStatus.UNLOADED
-            row.manifest = {
-                "unloaded": {
-                    "version": before["version"],
-                    "graph": graph,
-                    "rows_deleted": deleted,
-                    "at": datetime.now(UTC).isoformat(),
-                    "by": str(actor_id) if actor_id is not None else None,
-                    "memberships": memberships,
-                }
-            }
-            await write_admin_audit(
+                return await _unload(session, dataset_id, settings, qlever, actor_id)
+            finally:
+                if active_index and qlever is not None:
+                    await qlever.aclose()
+
+
+async def _unload(
+    session: AsyncSession,
+    dataset_id: str,
+    settings: Settings,
+    qlever: QLeverClient | None,
+    actor_id: UUID | None,
+) -> SidecarDatasetView:
+    row = await dataset_row(session, dataset_id)
+    graph = row.graph_iri
+    before = {"version": row.version, "graph_iri": graph, "status": row.status.value}
+    result = await session.execute(_DELETE_ROWS, {"source": dataset_id})
+    deleted = int(getattr(result, "rowcount", 0) or 0)
+    memberships = {}
+    try:
+        for vocabulary_id in await rule_value_sets(session):
+            memberships[vocabulary_id] = await refresh_membership(
                 session,
-                actor_id=actor_id,
-                action="sidecar.unload",
-                target=dataset_id,
-                before=before,
-                after={"status": SidecarDatasetStatus.UNLOADED.value, "rows_deleted": deleted},
+                vocabulary_id,
+                qlever=qlever,
+                context_version=settings.context_version,
             )
+    except QLeverError as error:
+        await session.rollback()
+        raise SidecarError(QLEVER_FAILED, {"dataset_id": dataset_id}) from error
+    row.version = None
+    row.graph_iri = None
+    row.entity_count = 0
+    row.status = SidecarDatasetStatus.UNLOADED
+    row.manifest = {
+        "unloaded": {
+            "version": before["version"],
+            "graph": graph,
+            "rows_deleted": deleted,
+            "at": datetime.now(UTC).isoformat(),
+            "by": str(actor_id) if actor_id is not None else None,
+            "memberships": memberships,
+        }
+    }
+    await write_admin_audit(
+        session,
+        actor_id=actor_id,
+        action="sidecar.unload",
+        target=dataset_id,
+        before=before,
+        after={"status": SidecarDatasetStatus.UNLOADED.value, "rows_deleted": deleted},
+    )
+    await session.commit()
+    if graph is not None and qlever is not None:
+        try:
+            await qlever.update(build_drop_graph(graph))
+        except QLeverError as error:
+            logger.error("sidecar_drop_graph_failed", graph=graph, error=str(error)[:500])
+            row.manifest = {**row.manifest, "orphan_graph": graph}
             await session.commit()
-            if graph is not None and qlever is not None:
-                try:
-                    await qlever.update(build_drop_graph(graph))
-                except QLeverError as error:
-                    logger.error("sidecar_drop_graph_failed", graph=graph, error=str(error)[:500])
-                    row.manifest = {**row.manifest, "orphan_graph": graph}
-                    await session.commit()
-            return view(row, dataset_id)
+    return view(row, dataset_id)

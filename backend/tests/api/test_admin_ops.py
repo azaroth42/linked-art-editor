@@ -498,6 +498,8 @@ async def test_admin_health_has_every_panel(served: Served, db_engine: AsyncEngi
         "refresh_usage_counts",
         "refresh_draft_validations",
         "expiring_soon",
+        "rebuild_if_needed",
+        "qlever_audit",
     }
     assert body["maintenance"] == {"maintenance_mode": False, "publishes_in_flight": 0}
 

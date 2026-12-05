@@ -1,4 +1,8 @@
-"""``lae bootstrap export-nt``: every active record as RDF, plus sidecar labels, in one file.
+"""``lae bootstrap export-nt``: every published record as RDF, plus sidecar labels, in one file.
+
+**Published records only** (``status = 'active' AND version >= 1``, Step 2.18 contract §3.1 item
+3): a never-published draft skeleton (``version = 0``) has no triples in any index (ADR-0010); its
+first publish is an ``INSERT`` event above the watermark.
 
 The main process reads ``records`` through a server-side cursor inside one ``REPEATABLE READ``
 snapshot and hands batches to a process pool; each worker repairs ids (``clean_ids``) and expands
@@ -104,7 +108,9 @@ _LANGUAGE_TAG: Final = re.compile(r"[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*")
 
 # No ORDER BY: the output is in completion order anyway, and a sequential scan is the cheapest
 # way through a large table.
-RECORDS_SQL: Final = "SELECT uri, data::text, context_version FROM records WHERE status = 'active'"
+RECORDS_SQL: Final = (
+    "SELECT uri, data::text, context_version FROM records WHERE status = 'active' AND version >= 1"
+)
 SIDECAR_SQL: Final = (
     "SELECT uri, type, labels::text, default_label, source FROM entity_labels "
     "WHERE source <> $1 AND source <> ALL($2::text[])"

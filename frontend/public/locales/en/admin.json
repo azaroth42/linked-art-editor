@@ -72,6 +72,49 @@
       "delta_unknown": "QLever’s delta triples cannot be read (its metrics need the access token and --enable-metrics).",
       "rebuild_due": "The delta has reached the rebuild threshold: plan an index rebuild."
     },
+    "rebuild": {
+      "title": "Index rebuilds",
+      "loading": "Reading the index state…",
+      "load_failed": "The index state could not be loaded.",
+      "active": "Active index: generation {generation}, {url}.",
+      "active_legacy": "Active index: {url} (started outside rebuilds).",
+      "active_none": "No QLever is configured.",
+      "active_unreadable": "The active index record cannot be read: {error}",
+      "swapped_at": "In use since {time}.",
+      "previous": "Previous index: generation {generation}, {url}. {state}",
+      "previous_serving": "It keeps serving until {time}; a rollback is possible until then.",
+      "previous_stopped": "Stopped {time}.",
+      "current": "Rebuild {phase} ({trigger}), requested {time}.",
+      "replayed": "Replayed through event {event}.",
+      "no_rebuild": "No rebuild has run yet.",
+      "phase": {
+        "requested": "requested",
+        "exporting": "exporting",
+        "building": "building",
+        "starting": "starting",
+        "replaying": "replaying",
+        "swapped": "swapped",
+        "done": "done",
+        "failed": "failed",
+        "rolled_back": "rolled back"
+      },
+      "trigger": {
+        "manual": "manual",
+        "threshold": "threshold"
+      },
+      "reason": "Reason (optional)",
+      "request": "Rebuild now",
+      "requested": "Requested: the scheduler starts it within ten minutes.",
+      "rollback": "Roll back to the previous index",
+      "rolled_back": "Rolled back: generation {generation} is active.",
+      "recent": "Last rebuilds",
+      "col": {
+        "finished": "Finished",
+        "phase": "Result",
+        "trigger": "Trigger",
+        "error": "Error"
+      }
+    },
     "sync": {
       "title": "Sync worker",
       "counts": "Pending: {pending}. Dead letters: {failed} ({open} open). Oldest pending: {lag} s.",

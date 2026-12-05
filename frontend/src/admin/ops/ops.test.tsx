@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AdminHealth, Setting } from "../../api/hooks/ops.ts";
+import type { AdminHealth, QLeverAdmin, Setting } from "../../api/hooks/ops.ts";
 import { EDITOR, errorResponse, type Routes, stubFetch } from "../../api/testing.ts";
 import { App } from "../../app/App.tsx";
 import { routes } from "../../app/routes.tsx";
@@ -226,6 +226,132 @@ describe("HealthDashboard", () => {
     renderAt("/admin/health", {}, EDITOR);
     expect(await screen.findByRole("heading", { name: "Not allowed" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Health" })).toBeNull();
+  });
+});
+
+const ACTIVE: NonNullable<QLeverAdmin["active"]> = {
+  generation: 3,
+  url: "http://localhost:7012/",
+  update_url: "http://localhost:7012/",
+  name: "lae-r20261204T100000000000Z",
+  port: 7012,
+  dir: "/srv/qlever/r20261204T100000000000Z",
+  managed: true,
+  built_through: 120,
+  snapshot_at: "2026-12-04T10:00:00Z",
+  context_version: 1,
+  expander_version: 1,
+  rebuild_id: "0193a0b0-0000-7000-8000-000000000001",
+  swapped_at: "2026-12-04T11:00:00Z",
+};
+
+function qleverAdmin(overrides: Partial<QLeverAdmin> = {}): QLeverAdmin {
+  return {
+    active: ACTIVE,
+    active_error: null,
+    previous: {
+      ...ACTIVE,
+      generation: 2,
+      url: "http://localhost:7011/",
+      update_url: "http://localhost:7011/",
+      port: 7011,
+      rollback_watermark: 110,
+      rollback_watermark_time: null,
+      rollback_bootstrap: {},
+      sidecars: [],
+      stop_after: "2026-12-04T11:10:00Z",
+      stopped_at: null,
+    },
+    current: null,
+    recent: [
+      {
+        at: "2026-12-03T11:00:00Z",
+        rebuild: {
+          id: "0193a0b0-0000-7000-8000-000000000000",
+          phase: "failed",
+          trigger: "threshold",
+          error: { code: "LAE-QLEVER-013", params: { free: 10, needed: 20 } },
+        },
+        build: null,
+        output_tail: null,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("Index rebuilds panel", () => {
+  it("shows the indexes and the last rebuilds, and requests a rebuild", async () => {
+    const requests = renderAt("/admin/health", {
+      "GET /api/admin/health": () => Response.json(health()),
+      "GET /api/admin/qlever": () => Response.json(qleverAdmin()),
+      "POST /api/admin/qlever/rebuild": () => Response.json({}, { status: 202 }),
+    });
+    const panel = (await screen.findByRole("heading", { level: 2, name: "Index rebuilds" }))
+      .parentElement?.parentElement as HTMLElement;
+    expect(
+      await within(panel).findByText(/Active index: generation 3, http:\/\/localhost:7012\//),
+    ).toBeTruthy();
+    expect(within(panel).getByText(/a rollback is possible until then/)).toBeTruthy();
+    const table = within(panel).getByRole("table", { name: "Last rebuilds" });
+    expect(
+      within(table).getByText(
+        "Not enough disk space for the new search index (10 bytes free, 20 needed).",
+      ),
+    ).toBeTruthy();
+    await userEvent.type(within(panel).getByLabelText("Reason (optional)"), "new export");
+    await userEvent.click(within(panel).getByRole("button", { name: "Rebuild now" }));
+    expect(await within(panel).findByText(/the scheduler starts it/)).toBeTruthy();
+    const posted = requests.find((r) => r.method === "POST");
+    expect(new URL(posted?.url ?? "").pathname).toBe("/api/admin/qlever/rebuild");
+    expect(await posted?.clone().json()).toEqual({ reason: "new export" });
+  });
+
+  it("rolls back while the previous index serves; not while a rebuild runs", async () => {
+    const requests = renderAt("/admin/health", {
+      "GET /api/admin/health": () => Response.json(health()),
+      "GET /api/admin/qlever": () => Response.json(qleverAdmin()),
+      "POST /api/admin/qlever/rollback": () => Response.json({ ...ACTIVE, generation: 4 }),
+    });
+    const rollback = await screen.findByRole("button", { name: "Roll back to the previous index" });
+    await userEvent.click(rollback);
+    expect(await screen.findByText("Rolled back: generation 4 is active.")).toBeTruthy();
+    expect(requests.some((r) => r.url.endsWith("/api/admin/qlever/rollback"))).toBe(true);
+    cleanup();
+
+    renderAt("/admin/health", {
+      "GET /api/admin/health": () => Response.json(health()),
+      "GET /api/admin/qlever": () =>
+        Response.json(
+          qleverAdmin({
+            current: {
+              id: "0193a0b0-0000-7000-8000-000000000002",
+              phase: "replaying",
+              trigger: "manual",
+              requested_by: null,
+              reason: null,
+              from_generation: 3,
+              name: "lae-r20261205T100000000000Z",
+              port: 7011,
+              dir: null,
+              export: null,
+              replayed_through: 130,
+              blocked_at: null,
+              blocked_since: null,
+              error: null,
+              requested_at: "2026-12-05T10:00:00Z",
+              started_at: "2026-12-05T10:00:01Z",
+              updated_at: "2026-12-05T10:05:00Z",
+              finished_at: null,
+            },
+          }),
+        ),
+    });
+    expect(await screen.findByText(/Rebuild replaying \(manual\)/)).toBeTruthy();
+    expect(screen.getByText(/Replayed through event 130/)).toBeTruthy();
+    for (const name of ["Rebuild now", "Roll back to the previous index"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 });
 

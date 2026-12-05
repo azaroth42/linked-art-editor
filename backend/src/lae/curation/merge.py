@@ -123,7 +123,7 @@ from lae.publish.service import (
 )
 from lae.rdf import ExpansionError, canonical_ntriples, compress, decompress
 from lae.settings import Settings
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 from lae.validation import Diagnostic, load_reference_facts, validate_document
 from lae.validation.diagnostics import ordered
 from lae.validation.expansion import expansion_diagnostic
@@ -557,7 +557,7 @@ async def plan_merge(
     user: CurrentUser,
     *,
     sessions: async_sessionmaker[AsyncSession],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> MergePlan:
     """Preview merging ``source_id`` into ``target_id`` (read-only, no locks, one session).
@@ -914,7 +914,7 @@ async def _merge_transaction(
     plan: MergePlan,
     share: frozenset[UUID],
     user: CurrentUser,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> _MergeDone:
     """Items 5-15 of contract §3.2 in the caller's transaction (``lock_set`` is ``C``)."""
@@ -1095,7 +1095,7 @@ async def execute_merge(
     *,
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> MergeResult:
     """Carry out ``plan`` (module docstring; contract §3.2).

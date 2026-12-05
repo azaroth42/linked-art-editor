@@ -78,6 +78,7 @@ from lae.labels.upsert import LOCAL_SOURCE
 from lae.logging import bind_log_context, get_logger
 from lae.settings import Settings
 from lae.sparql.terms import iri, string_literal
+from lae.sync.active import ActiveIndexError, active_client
 from lae.sync.qlever_client import QLeverClient, QLeverError
 
 MIN_QUERY_LENGTH: Final = 2
@@ -515,18 +516,16 @@ def with_locale(chain: Sequence[str], locale: str | None) -> list[str]:
     return [tag, *(item for item in chain if item != tag)]
 
 
-def qlever_client(settings: Settings, http_client: httpx.AsyncClient) -> QLeverClient | None:
-    """A client for the configured QLever, sharing the app's connection pool; else ``None``."""
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-        http_client=http_client,
-        timeout=QLEVER_TIMEOUT_S,
-    )
+async def qlever_client(
+    session: AsyncSession, settings: Settings, http_client: httpx.AsyncClient
+) -> QLeverClient | None:
+    """A client of the active index (``sync_state.qlever_active``, read for this request; Step
+    2.18), sharing the app's connection pool; ``None`` without QLever. An unreadable
+    ``qlever_active`` row answers 503 ``LAE-SEARCH-003``, as an unavailable index."""
+    try:
+        return await active_client(session, settings, http_client, timeout=QLEVER_TIMEOUT_S)
+    except ActiveIndexError as error:
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE) from error
 
 
 async def _indexed_hits(
@@ -616,7 +615,7 @@ async def autocomplete(
     names = requested_types(types)
     chain = with_locale(chain, locale)
     prefix = q.lower()
-    client = qlever_client(settings, http_client)
+    client = await qlever_client(session, settings, http_client)
     # QLever and Postgres are asked at the same time; the session runs one statement at a time.
     search = asyncio.ensure_future(
         _indexed_hits(client, query_words(q), prefix, names, limit, settings.context_version)

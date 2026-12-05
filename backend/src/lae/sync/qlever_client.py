@@ -14,6 +14,9 @@ does not shed load either; callers bound their own concurrency.
   variable ``None``.
 - ``await client.update(sparql) -> None``: ``POST`` to the update endpoint with the access token
   as ``Authorization: Bearer``.
+- ``await client.query_cells(sparql) -> list[dict]``: the rows with each cell as QLever wrote it
+  (``<iri>``, ``"lexical"@lang``, ``"lexical"^^<datatype>``; ``parse_term`` reads one), for
+  the consistency audit, which compares RDF terms (Step 2.18).
 
 Both raise :class:`QLeverError` when QLever cannot be reached, times out (30 s by default), or
 answers with a non-2xx status; the exception carries the status and the response body.
@@ -96,6 +99,18 @@ def parse_value(value: str | None) -> Any:
     return lexical
 
 
+def parse_term(value: str) -> tuple[str, str, str | None, str | None]:
+    """One ``qlever-results+json`` cell as ``(kind, text, language, datatype)``: ``kind`` is
+    ``iri`` (``text`` without brackets) or ``literal`` (``text`` the lexical form)."""
+    if value.startswith("<") and value.endswith(">"):
+        return "iri", value[1:-1], None, None
+    match = _LITERAL.fullmatch(value)
+    if match is None:
+        return "literal", value, None, None
+    lexical, language, datatype = match.groups()
+    return "literal", lexical, language, datatype
+
+
 def parse_results(body: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Turn a ``qlever-results+json`` body into one dict per row, keyed by variable name."""
     names = [str(variable).removeprefix("?") for variable in body.get("selected", [])]
@@ -157,6 +172,15 @@ class QLeverClient:
 
     async def query(self, sparql: str) -> list[dict[str, Any]]:
         """Run a SPARQL query; return its rows (see the module docstring)."""
+        return parse_results(await self._results(sparql))
+
+    async def query_cells(self, sparql: str) -> list[dict[str, str | None]]:
+        """Run a SPARQL query; return its rows with the cells as QLever wrote them."""
+        body = await self._results(sparql)
+        names = [str(variable).removeprefix("?") for variable in body.get("selected", [])]
+        return [dict(zip(names, row, strict=True)) for row in body.get("res", [])]
+
+    async def _results(self, sparql: str) -> dict[str, Any]:
         response = await self._post(
             self.base_url, {"query": sparql}, {"Accept": QLEVER_RESULTS_JSON}
         )
@@ -170,7 +194,7 @@ class QLeverClient:
             raise QLeverError(
                 "QLever query failed", status=response.status_code, body=response.text
             )
-        return parse_results(body)
+        return body
 
     async def update(self, sparql: str) -> None:
         """Send a SPARQL Update with the access token; raise ``QLeverError`` unless it is 2xx."""

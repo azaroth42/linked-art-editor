@@ -33,7 +33,8 @@ export interface paths {
         };
         /**
          * Health Ready
-         * @description Readiness: PostgreSQL, QLever (when ``LAE_QLEVER_URL`` is set) and the sync queue.
+         * @description Readiness: PostgreSQL, QLever (the active index, read per request; Step 2.18) and the
+         *     sync queue.
          *
          *     503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
          *     holds a dead letter (``lae.ops.health``).
@@ -1690,6 +1691,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/qlever/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Qlever Rebuild
+         * @description Request a blue/green rebuild; the scheduler runs it.
+         */
+        post: operations["request_qlever_rebuild_api_admin_qlever_rebuild_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/qlever": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qlever Admin
+         * @description The active and previous index, the current rebuild and the last three finished ones.
+         */
+        get: operations["qlever_admin_api_admin_qlever_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/qlever/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Qlever
+         * @description Make the previous index active again (only while it serves).
+         */
+        post: operations["rollback_qlever_api_admin_qlever_rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backups": {
         parameters: {
             query?: never;
@@ -1797,6 +1858,38 @@ export interface components {
             path: string;
             /** Record Id */
             record_id?: string | null;
+        };
+        /**
+         * ActiveIndex
+         * @description The index readers and the worker use (the JSON of ``sync_state.qlever_active``).
+         */
+        ActiveIndex: {
+            /** Generation */
+            generation: number;
+            /** Url */
+            url: string;
+            /** Update Url */
+            update_url: string;
+            /** Name */
+            name: string | null;
+            /** Port */
+            port: number | null;
+            /** Dir */
+            dir: string | null;
+            /** Managed */
+            managed: boolean;
+            /** Built Through */
+            built_through: number | null;
+            /** Snapshot At */
+            snapshot_at: string | null;
+            /** Context Version */
+            context_version: number | null;
+            /** Expander Version */
+            expander_version: number | null;
+            /** Rebuild Id */
+            rebuild_id: string | null;
+            /** Swapped At */
+            swapped_at: string | null;
         };
         /**
          * AddNode
@@ -3358,6 +3451,59 @@ export interface components {
             };
         };
         /**
+         * PreviousIndex
+         * @description The index a swap or rollback replaced (the JSON of ``sync_state.qlever_previous``).
+         */
+        PreviousIndex: {
+            /** Generation */
+            generation: number;
+            /** Url */
+            url: string;
+            /** Update Url */
+            update_url: string;
+            /** Name */
+            name: string | null;
+            /** Port */
+            port: number | null;
+            /** Dir */
+            dir: string | null;
+            /** Managed */
+            managed: boolean;
+            /** Built Through */
+            built_through: number | null;
+            /** Snapshot At */
+            snapshot_at: string | null;
+            /** Context Version */
+            context_version: number | null;
+            /** Expander Version */
+            expander_version: number | null;
+            /** Rebuild Id */
+            rebuild_id: string | null;
+            /** Swapped At */
+            swapped_at: string | null;
+            /** Rollback Watermark */
+            rollback_watermark?: number | null;
+            /** Rollback Watermark Time */
+            rollback_watermark_time?: string | null;
+            /** Rollback Bootstrap */
+            rollback_bootstrap?: {
+                [key: string]: number | null;
+            };
+            /** Sidecars */
+            sidecars?: [
+                string,
+                string | null,
+                string
+            ][];
+            /**
+             * Stop After
+             * @default
+             */
+            stop_after: string;
+            /** Stopped At */
+            stopped_at?: string | null;
+        };
+        /**
          * ProfileClasses
          * @description The record classes that have a UI Profile.
          */
@@ -3457,6 +3603,19 @@ export interface components {
             /** Draft Epoch */
             draft_epoch: number;
         };
+        /**
+         * QLeverAdmin
+         * @description Body of ``GET /api/admin/qlever``.
+         */
+        QLeverAdmin: {
+            active: components["schemas"]["ActiveIndex"] | null;
+            /** Active Error */
+            active_error?: string | null;
+            previous: components["schemas"]["PreviousIndex"] | null;
+            current: components["schemas"]["RebuildState"] | null;
+            /** Recent */
+            recent: components["schemas"]["RecentRebuild"][];
+        };
         /** QLeverHealth */
         QLeverHealth: {
             /**
@@ -3489,6 +3648,89 @@ export interface components {
             components: {
                 [key: string]: "ok" | "degraded" | "error" | "not_configured";
             };
+        };
+        /**
+         * RebuildPhase
+         * @description Where a rebuild is (§2.4).
+         * @enum {string}
+         */
+        RebuildPhase: "requested" | "exporting" | "building" | "starting" | "replaying" | "swapped" | "done" | "failed" | "rolled_back";
+        /**
+         * RebuildRequest
+         * @description Body of ``POST /api/admin/qlever/rebuild``.
+         */
+        RebuildRequest: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * RebuildState
+         * @description The JSON of ``sync_state.qlever_rebuild``.
+         */
+        RebuildState: {
+            /** Id */
+            id: string;
+            phase: components["schemas"]["RebuildPhase"];
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "threshold" | "manual";
+            /** Requested By */
+            requested_by: string | null;
+            /** Reason */
+            reason: string | null;
+            /** From Generation */
+            from_generation: number;
+            /** Name */
+            name: string | null;
+            /** Port */
+            port: number | null;
+            /** Dir */
+            dir: string | null;
+            /** Export */
+            export: {
+                [key: string]: unknown;
+            } | null;
+            /** Replayed Through */
+            replayed_through: number | null;
+            /** Blocked At */
+            blocked_at: number | null;
+            /** Blocked Since */
+            blocked_since: string | null;
+            /** Error */
+            error: {
+                [key: string]: unknown;
+            } | null;
+            /** Requested At */
+            requested_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Updated At */
+            updated_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * RecentRebuild
+         * @description One finished rebuild (``qlever.rebuild`` in ``admin_audit_log``).
+         */
+        RecentRebuild: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Rebuild */
+            rebuild: {
+                [key: string]: unknown;
+            } | null;
+            /** Build */
+            build: {
+                [key: string]: unknown;
+            } | null;
+            /** Output Tail */
+            output_tail: string | null;
         };
         /**
          * RecordCreate
@@ -7651,7 +7893,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005 */
+            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005, LAE-SIDECAR-015 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7702,7 +7944,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005 */
+            /** @description LAE-SIDECAR-004, LAE-SIDECAR-005, LAE-SIDECAR-015 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7940,6 +8182,107 @@ export interface operations {
             };
             /** @description LAE-OPS-003 */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    request_qlever_rebuild_api_admin_qlever_rebuild_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebuildRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RebuildState"];
+                };
+            };
+            /** @description LAE-QLEVER-001 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description LAE-QLEVER-002 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    qlever_admin_api_admin_qlever_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QLeverAdmin"];
+                };
+            };
+        };
+    };
+    rollback_qlever_api_admin_qlever_rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveIndex"];
+                };
+            };
+            /** @description LAE-QLEVER-014, LAE-QLEVER-001 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-QLEVER-002 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

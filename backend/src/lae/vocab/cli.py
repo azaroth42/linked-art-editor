@@ -95,17 +95,12 @@ async def _in_session(
         await engine.dispose()
 
 
-def _qlever(settings: Settings) -> Any:
-    from lae.sync.qlever_client import QLeverClient
+async def _qlever(session: AsyncSession, settings: Settings) -> Any:
+    """A client of the active index (``sync_state.qlever_active``, Step 2.18), read for this
+    command; ``None`` without QLever. Close it with ``aclose``."""
+    from lae.sync.active import IndexClients
 
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-    )
+    return await IndexClients(settings).current(session)
 
 
 async def run_import(
@@ -148,42 +143,49 @@ async def run_refresh_membership(settings: Settings, ids: list[str]) -> dict[str
     from lae.db.models import Vocabulary
     from lae.vocab.membership import refresh_membership
 
-    qlever = _qlever(settings)
-
     async def work(session: AsyncSession) -> dict[str, Any]:
-        wanted = ids or list(await session.scalars(select(Vocabulary.id).order_by(Vocabulary.id)))
-        counts = {}
-        for vocabulary_id in wanted:
-            counts[vocabulary_id] = await refresh_membership(
-                session, vocabulary_id, qlever=qlever, context_version=settings.context_version
+        qlever = await _qlever(session, settings)
+        try:
+            wanted = ids or list(
+                await session.scalars(select(Vocabulary.id).order_by(Vocabulary.id))
             )
-        return {"action": "refresh-membership", "qlever": qlever is not None, "members": counts}
+            counts = {}
+            for vocabulary_id in wanted:
+                counts[vocabulary_id] = await refresh_membership(
+                    session,
+                    vocabulary_id,
+                    qlever=qlever,
+                    context_version=settings.context_version,
+                )
+            return {
+                "action": "refresh-membership",
+                "qlever": qlever is not None,
+                "members": counts,
+            }
+        finally:
+            if qlever is not None:
+                await qlever.aclose()
 
-    try:
-        return await _in_session(settings, work)
-    finally:
-        if qlever is not None:
-            await qlever.aclose()
+    return await _in_session(settings, work)
 
 
 async def run_refresh_usage(settings: Settings) -> dict[str, Any]:
     """``lae vocab refresh-usage``."""
     from lae.vocab.usage import refresh_usage_counts
 
-    qlever = _qlever(settings)
-    if qlever is None:
-        raise CommandError("LAE_QLEVER_URL is not set; usage counts come from QLever")
-
     async def work(session: AsyncSession) -> dict[str, Any]:
-        summary = await refresh_usage_counts(
-            session, qlever, context_version=settings.context_version
-        )
+        qlever = await _qlever(session, settings)
+        if qlever is None:
+            raise CommandError("LAE_QLEVER_URL is not set; usage counts come from QLever")
+        try:
+            summary = await refresh_usage_counts(
+                session, qlever, context_version=settings.context_version
+            )
+        finally:
+            await qlever.aclose()
         return {"action": "refresh-usage", **summary.as_json()}
 
-    try:
-        return await _in_session(settings, work)
-    finally:
-        await qlever.aclose()
+    return await _in_session(settings, work)
 
 
 async def run_harvest(settings: Settings) -> dict[str, Any]:

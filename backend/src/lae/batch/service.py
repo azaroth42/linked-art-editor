@@ -118,7 +118,7 @@ from lae.publish.service import (
 from lae.rdf import ExpansionError
 from lae.settings import Settings
 from lae.sparql import iri
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 from lae.validation import Diagnostic
 from lae.validation.expansion import expansion_diagnostic
 
@@ -310,7 +310,7 @@ async def _stage(
     user: CurrentUser,
     *,
     sessions: async_sessionmaker[AsyncSession],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> UUID:
     """Resolve ``selector``, apply ``operation`` to each record's current data, store the batch."""
@@ -370,7 +370,7 @@ async def stage_find_replace(
     new_label: str | None = None,
     kind: EditBatchKind = EditBatchKind.FIND_REPLACE,
     sessions: async_sessionmaker[AsyncSession],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> UUID:
     """Stage replacing every reference to ``old_uri`` at ``path`` by ``new_uri``; return its id.
@@ -448,7 +448,7 @@ async def select_records(
     *,
     old_uris: Collection[str] = (),
     sessions: async_sessionmaker[AsyncSession],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> list[UUID]:
     """The records ``selector`` names (the Grid's rows), ascending; nothing is written."""
@@ -1265,7 +1265,7 @@ async def revert(
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     settings: Settings,
-    qlever: QLeverClient | None = None,
+    qlever: IndexClients | None = None,
 ) -> RevertResult:
     """Restore ``version_before`` of every record the commit wrote, as forward versions.
 

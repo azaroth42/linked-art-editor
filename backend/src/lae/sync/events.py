@@ -27,6 +27,14 @@ before this one: those were never applied, so QLever may still hold any version 
 The subjects never come from ``to_version`` alone or from the current data, so a node the edit
 removed is still retracted.
 
+**After a rebuild** (Step 2.18, ``docs/contracts/2.18-qlever-blue-green.md`` §3.3, ADR-0059).
+``translate_event`` takes the target index's ``built_through`` (``lae.sync.active``: the export
+watermark the index was built from; ``None`` for the legacy index, which keeps the translation
+above exactly). With an integer ``B``, a record's first event above ``B`` is a ``REPLACE`` (item
+13: the index holds the export's re-expansion of the record, which need not equal the stored
+lines of ``from_version``), and only dead letters above ``B`` widen the replace or make an event
+``unhealed`` (item 14: the build already holds the record's data at ``B``).
+
 ``translate_event`` raises ``EventError`` (``lae.sync.errors``) with ``LAE-SYNC-001`` (a revision
 or the record row is missing), ``-002`` (stored bytes unreadable, a subject not an IRI) or
 ``-003`` (an event this step cannot translate).
@@ -117,19 +125,22 @@ def check_translatable(event: Event) -> None:
         raise _untranslatable(event)
 
 
-def choose_mode(event: Event, *, unhealed: bool, old_lines_empty: bool) -> Mode:
+def choose_mode(
+    event: Event, *, unhealed: bool, old_lines_empty: bool, first_touch: bool = False
+) -> Mode:
     """Return the mode of ``event`` (contract §3 item 2); ``LAE-SYNC-003`` if there is none.
 
     ``unhealed``: the record's previous event is a dead letter (item 5). ``old_lines_empty``:
-    the stored N-Triples of ``from_version`` are empty. Both are ignored where they cannot
-    matter (a first publish has nothing to retract; a delete always retracts).
+    the stored N-Triples of ``from_version`` are empty. ``first_touch``: the record's first
+    event after the build of the target index (contract 2.18 §3.3 item 13). Each is ignored
+    where it cannot matter (a first publish has nothing to retract; a delete always retracts).
     """
     check_translatable(event)
     if event.kind == OutboxEventKind.DELETE:
         return Mode.RETRACT
     if event.from_version is None:
         return Mode.INSERT
-    if event.drift_check or unhealed or old_lines_empty:
+    if event.drift_check or unhealed or old_lines_empty or first_touch:
         return Mode.REPLACE
     return Mode.DIFF
 
@@ -215,12 +226,16 @@ async def _lines_of(conn: asyncpg.Connection, event: Event, version: int) -> fro
     return _read_lines(event, version, blob)
 
 
-async def _dead_letter_floor(conn: asyncpg.Connection, event: Event) -> int | None:
+async def _dead_letter_floor(
+    conn: asyncpg.Connection, event: Event, built_through: int | None = None
+) -> int | None:
     """``None`` unless the record's previous event is ``failed`` (the event is ``unhealed``).
 
     Otherwise the smallest ``coalesce(from_version, to_version)`` of the run of ``failed`` events
     of the record directly before this one, i.e. of those after its last event in any other
-    status (contract §3 items 4 and 5).
+    status (contract §3 items 4 and 5). With ``built_through`` (``B``), only ``failed`` events
+    with ``id > B`` count: the index was built from data that already holds every event at or
+    below ``B``, so a dead letter there is covered by the build (contract 2.18 §3.3 item 14).
     """
     row = await conn.fetchrow(
         """
@@ -231,9 +246,11 @@ async def _dead_letter_floor(conn: asyncpg.Connection, event: Event) -> int | No
             (SELECT max(id) FROM outbox_events
              WHERE record_id = $1 AND id < $2 AND status <> 'failed'),
             0)
+          AND ($3::bigint IS NULL OR id > $3)
         """,
         event.record_id,
         event.id,
+        built_through,
     )
     if row is None or row["failed"] == 0:
         return None
@@ -270,17 +287,40 @@ async def _retract_subjects(
     return subjects
 
 
-async def translate_event(conn: asyncpg.Connection, event: Event) -> str:
+async def _first_touch(conn: asyncpg.Connection, event: Event, built_through: int) -> bool:
+    """Whether the record has no event with ``built_through < id < event.id`` (any status)."""
+    earlier: bool = await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM outbox_events WHERE record_id = $1 AND id > $2 AND id < $3)",
+        event.record_id,
+        built_through,
+        event.id,
+    )
+    return not earlier
+
+
+async def translate_event(
+    conn: asyncpg.Connection, event: Event, *, built_through: int | None = None
+) -> str:
     """Return the SPARQL Update of ``event``, or ``""`` if there is nothing to send.
 
     Only reads Postgres (``records.uri``, ``record_revisions``, earlier ``outbox_events`` of the
     record). Raises ``EventError``.
+
+    ``built_through`` is the target index's ``built_through`` (``lae.sync.active``): the export
+    watermark it was built from. ``None`` (a legacy index) is today's translation exactly. With
+    an integer ``B`` (contract 2.18 §3.3): a record's first event above ``B`` is a ``REPLACE``
+    (``RETRACT`` for a delete), because the index holds the export's re-expansion of the record,
+    which need not be the stored lines of ``from_version``; and dead letters at or below ``B``
+    are covered by the build (``_dead_letter_floor``).
     """
     check_translatable(event)
     uri = await _record_uri(conn, event)
     floor = None
+    first_touch = False
     if event.from_version is not None:
-        floor = await _dead_letter_floor(conn, event)
+        floor = await _dead_letter_floor(conn, event, built_through)
+        if built_through is not None:
+            first_touch = await _first_touch(conn, event, built_through)
     new_lines: frozenset[str] = frozenset()
     if event.kind == OutboxEventKind.PUBLISH:
         assert event.to_version is not None  # check_translatable
@@ -288,7 +328,9 @@ async def translate_event(conn: asyncpg.Connection, event: Event) -> str:
     old_lines: frozenset[str] = frozenset()
     if event.kind == OutboxEventKind.PUBLISH and event.from_version is not None:
         old_lines = await _lines_of(conn, event, event.from_version)
-    mode = choose_mode(event, unhealed=floor is not None, old_lines_empty=not old_lines)
+    mode = choose_mode(
+        event, unhealed=floor is not None, old_lines_empty=not old_lines, first_touch=first_touch
+    )
     subjects: set[str] = set()
     if mode in (Mode.REPLACE, Mode.RETRACT):
         assert event.from_version is not None  # REPLACE and RETRACT need a previous version

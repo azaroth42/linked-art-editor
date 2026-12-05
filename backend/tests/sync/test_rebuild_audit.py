@@ -1,0 +1,106 @@
+"""The nightly consistency audit (Step 2.18, contract §5 test 58; §3.13 item 50)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pyoxigraph
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from lae.sync import audit
+from lae.sync.active import IndexClients
+from lae.sync.audit import audit_index, cell_term, term_of, triples_of
+from lae.sync.rebuild import RebuildPhase
+from tests.sync.rebuild_support import World, record_triples
+
+DOUBLE = "http://www.w3.org/2001/XMLSchema#double"
+WEIGHT = "http://example.org/weight"
+
+
+async def test_the_audit_reports_a_mismatch_and_skips_unsynced_records(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    damaged, damaged_uri = await world.publish("Damaged Dove")
+    pending, _ = await world.publish("Pending Pope")
+    weighed, weighed_uri = await world.publish("Weighed Webb")
+    await world.sync()
+    # The export's expansion of "weighed" has a double the index returns in another form.
+    real_expand = audit.expand_record
+
+    def expand(uri: str, data: str, context_version: int) -> Any:
+        lines, failure = real_expand(uri, data, context_version)
+        if uri == weighed_uri:
+            lines = [*lines, f'<{uri}> <{WEIGHT}> "8.800000000000001E0"^^<{DOUBLE}> .']
+        return lines, failure
+
+    monkeypatch.setattr(audit, "expand_record", expand)
+    state = await world.rebuild()
+    assert state.phase == RebuildPhase.SWAPPED
+    await world.sync()
+    green = await world.active_store()
+    green.add(
+        pyoxigraph.Quad(
+            pyoxigraph.NamedNode(weighed_uri),
+            pyoxigraph.NamedNode(WEIGHT),
+            pyoxigraph.Literal("8.8", datatype=pyoxigraph.NamedNode(DOUBLE)),
+        )
+    )
+    # A triple removed from the index by hand.
+    removed = sorted(record_triples(green, damaged_uri), key=str)[0]
+    green.remove(pyoxigraph.Quad(removed.subject, removed.predicate, removed.object))
+    # A record whose latest event is not in the index yet: in S, never sampled.
+    await world.edit(pending, "Pending Pope Two")
+    sessions = async_sessionmaker(world.engine, expire_on_commit=False)
+    clients = IndexClients(world.settings, make=world.make)
+    # The worker's database keeps the records of earlier tests: sample every record, so that the
+    # damaged one is always in the sample.
+    published = await world.conn.fetchval(
+        "SELECT count(*) FROM records WHERE status = 'active' AND version >= 1"
+    )
+    summary = await audit_index(sessions, clients, sample=published + 1)
+    assert summary.sampled == published - summary.unsynced, summary.as_json()
+    assert summary.generation == 1
+    assert summary.unsynced >= 1
+    assert str(pending) not in summary.records
+    assert summary.records == [str(damaged)]
+    skipped = summary.skipped_expander + summary.skipped_unexpandable  # earlier tests' records
+    assert summary.mismatched == 1 and summary.matched == summary.sampled - 1 - skipped
+    (entry,) = await world.audits(audit.AUDIT_ACTION)
+    after = json.loads(entry["after"])
+    assert after["record_id"] == str(damaged) and after["uri"] == damaged_uri
+    assert after["missing_count"] == 1 and after["extra_count"] == 0
+    assert after["generation"] == 1
+    assert f"<{removed.subject.value}>" in after["missing"][0]
+    # It wrote nothing else and repaired nothing.
+    assert removed not in set(record_triples(green, damaged_uri))
+
+
+def test_numeric_literals_compare_by_value() -> None:
+    line = f'<http://x.test/a> <{WEIGHT}> "2.5E0"^^<{DOUBLE}> .'
+    ((key, _),) = triples_of([line]).items()
+    cell = cell_term(f'"2.5"^^<{DOUBLE}>')
+    assert key[2] == cell
+    assert term_of(pyoxigraph.Literal("2.50", datatype=pyoxigraph.NamedNode(DOUBLE))) == cell
+    assert cell_term(f'"2.6"^^<{DOUBLE}>') != cell
+    assert cell_term('"2.5"') != cell  # a string is not a number
+    integer = f"{DOUBLE[: -len('double')]}integer"
+    assert cell_term(f'"7"^^<{integer}>') == cell_term(f'"07"^^<{integer}>')
+    assert cell_term(f'"7"^^<{integer}>') != cell_term(f'"8"^^<{integer}>')
+
+
+@pytest.mark.parametrize(
+    ("expanded", "answered"),
+    [("8.800000000000001E0", "8.8"), ("7.240000000000001E1", "72.4"), ("1.0E-1", "0.1")],
+)
+def test_a_double_is_compared_by_its_binary_value(expanded: str, answered: str) -> None:
+    """The expander writes 16 significant digits, the index the shortest form of one double."""
+    line = f'<http://x.test/a> <{WEIGHT}> "{expanded}"^^<{DOUBLE}> .'
+    ((key, _),) = triples_of([line]).items()
+    assert key[2] == cell_term(f'"{answered}"^^<{DOUBLE}>')
+    assert key[2] != cell_term(f'"8.800000000000002"^^<{DOUBLE}>')
+    float_type = f"{DOUBLE[: -len('double')]}float"
+    assert cell_term(f'"0.1"^^<{float_type}>') == cell_term(f'"1.0000000149E-1"^^<{float_type}>')
+    assert cell_term(f'"INF"^^<{DOUBLE}>') == cell_term(f'"INF"^^<{DOUBLE}>')
+    assert cell_term(f'"NaN"^^<{DOUBLE}>') == cell_term(f'"NaN"^^<{DOUBLE}>')

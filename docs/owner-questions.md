@@ -9,16 +9,15 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A12. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 12 items;
-contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059). Implementation starts after
-Step 2.17 (#263) merges, with these defaults; answer before it merges if you want a change. Most
-worth a look: each record's first edit after a rebuild is a full REPLACE (no per-revision
-expander-version column); sidecar loads are refused during a rebuild and rollback is refused
-after a sidecar change; the legacy index is never stopped by a rebuild; green is restarted by the
-scheduler, not systemd; a rebuild still swaps after 2 minutes with one blocked event; disk check
-needs 2× the index size free; rollback window 10–20 minutes, one step back; single host only; a
-label written across the snapshot is missing from search until the next rebuild; the export no
-longer writes never-published records (a fix).
+**A13. Step 2.20, the 10M-record performance gate: where and when to run it.** The last Phase 2
+step loads 10M records from the LUX dump (bulk bootstrap, `export-nt`, `build-index`), runs the
+autocomplete and search benchmarks, then a full blue/green rebuild (two indexes on disk at once).
+No staging host is known, so the guide falls back to this Mac. On 2026-12-05 the data volume was
+95% full with 206 GB free; the 1M run (1.22) left `lae_i35` behind, and 10M plus a second index for
+the rebuild may not fit. The load and index build also take hours of full CPU and disk. Options:
+(a) run here after you free disk (e.g. drop `lae_i35`) and pick a time; (b) run on a staging host
+you provide; (c) run at a smaller scale here (e.g. 3M) and record it as a partial gate. Nothing
+starts until you choose. Also confirms whether the 1M rebuild check (B40) should run first.
 
 ## B. Implemented defaults to confirm or overturn
 
@@ -258,6 +257,25 @@ timespan dates the assertion, not the membership); the Group slot `founders` is 
 `formation_agents` (saved mappings or Grid layouts using the old id need updating); no agents on
 a professional activity; no Grid column for it; LUX's own activity concept triggers the
 extensible-Value-Set warning.
+
+**B39. Exhibitions, Wave 3 item 9, #208** (detail: `questions.md` "Wave 3: exhibitions", 9 items;
+ADR-0066). Most worth a look: PropositionalObject is now a record class (an exhibition's concept
+is a record of its own); venues are separate Activity records `part_of` the exhibition; the
+concept and the objects-exhibited Set are created as records; new sets are typed Exhibition
+Collection where Yale uses Exhibition; the Exhibition section shows in every activity form.
+
+**B40. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 19 items;
+contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059; was A12). The Fable review found
+no way to lose a publish across the swap and fixed two resume defects and `make down`. **Needs a
+decision before the first rebuild on a systemd host (item 17, issue #285):** the rebuilt index
+is a child of `lae-scheduler`, so restarting that unit also stops the active index (search,
+autocomplete and delete checks fail until the next rebuild check, up to ~10 minutes); proposed fix
+is a unit of its own. Also: the guide's 1M-record check was not run (reviewer: not needed for
+merge, run it before enabling rebuilds on a real installation; Step 2.20 repeats it at 10M);
+after a rollback to an index of another expander version, a bulk-loaded record first edited
+while green was active can keep old-form triples (item 18; the nightly audit reports it); the
+contract defaults of A12 (first edit after a rebuild is a full REPLACE, sidecar loads refused
+during a rebuild, legacy index never stopped, 2× disk check, one-step rollback, single host).
 
 ## C. Technical questions waiting on a yes/no
 

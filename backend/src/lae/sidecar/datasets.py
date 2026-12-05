@@ -53,6 +53,8 @@ NO_RECORDS: Final = "LAE-SIDECAR-007"
 """422: the source file has no record that could be loaded; params ``read``, ``rejected``."""
 SOURCE_REQUIRED: Final = "LAE-SIDECAR-008"
 """422: a load needs exactly one of an uploaded ``file`` and a server ``path``."""
+REBUILD_RUNNING: Final = "LAE-SIDECAR-015"
+"""409: a QLever rebuild is before its swap (Step 2.18 §2.7); params ``rebuild_id``, ``phase``."""
 
 NOT_A_RECORD: Final = "LAE-SIDECAR-010"
 """Report: the line is not a JSON object with a string ``id`` and a string ``type``."""
@@ -74,6 +76,7 @@ SIDECAR_CODES: Final = (
     QLEVER_FAILED,
     NO_RECORDS,
     SOURCE_REQUIRED,
+    REBUILD_RUNNING,
 )
 """Every code the admin API answers with (English text in ``frontend/public/locales``)."""
 

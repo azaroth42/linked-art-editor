@@ -39,7 +39,8 @@ from lae.search.autocomplete import active_record_ids, class_iris, normalize_que
 from lae.search.facets import PREFIXES, SearchFilters, checked_filters, search_words, where_pattern
 from lae.settings import Settings
 from lae.sparql import OrderBy, SelectQuery
-from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.active import ActiveIndexError, IndexClients
+from lae.sync.qlever_client import QLeverError
 
 SET_MEMBER_PROPERTY: Final = "member_of"
 """The top-level property of a record that names the Sets it is a member of."""
@@ -118,7 +119,7 @@ async def _set_uri(session: AsyncSession, set_id: UUID) -> str:
 
 
 async def _referring(
-    session: AsyncSession, targets: Collection[str], qlever: QLeverClient | None, limit: int
+    session: AsyncSession, targets: Collection[str], qlever: IndexClients | None, limit: int
 ) -> tuple[UUID, ...]:
     try:
         found = await list_uri_referrers(session, targets, qlever, limit=limit)
@@ -148,17 +149,21 @@ def build_selection_query(
 async def _searched(
     session: AsyncSession,
     search: SearchSelector,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
     limit: int,
 ) -> tuple[UUID, ...]:
-    if qlever is None:
+    try:
+        client = None if qlever is None else await qlever.current(session)
+    except ActiveIndexError as error:
+        raise errors.selection_unavailable("qlever_unavailable") from error
+    if client is None:
         raise errors.selection_unavailable("qlever_not_configured")
     sparql, nothing = build_selection_query(search, settings.context_version, limit)
     if nothing:
         return ()
     try:
-        rows = await qlever.query(sparql)
+        rows = await client.query(sparql)
     except QLeverError as error:
         logger.warning("batch_selection_qlever_failed", error=str(error)[:500])
         raise errors.selection_unavailable("qlever_unavailable") from error
@@ -173,7 +178,7 @@ async def resolve_selector(
     selector: BatchSelector,
     *,
     old_uris: Collection[str],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> Selection:
     """Resolve ``selector`` to record ids (module docstring); reads only, locks nothing.
