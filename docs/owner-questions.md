@@ -251,6 +251,14 @@ currencies, no Euro yet) and `vocab:provenance_part_types`, both unbound; rights
 promises, auctions and the before/after sequence are not edited yet; the object's Provenance panel
 shows published events only (backlinks, 25 per property); a new event starts untitled.
 
+**B38. People and groups: life events, professional activity, membership, Wave 3 items 11–12**
+(detail: `questions.md` "Wave 3: people and groups", 7 items; ADR-0065). Most worth a look:
+membership (`member_of`) has no dates (the schema has only Group references; an assignment's
+timespan dates the assertion, not the membership); the Group slot `founders` is renamed
+`formation_agents` (saved mappings or Grid layouts using the old id need updating); no agents on
+a professional activity; no Grid column for it; LUX's own activity concept triggers the
+extensible-Value-Set warning.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

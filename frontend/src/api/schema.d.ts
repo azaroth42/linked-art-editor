@@ -3551,7 +3551,7 @@ export interface components {
              * Widget
              * @enum {string}
              */
-            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object" | "publication" | "language" | "provenance";
+            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object" | "publication" | "language" | "provenance" | "professional_activity";
             /** Value Set */
             value_set?: string | null;
             /** Allowed Classes */
