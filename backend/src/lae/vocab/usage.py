@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.db.models import EntityLabel
 from lae.sparql import GraphPattern, GroupBy, SelectQuery, Triple, iri
+from lae.sync.active import active_client
 from lae.sync.qlever_client import QLeverClient
 
 if TYPE_CHECKING:
@@ -137,18 +138,14 @@ async def refresh_usage_counts(
 
 
 async def run_job(ctx: JobContext) -> Mapping[str, Any] | None:
-    """Scheduler job: ``refresh_usage_counts`` in one transaction; ``None`` without QLever."""
+    """Scheduler job: ``refresh_usage_counts`` in one transaction against the active index
+    (read in that transaction, Step 2.18); ``None`` without QLever."""
     settings = ctx.settings
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    async with QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-        http_client=ctx.http,
-    ) as qlever:
-        async with ctx.sessions() as session:
+    async with ctx.sessions() as session:
+        qlever = await active_client(session, settings, ctx.http)
+        if qlever is None:
+            return None
+        async with qlever:
             summary = await refresh_usage_counts(
                 session, qlever, context_version=settings.context_version
             )

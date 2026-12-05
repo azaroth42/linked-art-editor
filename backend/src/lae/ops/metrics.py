@@ -45,7 +45,7 @@ from lae.api.errors import ApiError
 from lae.crdt.client import CrdtWsClient
 from lae.logging import get_logger
 from lae.ops.errors import METRICS_TOKEN_REQUIRED
-from lae.ops.health import qlever_delta_triples
+from lae.ops.health import active_delta_triples
 from lae.ops.maintenance import OpsState
 from lae.ops.outbox import outbox_stats
 from lae.settings import Settings
@@ -116,7 +116,7 @@ class ApiMetrics:
             self.sync_lag.set(stats.lag_seconds)
 
         async def qlever() -> None:
-            delta = await qlever_delta_triples(http, settings)
+            delta = await active_delta_triples(http, engine, settings)
             self.delta_triples.set(math.nan if delta is None else delta)
 
         async def rooms() -> None:

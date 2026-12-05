@@ -15,6 +15,7 @@ def routers() -> list[APIRouter]:
     from lae.api import (
         activity,
         admin_ops,
+        admin_qlever,
         batches,
         collab,
         curation,
@@ -65,5 +66,6 @@ def routers() -> list[APIRouter]:
         introspect.router,
         sidecars.router,
         admin_ops.router,
+        admin_qlever.router,
         sparql_public.router,
     ]

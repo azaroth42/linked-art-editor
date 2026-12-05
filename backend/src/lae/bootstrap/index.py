@@ -18,20 +18,30 @@ load`` sets them first).
 The server is left running. To stop it, match its index name and port (``qlever stop
 --cmdline-regex``, as ``make down`` does); never run a bare ``qlever stop``, which stops every
 QLever server on the machine.
+
+**Step 2.18.** The two halves are ``run_qlever_index`` (the build, its output in
+``<dir>/qlever-index-command-output.txt``, a subprocess the caller can stop) and
+``start_qlever``; ``lae.sync.control.QLeverControl`` uses them for blue/green rebuilds.
+``build_index`` behaves as before but refuses once ``sync_state.qlever_active`` exists or a
+rebuild is not finished (``lae qlever rebuild`` then builds and swaps indexes; contract
+``docs/contracts/2.18-qlever-blue-green.md`` §2.8).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
 import resource
 import shlex
+import signal
 import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -135,19 +145,33 @@ def _tail(text: bytes, lines: int = 20) -> str:
     return "\n".join(text.decode("utf-8", "replace").splitlines()[-lines:])
 
 
-def _prepare_directory(index_dir: Path, nt: Path) -> None:
+INDEX_OUTPUT: Final = "qlever-index-command-output.txt"
+"""The whole output of ``qlever index``, in the index directory."""
+
+
+class IndexStopped(IndexBuildError):  # noqa: N818  (a stop, not an error)
+    """``run_qlever_index`` terminated its own ``qlever index`` because it was asked to stop."""
+
+
+def _check_directory(index_dir: Path) -> None:
     if index_dir.exists() and any(index_dir.iterdir()):
         raise IndexBuildError(
             f"{index_dir} is not empty; build-index needs a fresh directory "
             "(a running server may be using the index in it)"
         )
+
+
+def _prepare_directory(index_dir: Path, nt: Path) -> None:
+    _check_directory(index_dir)
     index_dir.mkdir(parents=True, exist_ok=True)
     (index_dir / nt.name).symlink_to(nt)
 
 
-def _environment(nt: Path, access_token: str | None) -> dict[str, str]:
+def _environment(nt: Path | None, access_token: str | None) -> dict[str, str]:
     env = dict(os.environ)
-    env[INPUT_FILES_ENV] = nt.name
+    env.pop(INPUT_FILES_ENV, None)
+    if nt is not None:
+        env[INPUT_FILES_ENV] = nt.name
     env.pop(ACCESS_TOKEN_ENV, None)
     if access_token:
         env[ACCESS_TOKEN_ENV] = access_token
@@ -160,6 +184,133 @@ async def _record_state(database_url: str, values: dict[str, Any]) -> None:
         await set_sync_state(conn, values)
     finally:
         await conn.close()
+
+
+ACTIVE_KEY: Final = "qlever_active"
+REBUILD_KEY: Final = "qlever_rebuild"
+TERMINAL_PHASES: Final = frozenset({"done", "failed", "rolled_back"})
+"""The ``qlever_rebuild`` phases after which no rebuild runs (``lae.sync.rebuild.RebuildPhase``)."""
+
+
+async def managed_index_refusal(database_url: str) -> str | None:
+    """Why ``build-index`` must not run: a managed index exists or a rebuild runs (else ``None``).
+
+    Once ``sync_state.qlever_active`` exists the live index is the one ``lae qlever rebuild``
+    built, and ``build-index`` would overwrite its watermark (Step 2.18 contract §2.8).
+    """
+    conn = await asyncpg.connect(asyncpg_dsn(database_url))
+    try:
+        rows = await conn.fetch(
+            "SELECT key, value::text AS value FROM sync_state WHERE key = ANY($1::text[])",
+            [ACTIVE_KEY, REBUILD_KEY],
+        )
+    finally:
+        await conn.close()
+    found = {row["key"]: json.loads(row["value"]) for row in rows}
+    if ACTIVE_KEY in found:
+        return "sync_state.qlever_active exists (a managed index is live): use lae qlever rebuild"
+    rebuild = found.get(REBUILD_KEY)
+    phase = rebuild.get("phase") if isinstance(rebuild, dict) else None
+    if rebuild is not None and phase not in TERMINAL_PHASES:
+        return f"a QLever rebuild is in phase {phase!r}: use lae qlever status / abandon"
+    return None
+
+
+def _terminate(process: subprocess.Popen[bytes], grace_s: float = 10.0) -> None:
+    """End ``process`` and its children (its own session), never another process."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def run_qlever_index(
+    nt: Path,
+    index_dir: Path,
+    name: str,
+    *,
+    access_token: str | None,
+    should_stop: Callable[[], bool] = lambda: False,
+    poll_s: float = 0.5,
+) -> dict[str, Any]:
+    """``qlever index`` of the export ``nt`` into the fresh directory ``index_dir``.
+
+    The export is symlinked into the directory; the command's whole output goes to
+    ``<index_dir>/qlever-index-command-output.txt``. ``should_stop`` is polled while it runs: when
+    it answers true the command (and the ``qlever-index`` it started, in its own session) is
+    terminated through its own process handle and ``IndexStopped`` is raised. Returns the build
+    summary; raises ``IndexBuildError`` (with the last 20 lines of the output) on failure.
+    """
+    env = _environment(nt, access_token)
+    _prepare_directory(index_dir, nt)
+    output_path = index_dir / INDEX_OUTPUT
+    started = time.perf_counter()
+    with output_path.open("wb") as output:
+        process = subprocess.Popen(
+            qlever_command("index", "--name", name),
+            cwd=index_dir,
+            env=env,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            while True:
+                try:
+                    returncode = process.wait(timeout=poll_s)
+                    break
+                except subprocess.TimeoutExpired:
+                    if should_stop():
+                        _terminate(process)
+                        raise IndexStopped("qlever index was stopped (shutdown)") from None
+        except BaseException:
+            if process.poll() is None:
+                _terminate(process)
+            raise
+    index_s = time.perf_counter() - started
+    text = output_path.read_bytes()
+    if returncode != 0:
+        raise IndexBuildError(f"qlever index failed:\n{_tail(text)}")
+    index_meta_file = index_dir / f"{name}.meta-data.json"
+    index_meta = json.loads(index_meta_file.read_text()) if index_meta_file.is_file() else {}
+    return {
+        "index_seconds": round(index_s, 1),
+        "triples_distinct": index_meta.get("num-triples", {}).get("normal"),
+        "peak_rss_gib": children_peak_rss_gib(),
+        "index_bytes": sum(
+            p.stat().st_size for p in index_dir.iterdir() if p.is_file() and not p.is_symlink()
+        ),
+    }
+
+
+def start_qlever(
+    index_dir: Path,
+    name: str,
+    port: int,
+    *,
+    access_token: str | None,
+    ready_timeout_s: float = READY_TIMEOUT_S,
+) -> float:
+    """``qlever start --persist-updates`` of the index in ``index_dir``; wait for ``/ping``.
+
+    Returns the seconds until the server answered. Raises ``IndexBuildError``.
+    """
+    started = time.perf_counter()
+    start = subprocess.run(
+        qlever_command("start", "--name", name, "--port", str(port), "--persist-updates"),
+        cwd=index_dir,
+        env=_environment(None, access_token),
+        capture_output=True,
+        check=False,
+    )
+    if start.returncode != 0:
+        raise IndexBuildError(f"qlever start failed:\n{_tail(start.stdout + start.stderr)}")
+    _wait_until_ready(port, ready_timeout_s)
+    return time.perf_counter() - started
 
 
 def build_index(
@@ -175,7 +326,8 @@ def build_index(
     """Build the index, start the server, record the watermark; return a summary.
 
     ``watermark`` overrides the one in ``<nt>.meta.json``; one of the two is required. ``port``
-    defaults to the port of ``LAE_QLEVER_URL``, else 7010. Raises ``IndexBuildError``.
+    defaults to the port of ``LAE_QLEVER_URL``, else 7010. Refuses once a managed index exists
+    or a rebuild runs (``managed_index_refusal``). Raises ``IndexBuildError``.
     """
     nt = nt.resolve()
     if not nt.is_file():
@@ -191,39 +343,17 @@ def build_index(
     port = port or port_of(settings.qlever_url) or DEFAULT_PORT
     if port_in_use(port):
         raise IndexBuildError(f"port {port} is already in use; stop that server or pick another")
+    _check_directory(index_dir)
+    refusal = asyncio.run(managed_index_refusal(settings.database_url))
+    if refusal is not None:
+        raise IndexBuildError(refusal)
     token = settings.qlever_access_token
     access_token = token.get_secret_value() if token is not None else None
-    env = _environment(nt, access_token)
-    _prepare_directory(index_dir, nt)
 
-    started = time.perf_counter()
-    index = subprocess.run(
-        qlever_command("index", "--name", name),
-        cwd=index_dir,
-        env=env,
-        capture_output=True,
-        check=False,
+    built = run_qlever_index(nt, index_dir, name, access_token=access_token)
+    ready_s = start_qlever(
+        index_dir, name, port, access_token=access_token, ready_timeout_s=ready_timeout_s
     )
-    index_s = time.perf_counter() - started
-    peak_rss_gib = children_peak_rss_gib()
-    (index_dir / "qlever-index-command-output.txt").write_bytes(index.stdout + index.stderr)
-    if index.returncode != 0:
-        raise IndexBuildError(f"qlever index failed:\n{_tail(index.stdout + index.stderr)}")
-    index_meta_file = index_dir / f"{name}.meta-data.json"
-    index_meta = json.loads(index_meta_file.read_text()) if index_meta_file.is_file() else {}
-
-    started = time.perf_counter()
-    start = subprocess.run(
-        qlever_command("start", "--name", name, "--port", str(port), "--persist-updates"),
-        cwd=index_dir,
-        env=env,
-        capture_output=True,
-        check=False,
-    )
-    if start.returncode != 0:
-        raise IndexBuildError(f"qlever start failed:\n{_tail(start.stdout + start.stderr)}")
-    _wait_until_ready(port, ready_timeout_s)
-    ready_s = time.perf_counter() - started
     triples = sparql_count(port)
 
     state: dict[str, Any] = {
@@ -241,12 +371,10 @@ def build_index(
         "dir": str(index_dir),
         "name": name,
         "port": port,
-        "index_seconds": round(index_s, 1),
-        "triples_distinct": index_meta.get("num-triples", {}).get("normal"),
-        "peak_rss_gib": peak_rss_gib,
-        "index_bytes": sum(
-            p.stat().st_size for p in index_dir.iterdir() if p.is_file() and not p.is_symlink()
-        ),
+        "index_seconds": built["index_seconds"],
+        "triples_distinct": built["triples_distinct"],
+        "peak_rss_gib": built["peak_rss_gib"],
+        "index_bytes": built["index_bytes"],
         "ready_seconds": round(ready_s, 1),
         "triples_served": triples,
         "update_access_token": access_token is not None,

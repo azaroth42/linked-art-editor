@@ -2747,6 +2747,25 @@ ADR-0059. Each item has the default the contract follows; none blocks the implem
     records, no non-200 answer, the edits present after the swap) is run by hand on the dev
     stack on test ports, with the log pasted into the PR; Step 2.20 repeats it at 10M.
 
+Added by the implementation (#54):
+
+13. **Known limit, not solved: a late request from a lost worker.** A worker that lost its
+    database connection (and so its advisory lock) can still have one update in flight, and it
+    can land after the new worker's, now on either index (contract 1.11 §4, unchanged). The
+    record's next event or the next rebuild repairs it. *Default: as before.*
+14. **QLever 0.6.0 answers HTTP 500 to a lone `ql:contains-word` for a word it does not hold.**
+    The green check's text query therefore pairs the word with `ql:contains-entity`
+    (`SELECT ?s WHERE { ?t ql:contains-word "laertes" . ?t ql:contains-entity ?s } LIMIT 1`),
+    which answers 200 with no row when the word is absent and 500 only when the index has no
+    text index. Found by the local QLever integration test. *Default: as built.*
+15. **The nightly audit exits 1 when it finds a mismatch** (`lae qlever audit`), so a cron or
+    systemd timer can alert on it; it repairs nothing (a record is repaired by its next publish
+    or by a rebuild). *Default: as built.*
+16. **Run now from `api` only requests a rebuild.** The Health Dashboard's button writes the
+    request into `qlever_rebuild` (409 `LAE-QLEVER-001` if one is running); the scheduler's next
+    job run (at most 10 minutes) builds it on the scheduler's host. `lae qlever rebuild` on that
+    host runs it at once. *Default: as built.*
+
 ## Issue #204
 
 The LinguisticObject profile and the publication widget (pattern ranking Wave 2 item 4;

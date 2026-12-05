@@ -116,6 +116,9 @@ class JobContext:
     stopping: asyncio.Event = field(default_factory=asyncio.Event)
     store: SettingsStore | None = None
     """The process's ``system_settings`` (created on first use by ``settings_store``)."""
+    in_api: bool = False
+    """A Run Now in the ``api`` process (``lae.ops.daemons``): a job that must not do its long
+    work there (``rebuild_if_needed`` only requests the rebuild) checks this."""
 
     def settings_store(self) -> SettingsStore:
         """The ``system_settings`` store of this process (Step 2.17)."""

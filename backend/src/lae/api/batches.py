@@ -45,7 +45,7 @@ from lae.crdt.client import CrdtWsClient, crdt_client
 from lae.db.models import EditBatchKind
 from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 
 router = APIRouter(prefix="/api/batches", tags=["batches"])
 
@@ -108,7 +108,7 @@ async def stage_find_replace_batch(
     body: FindReplaceRequest,
     user: Annotated[CurrentUser, Depends(require(BATCH_PERMISSION))],
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> BatchView:
     """Stage a find-and-replace; nothing is written to any record until it is committed."""
@@ -153,7 +153,7 @@ async def selected_records(
     body: SelectionRequest,
     user: Annotated[CurrentUser, Depends(current_user)],
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> SelectionResult:
     """The records a selector names, ascending (nothing written)."""

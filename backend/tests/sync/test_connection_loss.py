@@ -60,6 +60,7 @@ from tests.sync.conftest import (
     insert_event,
     named,
     snapshot_tables,
+    target_of,
     triples_of,
     watermark,
 )
@@ -215,7 +216,7 @@ async def assert_restart_applies_everything_once(
     assert all(row["processed_at"] is not None for row in rows)
     assert await watermark(world.conn) == ("number", str(max(ids)))
     assert triples_of(client.store) == await world.library(*records).expected()
-    again = await process_batch(world.conn, client)
+    again = await process_batch(world.conn, target_of(client))
     assert (again.outcome, again.updates_sent) == ("empty", 0)
     assert len(client.sent) == sent_before + 1
 
@@ -389,9 +390,11 @@ def _break_the_claim(
 def _violate_inside_the_recording(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
     write_watermark = worker._write_watermark
 
-    async def violate(conn: asyncpg.Connection, expected: str | None, highest: int) -> str:
+    async def violate(
+        conn: asyncpg.Connection, expected: str | None, highest: int, target: worker.Target
+    ) -> str:
         calls.append("commit")
-        written = await write_watermark(conn, expected, highest)
+        written = await write_watermark(conn, expected, highest, target)
         # A duplicate primary key, inside the transaction that records the batch.
         await conn.execute("INSERT INTO outbox_events SELECT * FROM outbox_events LIMIT 1")
         return written
@@ -610,7 +613,7 @@ async def test_replay_after_reports_a_database_error_like_run(
 ) -> None:
     """Test 69: the error strikes after one batch was acknowledged; nothing is written."""
     _, ids = await five_events(world)
-    assert (await process_batch(world.conn, RecordingClient())).outcome == "done"
+    assert (await process_batch(world.conn, target_of(RecordingClient()))).outcome == "done"
     before = await snapshot_tables(world.conn)
     sent: list[str] = []
 

@@ -53,15 +53,18 @@ from lae.curation.referrers import Referrers, find_referrers
 from lae.db.locks import lock_records
 from lae.rdf import canonical_ntriples
 from lae.settings import Settings
+from lae.sync.active import ACTIVE_KEY, PREVIOUS_KEY, REBUILD_KEY
 from lae.sync.qlever_client import QLeverClient
 from lae.sync.worker import process_batch
 from lae.vocab.usage import DEFAULT_GRAPH
 from tests.sync.conftest import (  # noqa: F401  (fixtures)
     RecordingClient,
     Served,
+    clients_of,
     editor,
     network,
     served,
+    target_of,
     unavailable,
 )
 from tests.sync.test_qlever_integration import Server, _missing
@@ -158,6 +161,9 @@ async def fresh_index_fixture(db_url: str) -> AsyncIterator[None]:
                 BOOTSTRAP_REWRITE_SINCE,
                 QLEVER_INDEX_WATERMARK,
                 QLEVER_INDEX_WATERMARK_TIME,
+                ACTIVE_KEY,
+                PREVIOUS_KEY,
+                REBUILD_KEY,
             ],
         )
         yield
@@ -179,7 +185,7 @@ async def curated_fixture(
 ) -> AsyncIterator[Curated]:
     """The application with its QLever replaced (``Curated.qlever``, the store client first)."""
     holder = Curated(served, index)
-    served.app.dependency_overrides[get_qlever] = lambda: holder.qlever
+    served.app.dependency_overrides[get_qlever] = lambda: clients_of(holder.qlever)
     try:
         yield holder
     finally:
@@ -273,7 +279,7 @@ async def sync(connection: asyncpg.Connection, client: QLeverClient) -> list[int
     """Run the worker's batches until the outbox is empty; return the ids marked done."""
     done: list[int] = []
     while True:
-        result = await process_batch(connection, client)
+        result = await process_batch(connection, target_of(client))
         if result.outcome == "empty":
             return done
         assert result.outcome == "done", result
@@ -284,7 +290,7 @@ async def check(engine: AsyncEngine, record_id: UUID, client: QLeverClient | Non
     """``find_referrers`` in a transaction that holds the record ``FOR UPDATE`` (rolled back)."""
     async with AsyncSession(engine) as session, session.begin():
         records, _ = await lock_records(session, update={record_id})
-        return await find_referrers(session, records[record_id], client)
+        return await find_referrers(session, records[record_id], clients_of(client))
 
 
 async def lock_waiters(engine: AsyncEngine) -> int:

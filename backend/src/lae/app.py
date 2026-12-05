@@ -45,7 +45,7 @@ from lae.logging import RequestContextMiddleware, get_logger
 from lae.net.egress import EgressPolicy
 from lae.net.internal import internal_client
 from lae.ops import health
-from lae.ops.health import ComponentStatus, check_postgres, check_qlever, check_sync
+from lae.ops.health import ComponentStatus, check_active_qlever, check_postgres, check_sync
 from lae.ops.maintenance import OPS_STATE, SETTINGS_STORE_STATE, OpsState
 from lae.ops.metrics import METRICS_PATH, ApiMetrics, RequestDurationMiddleware, authorize
 from lae.reader.assets import mount_assets
@@ -126,15 +126,17 @@ async def health_ready(
     engine: Annotated[AsyncEngine, Depends(get_engine)],
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> ReadyStatus:
-    """Readiness: PostgreSQL, QLever (when ``LAE_QLEVER_URL`` is set) and the sync queue.
+    """Readiness: PostgreSQL, QLever (the active index, read per request; Step 2.18) and the
+    sync queue.
 
     503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
     holds a dead letter (``lae.ops.health``).
     """
-    checks: dict[str, Coroutine[Any, Any, ComponentStatus]] = {"postgres": check_postgres(engine)}
-    if settings.qlever_url:
-        checks["qlever"] = check_qlever(client, settings.qlever_url)
-    checks["sync"] = check_sync(engine)
+    checks: dict[str, Coroutine[Any, Any, ComponentStatus]] = {
+        "postgres": check_postgres(engine),
+        "qlever": check_active_qlever(client, engine, settings),
+        "sync": check_sync(engine),
+    }
     results = await asyncio.gather(*(_component_status(n, c) for n, c in checks.items()))
     found: dict[str, ComponentStatus] = dict(zip(checks, results, strict=True))
     found.setdefault("qlever", "not_configured")

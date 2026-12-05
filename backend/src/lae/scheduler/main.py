@@ -42,6 +42,7 @@ from lae.net.internal import internal_client
 from lae.scheduler import reaper
 from lae.scheduler.jobs import DailyAt, Every, Job, JobContext, read_job_state, run_job, utcnow
 from lae.settings import Settings
+from lae.sync import rebuild_jobs
 from lae.vocab import usage
 
 SHUTDOWN_GRACE_SECONDS: Final = 30.0
@@ -69,6 +70,10 @@ def registered_jobs(settings: Settings) -> list[Job]:
     - ``refresh_draft_validations``, every ``LAE_DRAFT_VALIDATION_INTERVAL_SECONDS``: the
       Review Inbox's validation summaries (``lae.collab.summary``, Step 2.9).
     - ``expiring_soon``, daily: ``draft_expiring`` notifications (``lae.scheduler.reaper``).
+    - ``rebuild_if_needed``, every 10 minutes: blue/green QLever rebuilds (stop the previous
+      index, restart a dead managed one, the delta-triples trigger, run the rebuild;
+      ``lae.sync.rebuild_jobs``, Step 2.18).
+    - ``qlever_audit``, daily: the QLever consistency audit (``lae.sync.audit``, Step 2.18).
     """
     return [
         Job(reaper.JOB_NAME, reaper.run, Every(reaper.INTERVAL)),
@@ -79,6 +84,16 @@ def registered_jobs(settings: Settings) -> list[Job]:
             Every(timedelta(seconds=settings.draft_validation_interval_seconds)),
         ),
         Job(reaper.EXPIRING_JOB_NAME, reaper.run_expiring, DailyAt(reaper.EXPIRING_TIME)),
+        Job(
+            rebuild_jobs.REBUILD_JOB_NAME,
+            rebuild_jobs.rebuild_if_needed,
+            Every(rebuild_jobs.REBUILD_INTERVAL),
+        ),
+        Job(
+            rebuild_jobs.AUDIT_JOB_NAME,
+            rebuild_jobs.qlever_audit,
+            DailyAt(rebuild_jobs.AUDIT_TIME),
+        ),
     ]
 
 

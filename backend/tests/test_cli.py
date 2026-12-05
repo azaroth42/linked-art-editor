@@ -66,6 +66,7 @@ def test_expected_commands_exist() -> None:
         "vocab",
         "relabel",
         "sidecar",
+        "qlever",
     }
 
 

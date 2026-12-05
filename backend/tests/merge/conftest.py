@@ -34,6 +34,7 @@ from lae.crdt.client import CrdtWsClient
 from lae.db.models import UserKind
 from lae.rdf import expand_to_ntriples
 from lae.settings import Settings
+from lae.sync.active import IndexClients
 from lae.sync.events import Mode, build_event_update
 from lae.sync.qlever_client import QLeverClient
 from tests.api.conftest import insert_record, new_uri
@@ -53,6 +54,7 @@ from tests.curation.conftest import (  # noqa: F401  (fixtures: the names withou
 )
 from tests.publish.conftest import Caller, add_alias, caller
 from tests.sync.conftest import (  # noqa: F401  (fixtures)
+    clients_of,
     conn,
     editor,
     network,
@@ -154,7 +156,7 @@ class Services:
     sessions: async_sessionmaker[AsyncSession]
     crdt: CrdtWsClient
     settings: Settings
-    qlever: QLeverClient | None
+    qlever: IndexClients | None
 
 
 def services(app: Curated) -> Services:
@@ -164,7 +166,7 @@ def services(app: Curated) -> Services:
     crdt = CrdtWsClient(
         state.http_client, settings.crdt_ws_url, None if token is None else token.get_secret_value()
     )
-    return Services(state.sessionmaker, crdt, settings, app.qlever)
+    return Services(state.sessionmaker, crdt, settings, clients_of(app.qlever))
 
 
 async def fingerprint(db_url: str, ids: Collection[UUID]) -> tuple[Any, ...]:

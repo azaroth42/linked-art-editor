@@ -73,6 +73,7 @@ from tests.sync.conftest import (
     copy_store,
     event,
     expected_store,
+    follow_of,
     id_of,
     insert_event,
     named,
@@ -88,6 +89,7 @@ from tests.sync.conftest import (
     revision_lines,
     set_watermark,
     snapshot_tables,
+    target_of,
     triples_of,
     unavailable,
     watermark,
@@ -211,7 +213,7 @@ async def test_a_batch_is_one_update_in_id_order_and_moves_the_watermark(world: 
         await translate_event(world.conn, e) for e in await pending_events(world.conn)
     ]
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert (result.outcome, result.done, result.updates_sent) == ("done", tuple(ids), 1)
     assert client.sent == [" ;\n".join(expected_updates)]
@@ -227,9 +229,9 @@ async def test_at_most_fifty_events_per_batch_lowest_ids_first(world: World) -> 
     ids = [event.id for event in await pending_events(world.conn)]
     client = RecordingClient()
 
-    first = await process_batch(world.conn, client)
-    second = await process_batch(world.conn, client)
-    third = await process_batch(world.conn, client)
+    first = await process_batch(world.conn, target_of(client))
+    second = await process_batch(world.conn, target_of(client))
+    third = await process_batch(world.conn, target_of(client))
 
     assert first.done == tuple(ids[:BATCH_SIZE]) and second.done == tuple(ids[BATCH_SIZE:])
     assert third.outcome == "empty" and len(client.sent) == 2
@@ -242,7 +244,7 @@ async def test_nothing_is_recorded_before_qlever_acknowledges(
 ) -> None:
     records, first_ids = await five_events(world)
     client = RecordingClient()
-    assert (await process_batch(world.conn, client)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "done"
     before = await watermark(world.conn)
     await world.edit(records[0], rename("Alpha again"))
     seen: list[tuple[list[str], Any]] = []
@@ -259,7 +261,7 @@ async def test_nothing_is_recorded_before_qlever_acknowledges(
         c.apply(sparql)
 
     client.behaviour = inspect
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert result.outcome == "done"
     assert seen == [(["pending"], before)]
@@ -288,12 +290,12 @@ async def test_an_unacknowledged_batch_stays_pending_and_costs_no_attempt(
 
     before = await snapshot_tables(world.conn)
     async with http_client(handler) as client:
-        result = await process_batch(world.conn, client)
+        result = await process_batch(world.conn, target_of(client))
         assert (result.outcome, result.done, result.failed_event) == ("unavailable", (), None)
         assert result.updates_sent == 0 and result.error
         assert await snapshot_tables(world.conn) == before
         for _ in range(20):
-            assert (await process_batch(world.conn, client)).outcome == "unavailable"
+            assert (await process_batch(world.conn, target_of(client))).outcome == "unavailable"
     assert await snapshot_tables(world.conn) == before
     assert {row["status"] for row in await all_events(world.conn)} == {"pending"}
     assert {row["attempts"] for row in await all_events(world.conn)} == {0}
@@ -321,14 +323,14 @@ async def test_a_crash_after_qlever_applied_is_repaired_by_sending_again(world: 
         raise unavailable(None)
 
     client.behaviour = lost_answer
-    assert (await process_batch(world.conn, client)).outcome == "unavailable"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "unavailable"
     client.behaviour = None
-    again = await process_batch(world.conn, client)
+    again = await process_batch(world.conn, target_of(client))
 
     assert again.done == tuple(ids) and len(client.sent) == 2
     assert client.sent[0] == client.sent[1]
     assert triples_of(client.store) == await world.library(*records).expected()
-    assert (await process_batch(world.conn, client)).outcome == "empty"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "empty"
 
 
 async def test_a_crash_part_way_through_an_update_is_repaired(
@@ -348,7 +350,7 @@ async def test_a_crash_part_way_through_an_update_is_repaired(
         + "".join(f"{line}\n" for line in expand_to_ntriples(loaded, 1, record_uri=uri))
         + "}"
     )
-    assert (await process_batch(world.conn, base)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(base))).outcome == "done"
     base_watermark = await watermark(world.conn)
 
     def drop_second(data: dict[str, Any]) -> None:
@@ -387,9 +389,9 @@ async def test_a_crash_part_way_through_an_update_is_repaired(
             raise unavailable(None)
 
         client.behaviour = crash
-        assert (await process_batch(world.conn, client)).outcome == "unavailable"
+        assert (await process_batch(world.conn, target_of(client))).outcome == "unavailable"
         client.behaviour = None
-        assert (await process_batch(world.conn, client)).done == tuple(ids), k
+        assert (await process_batch(world.conn, target_of(client))).done == tuple(ids), k
         assert triples_of(client.store) == expected, k
 
 
@@ -410,7 +412,7 @@ async def test_a_rejected_batch_is_sent_event_by_event_and_only_the_bad_event_is
     client = RecordingClient()
     client.behaviour = reject_containing("Poison", body="parse error near Poison")
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert result.outcome == "rejected"
     assert result.done == tuple(ids[:2]) and result.failed_event == ids[2]
@@ -469,8 +471,8 @@ async def test_an_untranslatable_event_cuts_the_batch_and_is_counted_alone(world
     good, _, third = [event.id for event in await pending_events(world.conn)]
     client = RecordingClient()
 
-    cut = await process_batch(world.conn, client)
-    counted = await process_batch(world.conn, client)
+    cut = await process_batch(world.conn, target_of(client))
+    counted = await process_batch(world.conn, target_of(client))
 
     assert cut.done == (good,) and len(client.sent) == 1
     assert (counted.outcome, counted.failed_event, counted.done) == ("rejected", bad, ())
@@ -480,8 +482,8 @@ async def test_an_untranslatable_event_cuts_the_batch_and_is_counted_alone(world
     assert (rows[third]["status"], rows[third]["attempts"]) == ("pending", 0)
     assert await watermark(world.conn) == ("number", str(good))
     for _ in range(MAX_ATTEMPTS - 1):
-        await process_batch(world.conn, client)
-    assert (await process_batch(world.conn, client)).done == (third,)
+        await process_batch(world.conn, target_of(client))
+    assert (await process_batch(world.conn, target_of(client))).done == (third,)
     assert PROBE_UPDATE not in client.sent  # QLever is not asked about a translation error
 
 
@@ -491,19 +493,19 @@ async def test_a_restart_resumes_from_pending(world: World, db_url: str) -> None
     try:
         down = RecordingClient()
         down.behaviour = lambda c, sparql: _raise(unavailable(503))
-        assert (await process_batch(first, down)).outcome == "unavailable"
+        assert (await process_batch(first, target_of(down))).outcome == "unavailable"
 
         async def killed(c: RecordingClient, sparql: str) -> None:
             raise RuntimeError("the process was killed")
 
         down.behaviour = killed
         with pytest.raises(RuntimeError):
-            await process_batch(first, down)
+            await process_batch(first, target_of(down))
     finally:
         await first.close()
     client = RecordingClient()
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert result.done == tuple(ids)
     assert triples_of(client.store) == await world.library(*records).expected()
@@ -516,9 +518,9 @@ async def _raise(error: Exception) -> None:
 async def test_a_done_event_is_never_sent_again(world: World) -> None:
     await five_events(world)
     client = RecordingClient()
-    assert (await process_batch(world.conn, client)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "done"
 
-    again = await process_batch(world.conn, client)
+    again = await process_batch(world.conn, target_of(client))
 
     assert (again.outcome, again.done, again.updates_sent) == ("empty", (), 0)
     assert len(client.sent) == 1
@@ -532,7 +534,7 @@ async def test_a_watermark_changed_during_the_batch_is_not_overwritten(
 ) -> None:
     a = await world.new("Alpha")
     client = RecordingClient()
-    first = await process_batch(world.conn, client)
+    first = await process_batch(world.conn, target_of(client))
     await world.edit(a, rename("Alpha two"))
     await world.new("Beta")
 
@@ -543,7 +545,7 @@ async def test_a_watermark_changed_during_the_batch_is_not_overwritten(
         )
 
     client.behaviour = lower
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert first.outcome == "done"
     assert (result.outcome, result.done, result.updates_sent) == ("stale_watermark", (), 1)
@@ -558,17 +560,17 @@ async def test_catch_up_replays_done_events_above_a_lowered_watermark(
     client = RecordingClient()
     states = []
     for _ in ids:
-        assert len((await process_batch(world.conn, client, limit=1)).done) == 1
+        assert len((await process_batch(world.conn, target_of(client), limit=1)).done) == 1
         states.append(copy_store(client.store))
     await world.edit(records[2], rename("Gamma two"))
     k = 1  # the index was rebuilt from an export taken after the second event
     rebuilt = RecordingClient(copy_store(states[k]))
     await set_watermark(world.conn, ids[k])
 
-    replayed = await catch_up(world.conn, rebuilt)
+    replayed = await catch_up(world.conn, target_of(rebuilt))
     assert replayed == len(ids) - k - 1
     assert await watermark(world.conn) == ("number", str(ids[-1]))
-    result = await process_batch(world.conn, rebuilt)
+    result = await process_batch(world.conn, target_of(rebuilt))
 
     assert result.outcome == "done" and len(result.done) == 1
     assert triples_of(rebuilt.store) == await world.library(*records).expected()
@@ -593,10 +595,10 @@ async def test_catch_up_replays_done_events_above_a_lowered_watermark(
 
     await set_watermark(world.conn, ...)
     untouched = RecordingClient()
-    assert await catch_up(world.conn, untouched) == 0 and untouched.sent == []
+    assert await catch_up(world.conn, target_of(untouched)) == 0 and untouched.sent == []
     await set_watermark(world.conn, "not a number")
     with pytest.raises(worker.WatermarkError):
-        await catch_up(world.conn, untouched)
+        await catch_up(world.conn, target_of(untouched))
 
 
 async def test_a_watermark_lowered_between_batches_is_caught_up_before_any_pending_event(
@@ -611,7 +613,7 @@ async def test_a_watermark_lowered_between_batches_is_caught_up_before_any_pendi
     client = RecordingClient()
     states = []
     for _ in ids:
-        assert len((await process_batch(world.conn, client, limit=1)).done) == 1
+        assert len((await process_batch(world.conn, target_of(client), limit=1)).done) == 1
         states.append(copy_store(client.store))
     await world.edit(records[2], rename("Gamma two"))
     (pending,) = await pending_events(world.conn)
@@ -620,7 +622,7 @@ async def test_a_watermark_lowered_between_batches_is_caught_up_before_any_pendi
     await set_watermark(world.conn, ids[k])
     before = await snapshot_tables(world.conn)
 
-    result = await process_batch(world.conn, rebuilt)
+    result = await process_batch(world.conn, target_of(rebuilt))
 
     assert (result.outcome, result.done, result.updates_sent) == ("stale_watermark", (), 0)
     assert rebuilt.sent == [] and await snapshot_tables(world.conn) == before
@@ -662,7 +664,7 @@ async def test_the_idle_loop_catches_up_when_the_watermark_is_lowered(
     client = RecordingClient()
     states = []
     for _ in ids:
-        assert len((await process_batch(world.conn, client, limit=1)).done) == 1
+        assert len((await process_batch(world.conn, target_of(client), limit=1)).done) == 1
         states.append(copy_store(client.store))
     k = 2
     stop = asyncio.Event()
@@ -699,18 +701,18 @@ async def test_the_watermark_never_decreases(world: World, other: asyncpg.Connec
     """Review of PR #148 (item 13): an event that commits late has a lower id than the watermark."""
     first = await world.new("Early")
     client = RecordingClient()
-    assert (await process_batch(world.conn, client)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "done"
     late = other.transaction()
     await late.start()
     late_id = await insert_event(other, first, "publish", 1, 1)  # not committed yet
     await world.new("Later")
     (later_id,) = [event.id for event in await pending_events(world.conn)]
     assert late_id < later_id
-    assert (await process_batch(world.conn, client)).done == (later_id,)
+    assert (await process_batch(world.conn, target_of(client))).done == (later_id,)
     assert await watermark(world.conn) == ("number", str(later_id))
     await late.commit()
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert (result.outcome, result.done) == ("done", (late_id,))
     assert await watermark(world.conn) == ("number", str(later_id))
@@ -728,7 +730,7 @@ async def test_catch_up_tolerates_an_event_that_became_visible_after_a_higher_id
     reach the index, each record's in id order, and the watermark ends at the highest id."""
     a = await world.new("Alpha")
     client = RecordingClient()
-    first = await process_batch(world.conn, client)
+    first = await process_batch(world.conn, target_of(client))
     (k,) = first.done
     at_k = copy_store(client.store)
     await world.edit(a, rename("Alpha renamed"))  # revision 2; its event is re-inserted late
@@ -739,16 +741,16 @@ async def test_catch_up_tolerates_an_event_that_became_visible_after_a_higher_id
     b = await world.new("Beta")
     (later_id,) = [event.id for event in await pending_events(world.conn)]
     assert k < late_id < later_id
-    assert (await process_batch(world.conn, client)).done == (later_id,)
+    assert (await process_batch(world.conn, target_of(client))).done == (later_id,)
     await late.commit()
     if late_is == "done":
-        assert (await process_batch(world.conn, client)).done == (late_id,)
+        assert (await process_batch(world.conn, target_of(client))).done == (late_id,)
         assert await watermark(world.conn) == ("number", str(later_id))
 
     restored = RecordingClient(copy_store(at_k))
     await set_watermark(world.conn, k)
-    replayed = await catch_up(world.conn, restored)
-    result = await process_batch(world.conn, restored)
+    replayed = await catch_up(world.conn, target_of(restored))
+    result = await process_batch(world.conn, target_of(restored))
 
     if late_is == "done":
         assert (replayed, result.outcome) == (2, "empty")
@@ -802,8 +804,8 @@ async def test_a_notification_during_the_pending_count_still_wakes_the_loop(
 async def test_replay_and_apply_event_write_nothing_to_postgres(world: World) -> None:
     records, ids = await five_events(world)
     live = RecordingClient()
-    assert (await process_batch(world.conn, live, limit=2)).outcome == "done"
-    assert (await process_batch(world.conn, live)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(live), limit=2)).outcome == "done"
+    assert (await process_batch(world.conn, target_of(live))).outcome == "done"
     before = await snapshot_tables(world.conn)
     second = RecordingClient()
 
@@ -849,11 +851,11 @@ async def test_an_oversized_batch_is_cut_at_an_event_boundary(
     monkeypatch.setattr(worker, "MAX_UPDATE_BYTES", sizes[0] + 3 + sizes[1])
     client = RecordingClient()
 
-    first = await process_batch(world.conn, client)
+    first = await process_batch(world.conn, target_of(client))
     assert first.done == tuple(ids[:2]) and client.sent == [" ;\n".join(updates[:2])]
 
     monkeypatch.setattr(worker, "MAX_UPDATE_BYTES", 10)  # smaller than any one event
-    while (await process_batch(world.conn, client)).outcome == "done":
+    while (await process_batch(world.conn, target_of(client))).outcome == "done":
         pass
     assert client.sent[1:] == updates[2:]
     assert triples_of(client.store) == await world.library(*records).expected()
@@ -1152,7 +1154,7 @@ async def process_live(world: World) -> tuple[list[int], list[pyoxigraph.Store]]
     live = RecordingClient()  # accepts everything: the marker was accepted when published
     states = []
     for _ in ids:
-        assert len((await process_batch(world.conn, live, limit=1)).done) == 1
+        assert len((await process_batch(world.conn, target_of(live), limit=1)).done) == 1
         states.append(copy_store(live.store))
     return ids, states
 
@@ -1210,7 +1212,7 @@ async def test_catch_up_dead_letters_a_rejected_done_event_and_replays_the_rest(
     before = await p.rows()
     client = p.client()
 
-    replayed = await catch_up(world.conn, client)
+    replayed = await catch_up(world.conn, target_of(client))
 
     await assert_ends_as_in_38(p, client, before)
     assert replayed == len(p.above_k) - 1
@@ -1222,7 +1224,7 @@ async def test_a_rejection_is_confirmed_by_a_probe_and_a_second_send(world: Worl
     e_update = await translate_event(world.conn, await event(world.conn, p.e))
     client = p.client()
 
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
 
     assert MARKER in client.sent[0] and len(operations(client.sent[0])) > len(operations(e_update))
     assert client.sent[1 : 4 + len(alone)] == [*alone, e_update, PROBE_UPDATE, e_update]
@@ -1248,7 +1250,7 @@ async def test_an_event_accepted_on_the_second_send_is_not_a_dead_letter(world: 
     diff = await translate_event(world.conn, await event(world.conn, p.e2))
     assert diff.startswith("DELETE DATA") and MARKER in diff
 
-    replayed = await catch_up(world.conn, client)
+    replayed = await catch_up(world.conn, target_of(client))
 
     assert replayed == len(p.above_k)
     assert {row["status"] for row in (await p.rows()).values()} == {"done"}
@@ -1305,7 +1307,7 @@ async def test_catch_up_dead_letters_a_done_event_whose_revision_is_unreadable(
     c_uri = await world.conn.fetchval("SELECT uri FROM records WHERE id = $1", c)
     client = RecordingClient(copy_store(states[1]))
 
-    replayed = await catch_up(world.conn, client)
+    replayed = await catch_up(world.conn, target_of(client))
 
     rows = {row["id"]: row for row in await all_events(world.conn)}
     assert rows[bad]["status"] == "failed" and rows[bad]["attempts"] == 0
@@ -1334,7 +1336,7 @@ async def test_later_events_of_a_record_with_an_unreadable_revision_are_dead_let
     await corrupt(world.conn, c, 2, "corrupt zstd")
     client = RecordingClient(copy_store(states[1]))
 
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
 
     rows = {row["id"]: row for row in await all_events(world.conn)}
     assert [i for i, row in rows.items() if row["status"] == "failed"] == [ids[2], ids[4]]
@@ -1365,7 +1367,7 @@ async def test_an_untranslatable_done_event_inside_a_batch_is_judged_at_the_head
 
     monkeypatch.setattr(worker, "_dead_letter_done", record_watermark)
 
-    replayed = await catch_up(world.conn, client)
+    replayed = await catch_up(world.conn, target_of(client))
 
     assert judged == [(1, ("number", str(before_merge)))]  # B v1 sent and recorded first
     assert len(client.sent) == 2 and replayed == 2
@@ -1422,14 +1424,14 @@ async def test_a_transient_failure_during_catch_up_dead_letters_nothing(
     client.behaviour = strike(where, failure)
 
     with pytest.raises(QLeverError) as raised:
-        await catch_up(world.conn, client)
+        await catch_up(world.conn, target_of(client))
 
     assert classify(raised.value) == "unavailable"
     assert await p.rows() == before
     acknowledged = {"combined": p.k, "alone": p.before_e[0]}.get(where, p.before_e[-1])
     assert await watermark(world.conn) == ("number", str(acknowledged))
     client.behaviour = reject_containing(MARKER)
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
     await assert_ends_as_in_38(p, client, before)
 
 
@@ -1455,7 +1457,9 @@ async def test_a_long_outage_during_catch_up_dead_letters_nothing(
     client.behaviour = down_twenty_times
     metrics = Metrics()
 
-    await worker._catch_up_until_done(world.conn, client, asyncio.Event(), metrics)
+    await worker._catch_up_until_done(
+        world.conn, follow_of(world.conn, client), asyncio.Event(), metrics
+    )
 
     assert failed_after_outages == [0]
     assert slept == [worker.backoff_seconds(n) for n in range(1, 21)]
@@ -1469,7 +1473,7 @@ async def test_a_rejected_probe_blames_the_endpoint_not_the_event(
     world: World, status: int, slept: list[float], logged: Logged
 ) -> None:
     _, ids = await five_events(world)
-    assert (await process_batch(world.conn, RecordingClient())).outcome == "done"
+    assert (await process_batch(world.conn, target_of(RecordingClient()))).outcome == "done"
     await set_watermark(world.conn, ids[1])
     requests: list[str] = []
 
@@ -1483,13 +1487,15 @@ async def test_a_rejected_probe_blames_the_endpoint_not_the_event(
     metrics = Metrics()
     async with http_client(handler) as client:
         with pytest.raises(UpdatesRefusedError) as raised:
-            await catch_up(world.conn, client)
+            await catch_up(world.conn, target_of(client))
         assert classify(raised.value) == "unavailable"
         assert raised.value.status == status and "no updates here" in raised.value.body
         assert len(requests) == 3 and requests[2] == PROBE_UPDATE
         assert await snapshot_tables(world.conn) == before
 
-        await worker._catch_up_until_done(world.conn, client, asyncio.Event(), metrics)
+        await worker._catch_up_until_done(
+            world.conn, follow_of(world.conn, client), asyncio.Event(), metrics
+        )
 
     assert slept == [1]
     refused = named(logged(), "sync_updates_refused")
@@ -1513,19 +1519,19 @@ async def test_a_dead_letter_at_the_top_of_the_range_ends_catch_up(
         client = p.client()
     e_update = await translate_event(world.conn, await event(world.conn, p.e))
 
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
 
     if batch_of_one:
         assert client.sent == [e_update, PROBE_UPDATE, e_update]
     assert (await p.rows())[p.e]["status"] == "failed"
     assert await watermark(world.conn) == ("number", str(p.before_e[-1]))
-    assert (await process_batch(world.conn, client)).outcome == "empty"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "empty"
     await world.edit(p.r, drop_name(MARKER))
     (heal,) = await pending_events(world.conn)
     update = await translate_event(world.conn, heal)
     assert update.startswith("DELETE WHERE") and "DELETE DATA" not in update
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert (result.outcome, result.done) == ("done", (heal.id,))
     assert heal.id > p.e and await watermark(world.conn) == ("number", str(heal.id))
@@ -1537,12 +1543,12 @@ async def test_a_restart_after_a_catch_up_dead_letter_does_not_meet_the_event_ag
 ) -> None:
     p = await poisoned_world(world)
     client = p.client()
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
     after = await p.rows()
     sent = len(client.sent)
     restarted = await asyncpg.connect(asyncpg_dsn(db_url))
     try:
-        assert await catch_up(restarted, client) == 0
+        assert await catch_up(restarted, target_of(client)) == 0
     finally:
         await restarted.close()
     assert len(client.sent) == sent
@@ -1562,7 +1568,9 @@ async def test_a_restart_after_a_catch_up_dead_letter_does_not_meet_the_event_ag
     (pending,) = await pending_events(world.conn)
     for event_id in (p.e, pending.id, max(p.ids) + 1000):
         with pytest.raises(worker.RecordingError):
-            await worker._dead_letter_done(world.conn, event_id, "LAE-SYNC-004 {}", current)
+            await worker._dead_letter_done(
+                world.conn, event_id, "LAE-SYNC-004 {}", current, target_of(p.client())
+            )
     rows = await p.rows()
     assert {i: row for i, row in rows.items() if i != pending.id} == after
     assert (rows[pending.id]["status"], rows[pending.id]["last_error"]) == ("pending", None)
@@ -1585,14 +1593,14 @@ async def test_a_crash_before_the_dead_letter_is_recorded_changes_nothing(
     dying = await asyncpg.connect(asyncpg_dsn(db_url), connection_class=KilledBeforeCommit)
     try:
         with pytest.raises(RuntimeError, match="killed"):
-            await catch_up(dying, client)
+            await catch_up(dying, target_of(client))
     finally:
         await dying.close()
 
     assert await p.rows() == before
     assert await watermark(world.conn) == ("number", str(p.before_e[-1]))
     probes = client.sent.count(PROBE_UPDATE)
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
     assert client.sent.count(PROBE_UPDATE) == probes + 1  # judged again, dead-lettered once
     await assert_ends_as_in_38(p, client, before)
 
@@ -1632,7 +1640,7 @@ async def test_a_watermark_changed_while_an_event_is_judged_is_not_overwritten(
     monkeypatch.setattr(worker, "_dead_letter_done", watched)
     replayed_again = await translate_event(world.conn, await event(world.conn, p.before_e[1]))
 
-    await catch_up(world.conn, client)
+    await catch_up(world.conn, target_of(client))
 
     assert outcomes == [("stale", "done", ("number", str(lowered))), ("recorded", None, None)]
     assert client.sent.count(PROBE_UPDATE) == 2
@@ -1785,7 +1793,7 @@ async def test_failed_lists_the_dead_letters_as_json_lines(
     assert capsys.readouterr().out == ""
 
     p = await poisoned_world(world)
-    await catch_up(world.conn, p.client())
+    await catch_up(world.conn, target_of(p.client()))
     assert await other.fetchval("SELECT pg_try_advisory_lock($1)", SYNC_WORKER_LOCK)
     capsys.readouterr()  # the log lines of the catch-up
     try:
@@ -1829,7 +1837,7 @@ async def test_a_lone_event_accepted_on_the_second_send_is_replayed(world: World
     e_update = await translate_event(world.conn, await event(world.conn, p.e))
     metrics = Metrics()
 
-    replayed = await catch_up(world.conn, client, metrics=metrics)
+    replayed = await catch_up(world.conn, target_of(client), metrics=metrics)
 
     assert replayed == 1
     assert client.sent == [e_update, PROBE_UPDATE, e_update]
@@ -1845,7 +1853,7 @@ async def test_a_watermark_changed_during_a_catch_up_batch_is_not_overwritten(
 ) -> None:
     """Item 28: the watermark write after an acknowledged batch is compared, as in item 14."""
     _, ids = await five_events(world)
-    assert (await process_batch(world.conn, RecordingClient())).outcome == "done"
+    assert (await process_batch(world.conn, target_of(RecordingClient()))).outcome == "done"
     await set_watermark(world.conn, ids[1])
     client = RecordingClient()
     seen: list[Any] = []
@@ -1859,7 +1867,7 @@ async def test_a_watermark_changed_during_a_catch_up_batch_is_not_overwritten(
 
     client.behaviour = lower_during_the_first_batch
 
-    replayed = await catch_up(world.conn, client)
+    replayed = await catch_up(world.conn, target_of(client))
 
     assert seen == [("number", str(ids[0]))]  # not overwritten by the batch in flight
     assert len(client.sent) == 2 and replayed == 4  # started again from the lowered value
@@ -1907,7 +1915,7 @@ async def test_catch_up_sends_nothing_more_once_the_connection_is_closed(
     client.behaviour = close_during_the_first_request
 
     with pytest.raises(worker.ConnectionLostError):
-        await catch_up(dying, client)
+        await catch_up(dying, target_of(client))
 
     assert len(client.sent) == 1
     assert await snapshot_tables(world.conn) == before
@@ -1977,7 +1985,7 @@ async def test_a_live_rejection_is_confirmed_by_a_probe_and_a_second_send(
 
     client.behaviour = different_body_each_time
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     if one_event:
         assert client.sent == [alone[0], PROBE_UPDATE, alone[0]]
@@ -2022,7 +2030,7 @@ async def test_a_refused_probe_on_the_live_path_blames_the_endpoint_not_the_even
 
     client.behaviour = refuse_everything
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert result.outcome == "unavailable" and result.refusal == Refusal(status, answer)
     assert (result.failed_event, result.dead_lettered, result.done) == (None, False, ())
@@ -2090,7 +2098,7 @@ async def test_a_live_event_accepted_on_the_second_send_costs_no_attempt(world: 
 
     client.behaviour = rejected_twice
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert (result.outcome, result.done, result.updates_sent) == ("done", tuple(ids), 5)
     assert (result.failed_event, result.error, result.refusal) == (None, None, None)
@@ -2124,7 +2132,7 @@ async def test_a_lone_live_event_accepted_on_the_second_send_is_recorded_done(
 
     client.behaviour = rejected_once
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert client.sent == [update, PROBE_UPDATE, update]
     assert (result.outcome, result.done, result.updates_sent) == ("done", (pending.id,), 1)
@@ -2133,7 +2141,7 @@ async def test_a_lone_live_event_accepted_on_the_second_send_is_recorded_done(
     assert (row["status"], row["attempts"], row["last_error"]) == ("done", 0, None)
     assert await watermark(world.conn) == ("number", str(pending.id))
     assert triples_of(client.store) == await world.library(record).expected()
-    assert (await process_batch(world.conn, client)).outcome == "empty"
+    assert (await process_batch(world.conn, target_of(client))).outcome == "empty"
 
 
 @pytest.mark.parametrize("where", ["probe", "second"])
@@ -2158,7 +2166,7 @@ async def test_a_transient_failure_while_confirming_a_live_rejection_counts_noth
 
     client.behaviour = behaviour
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert struck and result.outcome == "unavailable"
     assert (result.refusal, result.failed_event, result.dead_lettered) == (None, None, False)
@@ -2170,7 +2178,7 @@ async def test_a_transient_failure_while_confirming_a_live_rejection_counts_noth
     assert await watermark(world.conn) == ("number", str(ids[1]))
 
     client.behaviour = reject_containing("Poison")
-    again = await process_batch(world.conn, client)
+    again = await process_batch(world.conn, target_of(client))
 
     assert (again.outcome, again.failed_event) == ("rejected", ids[2])
     assert (await event(world.conn, ids[2])).attempts == 1
@@ -2191,24 +2199,24 @@ async def test_a_refusal_keeps_the_attempts_already_counted(world: World) -> Non
 
     client.behaviour = reject
     for _ in range(2):
-        assert (await process_batch(world.conn, client)).failed_event == poison
+        assert (await process_batch(world.conn, target_of(client))).failed_event == poison
     counted = await poison_row()
     assert (counted["status"], counted["attempts"]) == ("pending", 2)
 
     client.behaviour = refuse
     for _ in range(3):
-        result = await process_batch(world.conn, client)
+        result = await process_batch(world.conn, target_of(client))
         assert result.outcome == "unavailable" and result.refusal is not None
         assert tuple(await poison_row()) == tuple(counted)  # attempts 2, last_error unchanged
 
     client.behaviour = reject
     for attempt in (3, 4):
-        assert not (await process_batch(world.conn, client)).dead_lettered
+        assert not (await process_batch(world.conn, target_of(client))).dead_lettered
         assert (await poison_row())["attempts"] == attempt
-    last = await process_batch(world.conn, client)
+    last = await process_batch(world.conn, target_of(client))
     assert last.dead_lettered and last.failed_event == poison
     assert ((await poison_row())["status"], (await poison_row())["attempts"]) == ("failed", 5)
-    assert (await process_batch(world.conn, client)).done == (later,)
+    assert (await process_batch(world.conn, target_of(client))).done == (later,)
 
 
 async def test_an_accepted_second_send_keeps_the_attempts_already_counted(world: World) -> None:
@@ -2220,7 +2228,7 @@ async def test_an_accepted_second_send_keeps_the_attempts_already_counted(world:
     client = RecordingClient()
     client.behaviour = reject_containing("Poison")
     for _ in range(2):
-        assert (await process_batch(world.conn, client)).failed_event == poison
+        assert (await process_batch(world.conn, target_of(client))).failed_event == poison
     counted = next(r for r in await all_events(world.conn) if r["id"] == poison)
     rejections = 0
 
@@ -2233,7 +2241,7 @@ async def test_an_accepted_second_send_keeps_the_attempts_already_counted(world:
 
     client.behaviour = accepted_on_the_second_send
 
-    result = await process_batch(world.conn, client)
+    result = await process_batch(world.conn, target_of(client))
 
     assert (result.outcome, result.done) == ("done", (poison, later))
     row = next(r for r in await all_events(world.conn) if r["id"] == poison)
@@ -2263,7 +2271,7 @@ async def test_no_probe_is_sent_without_a_rejected_event(world: World, case: str
     client.behaviour = behaviour
 
     for _ in range(MAX_ATTEMPTS + 3):
-        result = await process_batch(world.conn, client)
+        result = await process_batch(world.conn, target_of(client))
 
     assert PROBE_UPDATE not in client.sent
     if case in ("healthy", "combined only"):
@@ -2339,7 +2347,7 @@ async def test_nothing_is_sent_once_the_connection_closes_while_confirming(
     client.behaviour = close_while_confirming
 
     with pytest.raises(ConnectionLostError):
-        await process_batch(connections[-1], client)
+        await process_batch(connections[-1], target_of(client))
 
     assert len(client.sent) == expected_sent
     assert await snapshot_tables(world.conn) == before
@@ -2403,17 +2411,17 @@ async def _observe_body(
     catching_up = "catch-up" in place
     if catching_up:
         (pending,) = await pending_events(world.conn)
-        assert (await process_batch(world.conn, RecordingClient())).outcome == "done"
+        assert (await process_batch(world.conn, target_of(RecordingClient()))).outcome == "done"
         await set_watermark(world.conn, pending.id - 1)
     if place == "sync_dead_letter live":
         await world.conn.execute("UPDATE outbox_events SET attempts = $1", MAX_ATTEMPTS - 1)
 
     if place == "sync_updates_refused catch-up":
         client.behaviour = refuse
-        await worker._catch_up_until_done(world.conn, client, stop)
+        await worker._catch_up_until_done(world.conn, follow_of(world.conn, client), stop)
     elif catching_up:
         client.behaviour = reject_poison
-        texts.append(repr(await catch_up(world.conn, client)))
+        texts.append(repr(await catch_up(world.conn, target_of(client))))
     elif place == "sync_updates_refused live":
         client.behaviour = refuse
         code = await asyncio.wait_for(
@@ -2422,7 +2430,7 @@ async def _observe_body(
         assert code == 0
     else:
         client.behaviour = refuse if place == "Refusal.body" else reject_poison
-        result = await process_batch(world.conn, client)
+        result = await process_batch(world.conn, target_of(client))
         texts.append(repr(result))
         if place == "Refusal.body":
             assert result.refusal is not None
@@ -2466,7 +2474,7 @@ async def test_the_token_is_removed_from_an_unavailable_answer_in_catch_up_and_o
     unavailable QLever in catch-up. QLever's 503 echoes the token."""
     await world.new("Token in a 503")
     (pending,) = await pending_events(world.conn)
-    assert (await process_batch(world.conn, RecordingClient())).outcome == "done"
+    assert (await process_batch(world.conn, target_of(RecordingClient()))).outcome == "done"
     await set_watermark(world.conn, pending.id - 1)
     client = RecordingClient()
     answers = 0
@@ -2480,7 +2488,7 @@ async def test_the_token_is_removed_from_an_unavailable_answer_in_catch_up_and_o
 
     client.behaviour = busy
 
-    await worker._catch_up_until_done(world.conn, client, asyncio.Event())
+    await worker._catch_up_until_done(world.conn, follow_of(world.conn, client), asyncio.Event())
 
     assert await watermark(world.conn) == ("number", str(pending.id))
     await set_watermark(world.conn, pending.id - 1)

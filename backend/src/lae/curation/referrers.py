@@ -23,14 +23,22 @@ inside the caller's transaction, which already holds ``U``'s row ``FOR UPDATE``
 - **S3. Targets:** ``U.uri`` and every ``record_aliases.alias_uri`` of ``U``.
 - **S4. Index part** (QLever, default graph only): subjects of triples whose object is a
   target, cut before ``/node/``, without ``U`` and without the records of ``S``.
-- **S5. Watermark re-read.** Lower than in S2, or another watermark time: the index was swapped
-  during the check; S1-S5 run again, at most ``CHECK_ATTEMPTS`` times.
+- **S5. Watermark re-read.** Lower than in S2, another watermark time, or another generation of
+  the active index (``sync_state.qlever_active``, Step 2.18): the index was swapped during the
+  check; S1-S5 run again, at most ``CHECK_ATTEMPTS`` times.
 - **S6. PostgreSQL part:** the records of ``S`` other than ``U`` that are active, published and
   refer to a target in ``records.data``.
 - **S7. Value Sets** that list a target.
 
 Any doubt refuses with ``ReferrersUnavailable``; the check never answers "not referenced"
 without having looked. It writes nothing and locks nothing.
+
+**The index S4 asks** (Step 2.18, contract ``docs/contracts/2.18-qlever-blue-green.md`` §2.6).
+The caller passes ``IndexClients`` (a factory), not a client. S2 reads the watermark, its time
+and the active index descriptor in one statement (``SyncMark``); S4 queries the client of
+*that* index (``clients.client(mark.index)``), so the index part and the unsynced set always
+belong to the same generation, even when a swap commits between S2 and S4: S5 then sees the
+new generation and the check runs again.
 
 **``list_referrers``** (Step 2.6, contract 2.6 §2.3) runs the same steps S1-S7 (shared code)
 for merge, which must rewrite every referrer: S4 runs only a listing query (``LIMIT limit + 1``,
@@ -64,6 +72,7 @@ from lae.ids import NODE_PATH
 from lae.labels.refs import reference_ids
 from lae.logging import get_logger
 from lae.sparql import iri, string_literal
+from lae.sync.active import ACTIVE_KEY, ActiveIndex, ActiveIndexError, IndexClients
 from lae.sync.qlever_client import QLeverClient, QLeverError
 from lae.vocab.usage import DEFAULT_GRAPH
 
@@ -92,14 +101,19 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class SyncMark:
-    """``(qlever_index_watermark, qlever_index_watermark_time)`` as read; ``None`` when absent.
+    """``(qlever_index_watermark, qlever_index_watermark_time, qlever_active)`` as read in one
+    statement; ``None`` when absent.
 
     ``watermark`` is ``None`` also when the stored value is not an integer; ``time`` is the
-    stored JSON value (an ISO 8601 string, or ``None``).
+    stored JSON value (an ISO 8601 string, or ``None``). ``generation`` is the active index's
+    (0 without a ``qlever_active`` row) and ``index`` its descriptor (``None`` when read without
+    ``IndexClients``).
     """
 
     watermark: int | None
     time: Any
+    generation: int = 0
+    index: ActiveIndex | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,15 +171,30 @@ async def _sync_state(session: AsyncSession, keys: Iterable[str]) -> dict[str, A
     return {row[0]: row[1] for row in rows}
 
 
-def _mark(state: Mapping[str, Any]) -> SyncMark:
+def _mark(state: Mapping[str, Any], clients: IndexClients | None = None) -> SyncMark:
+    """The mark of one read; an unreadable ``qlever_active`` is ``qlever_unavailable``."""
     watermark = state.get(QLEVER_INDEX_WATERMARK)
     if isinstance(watermark, bool) or not isinstance(watermark, int):
         watermark = None
-    return SyncMark(watermark, state.get(QLEVER_INDEX_WATERMARK_TIME))
+    raw = state.get(ACTIVE_KEY)
+    generation = raw.get("generation") if isinstance(raw, dict) else 0
+    index = None
+    if clients is not None:
+        try:
+            index = clients.index_of(raw)
+        except ActiveIndexError as error:
+            logger.error("qlever_active_unreadable", error=str(error)[:500])
+            raise ReferrersUnavailable("qlever_unavailable") from error
+        generation = index.generation
+    if isinstance(generation, bool) or not isinstance(generation, int):
+        generation = -1  # unreadable: never equal to a readable one
+    return SyncMark(watermark, state.get(QLEVER_INDEX_WATERMARK_TIME), generation, index)
 
 
-async def _read_mark(session: AsyncSession) -> SyncMark:
-    return _mark(await _sync_state(session, (QLEVER_INDEX_WATERMARK, QLEVER_INDEX_WATERMARK_TIME)))
+async def _read_mark(session: AsyncSession, clients: IndexClients | None = None) -> SyncMark:
+    """The watermark, its time and the active index, in one statement."""
+    keys = (QLEVER_INDEX_WATERMARK, QLEVER_INDEX_WATERMARK_TIME, ACTIVE_KEY)
+    return _mark(await _sync_state(session, keys), clients)
 
 
 def _instant(value: Any) -> datetime | None:
@@ -208,7 +237,9 @@ _UNSYNCED: Final = text(
 )
 
 
-async def unsynced_records(session: AsyncSession) -> tuple[frozenset[UUID], SyncMark]:
+async def unsynced_records(
+    session: AsyncSession, clients: IndexClients | None = None
+) -> tuple[frozenset[UUID], SyncMark]:
     """Return ``S`` (step S2) and the ``SyncMark`` it was read against.
 
     ``S`` = every ``record_id`` with an outbox event whose id is above the watermark (absent: 0),
@@ -216,7 +247,7 @@ async def unsynced_records(session: AsyncSession) -> tuple[frozenset[UUID], Sync
     event leaves the record outside ``S``: that event replaced its triples. At most
     ``UNSYNCED_LIMIT + 1`` ids are read: more than ``UNSYNCED_LIMIT`` means the check refuses.
     """
-    mark = await _read_mark(session)
+    mark = await _read_mark(session, clients)
     rows = await session.execute(
         _UNSYNCED, {"watermark": mark.watermark or 0, "limit": UNSYNCED_LIMIT + 1}
     )
@@ -224,8 +255,13 @@ async def unsynced_records(session: AsyncSession) -> tuple[frozenset[UUID], Sync
 
 
 def _swapped(before: SyncMark, after: SyncMark) -> bool:
-    """S5: the watermark went down or the watermark time changed (a higher watermark is fine)."""
-    return (after.watermark or 0) < (before.watermark or 0) or after.time != before.time
+    """S5: the watermark went down, the watermark time changed, or the active index's generation
+    changed (a swap or a rollback, Step 2.18); a higher watermark is fine."""
+    return (
+        (after.watermark or 0) < (before.watermark or 0)
+        or after.time != before.time
+        or after.generation != before.generation
+    )
 
 
 # -- S3: targets -------------------------------------------------------------------------------
@@ -417,7 +453,7 @@ type IndexQuery[T] = Callable[[QLeverClient, list[str], Collection[str]], Awaita
 
 
 async def _indexed[T](
-    session: AsyncSession, record: Record, qlever: QLeverClient | None, index: IndexQuery[T]
+    session: AsyncSession, record: Record, qlever: IndexClients | None, index: IndexQuery[T]
 ) -> tuple[T, frozenset[UUID], list[str]]:
     """Steps S1-S5; return the index part, the unsynced set ``S`` and the targets."""
 
@@ -431,30 +467,38 @@ async def _indexed_for[T](
     session: AsyncSession,
     self_uri: str | None,
     targets_of: Callable[[], Awaitable[list[str]]],
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     index: IndexQuery[T],
 ) -> tuple[T, frozenset[UUID], list[str]]:
-    """Steps S1-S5 for the targets ``targets_of()`` gives (S3), without ``self_uri``."""
+    """Steps S1-S5 for the targets ``targets_of()`` gives (S3), without ``self_uri``.
+
+    S4 asks the index named by the mark S2 read (``qlever.client(mark.index)``), never the
+    active index read anew.
+    """
     if qlever is None:
         raise ReferrersUnavailable("qlever_not_configured")
     for _ in range(CHECK_ATTEMPTS):
         await _guard(session)  # S1
-        unsynced, mark = await unsynced_records(session)  # S2: before any QLever query
+        unsynced, mark = await unsynced_records(session, qlever)  # S2: before any QLever query
+        assert mark.index is not None
+        client = qlever.client(mark.index)
+        if client is None:
+            raise ReferrersUnavailable("qlever_not_configured")
         if len(unsynced) > UNSYNCED_LIMIT:
             raise ReferrersUnavailable("sync_backlog")
         targets = await targets_of()  # S3
         excluded = {*(await _uris_of(session, unsynced))}
         if self_uri is not None:
             excluded.add(self_uri)
-        found = await index(qlever, targets, excluded)  # S4
-        if not _swapped(mark, await _read_mark(session)):  # S5
+        found = await index(client, targets, excluded)  # S4: the index of S2's mark
+        if not _swapped(mark, await _read_mark(session, qlever)):  # S5
             return found, unsynced, targets
         logger.info("referrer_check_index_changed", watermark=mark.watermark)
     raise ReferrersUnavailable("index_changed")
 
 
 async def find_referrers(
-    session: AsyncSession, record: Record, qlever: QLeverClient | None
+    session: AsyncSession, record: Record, qlever: IndexClients | None
 ) -> Referrers:
     """Return what refers to ``record`` (steps S1-S7 of the module docstring).
 
@@ -491,7 +535,7 @@ async def _active_ids(session: AsyncSession, uris: Collection[str]) -> dict[str,
 
 
 async def list_referrers(
-    session: AsyncSession, record: Record, qlever: QLeverClient | None, *, limit: int
+    session: AsyncSession, record: Record, qlever: IndexClients | None, *, limit: int
 ) -> ReferrerSet:
     """Return every record that refers to ``record``, up to ``limit`` (module docstring).
 
@@ -517,7 +561,7 @@ async def list_referrers(
 
 
 async def list_uri_referrers(
-    session: AsyncSession, targets: Collection[str], qlever: QLeverClient | None, *, limit: int
+    session: AsyncSession, targets: Collection[str], qlever: IndexClients | None, *, limit: int
 ) -> ReferrerSet:
     """Return every record that refers to one of ``targets`` (any URIs), up to ``limit``.
 

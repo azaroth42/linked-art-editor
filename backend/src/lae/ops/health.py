@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from lae.logging import get_logger
 from lae.ops.outbox import OutboxStats, outbox_stats
 from lae.settings import Settings
+from lae.sync.active import ActiveIndexError, read_active_session
 
 READY_TIMEOUT_SECONDS: Final = 2.0
 """Time each readiness check may take before its component counts as failing."""
@@ -118,16 +119,58 @@ def parse_delta_triples(body: str) -> int | None:
     return None if total is None else int(total)
 
 
-async def qlever_delta_triples(client: httpx.AsyncClient, settings: Settings) -> int | None:
-    """Read ``qlever_delta_triples`` from QLever's ``/metrics``; ``None`` if unavailable."""
-    if not settings.qlever_url:
+async def active_qlever_url(engine: AsyncEngine, settings: Settings) -> str | None:
+    """The query URL of the active index (``sync_state.qlever_active``, read now; Step 2.18), or
+    ``None`` without QLever. Raises ``ActiveIndexError`` when the row does not parse."""
+    async with AsyncSession(engine) as session:
+        index = await read_active_session(session, settings)
+    return index.url if index.configured else None
+
+
+async def check_active_qlever(
+    client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings
+) -> ComponentStatus:
+    """``check_qlever`` of the active index; ``not_configured`` without QLever. An unreadable
+    ``qlever_active`` row raises (the component is ``error``). While PostgreSQL cannot be read
+    the check falls back to ``LAE_QLEVER_URL``, so the failure is named ``postgres``, not
+    ``qlever``."""
+    try:
+        url = await active_qlever_url(engine, settings)
+    except ActiveIndexError:
+        raise
+    except Exception as exc:
+        logger.warning("qlever_active_not_read", error=type(exc).__name__)
+        url = settings.qlever_url or None
+    if url is None:
+        return "not_configured"
+    return await check_qlever(client, url)
+
+
+async def active_delta_triples(
+    client: httpx.AsyncClient, engine: AsyncEngine, settings: Settings
+) -> int | None:
+    """``qlever_delta_triples`` of the active index; ``None`` if it cannot be read."""
+    try:
+        url = await active_qlever_url(engine, settings)
+    except Exception as exc:
+        logger.warning("qlever_metrics_unreadable", error=type(exc).__name__)
+        return None
+    return await qlever_delta_triples(client, settings, url)
+
+
+async def qlever_delta_triples(
+    client: httpx.AsyncClient, settings: Settings, qlever_url: str | None
+) -> int | None:
+    """Read ``qlever_delta_triples`` from ``/metrics`` of the QLever at ``qlever_url`` (the
+    active index's, ``active_delta_triples``); ``None`` if unavailable."""
+    if not qlever_url:
         return None
     headers = {}
     if settings.qlever_access_token is not None:
         headers["Authorization"] = f"Bearer {settings.qlever_access_token.get_secret_value()}"
     try:
         response = await client.get(
-            qlever_metrics_url(settings.qlever_url),
+            qlever_metrics_url(qlever_url),
             headers=headers,
             timeout=READY_TIMEOUT_SECONDS,
         )

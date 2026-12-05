@@ -9,6 +9,7 @@ it adds to the store directly. ``check`` runs the check in a transaction that ho
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 from uuid import UUID
@@ -32,6 +33,7 @@ from lae.curation.referrers import (
     UNSYNCED_LIMIT,
     ReferrerSet,
     ReferrersUnavailable,
+    find_referrers,
     list_referrers,
     record_of_subject,
     unsynced_records,
@@ -49,6 +51,8 @@ from lae.ids import derived_node_iri
 from lae.projection import assign_node_iris
 from lae.publish import errors as publish_errors
 from lae.rdf import expand_to_ntriples
+from lae.settings import Settings
+from lae.sync.active import ACTIVE_KEY, ActiveIndex, IndexClients, legacy_index
 from lae.sync.events import Mode, build_event_update
 from tests.api.conftest import insert_record, new_uri
 from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
@@ -64,7 +68,9 @@ from tests.curation.conftest import (  # noqa: F401  (fixtures: the names withou
 )
 from tests.publish.conftest import Caller, new_draft, painting, publish
 from tests.sync.conftest import (
+    FACTORY_URL,
     RecordingClient,
+    clients_of,
     copy_store,
     current_data,
     insert_event,
@@ -645,10 +651,31 @@ async def test_a_count_that_is_not_one_integer_is_never_read_as_no_referrer(
     )
 
 
+async def set_generation(conn: asyncpg.Connection, generation: int, url: str) -> None:
+    """``qlever_active`` as a swap or rollback writes it (generation ``generation`` at ``url``)."""
+    index = dataclasses.replace(
+        legacy_index(Settings(qlever_url=url)), generation=generation, url=url, update_url=url
+    )
+    await conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES ($1, $2::jsonb) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        ACTIVE_KEY,
+        json.dumps(index.as_json()),
+    )
+
+
+@pytest.mark.parametrize("change", ["watermark", "generation"])
 @pytest.mark.parametrize("swaps", ["once", "always"])
 async def test_an_index_swapped_during_the_check_is_noticed(
-    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection, swaps: str
+    curated: Curated,
+    editor: Caller,
+    db_engine: AsyncEngine,
+    conn: asyncpg.Connection,
+    swaps: str,
+    change: str,
 ) -> None:
+    """A lower watermark (2.5), or another generation of the active index with the watermark
+    and its time unchanged (Step 2.18 §2.6, contract test 55)."""
     index = curated.qlever
     assert isinstance(index, IndexClient)
     target_id, target = await published_person(curated, editor)
@@ -662,8 +689,11 @@ async def test_an_index_swapped_during_the_check_is_noticed(
     async def swap(_: IndexClient, sparql: str) -> None:
         nonlocal lowered
         if "COUNT" in sparql and (swaps == "always" or lowered == 0):
-            lowered += 1  # a restored index: its watermark is lower than before
-            await set_watermark(conn, watermark - lowered)
+            lowered += 1
+            if change == "watermark":  # a restored index: its watermark is lower than before
+                await set_watermark(conn, watermark - lowered)
+            else:  # a swap (or a rollback to the same URL): only the generation moves
+                await set_generation(conn, lowered, FACTORY_URL)
 
     index.before_query = swap
     if swaps == "once":
@@ -676,6 +706,45 @@ async def test_an_index_swapped_during_the_check_is_noticed(
             await check(db_engine, target_id, index)
         assert refused.value.reason == "index_changed"
         assert lowered == CHECK_ATTEMPTS
+
+
+BLUE_URL = "http://qlever.invalid:7101"
+GREEN_URL = "http://qlever.invalid:7102"
+
+
+async def test_the_index_query_goes_to_the_index_the_mark_names(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, conn: asyncpg.Connection
+) -> None:
+    """Step 2.18 contract test 54: a swap between S2 and S4. The first run's S4 asks the index
+    of the generation S2 read (blue, which lacks the referrer), S5 notices the new generation,
+    and the second run asks green (which has it). A check whose S4 asked the index of
+    ``LAE_QLEVER_URL`` (or any client not bound to S2's mark) would miss the referrer."""
+    green = curated.qlever
+    assert isinstance(green, IndexClient)
+    target_id, target = await published_person(curated, editor)
+    _, referrer = await published_referrer(curated, editor, target)
+    await sync(conn, green)  # green holds both; blue (the legacy index) holds nothing
+    blue = IndexClient()
+    swapped = False
+
+    async def swap_during_s4(_: IndexClient, sparql: str) -> None:
+        nonlocal swapped
+        if not swapped:
+            swapped = True
+            await set_generation(conn, 1, GREEN_URL)
+
+    blue.before_query = swap_during_s4
+
+    def make(index: ActiveIndex) -> IndexClient:
+        return {0: blue, 1: green}[index.generation]
+
+    clients = IndexClients(Settings(qlever_url=BLUE_URL), make=make)
+    async with AsyncSession(db_engine) as session, session.begin():
+        records, _ = await lock_records(session, update={target_id})
+        found = await find_referrers(session, records[target_id], clients)
+    assert (found.total, found.records) == (1, (referrer,))
+    assert swapped and len(blue.queries) >= 1  # the first run's S4 asked blue
+    assert any(target in query for query in green.queries)  # the second run asked green
 
 
 async def test_a_changed_watermark_time_is_a_swap(
@@ -782,7 +851,7 @@ async def listed(engine: AsyncEngine, record_id: UUID, client: Any, limit: int) 
     """``list_referrers`` in a transaction that holds the record ``FOR UPDATE`` (rolled back)."""
     async with AsyncSession(engine) as session, session.begin():
         records, _ = await lock_records(session, update={record_id})
-        return await list_referrers(session, records[record_id], client, limit=limit)
+        return await list_referrers(session, records[record_id], clients_of(client), limit=limit)
 
 
 def loaded_referrer(uri: str, target: str) -> dict[str, Any]:

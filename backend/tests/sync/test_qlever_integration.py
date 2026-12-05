@@ -60,6 +60,7 @@ from tests.sync.conftest import (
     publish_ok,
     rename,
     revision_lines,
+    target_of,
 )
 from tests.sync.test_batch import MARKER, World, poisoned_world
 
@@ -216,11 +217,11 @@ async def test_an_edit_replaces_exactly_the_changed_triple_in_qlever(
     server = await start_qlever()
     record_id, uri = await publish_new(served, editor, person("Night Watch", "Nachtwacht"))
     async with server.client() as client:
-        assert (await process_batch(conn, client)).outcome == "done"
+        assert (await process_batch(conn, target_of(client))).outcome == "done"
         v1 = await revision_lines(conn, record_id, 1)
         assert await server.record_triples(uri) == len(v1)
         await publish_edit(served, network, editor, db_engine, record_id, rename("The Night Watch"))
-        assert (await process_batch(conn, client)).outcome == "done"
+        assert (await process_batch(conn, target_of(client))).outcome == "done"
     v2 = await revision_lines(conn, record_id, 2)
     assert await server.record_triples(uri) == len(v2) == len(v1)
     assert await server.count(f'?s {CONTENT} "The Night Watch"') == 1
@@ -286,10 +287,10 @@ async def test_canonical_doubles_are_deleted_from_qlever(
 
     async with server.client() as client:
         if inserted_by == "update":
-            assert len((await process_batch(conn, client, limit=1)).done) == 1
+            assert len((await process_batch(conn, target_of(client), limit=1)).done) == 1
         assert await server.count(literal_where) == len(literals)
         assert await server.record_triples(uri) == len(v1)
-        result = await process_batch(conn, client)
+        result = await process_batch(conn, target_of(client))
 
     assert result.outcome == "done"
     assert await server.count(literal_where) == 1  # only the line the edit added
@@ -324,7 +325,7 @@ async def test_corpus_records_insert_and_retract_completely(
                 continue
             if response.status_code != 200:
                 await publish_ok(served, editor, record_id)
-            assert (await process_batch(conn, client)).outcome == "done"
+            assert (await process_batch(conn, target_of(client))).outcome == "done"
             v1 = await revision_lines(conn, record_id, 1)
             assert await server.record_triples(uri) == len(v1), path
 
@@ -334,12 +335,12 @@ async def test_corpus_records_insert_and_retract_completely(
                     data["identified_by"].pop()  # removes a node, or a reference
 
             await publish_edit(served, network, editor, db_engine, record_id, edit)
-            assert (await process_batch(conn, client)).outcome == "done"
+            assert (await process_batch(conn, target_of(client))).outcome == "done"
             v2 = await revision_lines(conn, record_id, 2)
             assert await server.record_triples(uri) == len(v2), path
 
             await insert_event(conn, record_id, "delete", 2, None)
-            assert (await process_batch(conn, client)).outcome == "done"
+            assert (await process_batch(conn, target_of(client))).outcome == "done"
             assert await server.record_triples(uri) == 0, path
             checked += 1
     assert checked >= 25, checked
@@ -372,7 +373,7 @@ async def test_drift_fallback_removes_triples_the_stored_revision_does_not_list(
     assert pending.drift_check
 
     async with server.client() as client:
-        assert (await process_batch(conn, client)).outcome == "done"
+        assert (await process_batch(conn, target_of(client))).outcome == "done"
 
     v2 = await revision_lines(conn, record_id, 2)
     assert await server.count(f"<{node}> <{TEST_P}from-an-older-expander> ?o") == 0
@@ -411,9 +412,9 @@ async def test_sending_a_batch_twice_leaves_qlever_as_after_once(
     await publish_edit(served, network, editor, db_engine, record_id, drop)
     ids = [event.id for event in await pending_events(conn)]
     async with LostAnswer(server.url, server.url, server.token) as client:
-        assert (await process_batch(conn, client)).outcome == "unavailable"
+        assert (await process_batch(conn, target_of(client))).outcome == "unavailable"
         assert await server.count(f'?s {CONTENT} "Removed by the edit"') == 0  # applied once
-        assert (await process_batch(conn, client)).done == tuple(ids)
+        assert (await process_batch(conn, target_of(client))).done == tuple(ids)
 
     v2 = await revision_lines(conn, record_id, 2)
     assert await server.record_triples(uri) == len(v2)
@@ -466,7 +467,7 @@ async def test_delta_triples_grow_by_the_gross_change(
     """
     record_id, _ = await publish_new(served, editor, person("Delta"))
     exported = RecordingClient()  # the first event is in the export the index is built from
-    first = await process_batch(conn, exported)
+    first = await process_batch(conn, target_of(exported))
     assert first.outcome == "done"
     # The export's watermark covers that event; a lower one would ask for a catch-up.
     server = await start_qlever(await revision_lines(conn, record_id, 1), watermark=first.done[-1])
@@ -475,7 +476,7 @@ async def test_delta_triples_grow_by_the_gross_change(
         await publish_edit(served, network, editor, db_engine, record_id, rename("Delta two"))
         (pending,) = await pending_events(conn)
         update = await translate_event(conn, pending)
-        assert (await process_batch(conn, client)).outcome == "done"
+        assert (await process_batch(conn, target_of(client))).outcome == "done"
         after = await server.delta_triples()
         await client.update(update)  # the same update again, as a replay would send it
         replayed = await server.delta_triples()
@@ -513,7 +514,7 @@ async def test_catch_up_skips_an_update_qlever_rejects_and_heals_the_record(
     assert await server.count("?s ?p ?o") == triples
 
     async with RejectsTheMarker(server.url, server.url, server.token) as client:
-        replayed = await catch_up(conn, client)
+        replayed = await catch_up(conn, target_of(client))
 
     rows = await p.rows()
     dead = rows[p.e]

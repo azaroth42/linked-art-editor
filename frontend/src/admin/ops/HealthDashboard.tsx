@@ -6,8 +6,12 @@ import {
   type AdminHealth,
   type Daemon,
   type FailedEvent,
+  type RebuildState,
   useAdminHealth,
+  useQLeverAdmin,
+  useRequestRebuild,
   useRetryDeadLetter,
+  useRollbackIndex,
   useRunDaemon,
   useSkipDeadLetter,
 } from "../../api/hooks/ops.ts";
@@ -34,6 +38,11 @@ const CELL = "border-b border-slate-200 px-2 py-1 text-start align-top";
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: "short", timeStyle: "short" };
 const CHECKED: Intl.DateTimeFormatOptions = { timeStyle: "medium" };
 const MAINTENANCE_HEADING_ID = "panel-maintenance";
+const TERMINAL_PHASES: ReadonlySet<RebuildState["phase"]> = new Set([
+  "done",
+  "failed",
+  "rolled_back",
+]);
 
 /** The status of a component in words (and colour, never colour alone). */
 function StatusBadge({ status }: { status: ComponentStatus }) {
@@ -96,6 +105,191 @@ function QLeverPanel({ qlever }: { qlever: AdminHealth["qlever"] }) {
             />
           </label>
           {over && <p className="font-medium text-amber-900">{t("health.qlever.rebuild_due")}</p>}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** A stored `{code, params}` error (a rebuild's) in the reader's language. */
+function useStoredError(): (error: { [key: string]: unknown } | null | undefined) => string {
+  const { t } = useTranslation("errors");
+  return (error) => {
+    if (error === null || error === undefined || typeof error.code !== "string") return "";
+    const params = (error.params ?? {}) as Record<string, unknown>;
+    return t(`errors:${error.code}`, { ...params, defaultValue: error.code });
+  };
+}
+
+/**
+ * The blue/green rebuild panel (Step 2.18): the active and previous index, the current rebuild,
+ * Rebuild now (writes `requested`; the scheduler runs it), Roll back (while the previous index
+ * serves) and the last three finished rebuilds.
+ */
+function RebuildPanel() {
+  const { t } = useTranslation("admin");
+  const { formatDate } = useFormatters();
+  const errorMessage = useErrorMessage();
+  const storedError = useStoredError();
+  const state = useQLeverAdmin();
+  const request = useRequestRebuild();
+  const rollback = useRollbackIndex();
+  const [reason, setReason] = useState("");
+  const data = state.data;
+  const current: RebuildState | null = data?.current ?? null;
+  const running = current !== null && !TERMINAL_PHASES.has(current.phase);
+  const previous = data?.previous ?? null;
+  const stoppedAt = previous?.stopped_at ?? null;
+  const canRollBack = previous !== null && stoppedAt === null && !running;
+  const failure = request.error ?? rollback.error;
+  return (
+    <Panel title={t("health.rebuild.title")}>
+      {state.isError && (
+        <p className={ERROR} role="alert">
+          {errorMessage(state.error) ?? t("health.rebuild.load_failed")}
+        </p>
+      )}
+      {data === undefined ? (
+        !state.isError && <p className={HELP}>{t("health.rebuild.loading")}</p>
+      ) : (
+        <>
+          <p className="text-sm text-slate-900" data-testid="active-index">
+            {data.active === null
+              ? t("health.rebuild.active_unreadable", { error: data.active_error ?? "" })
+              : !data.active.url
+                ? t("health.rebuild.active_none")
+                : data.active.generation === 0
+                  ? t("health.rebuild.active_legacy", { url: data.active.url })
+                  : t("health.rebuild.active", {
+                      generation: data.active.generation,
+                      url: data.active.url,
+                    })}
+            {data.active?.swapped_at &&
+              ` ${t("health.rebuild.swapped_at", { time: formatDate(data.active.swapped_at, WHEN) })}`}
+          </p>
+          {previous !== null && (
+            <p className="text-sm text-slate-900" data-testid="previous-index">
+              {t("health.rebuild.previous", {
+                generation: previous.generation,
+                url: previous.url,
+                state:
+                  stoppedAt === null
+                    ? t("health.rebuild.previous_serving", {
+                        time: formatDate(previous.stop_after, WHEN),
+                      })
+                    : t("health.rebuild.previous_stopped", {
+                        time: formatDate(stoppedAt, WHEN),
+                      }),
+              })}
+            </p>
+          )}
+          {current === null ? (
+            <p className={HELP}>{t("health.rebuild.no_rebuild")}</p>
+          ) : (
+            <div className="text-sm text-slate-900" data-testid="current-rebuild">
+              <p>
+                {t("health.rebuild.current", {
+                  phase: t(`health.rebuild.phase.${current.phase}`),
+                  trigger: t(`health.rebuild.trigger.${current.trigger}`),
+                  time: formatDate(current.requested_at, WHEN),
+                })}
+                {current.replayed_through !== null &&
+                  ` ${t("health.rebuild.replayed", { event: current.replayed_through })}`}
+              </p>
+              {current.error !== null && (
+                <p className="text-red-900">{storedError(current.error)}</p>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-1 text-sm text-slate-900">
+              {t("health.rebuild.reason")}
+              <input
+                type="text"
+                className="rounded border border-slate-400 px-2 py-1"
+                value={reason}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className={SECONDARY_BUTTON}
+              disabled={running || request.isPending}
+              onClick={() => request.mutate(reason.trim() === "" ? null : reason.trim())}
+            >
+              {t("health.rebuild.request")}
+            </button>
+            <button
+              type="button"
+              className={SECONDARY_BUTTON}
+              disabled={!canRollBack || rollback.isPending}
+              onClick={() => rollback.mutate()}
+            >
+              {t("health.rebuild.rollback")}
+            </button>
+          </div>
+          {request.isSuccess && (
+            <p className={HELP} role="status">
+              {t("health.rebuild.requested")}
+            </p>
+          )}
+          {rollback.isSuccess && (
+            <p className={HELP} role="status">
+              {t("health.rebuild.rolled_back", { generation: rollback.data.generation })}
+            </p>
+          )}
+          {failure !== null && (
+            <p className={ERROR} role="alert">
+              {errorMessage(failure) ?? t("health.action_failed")}
+            </p>
+          )}
+          {data.recent.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className={TABLE}>
+                <caption className="text-start text-sm font-medium text-slate-900">
+                  {t("health.rebuild.recent")}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className={CELL}>
+                      {t("health.rebuild.col.finished")}
+                    </th>
+                    <th scope="col" className={CELL}>
+                      {t("health.rebuild.col.phase")}
+                    </th>
+                    <th scope="col" className={CELL}>
+                      {t("health.rebuild.col.trigger")}
+                    </th>
+                    <th scope="col" className={CELL}>
+                      {t("health.rebuild.col.error")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.recent.map((entry) => {
+                    const rebuild = entry.rebuild ?? {};
+                    const phase = typeof rebuild.phase === "string" ? rebuild.phase : "";
+                    const trigger = typeof rebuild.trigger === "string" ? rebuild.trigger : "";
+                    return (
+                      <tr key={`${entry.at}-${String(rebuild.id)}`}>
+                        <td className={CELL}>{formatDate(entry.at, WHEN)}</td>
+                        <td className={CELL}>
+                          {phase && t(`health.rebuild.phase.${phase}`, phase)}
+                        </td>
+                        <td className={CELL}>
+                          {trigger && t(`health.rebuild.trigger.${trigger}`, trigger)}
+                        </td>
+                        <td className={`${CELL} break-all`}>
+                          {storedError(rebuild.error as { [key: string]: unknown } | null)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </Panel>
@@ -357,9 +551,10 @@ function DaemonsPanel({ daemons }: { daemons: Daemon[] }) {
 
 /**
  * `/admin/health`: the Health dashboard (Phase 2 Step 2.17), for users with `manage_system`.
- * Panels for PostgreSQL, QLever (its delta triples against `qlever_rebuild_threshold`), the sync
- * worker's queue (dead letters with Retry and Skip), the open rooms, the scheduler's jobs (Run
- * Now) and maintenance mode. Refreshed every ten seconds.
+ * Panels for PostgreSQL, QLever (its delta triples against `qlever_rebuild_threshold`), the
+ * blue/green index rebuilds (Step 2.18), the sync worker's queue (dead letters with Retry and
+ * Skip), the open rooms, the scheduler's jobs (Run Now) and maintenance mode. Refreshed every ten
+ * seconds.
  */
 export function HealthDashboard() {
   const { t } = useTranslation("admin");
@@ -417,6 +612,7 @@ export function HealthDashboard() {
             </Panel>
             <QLeverPanel qlever={data.qlever} />
           </div>
+          <RebuildPanel />
           <SyncPanel sync={data.sync} />
           <RoomsPanel rooms={data.rooms} />
           <DaemonsPanel daemons={data.daemons} />

@@ -5,7 +5,10 @@ and the ``deploy/systemd/lae-<name>.service`` units. Every command reads ``Setti
 (``LAE_*``). ``migrate`` runs ``alembic upgrade head`` against ``LAE_DATABASE_URL``;
 ``bootstrap <stage>`` runs one stage of the bulk bootstrap (``lae.bootstrap.cli``); ``vocab
 <action>`` imports, exports and refreshes the Value Set registry (``lae.vocab.cli``); ``sidecar
-<action>`` loads and unloads the sidecar authority datasets (``lae.sidecar.cli``); ``relabel``
+<action>`` loads and unloads the sidecar authority datasets (``lae.sidecar.cli``); ``qlever
+<action>`` runs, inspects, rolls back and audits blue/green QLever rebuilds
+(``lae.sync.qlever_cli``, Step 2.18; exit 0, 1 on a ``LAE-QLEVER`` error, 2 when rebuilds are not
+configured); ``relabel``
 recomputes ``entity_labels.default_label`` under ``LAE_LABEL_LANGUAGE`` (``lae.labels.relabel``,
 Step 1.19b): run by the administrator after changing the setting and restarting ``api`` and
 ``crdt-ws``; it has no language option, is not a process, and exits 1 when rows were locked by
@@ -41,6 +44,7 @@ from lae.db import migrate
 from lae.logging import configure_logging
 from lae.settings import Settings, get_settings
 from lae.sidecar import cli as sidecar_cli
+from lae.sync import qlever_cli
 from lae.sync.worker import add_arguments as add_sync_worker_arguments
 from lae.vocab import cli as vocab_cli
 
@@ -54,6 +58,7 @@ COMMANDS: dict[str, str] = {
     "vocab": "Import, export and refresh the Value Set registry.",
     "relabel": "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE.",
     "sidecar": "Load, unload and list sidecar authority datasets (AAT, ULAN, TGN, ...).",
+    "qlever": "Blue/green QLever rebuilds: rebuild, status, rollback, abandon, audit.",
 }
 
 PROCESS_MODULES: dict[str, tuple[str, str]] = {
@@ -126,6 +131,8 @@ def build_parser() -> argparse.ArgumentParser:
             vocab_cli.add_arguments(subparser)
         elif name == "sidecar":
             sidecar_cli.add_arguments(subparser)
+        elif name == "qlever":
+            qlever_cli.add_arguments(subparser)
         elif name == "sync-worker":
             add_sync_worker_arguments(subparser)
         elif name == "relabel":
@@ -157,6 +164,13 @@ def run_bootstrap(args: argparse.Namespace) -> int:
 def run_vocab(args: argparse.Namespace) -> int:
     """``lae vocab <action>``: manage the Value Set registry (Phase 2, Step 2.1)."""
     return vocab_cli.run(args)
+
+
+def run_qlever(args: argparse.Namespace) -> int:
+    """``lae qlever <action>``: blue/green QLever rebuilds (Phase 2, Step 2.18)."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    return qlever_cli.run(args, settings)
 
 
 def run_sidecar(args: argparse.Namespace) -> int:
@@ -258,6 +272,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "vocab": run_vocab,
     "relabel": run_relabel,
     "sidecar": run_sidecar,
+    "qlever": run_qlever,
 }
 """Sub-commands implemented in this module; the others are in ``PROCESS_MODULES``."""
 

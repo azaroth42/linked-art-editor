@@ -67,8 +67,15 @@ up: ## Create the database and extensions if missing, build an empty QLever inde
 
 # Matches the server by port, so QLever servers on other ports keep running. The regex is
 # anchored to the start of the command line so that it does not match `qlever stop` itself.
-down: ## Stop the QLever server on QLEVER_PORT (PostgreSQL and the database are left alone)
+# With LAE_QLEVER_REBUILD_PORTS set (blue/green rebuilds, Step 2.18), a server a rebuild started
+# on one of those two ports is stopped too, by its port.
+down: ## Stop the QLever servers on QLEVER_PORT and LAE_QLEVER_REBUILD_PORTS (PostgreSQL is left alone)
 	$(QLEVER_CMD) stop --no-containers --cmdline-regex '^\S*qlever-server .* -p $(QLEVER_PORT) '
+	@for port in $$(echo "$(LAE_QLEVER_REBUILD_PORTS)" | tr ',' ' '); do \
+	  if curl -sf -o /dev/null --max-time 2 "http://localhost:$$port/ping"; then \
+	    $(QLEVER_CMD) stop --no-containers --cmdline-regex "^\S*qlever-server .* -p $$port "; \
+	  fi; \
+	done
 
 logs: ## Follow the QLever server log
 	tail -n 100 -f "$(QLEVER_DIR)/lae.server-log.txt"

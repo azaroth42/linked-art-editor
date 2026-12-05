@@ -87,3 +87,33 @@ export function useWriteSetting() {
       ),
   );
 }
+
+export type QLeverAdmin = Schemas["QLeverAdmin"];
+export type RebuildState = Schemas["RebuildState"];
+
+export const QLEVER_KEY = ["ops", "qlever"] as const;
+
+/**
+ * `GET /api/admin/qlever` (Step 2.18): the active and previous index, the current rebuild and
+ * the last three finished ones; refreshed with the dashboard.
+ */
+export function useQLeverAdmin() {
+  return useQuery({
+    queryKey: QLEVER_KEY,
+    queryFn: () => unwrap(api.GET("/api/admin/qlever")),
+    refetchInterval: HEALTH_REFRESH_MS,
+    retry: false,
+  });
+}
+
+/** `POST /api/admin/qlever/rebuild`: request a blue/green rebuild (the scheduler runs it). */
+export function useRequestRebuild() {
+  return useOpsMutation((reason: string | null) =>
+    unwrap(api.POST("/api/admin/qlever/rebuild", { body: { reason } })),
+  );
+}
+
+/** `POST /api/admin/qlever/rollback`: make the previous index active again. */
+export function useRollbackIndex() {
+  return useOpsMutation(() => unwrap(api.POST("/api/admin/qlever/rollback")));
+}
