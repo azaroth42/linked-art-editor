@@ -2,8 +2,9 @@
 
 ``audit_index`` samples ``sample`` (500) active published records outside the referrer check's
 unsynced set ``S`` (``lae.curation.referrers.unsynced_records``, read before any query, with the
-active index it names) and compares, for each, as RDF terms (numeric literals by value; an
-integer QLever cannot hold by the double the index has for it, ``lae.rdf.index_form``):
+active index it names) and compares, for each, as RDF terms (numeric literals by value; doubles
+and decimals by the double QLever holds, ``_BINARY``; an integer QLever cannot hold by the double
+the index has for it, ``lae.rdf.index_form``):
 
 - **found**: the triples of the active index in its default graph whose subject is the record URI
   or under ``<uri>/node/``;
@@ -58,6 +59,12 @@ _NUMERIC: Final = INTEGER_TYPES | {_XSD + "decimal", _XSD + "double", _XSD + "fl
 _STRING: Final = _XSD + "string"
 _DOUBLE: Final = _XSD + "double"
 _FLOAT: Final = _XSD + "float"
+_DECIMAL: Final = _XSD + "decimal"
+_BINARY: Final = frozenset({_DOUBLE, _DECIMAL})
+"""Datatypes QLever (0.6) holds as one 64-bit double: it reads ``xsd:double`` and ``xsd:decimal``
+(from its build input and from ``INSERT DATA`` alike) into the same value and answers either as
+an ``xsd:decimal`` in the double's shortest form (``"5.94E1"^^xsd:double`` → ``"59.4"^^
+xsd:decimal``), so both compare by that double's exact value (issue #294)."""
 
 _SAMPLE: Final = text(
     "SELECT id, uri, data::text AS data, context_version, version FROM records "
@@ -99,9 +106,10 @@ class AuditSummary:
 
 
 def _floating_term(lexical: str, datatype: str) -> Term | None:
-    """An ``xsd:double`` or ``xsd:float`` by its binary value: the expander writes a double with
-    16 significant digits (``8.800000000000001E0``) and an index answers the shortest form
-    (``8.8``) of the same double, which differ as decimals."""
+    """An ``xsd:double``, ``xsd:decimal`` or ``xsd:float`` by its binary value: the expander
+    writes a double with 16 significant digits (``8.800000000000001E0``) and QLever answers the
+    shortest form of the same double as an ``xsd:decimal`` (``"8.8"^^xsd:decimal``), which differ
+    as decimals (``_BINARY``)."""
     try:
         value = float(lexical.strip())
     except ValueError:
@@ -124,7 +132,7 @@ def _literal_term(lexical: str, language: str | None, datatype: str | None) -> T
     if language:
         return ("literal", lexical, language.lower(), None)
     datatype = datatype or _STRING
-    if datatype in (_DOUBLE, _FLOAT):
+    if datatype in _BINARY or datatype == _FLOAT:
         term = _floating_term(lexical, datatype)
         if term is not None:
             return term

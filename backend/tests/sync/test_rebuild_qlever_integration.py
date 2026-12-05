@@ -75,6 +75,21 @@ OWNER_PORTS = frozenset({7010, 7020})
 """The owner's QLever (7020) and the demo (7010): never started, stopped or touched."""
 TEST_NAME = re.compile(r"lae-test-[0-9a-f]{8}")
 WORD = "zebedeeword"
+DECIMAL = "http://www.w3.org/2001/XMLSchema#decimal"
+CENTIMETRES = "http://vocab.getty.edu/aat/300379098"
+UNIT = "MeasurementUnit"
+
+
+def measured(name: str, *values: float) -> dict[str, Any]:
+    """A ``HumanMadeObject`` with one ``Dimension`` per value (``xsd:double`` in its lines)."""
+    return {
+        "_label": name,
+        "identified_by": [{"type": "Name", "content": name}],
+        "dimension": [
+            {"type": "Dimension", "value": value, "unit": {"id": CENTIMETRES, "type": UNIT}}
+            for value in values
+        ],
+    }
 
 
 def _missing(reason: str) -> None:
@@ -283,7 +298,13 @@ async def test_blue_green_rebuild_end_to_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(rebuild, "PREVIOUS_GRACE_S", 5)
+    kind = "HumanMadeObject"
     exported, _ = await publish_new(served, editor, person(f"Exported {WORD.title()}"))
+    # Doubles QLever answers as a shorter xsd:decimal (issue #294): this record is in the
+    # export green is built from; a second one is sent to green by the worker after the swap.
+    measured_uris = [
+        (await publish_new(served, editor, measured("Exported Measure", 59.4, 8.8), kind))[1]
+    ]
     await rig.build_blue()
     settings = rig.settings
     stop = asyncio.Event()
@@ -332,6 +353,10 @@ async def test_blue_green_rebuild_end_to_end(
                 )
                 blue_delta = await qlever_delta_triples(http, settings, rig.blue_url)
             await asyncio.sleep(1.0)  # publishing and reading go on against green
+            # Sent to green by the worker: the audit compares it with its revision's lines.
+            measured_uris.append(
+                (await publish_new(served, editor, measured("Synced Measure", 72.4, 92.1), kind))[1]
+            )
             done.set()
             await asyncio.gather(*tasks)
             await quiescent(conn)
@@ -348,9 +373,19 @@ async def test_blue_green_rebuild_end_to_end(
                 f'SELECT ?s WHERE {{ ?t ql:contains-word "{WORD}" . ?t ql:contains-entity ?s }}'
                 " LIMIT 1"
             )
+            values = [
+                line
+                for uri in measured_uris
+                for line in (await found_triples(green, uri)).values()
+                if "P90_has_value" in line
+            ]
         finally:
             await green.aclose()
         assert rows, "the text index of green does not find a word of an exported literal"
+        # Green answers each double as the decimal of its shortest form; the audit below must
+        # still find these records equal to their lines (issue #294).
+        for value in ("59.4", "8.8", "72.4", "92.1"):
+            assert any(f'"{value}"^^<{DECIMAL}>' in line for line in values), (value, values)
         summary = await exact(rig, db_engine)  # every published version is in green
         assert summary.sampled >= len(published)
         # The previous index after the (patched, 5 s) grace: blue is a legacy index, so it is
