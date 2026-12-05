@@ -1059,7 +1059,11 @@ TEXT_QUERY: Final = (
 )
 """The text-index check. ``ql:contains-word`` is paired with ``ql:contains-entity``: QLever
 0.6.0 answers a lone ``?t ql:contains-word "w"`` for a word the index lacks with HTTP 500 (an
-assertion in ``IdTable.h``), found by the integration test; with the entity it answers empty."""
+assertion in ``IdTable.h``), found by the integration test; with the entity it answers empty.
+It shows that text queries answer, not that a text index exists: a server started without ``-t``
+answers it empty too. The start shows that: ``qlever start`` passes ``-t`` (``deploy/Qleverfile``)
+and the server then refuses to start without the text index files (``docs/questions.md``, Step
+2.18 item 14)."""
 COUNT_QUERY: Final = "SELECT (COUNT(*) AS ?c) WHERE { ?s ?p ?o }"
 
 

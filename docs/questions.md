@@ -2791,8 +2791,15 @@ Added by the implementation (#54):
 14. **QLever 0.6.0 answers HTTP 500 to a lone `ql:contains-word` for a word it does not hold.**
     The green check's text query therefore pairs the word with `ql:contains-entity`
     (`SELECT ?s WHERE { ?t ql:contains-word "laertes" . ?t ql:contains-entity ?s } LIMIT 1`),
-    which answers 200 with no row when the word is absent and 500 only when the index has no
-    text index. Found by the local QLever integration test. *Default: as built.*
+    which answers 200 with no row when the word is absent. Found by the local QLever
+    integration test. **Corrected by the review (#279):** this query does not show that a text
+    index exists. A QLever 0.6.0 server started without `-t` on an index that has no text index
+    answers it with 200 and no row too (tried on a scratch index). What does show it is the
+    start: `qlever start` with `deploy/Qleverfile` passes `-t`, and the server then refuses to
+    start when the text index files are missing (also tried), which fails the rebuild with
+    `LAE-QLEVER-006` (`check: start`). The query remains as a check that text queries answer.
+    *Default: as built; a count of text records from QLever's index statistics would be a
+    direct check if one is wanted.*
 15. **The nightly audit exits 1 when it finds a mismatch** (`lae qlever audit`), so a cron or
     systemd timer can alert on it; it repairs nothing (a record is repaired by its next publish
     or by a rebuild). *Default: as built.*
