@@ -9,11 +9,12 @@ snapshot and hands batches to a process pool; each worker repairs ids (``clean_i
 every record with ``lae.rdf.expand_to_ntriples``, the production expansion with all of its
 ownership and sanitation checks, using the record's own ``records.context_version``. The main
 process appends what comes back to the output file, in completion order; each record's lines
-are sorted. A record that raises ``ExpansionError``, or has an id that cannot be repaired, is
-written to the report and skipped; ``lae bootstrap load`` rejects such records already
-(ADR-0030), so this only happens to rows that came in some other way. With an output name
-ending in ``.gz``, each worker gzip-compresses its batch, and the members concatenate into one
-valid gzip file, so compression runs in parallel too.
+are sorted, and written in their index form (``lae.rdf.index_form``: an integer QLever cannot
+hold becomes an ``xsd:decimal``, ADR-0069). A record that raises ``ExpansionError``, or has an
+id that cannot be repaired, is written to the report and skipped; ``lae bootstrap load`` rejects
+such records already (ADR-0030), so this only happens to rows that came in some other way. With
+an output name ending in ``.gz``, each worker gzip-compresses its batch, and the members
+concatenate into one valid gzip file, so compression runs in parallel too.
 
 **Sidecar labels.** For every ``entity_labels`` row whose ``source`` is not ``local``, the file
 gets ``<uri> rdf:type <class>`` and one ``<uri> rdfs:label "label"@lang`` per language, as quads in
@@ -82,6 +83,7 @@ from lae.labels.upsert import LOCAL_SOURCE
 from lae.rdf import EXPANDER_VERSION, ExpansionError, expand_to_ntriples
 from lae.rdf.canonical import escape_literal
 from lae.rdf.expand import rdf_triples
+from lae.rdf.index_form import index_lines
 from lae.rdf.sanitize import clean_iri
 from lae.settings import Settings
 
@@ -176,7 +178,7 @@ def expand_batch(rows: list[tuple[str, str, int]], compress: bool) -> ExpandedBa
             code = NO_RECORD_URI if uri in invalid else INVALID_ID
             failures.append(Failure(STAGE, uri, code, uri, invalid))
             continue
-        chunks.append("".join(f"{line}\n" for line in lines))
+        chunks.append("".join(f"{line}\n" for line in index_lines(lines)))
         records += 1
         triples += len(lines)
         repaired += repaired_ids

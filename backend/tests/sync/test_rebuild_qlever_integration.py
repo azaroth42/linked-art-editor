@@ -51,6 +51,7 @@ from lae.sync import rebuild, worker
 from lae.sync.active import ACTIVE_KEY, IndexClients, client_for, legacy_index, read_active
 from lae.sync.audit import audit_index, found_triples, triples_of
 from lae.sync.control import QLeverControl
+from lae.sync.qlever_client import QLeverClient
 from lae.sync.rebuild import RebuildPhase, request_rebuild, run_rebuild, stop_previous
 from lae.sync.worker import process_batch, resolve_target
 from tests.publish.conftest import Caller
@@ -59,6 +60,7 @@ from tests.sync.conftest import (
     Served,
     person,
     publish_content,
+    publish_edit,
     publish_new,
     revision_lines,
 )
@@ -499,3 +501,94 @@ async def test_the_fixture_never_touches_the_owners_servers(
     with pytest.raises(AssertionError):
         rig.control.stop("lae", rig.green_port)  # not a name this fixture or a rebuild gave
     assert rig.control.calls == []
+
+
+# -- issue #293: integers QLever cannot hold ------------------------------------------------------
+
+HAS_VALUE = "http://www.cidoc-crm.org/cidoc-crm/P90_has_value"
+
+
+async def dimension_values(url: str, settings: Settings, uri: str) -> list[int | float]:
+    """The ``P90_has_value`` of the record's nodes in the index at ``url``, as QLever has them."""
+    token = settings.qlever_access_token
+    client = QLeverClient(url, url, token.get_secret_value() if token is not None else None)
+    try:
+        rows = await client.query(
+            f'SELECT ?v WHERE {{ ?d <{HAS_VALUE}> ?v FILTER(STRSTARTS(STR(?d), "{uri}/node/")) }}'
+        )
+    finally:
+        await client.aclose()
+    return sorted(row["v"] for row in rows)
+
+
+async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_audit(
+    rig: Rig,
+    served: Served,
+    network: Network,
+    editor: Caller,
+    conn: asyncpg.Connection,
+    db_engine: AsyncEngine,
+) -> None:
+    """Issue #293 (ADR-0069). Before: ``2**64 - 1`` failed ``qlever index`` ("cannot be
+    represented as an integer value inside QLever") and its update was answered 400; ``2**59``
+    and ``-2**63`` were stored wrapped (as ``-2**59`` and ``0``). Now each is the nearest
+    double, in a build, a live update, the audit and a blue/green rebuild. ``uneven`` is held
+    as a double of 60 bits, not the nearest double (review of #296): the audit must know."""
+    big, wrapped, low, exact_max = 2**64 - 1, 2**59, -(2**63), 2**59 - 1
+    uneven, held = 12345678901234567890, 12345678901234565120
+    exported_id, exported = await publish_new(
+        served,
+        editor,
+        measured("Exported Big", big, wrapped, low, exact_max, uneven),
+        "HumanMadeObject",
+    )
+    await rig.build_blue()
+    settings = rig.settings
+    exported_values = [float(low), exact_max, float(wrapped), float(held), float(big)]
+    assert await dimension_values(rig.blue_url, settings, exported) == exported_values
+    stop = asyncio.Event()
+    running = asyncio.ensure_future(worker.run(settings, stop=stop))
+    try:
+        with app_settings(served, settings, rig, network):
+            live_id, live = await publish_new(
+                served, editor, measured("Live Big", big, -(2**59) - 1, uneven), "HumanMadeObject"
+            )
+            await quiescent(conn)
+            failed = await conn.fetchval(
+                "SELECT count(*) FROM outbox_events WHERE record_id = $1 AND status <> 'done'",
+                live_id,
+            )
+            assert failed == 0
+            assert await dimension_values(rig.blue_url, settings, live) == [
+                float(-(2**59) - 1),
+                float(held),
+                float(big),
+            ]
+
+            def smaller(data: dict[str, Any]) -> None:
+                data["dimension"][0]["value"] = 12
+
+            # An edit deletes the large value it replaces: both sides use the index form.
+            await publish_edit(served, network, editor, db_engine, live_id, smaller)
+            await quiescent(conn)
+            live_values = [float(-(2**59) - 1), 12, float(held)]
+            assert await dimension_values(rig.blue_url, settings, live) == live_values
+            # Blue has no ``built_through``, so the audit expects every record's stored lines:
+            # records other tests damaged on purpose differ (``tests/sync/test_batch.py``), and
+            # only these two are this test's.
+            sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+            summary = await audit_index(sessions, IndexClients(settings), sample=1_000_000)
+            assert summary.unsynced == 0 and summary.sampled >= 2
+            assert not {str(exported_id), str(live_id)} & set(summary.records)
+            # A blue/green rebuild exports them again (Step 2.18).
+            await request_rebuild(conn, trigger="manual", actor=None, reason="issue 293")
+            state = await run_rebuild(settings, rig.control)
+            assert state.phase == RebuildPhase.SWAPPED, state.error
+            await quiescent(conn)
+        green = f"http://localhost:{state.port}"
+        assert await dimension_values(green, settings, exported) == exported_values
+        assert await dimension_values(green, settings, live) == live_values
+        await exact(rig, db_engine)
+    finally:
+        stop.set()
+        assert await asyncio.wait_for(running, timeout=30) == 0

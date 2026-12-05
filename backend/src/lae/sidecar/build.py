@@ -41,6 +41,7 @@ from lae.labels.extract import labels_from_record
 from lae.labels.upsert import primary_classification
 from lae.projection import assign_node_iris
 from lae.rdf import ExpansionError, expand_to_ntriples
+from lae.rdf.index_form import index_line
 from lae.sidecar.datasets import (
     EXPANSION_FAILED,
     INVALID_ID,
@@ -123,8 +124,13 @@ def node_minter(record_uri: str) -> Callable[[], str]:
 
 
 def as_quad(line: str, graph: str) -> str:
-    """A canonical N-Triples line ``<s> <p> <o> .`` placed in ``graph``."""
-    return f"{line[:-2]} <{graph}> ."
+    """A canonical N-Triples line ``<s> <p> <o> .`` placed in ``graph``, in its index form.
+
+    The quads go to the index only (the version's graph file, which rebuilds copy into their
+    export, and the live graph's updates), so an integer QLever cannot hold is written as an
+    ``xsd:decimal`` (``lae.rdf.index_form``, ADR-0069).
+    """
+    return f"{index_line(line)[:-2]} <{graph}> ."
 
 
 def default_label(labels: dict[str, str], fallback: str, dataset_id: str, language: str) -> str:

@@ -13,6 +13,7 @@ code of its own:
 | ``LAE-RDF-004`` | ``InvalidLiteralError`` | a literal is not valid for its datatype |
 | ``LAE-RDF-005`` | ``ExpansionError`` | anything else JSON-LD processing rejects |
 | ``LAE-RDF-006`` | (not raised) | warning: an ``id`` is percent-encoded in RDF |
+| ``LAE-RDF-007`` | (not raised) | warning: the SPARQL index holds an integer approximately |
 
 The first five are violations, and ``params.detail`` carries the exception text for logs and
 developers.
@@ -29,6 +30,13 @@ RDF differs from the ``id`` in the stored JSON-LD. ``iri_repair_warnings`` repor
 ``id`` as the warning ``LAE-RDF-006``, at its own pointer, with ``params.original`` and
 ``params.encoded``: the record can be published once the warning is acknowledged, and the
 editor can offer the encoded form as the fix.
+
+Nor is ``LAE-RDF-007``. The SPARQL index (QLever) stores an integer exactly only within
+``-2**59 … 2**59 - 1``; a larger one, which a record may hold (up to ``2**64 - 1``), is written to
+it as a decimal and held as a double of 60 bits (``lae.rdf.index_form``, ADR-0069, issue #293).
+``index_number_warnings`` reports each such integer at its own pointer, with ``params.value``
+(the integer) and ``params.indexed`` (the double SPARQL queries see), both as text. The stored
+JSON-LD and the published record keep the exact value; only queries of the index see the other.
 """
 
 from __future__ import annotations
@@ -43,9 +51,11 @@ from lae.rdf import (
     InvalidLiteralError,
     OwnershipError,
     expand_to_ntriples,
+    kept_numbers,
     repair_iri,
     repaired_iris,
 )
+from lae.rdf.index_form import fits_index, index_value
 from lae.validation.diagnostics import Diagnostic, child, diagnostic, pointer
 
 RDF_BLANK_NODE: Final = "LAE-RDF-001"
@@ -65,7 +75,10 @@ _CODE_BY_ERROR: Final[tuple[tuple[type[ExpansionError], str], ...]] = (
 RDF_IRI_REPAIRED: Final = "LAE-RDF-006"
 """Warning: an ``id`` is percent-encoded in RDF; params ``original`` and ``encoded``."""
 
-RDF_CODES: Final = (*(code for _, code in _CODE_BY_ERROR), RDF_IRI_REPAIRED)
+RDF_INDEX_NUMBER: Final = "LAE-RDF-007"
+"""Warning: the index holds an integer as a double; params ``value``, ``indexed``."""
+
+RDF_CODES: Final = (*(code for _, code in _CODE_BY_ERROR), RDF_IRI_REPAIRED, RDF_INDEX_NUMBER)
 """Every code this module emits."""
 
 
@@ -150,4 +163,26 @@ def iri_repair_warnings(jsonld: Any, record_uri: str | None = None) -> list[Diag
             RDF_IRI_REPAIRED, pointer(path), "warning", {"original": original, "encoded": encoded}
         )
         for path, original, encoded in repaired_iris(jsonld, uri)
+    ]
+
+
+def index_number_warnings(jsonld: Any, record_uri: str | None = None) -> list[Diagnostic]:
+    """Return one ``LAE-RDF-007`` warning for each integer the index cannot hold exactly.
+
+    ``record_uri`` defaults to the root ``id``. Only the numbers expansion writes are searched
+    (``lae.rdf.kept_numbers``): nothing inside a reference.
+    """
+    if not isinstance(jsonld, dict):
+        return []
+    root_id = jsonld.get("id")
+    uri = record_uri if record_uri is not None else root_id if isinstance(root_id, str) else ""
+    return [
+        diagnostic(
+            RDF_INDEX_NUMBER,
+            pointer(path),
+            "warning",
+            {"value": str(value), "indexed": f"{index_value(value):.17g}"},
+        )
+        for path, value in kept_numbers(jsonld, uri)
+        if isinstance(value, int) and not fits_index(value)
     ]

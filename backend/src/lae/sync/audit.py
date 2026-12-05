@@ -3,7 +3,8 @@
 ``audit_index`` samples ``sample`` (500) active published records outside the referrer check's
 unsynced set ``S`` (``lae.curation.referrers.unsynced_records``, read before any query, with the
 active index it names) and compares, for each, as RDF terms (numeric literals by value; doubles
-and decimals by the double QLever holds, ``_BINARY``):
+and decimals as QLever answers the double it holds, ``_BINARY`` and ``_answered``; an integer
+QLever cannot hold likewise, by the double the index has for it, ``lae.rdf.index_form``):
 
 - **found**: the triples of the active index in its default graph whose subject is the record URI
   or under ``<uri>/node/``;
@@ -31,6 +32,7 @@ from typing import Any, Final
 from uuid import UUID
 
 import pyoxigraph
+import zstandard
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -39,6 +41,7 @@ from lae.bootstrap.export import expand_record
 from lae.curation.referrers import ReferrersUnavailable, unsynced_records
 from lae.logging import get_logger
 from lae.rdf import EXPANDER_VERSION, decompress
+from lae.rdf.index_form import INTEGER_TYPES, fits_index, held_double
 from lae.sparql import iri, string_literal
 from lae.sync.active import IndexClients
 from lae.sync.qlever_client import QLeverClient, parse_term
@@ -53,36 +56,18 @@ AUDIT_ACTION: Final = "qlever.audit"
 logger = get_logger(__name__)
 
 _XSD: Final = "http://www.w3.org/2001/XMLSchema#"
-_NUMERIC: Final = frozenset(
-    _XSD + name
-    for name in (
-        "integer",
-        "int",
-        "long",
-        "short",
-        "byte",
-        "nonNegativeInteger",
-        "nonPositiveInteger",
-        "negativeInteger",
-        "positiveInteger",
-        "unsignedLong",
-        "unsignedInt",
-        "unsignedShort",
-        "unsignedByte",
-        "decimal",
-        "double",
-        "float",
-    )
-)
+_NUMERIC: Final = INTEGER_TYPES | {_XSD + "decimal", _XSD + "double", _XSD + "float"}
 _STRING: Final = _XSD + "string"
 _DOUBLE: Final = _XSD + "double"
 _FLOAT: Final = _XSD + "float"
 _DECIMAL: Final = _XSD + "decimal"
 _BINARY: Final = frozenset({_DOUBLE, _DECIMAL})
-"""Datatypes QLever (0.6) holds as one 64-bit double: it reads ``xsd:double`` and ``xsd:decimal``
-(from its build input and from ``INSERT DATA`` alike) into the same value and answers either as
-an ``xsd:decimal`` in the double's shortest form (``"5.94E1"^^xsd:double`` → ``"59.4"^^
-xsd:decimal``), so both compare by that double's exact value (issue #294)."""
+"""Datatypes QLever (0.6) holds as one double of 60 bits: it reads ``xsd:double`` and
+``xsd:decimal`` (from its build input and from ``INSERT DATA`` alike) into the same value
+(``lae.rdf.index_form.held_double``) and answers either as an ``xsd:decimal``, so both compare by
+what it answers for that value (``_answered``; issues #294 and #293)."""
+_ANSWERED_DIGITS: Final = 13
+"""Significant digits in QLever's answer for a double that is not a whole number."""
 
 _SAMPLE: Final = text(
     "SELECT id, uri, data::text AS data, context_version, version FROM records "
@@ -97,8 +82,8 @@ _LATEST_LINES: Final = text(
 )
 
 Term = tuple[Any, ...]
-"""A comparable RDF term: ``("iri", value)``, ``("number", Decimal)`` (a double or float by its
-exact binary value), or ``("literal", lexical, language, datatype)``."""
+"""A comparable RDF term: ``("iri", value)``, ``("number", Decimal)`` (a double, decimal or
+float as QLever answers it, ``_answered``), or ``("literal", lexical, language, datatype)``."""
 TripleKey = tuple[Term, Term, Term]
 
 
@@ -113,6 +98,8 @@ class AuditSummary:
     skipped_expander: int = 0
     """Records whose expected triples would be the build's expansion under another expander."""
     skipped_unexpandable: int = 0
+    """Records whose expected triples cannot be had: the expansion fails, or the stored lines
+    of the latest revision cannot be read."""
     unsynced: int = 0
     """Size of ``S`` (records left out because their events are not all in the index)."""
     seconds: float = 0.0
@@ -123,11 +110,26 @@ class AuditSummary:
         return asdict(self)
 
 
+def _answered(value: float) -> float:
+    """The number QLever 0.6 answers for the double ``value`` it was given, measured on 0.6.0.
+
+    It holds ``held_double(value)`` (the lowest four mantissa bits dropped). A whole number is
+    answered with all its digits (``"12345678901234565120.0"``), any other with 13 significant
+    digits (``"73.06411821064"`` for ``7.306411821064384E1``, ``"59.4"`` for ``5.94E1``, held as
+    ``59.39999999999998``). An answer read back gives itself, so both sides of the comparison go
+    through here. Two doubles that agree in those 13 digits cannot be told apart in the index.
+    """
+    held = held_double(value)
+    if math.isinf(held) or held == math.floor(held):
+        return held
+    return float(f"{held:.{_ANSWERED_DIGITS}g}")
+
+
 def _floating_term(lexical: str, datatype: str) -> Term | None:
-    """An ``xsd:double``, ``xsd:decimal`` or ``xsd:float`` by its binary value: the expander
-    writes a double with 16 significant digits (``8.800000000000001E0``) and QLever answers the
-    shortest form of the same double as an ``xsd:decimal`` (``"8.8"^^xsd:decimal``), which differ
-    as decimals (``_BINARY``)."""
+    """An ``xsd:double``, ``xsd:decimal`` or ``xsd:float`` by the number QLever answers for it
+    (``_answered``): the expander writes a double with 16 significant digits
+    (``8.800000000000001E0``) and QLever answers ``"8.8"^^xsd:decimal`` for the double it holds,
+    which differ as decimals (``_BINARY``)."""
     try:
         value = float(lexical.strip())
     except ValueError:
@@ -138,7 +140,12 @@ def _floating_term(lexical: str, datatype: str) -> Term | None:
         return ("number", "NaN")
     if math.isinf(value):
         return ("number", "INF" if value > 0 else "-INF")
-    return ("number", Decimal(value))
+    return ("number", Decimal(_answered(value)))
+
+
+def _beyond_index(number: Decimal) -> bool:
+    """An integer QLever cannot hold, which the index has as a double (``lae.rdf.index_form``)."""
+    return number == number.to_integral_value() and not fits_index(int(number))
 
 
 def _literal_term(lexical: str, language: str | None, datatype: str | None) -> Term:
@@ -151,9 +158,14 @@ def _literal_term(lexical: str, language: str | None, datatype: str | None) -> T
             return term
     elif datatype in _NUMERIC:
         try:
-            return ("number", Decimal(lexical.strip()))
+            number = Decimal(lexical.strip())
         except InvalidOperation:
             pass
+        else:
+            if datatype in INTEGER_TYPES and _beyond_index(number):
+                # The index holds a double for it (lae.rdf.index_form, ADR-0069).
+                return _floating_term(lexical, _DOUBLE) or ("number", number)
+            return ("number", number)
     return ("literal", lexical, None, datatype)
 
 
@@ -258,7 +270,9 @@ async def audit_index(
                     lines = await _expected_lines(
                         session, row, index.built_through, index.expander_version
                     )
-                except (ValueError, RuntimeError) as error:
+                except (ValueError, RuntimeError, zstandard.ZstdError) as error:
+                    # Also a stored revision that cannot be read: one record must not end
+                    # the audit of the others.
                     logger.warning(
                         "qlever_audit_unexpandable", record_id=str(row.id), error=str(error)[:300]
                     )

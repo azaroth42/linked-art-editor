@@ -22,6 +22,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from random import Random
 from typing import Any
 from uuid import UUID
 
@@ -35,9 +36,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from lae.bootstrap.index import build_index, stop_command
 from lae.corpus import corpus_files, load_record
 from lae.rdf import canonical_ntriples, compress, expand_to_ntriples
+from lae.rdf.index_form import index_lines
 from lae.settings import Settings
 from lae.sparql.updates import build_update
 from lae.sync import worker
+from lae.sync.audit import found_triples, triples_of
 from lae.sync.events import translate_event
 from lae.sync.qlever_client import QLeverClient, QLeverError
 from lae.sync.worker import MAX_ATTEMPTS, PROBE_UPDATE, catch_up, classify, process_batch
@@ -296,6 +299,65 @@ async def test_canonical_doubles_are_deleted_from_qlever(
     assert await server.count(literal_where) == 1  # only the line the edit added
     assert await server.count(f"<{uri}> <{TEST_P}double> ?o") == 0
     assert await server.record_triples(uri) == len(v2)
+
+
+def number_lines(uri: str) -> list[str]:
+    """Doubles as the expander writes them and integers QLever cannot hold, most of which are not
+    held or answered digit for digit: more than 13 significant digits, or a nearest double whose
+    lowest four mantissa bits are not zero."""
+    random = Random(296)
+    doubles = [0.1 + 0.2, 59.4, 1 / 3, 2 / 3, 8.8, 1e22 / 3, 1.2345678901234567e19, 1e-7 / 3]
+    doubles += [99999999999999.99, 123456789012345.67, 4503599627370495.5, 0.5, 2.0**70, 5e-324]
+    doubles += [random.uniform(0, 1000) for _ in range(60)]
+    doubles += [random.uniform(-1e15, 1e15) for _ in range(30)]
+    doubles += [round(random.uniform(0, 1000), 2) for _ in range(30)]
+    doubles += [random.uniform(1, 10) * 10.0 ** random.randint(-30, 30) for _ in range(60)]
+    integers = [2**59, 2**59 + 128, 2**59 + 999, 2**64 - 1, 2**64 - 2049, -(2**63) + 1025]
+    integers += [12345678901234567890, 999999999999999999999, -(2**59) - 1, -(2**59) - 129]
+    integers += [random.randint(2**59, 2**64 - 1) for _ in range(40)]
+    integers += [-random.randint(2**59 + 1, 2**63) for _ in range(20)]
+    lines = []
+    for number, double in enumerate(doubles):
+        mantissa, exponent = f"{double:.15E}".split("E")
+        mantissa = mantissa.rstrip("0")
+        lexical = (
+            f"{mantissa}0E{int(exponent)}"
+            if mantissa.endswith(".")
+            else f"{mantissa}E{int(exponent)}"
+        )
+        lines.append(f'<{uri}> <{TEST_P}d{number}> "{lexical}"^^<{XSD}double> .')
+    for number, integer in enumerate(integers):
+        lines.append(f'<{uri}> <{TEST_P}i{number}> "{integer}"^^<{XSD}integer> .')
+    return lines
+
+
+@pytest.mark.parametrize("inserted_by", ["update", "index build"])
+async def test_the_audit_reads_numbers_as_qlever_holds_and_answers_them(
+    start_qlever: Start, inserted_by: str
+) -> None:
+    """Review of #296 (issues #293, #294). QLever 0.6.0 holds a double in 60 bits (the lowest
+    four mantissa bits dropped) and answers 13 significant digits of one that is not a whole
+    number. The audit compared by the nearest double, so it reported ``12345678901234567890``
+    (held as ``…565120``) and ``7.306411821064384E1`` (answered ``73.06411821064``) as differing.
+    The same lines then delete every triple: the index form of a delete names what was held."""
+    uri = new_uri()
+    lines = number_lines(uri)
+    if inserted_by == "update":
+        server = await start_qlever()
+    else:
+        server = await start_qlever(index_lines(lines))
+    expected = triples_of(lines)
+    assert len(expected) == len(lines)
+
+    async with server.client() as client:
+        if inserted_by == "update":
+            await client.update(build_update((), lines))
+        found = await found_triples(client, uri)
+        missing = sorted(expected[key] for key in expected.keys() - found.keys())
+        extra = sorted(found[key] for key in found.keys() - expected.keys())
+        assert (missing, extra) == ([], [])
+        await client.update(build_update(lines, ()))
+        assert await found_triples(client, uri) == {}
 
 
 async def test_corpus_records_insert_and_retract_completely(

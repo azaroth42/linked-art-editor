@@ -168,7 +168,38 @@ def test_each_expansion_error_has_its_own_code(error: ExpansionError, code: str)
     item = expansion_diagnostic(error)
     assert (item.code, item.severity, item.path) == (code, "violation", "")
     assert item.params == {"detail": str(error)}
-    assert code in RDF_CODES and len(set(RDF_CODES)) == 6  # with the warning LAE-RDF-006
+    assert code in RDF_CODES and len(set(RDF_CODES)) == 7  # with the warnings LAE-RDF-006, -007
+
+
+@pytest.mark.parametrize(
+    ("value", "indexed"),
+    [
+        (2**64 - 1, "1.8446744073709552e+19"),  # QLever refused it: the build failed (#293)
+        (2**59, "5.7646075230342349e+17"),  # QLever wrapped it to -2**59
+        (-(2**59) - 1, "-5.7646075230342349e+17"),
+        (-(2**63), "-9.2233720368547758e+18"),
+        # A double of 60 bits, not the nearest double (review of #296): QLever answers
+        # 12345678901234565120.
+        (12345678901234567890, "1.2345678901234565e+19"),
+    ],
+)
+def test_an_integer_the_index_holds_approximately_is_a_warning(value: int, indexed: str) -> None:
+    """Issue #293, ADR-0069: the record keeps the value; the index holds the nearest double."""
+    doc = base("HumanMadeObject", ["/dimension/0/value", value])
+    result = validate_document(doc)
+    assert result.ok
+    warnings = [item for item in result.items if item.code == "LAE-RDF-007"]
+    assert [(item.severity, item.path, item.params) for item in warnings] == [
+        ("warning", "/dimension/0/value", {"value": str(value), "indexed": indexed})
+    ]
+    assert warnings[0].message_en is not None and str(value) in warnings[0].message_en
+    assert validate_document(with_node_iris(doc)).items == result.items
+
+
+@pytest.mark.parametrize("value", [2**59 - 1, -(2**59), 2**53 + 1, 1.8446744073709552e19, 1e300])
+def test_a_number_the_index_holds_as_written_has_no_warning(value: float) -> None:
+    doc = base("HumanMadeObject", ["/dimension/0/value", value])
+    assert "LAE-RDF-007" not in codes(validate_document(doc))
 
 
 def test_an_expansion_error_whose_cause_cannot_be_found_is_at_the_root() -> None:

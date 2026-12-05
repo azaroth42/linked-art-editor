@@ -40,7 +40,11 @@ FORMAT            = nq
 [index]
 INPUT_FILES       = $$(printf '%s' "$${QLEVER_INPUT_FILES:-*.nt}")
 CAT_INPUT_FILES   = gzip -dcf ${INPUT_FILES}
-SETTINGS_JSON     = { "ascii-prefixes-only": true, "num-triples-per-batch": 500000 }
+# parser-integer-overflow-behavior: an integer beyond 64 bits becomes a double instead of failing
+# the whole build. QLever 0.6.0 ignores it (fixed upstream after 0.6.0) and it does not cover the
+# integers it wraps (beyond 60 bits), so it is only a backstop: the export and every update write
+# an integer QLever cannot hold as an xsd:decimal (lae.rdf.index_form, ADR-0069, issue #293).
+SETTINGS_JSON     = { "ascii-prefixes-only": true, "num-triples-per-batch": 500000, "parser-integer-overflow-behavior": "overflowing-integers-become-doubles" }
 VOCABULARY_TYPE   = on-disk-compressed
 STXXL_MEMORY      = 4G
 PARALLEL_PARSING  = true

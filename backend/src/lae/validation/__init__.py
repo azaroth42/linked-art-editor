@@ -6,8 +6,9 @@ rules, Value Set rules and SHACL on documents that pass it, returning structured
 
 - JSON Schema (``lae.validation.schema``): ``LAE-SCHEMA-<keyword>``, ``-ref``, ``-recordType``,
   ``-false``.
-- RDF expansion (``lae.validation.expansion``): ``LAE-RDF-001`` to ``-005``, and the warning
-  ``LAE-RDF-006`` for an ``id`` that is percent-encoded in RDF (ADR-0028).
+- RDF expansion (``lae.validation.expansion``): ``LAE-RDF-001`` to ``-005``, the warning
+  ``LAE-RDF-006`` for an ``id`` that is percent-encoded in RDF (ADR-0028), and the warning
+  ``LAE-RDF-007`` for an integer the SPARQL index holds only as a double (ADR-0069).
 - Python rules (``lae.validation.rules``): ``LAE-RULE-001`` to ``-005``.
 - Value Set rules (``lae.validation.vocab_rules``, Phase 2 Step 2.2): ``LAE-VOCAB-002``.
 - SHACL (``lae.validation.shacl``): ``LAE-SHACL-NNN``, the ``lae:code`` of each shape in

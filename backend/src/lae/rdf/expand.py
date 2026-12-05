@@ -505,6 +505,45 @@ def repaired_iris(
     return found
 
 
+def kept_numbers(
+    jsonld: dict[str, Any], record_uri: str
+) -> list[tuple[tuple[str | int, ...], int | float]]:
+    """Return ``(path, number)`` for every JSON number in what ``expand_to_ntriples`` keeps.
+
+    Searched as ``repaired_iris`` searches: nothing inside a reference (expansion drops it), and
+    no ``@context``. A boolean is not a number. A number under a property the pinned context
+    does not define is listed although it gives no triple; the schema refuses such properties.
+    """
+    found: list[tuple[tuple[str | int, ...], int | float]] = []
+    for key, item in jsonld.items():
+        if key != "@context" and key not in _ID_KEYS:
+            _collect_numbers(item, record_uri, (key,), found)
+    return found
+
+
+def _collect_numbers(
+    value: Any,
+    record_uri: str,
+    path: tuple[str | int, ...],
+    found: list[tuple[tuple[str | int, ...], int | float]],
+) -> None:
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int | float):
+        found.append((path, value))
+    elif isinstance(value, list):
+        for position, item in enumerate(value):
+            _collect_numbers(item, record_uri, (*path, position), found)
+    elif isinstance(value, dict):
+        id_key = _identifier_key(value)
+        if id_key is not None and not _is_owned(value[id_key], record_uri):
+            if not _is_embedded(value):
+                return
+        for key, item in value.items():
+            if key != "@context":
+                _collect_numbers(item, record_uri, (*path, key), found)
+
+
 def _collect_repairs(
     value: Any,
     record_uri: str,
