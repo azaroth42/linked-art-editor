@@ -85,7 +85,7 @@ from lae.publish.service import (
 )
 from lae.rdf import canonical_ntriples, compress
 from lae.settings import Settings
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 
 DELETE_PERMISSION: Final = "delete"
 
@@ -247,7 +247,7 @@ async def _delete_published(
     record_id: UUID,
     user: CurrentUser,
     *,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
     draft_epoch: int | None,
 ) -> tuple[int, int]:
@@ -354,7 +354,7 @@ async def delete_record(
     *,
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
     draft_epoch: int | None = None,
 ) -> DeleteResult:

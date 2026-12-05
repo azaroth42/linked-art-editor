@@ -60,6 +60,7 @@ from tests.sync.conftest import (
     revision_jsonld,
     revision_lines,
     set_watermark,
+    target_of,
     triples_of,
 )
 
@@ -108,7 +109,7 @@ async def test_a_first_publish_inserts_every_triple_and_deletes_nothing(
     lines = await revision_lines(conn, record_id, 1)
     client = RecordingClient()
 
-    result = await process_batch(conn, client)
+    result = await process_batch(conn, target_of(client))
 
     assert result.outcome == "done" and result.updates_sent == 1
     assert client.sent == [build_update([], lines)]
@@ -125,10 +126,10 @@ async def test_a_changed_title_is_one_delete_and_one_insert(
 ) -> None:
     record_id, _ = await publish_new(served, editor, person("Night Watch"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
     await publish_edit(served, network, editor, db_engine, record_id, rename("The Night Watch"))
 
-    result = await process_batch(conn, client)
+    result = await process_batch(conn, target_of(client))
 
     assert result.outcome == "done"
     update = client.sent[-1]
@@ -151,7 +152,7 @@ async def test_the_diff_is_between_the_two_revisions_not_the_current_data(
 ) -> None:
     record_id, _ = await publish_new(served, editor, person("One"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
     await publish_edit(served, network, editor, db_engine, record_id, rename("Two"))
     await publish_edit(served, network, editor, db_engine, record_id, rename("Three"))
     assert (await current_data(db_engine, record_id))["identified_by"][0]["content"] == "Three"
@@ -160,7 +161,7 @@ async def test_the_diff_is_between_the_two_revisions_not_the_current_data(
 
     assert await translate_event(conn, first) == build_update(*diff_triples(v1, v2))
     assert await translate_event(conn, second) == build_update(*diff_triples(v2, v3))
-    result = await process_batch(conn, client)
+    result = await process_batch(conn, target_of(client))
     assert result.done == (first.id, second.id)
     assert client.sent[-1] == " ;\n".join(
         [build_update(*diff_triples(v1, v2)), build_update(*diff_triples(v2, v3))]
@@ -176,13 +177,13 @@ async def test_a_publish_that_changes_no_triple_sends_nothing(
 ) -> None:
     record_id, _ = await publish_new(served, editor, person("Unchanged"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
     await publish_edit(served, network, editor, db_engine, record_id, lambda data: None)
     pending = await only_event(conn)
     assert (pending.from_version, pending.to_version) == (1, 2)
 
     assert await translate_event(conn, pending) == ""
-    result = await process_batch(conn, client)
+    result = await process_batch(conn, target_of(client))
 
     assert (result.outcome, result.done, result.updates_sent) == ("done", (pending.id,), 0)
     assert len(client.sent) == 1  # only the first publish
@@ -281,12 +282,12 @@ async def test_a_delete_event_retracts_every_owned_subject(
     record_id, uri = await publish_new(served, editor, person("To be deleted", "Second name"))
     await publish_edit(served, network, editor, db_engine, record_id, rename("Renamed"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
     event_id = await insert_event(conn, record_id, "delete", 2, None)
     subjects = await all_subjects(conn, record_id, uri, 2)
 
     update = await translate_event(conn, await event(conn, event_id))
-    result = await process_batch(conn, client)
+    result = await process_batch(conn, target_of(client))
 
     assert update == build_delete_where_subjects(subjects)
     assert all(DELETE_WHERE.fullmatch(op) for op in operations(update))
@@ -304,7 +305,7 @@ async def test_an_event_after_a_dead_letter_replaces_from_the_last_applied_versi
 ) -> None:
     record_id, uri = await publish_new(served, editor, person("Version one", "Dropped later"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
 
     def second(data: dict[str, Any]) -> None:
         data["identified_by"][0]["content"] = "Version two"
@@ -329,7 +330,7 @@ async def test_an_event_after_a_dead_letter_replaces_from_the_last_applied_versi
         await revision_lines(conn, record_id, 2)
     )
     assert v1_only and v1_only <= set(delete_where_subjects(update))
-    assert (await process_batch(conn, client)).done == (heal.id,)
+    assert (await process_batch(conn, target_of(client))).done == (heal.id,)
     await publish_edit(served, network, editor, db_engine, record_id, rename("Version four"))
     after = await only_event(conn)
     v4 = await revision_lines(conn, record_id, 4)
@@ -346,7 +347,7 @@ async def test_an_event_after_two_dead_letters_replaces_from_the_first(
     """Review of PR #148 (item 4): ``lo`` is the smallest version of the whole failed run."""
     record_id, uri = await publish_new(served, editor, person("Version one", "Dropped later"))
     client = RecordingClient()
-    assert (await process_batch(conn, client)).outcome == "done"
+    assert (await process_batch(conn, target_of(client))).outcome == "done"
 
     def second(data: dict[str, Any]) -> None:
         data["identified_by"][0]["content"] = "Version two"
@@ -371,7 +372,7 @@ async def test_an_event_after_two_dead_letters_replaces_from_the_first(
         await revision_lines(conn, record_id, 3)
     )
     assert v1_only and v1_only <= set(delete_where_subjects(update))
-    assert (await process_batch(conn, client)).done == (heal.id,)
+    assert (await process_batch(conn, target_of(client))).done == (heal.id,)
     assert triples_of(client.store) == expected_store(v4)
 
 
@@ -623,7 +624,7 @@ async def test_a_rebuild_after_a_delete_does_not_bring_the_record_back(
     await set_watermark(conn, deleted_event - 1)
     restored = RecordingClient(old_index)
     assert _subjects_in(restored.store, uri)
-    assert await catch_up(conn, restored) >= 1
+    assert await catch_up(conn, target_of(restored)) >= 1
     assert _subjects_in(restored.store, uri) == set()
     assert _subjects_in(restored.store, kept)
     assert (

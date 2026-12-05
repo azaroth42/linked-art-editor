@@ -106,8 +106,13 @@ def test_the_reaper_is_registered_hourly() -> None:
         "refresh_usage_counts",
         "refresh_draft_validations",
         "expiring_soon",
+        "rebuild_if_needed",
+        "qlever_audit",
     }
     assert jobs["refresh_usage_counts"].schedule == DailyAt(time(3, 0))
+    # Step 2.18: blue/green rebuilds every 10 minutes, the consistency audit daily.
+    assert jobs["rebuild_if_needed"].schedule == Every(timedelta(minutes=10))
+    assert jobs["qlever_audit"].schedule == DailyAt(time(4, 0))
     assert jobs["reap_drafts"].run is reaper.run
     assert jobs["reap_drafts"].schedule == Every(timedelta(hours=1))
     # Step 2.9: the Review Inbox's summaries every minute, draft_expiring daily.

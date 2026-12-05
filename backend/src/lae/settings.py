@@ -41,6 +41,26 @@ class Settings(BaseSettings):
     qlever_access_token: SecretStr | None = None
     """QLever access token, required by its update endpoint (``deploy/Qleverfile``)."""
 
+    qlever_data_dir: Path | None = None
+    """Parent directory of the index directories blue/green rebuilds create (Step 2.18).
+
+    ``lae qlever rebuild`` builds each new index in ``<dir>/r<UTC timestamp>`` and only ever
+    empties or removes such directories inside it (``lae.sync.rebuild``).
+    """
+
+    qlever_rebuild_ports: Annotated[tuple[int, int] | None, NoDecode] = None
+    """The two ports of blue/green rebuilds, ``LAE_QLEVER_REBUILD_PORTS=7011,7012``.
+
+    A new index goes on the one the active index does not use. Without this and
+    ``LAE_QLEVER_DATA_DIR`` rebuilds are not configured (``LAE-QLEVER-002``).
+    """
+
+    qlever_rebuild_host: str = "localhost"
+    """Host part of the URL of an index a rebuild started (it runs on the scheduler's host)."""
+
+    qlever_rebuild_disk_factor: Annotated[float, Field(gt=0)] = 2.0
+    """A rebuild starts only with this many times the active managed index's size free."""
+
     sync_metrics_host: str = "127.0.0.1"
     """Interface the sync worker's ``GET /metrics`` listener binds to (Step 1.11)."""
 
@@ -254,6 +274,20 @@ class Settings(BaseSettings):
         """Read a comma- or whitespace-separated string (the environment's form) as a list."""
         if isinstance(value, str):
             return [item for item in value.replace(",", " ").split() if item]
+        return value
+
+    @field_validator("qlever_rebuild_ports", mode="before")
+    @classmethod
+    def _split_ports(cls, value: object) -> object:
+        """Read ``7011,7012`` (the environment's form) as two distinct ports."""
+        if isinstance(value, str):
+            if not value.strip():
+                return None
+            value = [item for item in value.replace(",", " ").split() if item]
+        if isinstance(value, list | tuple):
+            if len(value) != 2 or str(value[0]) == str(value[1]):
+                raise ValueError("LAE_QLEVER_REBUILD_PORTS needs two different ports")
+            return tuple(value)
         return value
 
     @field_validator("metrics_token", "internal_token", mode="before")

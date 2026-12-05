@@ -82,6 +82,8 @@ async def test_sigterm_stops_the_process_cleanly(db_url: str, db_engine: AsyncEn
         "refresh_usage_counts",
         "refresh_draft_validations",
         "expiring_soon",
+        "rebuild_if_needed",
+        "qlever_audit",
     ]
     assert any(e["event"] == "scheduler_stopping" and e["signal"] == "SIGTERM" for e in seen)
     state = await read_job_state(async_sessionmaker(db_engine), reaper.JOB_NAME)

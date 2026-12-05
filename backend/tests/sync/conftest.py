@@ -38,8 +38,11 @@ from lae.bootstrap.common import QLEVER_INDEX_WATERMARK, asyncpg_dsn
 from lae.db.models import Record
 from lae.logging import configure_logging
 from lae.rdf import decompress, parse_ntriples
+from lae.settings import Settings
+from lae.sync.active import ACTIVE_KEY, PREVIOUS_KEY, REBUILD_KEY, IndexClients, legacy_index
 from lae.sync.events import EVENT_COLUMNS, UPDATE_SEPARATOR, Event, event_from_row
 from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.worker import Target
 from tests.api.conftest import (  # noqa: F401  (fixtures)
     BASE_URI,
     CONTEXT_URL,
@@ -79,6 +82,38 @@ class RecordingClient(QLeverClient):
         else:
             self.apply(sparql)
         self.acknowledged.append(sparql)
+
+
+def target_of(client: QLeverClient) -> Target:
+    """The legacy target (generation 0, ``built_through`` unknown) with ``client`` (contract 2.18
+    §5: the 1.11 tests pass ``Target(legacy_index(settings), client)``)."""
+    settings = Settings(qlever_url=client.base_url, qlever_update_url=client.update_url)
+    return Target(legacy_index(settings), client)
+
+
+def follow_of(conn: asyncpg.Connection, client: QLeverClient) -> Any:
+    """The worker's target follower that gives ``client`` for every index (``run(client=...)``)."""
+    from lae.sync import worker
+
+    def make(_: Any) -> QLeverClient:
+        return client
+
+    return worker._Follow(conn, Settings(), make)
+
+
+def clients_of(client: QLeverClient | None) -> IndexClients | None:
+    """A factory that gives ``client`` for every index (``None`` stays ``None``: no QLever).
+
+    The referrer check, delete, merge and batch selection take ``IndexClients`` (contract 2.18
+    §2.6); the 2.5-2.9 tests pass one client.
+    """
+    if client is None:
+        return None
+    return IndexClients(Settings(qlever_url=FACTORY_URL), make=lambda _index: client)
+
+
+FACTORY_URL = "http://qlever.invalid:7024"
+"""The legacy URL of ``clients_of`` (any URL: its factory ignores the index)."""
 
 
 def unavailable(status: int | None = 503) -> QLeverError:
@@ -160,12 +195,16 @@ async def conn(db_url: str) -> AsyncIterator[asyncpg.Connection]:
 
 @pytest.fixture
 async def queue(db_url: str) -> AsyncIterator[None]:
-    """An empty outbox and no watermark; every ``sync_state`` row is put back afterwards."""
+    """An empty outbox, no watermark and no blue/green row (``qlever_active``,
+    ``qlever_previous``, ``qlever_rebuild``); every ``sync_state`` row is put back afterwards."""
     connection = await asyncpg.connect(asyncpg_dsn(db_url))
     try:
         saved = await connection.fetch("SELECT key, value::text AS value FROM sync_state")
         await connection.execute("DELETE FROM outbox_events")
-        await connection.execute("DELETE FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK)
+        await connection.execute(
+            "DELETE FROM sync_state WHERE key = ANY($1::text[])",
+            [QLEVER_INDEX_WATERMARK, ACTIVE_KEY, PREVIOUS_KEY, REBUILD_KEY],
+        )
         yield
         async with connection.transaction():
             await connection.execute("DELETE FROM sync_state")
@@ -351,3 +390,8 @@ def rename(content: str, index: int = 0) -> Callable[[dict[str, Any]], object]:
 
 
 __all__ = ["BASE_URI", "CONTEXT_URL", "Network", "Served", "id_of", "new_uri"]
+
+
+# The blue/green rebuild fixture (Step 2.18); imported last, since rebuild_support imports this
+# module.
+from tests.sync.rebuild_support import world  # noqa: E402, F401

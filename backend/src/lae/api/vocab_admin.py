@@ -49,6 +49,7 @@ from lae.db.models import Vocabulary
 from lae.db.session import get_session
 from lae.logging import bind_log_context, get_logger
 from lae.settings import Settings
+from lae.sync.active import ActiveIndexError, active_client
 from lae.sync.qlever_client import QLeverClient, QLeverError
 from lae.vocab import admin
 from lae.vocab.admin import (
@@ -107,17 +108,18 @@ def _lock(request: Request) -> asyncio.Lock:
     return lock
 
 
-def _qlever(settings: Settings, http: httpx.AsyncClient, timeout: float) -> QLeverClient | None:
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-        http_client=http,
-        timeout=timeout,
-    )
+async def _qlever(
+    session: AsyncSession,
+    settings: Settings,
+    http: httpx.AsyncClient,
+    timeout: float,  # noqa: ASYNC109  (the client's timeout)
+) -> QLeverClient | None:
+    """A client of the active index, read for this request (Step 2.18); ``None`` without QLever.
+    An unreadable ``qlever_active`` row is 503 ``LAE-VOCAB-005``."""
+    try:
+        return await active_client(session, settings, http, timeout=timeout)
+    except ActiveIndexError as error:
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, QLEVER_UNAVAILABLE) from error
 
 
 @asynccontextmanager
@@ -348,7 +350,7 @@ async def refresh_vocabulary(
 ) -> RefreshResult:
     """Recompute the Value Set's membership; return how many members it has."""
     bind_log_context(user_id=user.id)
-    qlever = _qlever(settings, http, REFRESH_TIMEOUT_S)
+    qlever = await _qlever(session, settings, http, REFRESH_TIMEOUT_S)
     async with _write(request, session, settings):
         count = await admin.refresh(
             session, vocabulary_id, qlever, user.id, settings.context_version
@@ -372,10 +374,9 @@ async def vocabulary_usage(
 ) -> list[TermUsage]:
     """How often published records use each term of the Value Set, in term order."""
     bind_log_context(user_id=user.id)
+    qlever = await _qlever(session, settings, http, USAGE_TIMEOUT_S)
     try:
-        return await admin.term_usage(
-            session, vocabulary_id, _qlever(settings, http, USAGE_TIMEOUT_S)
-        )
+        return await admin.term_usage(session, vocabulary_id, qlever)
     except UnknownVocabularyError as error:
         raise _unknown(vocabulary_id) from error
     except QLeverError as error:

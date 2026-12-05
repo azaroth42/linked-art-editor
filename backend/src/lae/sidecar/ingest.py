@@ -6,7 +6,10 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
 
 1. **Begin** (``begin_load``). Check the dataset id and version; take the dataset's advisory
    lock (``pg_try_advisory_lock(SIDECAR_LOCK, hashtext(id))``, held by the load's own database
-   connection until it ends; ``LAE-SIDECAR-004`` if another load or unload holds it); refuse a
+   connection until it ends; ``LAE-SIDECAR-004`` if another load or unload holds it); refuse
+   while a QLever rebuild is before its swap (``refuse_during_rebuild``: ``qlever_rebuild`` read
+   ``FOR SHARE`` after the lock, ``LAE-SIDECAR-015``; Step 2.18 §2.7, the rebuild commits its
+   phase before it looks for this lock, so one of the two always sees the other); refuse a
    version that is already live (``LAE-SIDECAR-005``); set ``sidecar_datasets.status`` to
    ``loading`` and commit, so the admin page shows the load at once. The live version, its
    graph and its ``entity_labels`` rows are untouched until step 4.
@@ -75,6 +78,7 @@ from lae.sidecar.datasets import (
     DUPLICATE_ID,
     NO_RECORDS,
     QLEVER_FAILED,
+    REBUILD_RUNNING,
     SOURCE_UNREADABLE,
     VERSION_ACTIVE,
     SidecarError,
@@ -85,7 +89,9 @@ from lae.sidecar.datasets import (
     version_graph,
 )
 from lae.sparql.updates import build_drop_graph, build_graph_insert
+from lae.sync.active import REBUILD_KEY, ActiveIndexError, client_for, read_active_session
 from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.rebuild import SIDECAR_BLOCKING
 from lae.vocab.membership import refresh_membership
 from lae.vocab.metatypes import harvest_all_metatypes
 
@@ -172,6 +178,9 @@ class LoadPlan:
     previous_graph: str | None
     previous_status: SidecarDatasetStatus
     started: float = field(default_factory=time.perf_counter)
+    qlever: QLeverClient | None = None
+    """The active index's client, when ``begin_load`` was asked to resolve it (``settings``);
+    the caller closes it."""
 
 
 @dataclass
@@ -240,6 +249,44 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+_REBUILD_ROW: Final = text("SELECT value FROM sync_state WHERE key = :key FOR SHARE")
+
+
+async def refuse_during_rebuild(session: AsyncSession) -> None:
+    """``LAE-SIDECAR-015`` while ``qlever_rebuild`` is in a phase before its swap that a sidecar
+    graph update would miss (``exporting`` to ``replaying``, Step 2.18 §2.7).
+
+    Called with the dataset's advisory lock held; the row is read ``FOR SHARE``, so a phase
+    change waits for this transaction.
+    """
+    value = await session.scalar(_REBUILD_ROW, {"key": REBUILD_KEY})
+    if not isinstance(value, dict):
+        return
+    phase = value.get("phase")
+    if phase in SIDECAR_BLOCKING:
+        raise SidecarError(REBUILD_RUNNING, {"rebuild_id": value.get("id"), "phase": phase})
+
+
+async def qlever_for_updates(
+    session: AsyncSession, settings: Settings, http_client: httpx.AsyncClient | None = None
+) -> QLeverClient | None:
+    """A client of the active index for graph updates, or ``None`` without QLever.
+
+    Read with the dataset lock held and after ``refuse_during_rebuild``: no swap can come
+    between the two before the load or unload ends. ``http_client`` is the api's shared internal
+    client; without one the client opens its own (close it with ``aclose``). An unreadable
+    ``qlever_active`` is ``LAE-SIDECAR-006``.
+    """
+    try:
+        index = await read_active_session(session, settings)
+    except ActiveIndexError as error:
+        logger.error("qlever_active_unreadable", error=str(error)[:500])
+        raise SidecarError(QLEVER_FAILED, {"reason": "qlever_active_unreadable"}) from error
+    if not index.configured:
+        return None
+    return client_for(index, settings, http_client=http_client, timeout=QLEVER_UPDATE_TIMEOUT_S)
+
+
 async def begin_load(
     conn: AsyncConnection,
     dataset_id: str,
@@ -247,10 +294,14 @@ async def begin_load(
     version: str,
     *,
     prune: bool = False,
+    settings: Settings | None = None,
+    http_client: httpx.AsyncClient | None = None,
 ) -> LoadPlan:
     """Step 1 of the module docstring. On success the lock is held: call ``run_load`` next.
 
-    Raises ``SidecarError`` (``001``–``005``) without holding the lock.
+    With ``settings`` the plan carries the active index's client (``qlever_for_updates``, read
+    under the lock after the rebuild interlock). Raises ``SidecarError`` (``001``–``006``,
+    ``015``) without holding the lock.
     """
     check_dataset(dataset_id)
     check_version(version)
@@ -261,10 +312,19 @@ async def begin_load(
         raise SidecarError(DATASET_BUSY, {"dataset_id": dataset_id})
     try:
         async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+            await refuse_during_rebuild(session)
+            qlever = (
+                None
+                if settings is None
+                else await qlever_for_updates(session, settings, http_client)
+            )
             row = await dataset_row(session, dataset_id)
             if row.status == SidecarDatasetStatus.ACTIVE and row.graph_iri == graph:
+                if qlever is not None:
+                    await qlever.aclose()
                 raise SidecarError(VERSION_ACTIVE, {"dataset_id": dataset_id, "version": version})
             plan = LoadPlan(
+                qlever=qlever,
                 dataset_id=dataset_id,
                 version=version,
                 source=source_path,
@@ -684,38 +744,39 @@ async def ingest(
     *,
     settings: Settings,
     qlever: QLeverClient | None = None,
+    active_index: bool = False,
     workers: int = 1,
     prune: bool = False,
     actor_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Load ``source_path`` as ``version`` of ``dataset_id`` (the module docstring); return the
-    manifest. ``lae sidecar load`` and the admin API both end here."""
+    manifest. ``lae sidecar load`` and the admin API both end here.
+
+    ``active_index``: send the graph to the active index (``begin_load`` resolves it under the
+    lock; ``lae sidecar load``); else to ``qlever`` (tests).
+    """
     engine = load_engine(settings)
     try:
         async with engine.connect() as conn:
-            plan = await begin_load(conn, dataset_id, source_path, version, prune=prune)
-            return await run_load(
-                conn, plan, settings=settings, qlever=qlever, workers=workers, actor_id=actor_id
+            plan = await begin_load(
+                conn,
+                dataset_id,
+                source_path,
+                version,
+                prune=prune,
+                settings=settings if active_index else None,
             )
+            try:
+                return await run_load(
+                    conn,
+                    plan,
+                    settings=settings,
+                    qlever=plan.qlever if active_index else qlever,
+                    workers=workers,
+                    actor_id=actor_id,
+                )
+            finally:
+                if plan.qlever is not None:
+                    await plan.qlever.aclose()
     finally:
         await engine.dispose()
-
-
-def qlever_for_updates(
-    settings: Settings, http_client: httpx.AsyncClient | None = None
-) -> QLeverClient | None:
-    """A QLever client for graph updates, or ``None`` without QLever.
-
-    ``http_client`` is the api's shared internal client; without one the client opens its own
-    (close it with ``aclose``).
-    """
-    if not settings.qlever_url:
-        return None
-    token = settings.qlever_access_token
-    return QLeverClient(
-        settings.qlever_url,
-        settings.qlever_update_url,
-        token.get_secret_value() if token is not None else None,
-        http_client=http_client,
-        timeout=QLEVER_UPDATE_TIMEOUT_S,
-    )

@@ -2782,6 +2782,63 @@ ADR-0059. Each item has the default the contract follows; none blocks the implem
     records, no non-200 answer, the edits present after the swap) is run by hand on the dev
     stack on test ports, with the log pasted into the PR; Step 2.20 repeats it at 10M.
 
+Added by the implementation (#54):
+
+13. **Known limit, not solved: a late request from a lost worker.** A worker that lost its
+    database connection (and so its advisory lock) can still have one update in flight, and it
+    can land after the new worker's, now on either index (contract 1.11 §4, unchanged). The
+    record's next event or the next rebuild repairs it. *Default: as before.*
+14. **QLever 0.6.0 answers HTTP 500 to a lone `ql:contains-word` for a word it does not hold.**
+    The green check's text query therefore pairs the word with `ql:contains-entity`
+    (`SELECT ?s WHERE { ?t ql:contains-word "laertes" . ?t ql:contains-entity ?s } LIMIT 1`),
+    which answers 200 with no row when the word is absent. Found by the local QLever
+    integration test. **Corrected by the review (#279):** this query does not show that a text
+    index exists. A QLever 0.6.0 server started without `-t` on an index that has no text index
+    answers it with 200 and no row too (tried on a scratch index). What does show it is the
+    start: `qlever start` with `deploy/Qleverfile` passes `-t`, and the server then refuses to
+    start when the text index files are missing (also tried), which fails the rebuild with
+    `LAE-QLEVER-006` (`check: start`). The query remains as a check that text queries answer.
+    *Default: as built; a count of text records from QLever's index statistics would be a
+    direct check if one is wanted.*
+15. **The nightly audit exits 1 when it finds a mismatch** (`lae qlever audit`), so a cron or
+    systemd timer can alert on it; it repairs nothing (a record is repaired by its next publish
+    or by a rebuild). *Default: as built.*
+16. **Run now from `api` only requests a rebuild.** The Health Dashboard's button writes the
+    request into `qlever_rebuild` (409 `LAE-QLEVER-001` if one is running); the scheduler's next
+    job run (at most 10 minutes) builds it on the scheduler's host. `lae qlever rebuild` on that
+    host runs it at once. *Default: as built.*
+
+Added by the review (#279):
+
+17. **Under systemd, restarting the scheduler stops the index a rebuild started.** The new
+    index is started by `qlever start` from the scheduler process, so it lives in the control
+    group of `lae-scheduler.service`; with systemd's default `KillMode=control-group`, a restart
+    or stop of that unit (every deploy) also stops the active QLever once a rebuild has swapped.
+    Nothing is lost (updates are persisted, the worker backs off, the next `rebuild_if_needed`
+    run starts the index again from its directory), but search, autocomplete and delete checks
+    fail until then: up to 10 minutes plus the index's load time. Not verified on a systemd
+    host (the development machine is macOS); it follows from how systemd treats a unit's
+    processes. Choices: `KillMode=process` for `lae-scheduler` (then systemd no longer stops
+    any child of the scheduler, including a backup or a verify cluster of Step 2.19, when the
+    unit stops); or start the new index in a unit of its own (`systemd-run`, or the per-port
+    template unit of item 4). *Default: none chosen; decide before the first rebuild on a
+    systemd host. `deploy/README.md` says what happens.*
+18. **Known limit, not solved: rollback to an index built with another expander or context
+    version.** While the new index is active, the first edit of a bulk-loaded record is
+    published with `drift_check` false (the active index matches the code). After a rollback
+    that event is replayed into the previous index as a diff (its `built_through` is its own,
+    contract item 33), although that index holds the record as the older expander wrote it, so
+    triples in the old form can stay for that record until its next publish or the next
+    rebuild. Only records first edited during the 10 to 20 minutes before the rollback are
+    affected, and only when the versions differ; the nightly audit reports them. *Default:
+    accept; a rebuild follows a rollback anyway.*
+19. **Known limit: a scheduler killed outright during `qlever index`** (SIGKILL, out of
+    memory) leaves that `qlever index` running in its own session. The resumed rebuild removes
+    the directory and builds again in a new one of the same name; the orphan cannot write into
+    it (its working directory is the removed one) and ends on its own, but until then two
+    builds share the machine's memory. A stop request (SIGTERM, shutdown) terminates the build
+    it started. *Default: accept.*
+
 ## Issue #204
 
 The LinguisticObject profile and the publication widget (pattern ranking Wave 2 item 4;

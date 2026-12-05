@@ -1,7 +1,9 @@
 """Counters of the sync worker and its tiny ``GET /metrics`` listener (Step 1.11 contract §2.3).
 
 Prometheus text format. Gauges: ``outbox_pending``, ``outbox_failed``, ``sync_lag_seconds`` (age
-of the oldest pending event, 0 if none) and ``sync_watermark`` (``NaN`` without one). Counters:
+of the oldest pending event, 0 if none), ``sync_watermark`` (``NaN`` without one) and
+``sync_target_generation`` (the generation of the index the worker sends to, Step 2.18; ``NaN``
+before it is resolved). Counters:
 ``updates_sent_total``, ``sync_events_done_total``, ``sync_dead_letters_total``,
 ``sync_unavailable_total``, ``sync_catch_up_events_total`` and
 ``sync_catch_up_dead_letters_total``. The first four names are the guide's.
@@ -48,6 +50,7 @@ _GAUGES: Final = (
     ("outbox_failed", "Outbox events given up after the maximum number of attempts."),
     ("sync_lag_seconds", "Age of the oldest pending outbox event in seconds (0 if none)."),
     ("sync_watermark", "Highest outbox event id the live QLever index has acknowledged."),
+    ("sync_target_generation", "Generation of the QLever index the worker sends to (0: legacy)."),
 )
 _COUNTERS: Final = (
     ("updates_sent_total", "SPARQL updates QLever acknowledged."),
@@ -67,6 +70,7 @@ class Metrics:
     failed: int = 0
     oldest_pending: datetime | None = None
     watermark: int | None = None
+    target_generation: int | None = None
     updates_sent_total: int = 0
     sync_events_done_total: int = 0
     sync_dead_letters_total: int = 0
@@ -138,6 +142,9 @@ class Metrics:
             "outbox_failed": float(self.failed),
             "sync_lag_seconds": self.lag_seconds(now),
             "sync_watermark": math.nan if self.watermark is None else float(self.watermark),
+            "sync_target_generation": (
+                math.nan if self.target_generation is None else float(self.target_generation)
+            ),
         }
         lines: list[str] = []
         for name, help_text in _GAUGES:

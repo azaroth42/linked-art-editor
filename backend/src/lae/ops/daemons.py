@@ -66,7 +66,12 @@ class DaemonRunner:
     ) -> None:
         self.jobs = {job.name: job for job in jobs}
         self._ctx = JobContext(
-            settings=settings, engine=engine, sessions=sessions, http=http, stopping=asyncio.Event()
+            settings=settings,
+            engine=engine,
+            sessions=sessions,
+            http=http,
+            stopping=asyncio.Event(),
+            in_api=True,
         )
         self._tasks: dict[str, asyncio.Task[JobState | None]] = {}
 

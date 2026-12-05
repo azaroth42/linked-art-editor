@@ -341,6 +341,91 @@ reason to reach.
 sync queue or an open dead letter makes it `"status": "degraded"` with 200, so a load balancer
 keeps the `api` in rotation while the dashboard and the `outbox_failed` alert tell the operator.
 
+### Blue/green rebuilds
+
+QLever's update delta grows with every publish; a rebuild builds a fresh index from PostgreSQL
+next to the running one and switches to it in one transaction (Step 2.18, ADR-0059, contract
+`docs/contracts/2.18-qlever-blue-green.md`). Publishing and searching continue throughout.
+
+**Settings** (in `/etc/lae/lae.env`, for `api`, `lae-sync-worker` and `lae-scheduler`):
+
+| Setting | Meaning |
+| :-- | :-- |
+| `LAE_QLEVER_DATA_DIR` | parent of the index directories a rebuild creates (`<dir>/r<UTC stamp>`); a rebuild only ever removes such directories inside it. Give it room for three indexes (current, previous, new). |
+| `LAE_QLEVER_REBUILD_PORTS` | two ports, e.g. `7011,7012`; a new index takes the one the active index does not use. Choose two ports other than `LAE_QLEVER_URL`'s (a port something else holds fails the rebuild with `LAE-QLEVER-003`). |
+| `LAE_QLEVER_REBUILD_HOST` | host part of the new index's URL (default `localhost`); new indexes run on the scheduler's host |
+| `LAE_QLEVER_REBUILD_DISK_FACTOR` | a rebuild starts only with this many times the current index's size free (default 2) |
+| `LAE_QLEVER_ACCESS_TOKEN` | as today; every index a rebuild starts uses it |
+
+Without the first two (or without `qlever` and `qlever-index` on the scheduler's `PATH`) rebuilds
+are not configured: the dashboard says what is missing and the endpoints answer 503
+`LAE-QLEVER-002`. **Firewall:** open both rebuild ports to the `api`, `lae-sync-worker` and
+`lae-scheduler` hosts exactly as `LAE_QLEVER_URL`'s port is today, and never to the public.
+
+**When a rebuild runs.** The scheduler job `rebuild_if_needed` (every 10 minutes) requests one
+when `qlever_delta_triples` exceeds the `qlever_rebuild_threshold` setting, unless one is running,
+the previous index still serves, or the last one failed less than 6 hours ago; nothing rebuilds
+because editors are idle. A System Admin can request one on `/admin/health` (Run now on the
+QLever panel; the next job run carries it out), or run `lae qlever rebuild [--reason R]` on the
+scheduler's host (it runs in the foreground to the swap). One rebuild runs at a time.
+
+**What happens.** Export of published records and live sidecar graphs at a settled outbox
+watermark; `qlever index` in a new directory (log in `<dir>/qlever-index-command-output.txt`);
+start on the free rebuild port; checks (a triple count, a text query, an update the server must
+acknowledge); replay of the events published since the export; then the swap. Until the swap
+nothing the live system reads changes, and a failure leaves the current index live and removes
+the new one. Sidecar loads and unloads are refused (409 `LAE-SIDECAR-015`) while a rebuild runs.
+After the swap the sync worker, autocomplete, backlinks, delete protection and `/sparql` use the
+new index within a second.
+
+**Status.** `lae qlever status` (or `--json`) and the dashboard's QLever panel show the active
+and previous index (generation, URL, port, name, `built_through`), the current or last rebuild
+with its phase and error, and the stop command of every server a rebuild manages. The audit log
+has one `qlever.rebuild` entry per rebuild with the tail of the index build's output.
+
+**Rollback.** Until the previous index is stopped (at the first job run 10 minutes after the
+swap, so 10 to 20 minutes), `lae qlever rollback` or Roll back on the dashboard makes it active
+again; publishes made on the new index are replayed into it by the sync worker. It is refused
+(409 `LAE-QLEVER-014`) once the previous server is stopped or not answering, or after a sidecar
+load or unload.
+
+**Abandon.** `lae qlever abandon` gives up a rebuild before its swap: the new server is stopped
+and its files removed; the current index is untouched.
+
+**The legacy index.** The index you started yourself (`qlever.service`, `make up`) has
+generation 0 and is never stopped and never removed by a rebuild. After the first swap it keeps
+running unused; `lae qlever status` prints the command to stop it, by its name and port. From
+then on the active index is in `sync_state.qlever_active` and `LAE_QLEVER_URL` is only the
+fallback before any rebuild. Servers a rebuild started are stopped only by name and port
+(`qlever stop --name <name> --cmdline-regex '^\S*qlever-server -i <name> .*-p <port> '`); never
+run a bare `qlever stop`, which stops every QLever on the machine. The new index is started
+detached, not by systemd: if it stops answering, the next job run starts it again from its
+directory. `make down` stops a rebuild's servers on `LAE_QLEVER_REBUILD_PORTS` by their name
+(`lae-r<UTC stamp>`) and port, and no other server on those ports.
+
+**Restarting `lae-scheduler` under systemd.** The new index is a child of the scheduler, so it
+is in the control group of `lae-scheduler.service`, and systemd's default
+(`KillMode=control-group`) stops it together with the scheduler: after a rebuild has swapped,
+`systemctl restart lae-scheduler` (every deploy) also stops the active QLever. Nothing is lost
+(its updates are on disk; the sync worker waits), and the next `rebuild_if_needed` run starts it
+again, but until then (up to 10 minutes, plus the time the index takes to load) search,
+autocomplete and delete checks fail and `/health/ready` reports `qlever`. This has not been
+tried on a systemd host. Until it is settled (`docs/questions.md`, Step 2.18 item 17), either
+add `KillMode=process` to the unit with a drop-in (systemd then stops only the scheduler itself;
+the scheduler ends the `qlever index` it started, but any other child is left to finish), or
+plan for that outage at each restart of the unit.
+
+**What to alert on:**
+
+| Signal | Where | Meaning |
+| :-- | :-- | :-- |
+| a `qlever.rebuild` audit entry with phase `failed`, or `qlever_rebuild_failed` in the scheduler log | dashboard, `journalctl -u lae-scheduler` | the rebuild stopped with the code shown; the current index is untouched. The threshold tries again after 6 hours; fix the cause (disk, port, a sidecar load) or request one by hand |
+| a rebuild in the same phase for hours | `lae qlever status` | a large build, or a replay that cannot reach the new server (`LAE-QLEVER-008` after an hour) |
+| `qlever_active_restarted` in the scheduler log | `journalctl -u lae-scheduler` | the active index had stopped and was started again |
+| `/health/ready` `qlever` `error` | `/health/ready`, dashboard | the active index does not answer |
+| `sync_target_generation` differs from the generation in `lae qlever status` for more than a minute | the sync worker's `/metrics` | the worker has not switched; check its log |
+| `lae qlever audit` exits 1, or a `qlever.audit` audit entry | nightly job at 04:00, `admin_audit_log` | a sampled record differs between PostgreSQL and the index; its next publish or the next rebuild repairs it |
+
 ### Changing the label language
 
 `LAE_LABEL_LANGUAGE` is read once, when a process starts. To change it:

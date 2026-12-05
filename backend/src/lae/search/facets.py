@@ -868,7 +868,7 @@ async def search_records(
         date_to=date_to,
         status=tuple(statuses),
     )
-    client = qlever_client(settings, http_client)
+    client = await qlever_client(session, settings, http_client)
     if client is None:
         checked_filters(filters, settings.context_version)
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE)

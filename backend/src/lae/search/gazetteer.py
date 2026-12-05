@@ -178,7 +178,7 @@ async def gazetteer(
             QUERY_LENGTH,
             {"min_length": MIN_QUERY_LENGTH, "max_length": MAX_QUERY_LENGTH},
         )
-    client = qlever_client(settings, http_client)
+    client = await qlever_client(session, settings, http_client)
     sources = await loaded_sources(session)
     available = client is not None and bool(sources)
     if not available or not q or client is None:

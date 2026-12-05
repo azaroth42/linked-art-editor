@@ -37,6 +37,7 @@ from tests.sync.conftest import (
     pending_events,
     publish_new,
     set_watermark,
+    target_of,
 )
 
 pytestmark = pytest.mark.usefixtures("fresh_index")
@@ -183,7 +184,7 @@ async def test_a_rebuild_after_a_merge_and_after_an_unmerge(
     await set_watermark(conn, min(merge_events) - 1)
     restored = RecordingClient(old_index)
     assert subjects_in(restored.store, a_uri)
-    assert await catch_up(conn, restored) >= 1
+    assert await catch_up(conn, target_of(restored)) >= 1
     assert subjects_in(restored.store, a_uri) == set()
     assert await conn.fetchval(
         "SELECT value::text::bigint FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK

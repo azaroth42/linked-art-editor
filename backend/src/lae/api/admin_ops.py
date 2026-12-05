@@ -46,6 +46,7 @@ from lae.ops.daemons import RUN_ACTION, Daemon, DaemonRunner
 from lae.ops.health import (
     READY_TIMEOUT_SECONDS,
     ComponentStatus,
+    active_qlever_url,
     check_postgres,
     check_qlever,
     qlever_delta_triples,
@@ -65,6 +66,7 @@ from lae.ops.outbox import (
 )
 from lae.settings import Settings
 from lae.settings_store import SPECS, SettingError, SettingsStore, SettingValue
+from lae.sync.active import ActiveIndexError
 
 PERMISSION: Final = "manage_system"
 BROADCAST_KEYS: Final = frozenset({"maintenance_mode", "maintenance_banner"})
@@ -173,12 +175,17 @@ async def admin_health(
 
     async def qlever() -> QLeverHealth:
         threshold = await store.qlever_rebuild_threshold()
-        if not settings.qlever_url:
+        try:
+            url = await active_qlever_url(engine, settings)
+        except ActiveIndexError as error:
+            logger.warning("health_check_failed", component="qlever", error=repr(error))
+            return QLeverHealth(status="error", delta_triples=None, rebuild_threshold=threshold)
+        if url is None:
             return QLeverHealth(
                 status="not_configured", delta_triples=None, rebuild_threshold=threshold
             )
-        probe = await _timed_component("qlever", check_qlever(http, settings.qlever_url))
-        delta = await qlever_delta_triples(http, settings)
+        probe = await _timed_component("qlever", check_qlever(http, url))
+        delta = await qlever_delta_triples(http, settings, url)
         return QLeverHealth(
             status=probe.status,
             seconds=probe.seconds,
