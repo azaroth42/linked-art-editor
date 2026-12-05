@@ -197,7 +197,7 @@ describe("EntityRefAutocomplete", () => {
   });
 
   it("searches abstract works and offers to create one, and links to a URL", async () => {
-    // Issue #205 made `PropositionalObject` link-only; since issue #208 (ADR-0065) it is a
+    // Issue #205 made `PropositionalObject` link-only; since issue #208 (ADR-0066) it is a
     // record class with a profile: the concept of an exhibition, searched and created like any.
     const user = userEvent.setup();
     const requests = stubFetch({ "GET /api/search/autocomplete": () => Response.json([]) });

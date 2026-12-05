@@ -186,7 +186,7 @@ async def test_create_record_with_template(served: Served, db_engine: AsyncEngin
 
 
 async def test_create_record_of_an_abstract_work(served: Served, db_engine: AsyncEngine) -> None:
-    """Issue #208 (ADR-0065): the concept of an exhibition is a ``PropositionalObject`` record."""
+    """Issue #208 (ADR-0066): the concept of an exhibition is a ``PropositionalObject`` record."""
     headers = await auth_headers(db_engine, "Editor", "edit_draft")
     template = {
         "identified_by": [{"type": "Name", "content": "Manet and Modern Beauty"}],

@@ -2955,7 +2955,7 @@ provenance (`docs/pattern-ranking.md`).
 
 ## Wave 3: exhibitions
 
-Exhibitions (pattern ranking Wave 3 item 9, issue #208; ADR-0065), as the linked.art Exhibitions
+Exhibitions (pattern ranking Wave 3 item 9, issue #208; ADR-0066), as the linked.art Exhibitions
 page models them: the activity (typed Exhibition, aat:300054766), its concept (a
 `PropositionalObject` typed Exhibition, aat:300417531, that the activity is `influenced_by`), the
 `Set` of the objects it shows (`used_specific_object`), and the venues of an exhibition at
@@ -3056,3 +3056,39 @@ Backups with pgBackRest, backup jobs, and the LOUD export (ADR-0063; deploy/READ
     *Default: as stated.*
 11. **Check port 5499** (`LAE_BACKUP_VERIFY_PORT`); the check refuses to run while anything uses
     it. *Default: 5499.*
+
+## Wave 3: people and groups
+
+Birth and death, formation and dissolution as one date-and-place widget each (pattern ranking
+Wave 3 item 11), and professional activity and group membership (item 12); issues #199 and
+#200, ADR-0065. Data: an offline sample of the LUX dump (every 10th line of `export_full_3`:
+17,309 persons, 4,343 groups): `carried_out` on 1.5% of persons and 5.1% of groups, always one
+activity typed Professional Activities (LUX's concept, an equivalent of aat:300393177), with a
+time-span (96%) and rarely a place (3%); `member_of` on 4.3% of persons and 3.1% of groups,
+always `Group` references, never an `AttributeAssignment` of `member_of`; `formed_by` on 9.4% of
+groups, `dissolved_by` on 1.8%.
+
+1. **Membership has no dates.** `member_of` is a plain reference in the schema; the Actors page
+   has no dated membership, and an `AttributeAssignment`'s time-span is when the assignment was
+   made, not how long it held. *Default: a plain reference; dates of a membership go in a
+   statement (or a record of the group's own), until the model has a pattern for them.*
+2. **The parts of a single event are slots for the Grid and CSV import** (`birth_date`,
+   `birth_place`, …, derived from the event slot, never written in a profile). The ids of the
+   date and place slots they replace are unchanged, but Group's `founders` is now
+   `formation_agents`. *Default: as built; a mapping or Grid column naming `founders` must be
+   renamed.*
+3. **A life event has a type field** (last, a concept search, no Value Set): the schema allows
+   `classified_as` on a `Birth` or `Formation`, no corpus or LUX record uses it. *Default: shown,
+   no Value Set.*
+4. **A birth emptied by hand stays as `{type: Birth}`**: a single event has no Remove button, as
+   the separate date and place slots had none; the schema and the shapes accept it. *Default: as
+   built.*
+5. **A professional activity has no agents of its own** (the person or group carried it out);
+   any other activity in the list still has "Carried out by", as the `event` widget showed it.
+   *Default: as built.*
+6. **No Grid column for the professional activity or membership**; the Person columns stay
+   names, occupation, birth date and death date, the Group columns names, type, formation date
+   and dissolution date. *Default: none; a profile can add `carried_out` or `member_of`.*
+7. **LUX's own Professional Activities concept** is not a member of `vocab:activity_types`, so
+   it keeps the `extensible` warning of that binding (as before; owner question B21.3 on
+   equivalents decides). *Default: unchanged.*

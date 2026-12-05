@@ -6,7 +6,7 @@
 # aat:300054773), with its concept, its objects and its venues; also any other activity
 # (event.json). Path syntax and the per-widget path contract are in profiles/README.md; property
 # names follow the Linked Art model (linked.art docs/model/provenance/: acquisition, custody;
-# docs/model/exhibition/). Issues #209 (ADR-0064) and #208 (ADR-0065).
+# docs/model/exhibition/). Issues #209 (ADR-0064) and #208 (ADR-0066).
 class: Activity
 version: 2
 sections:

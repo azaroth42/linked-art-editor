@@ -7,19 +7,9 @@
  * publications, what a new one starts as, and what a Grid cell shows of each.
  */
 import type { JsonObject } from "../crdt/rules.ts";
-import type { EventField } from "./events.ts";
-import { AAT } from "./languages.ts";
+import { isOfKind, isTypeOf, newActivity, PUBLICATION_KIND, PUBLISHING } from "./activityKinds.ts";
 
-/** Publishing (aat:300054686), the type of a publication activity. */
-export const PUBLISHING = `${AAT}300054686`;
-
-/** The sub-fields of each activity, in form order: publisher, date, place, then the type. */
-export const PUBLICATION_FIELDS: readonly EventField[] = [
-  "carried_out_by",
-  "timespan",
-  "took_place_at",
-  "classified_as",
-];
+export { PUBLISHING };
 
 type Json = Record<string, unknown>;
 
@@ -34,29 +24,22 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function idOf(value: unknown): string | null {
-  return isObject(value) && typeof value.id === "string" ? value.id : null;
-}
-
 /**
  * Whether a type (a `classified_as` value) is Publishing: aat:300054686 itself, or a concept
  * that names it as an `equivalent` (LUX's own Publishing concept does).
  */
 export function isPublishingType(type: unknown): boolean {
-  if (idOf(type) === PUBLISHING) {
-    return true;
-  }
-  return isObject(type) && asArray(type.equivalent).some((other) => idOf(other) === PUBLISHING);
+  return isTypeOf(type, PUBLISHING);
 }
 
 /** Whether an activity (its JSON) is a publication: one of its types is Publishing. */
 export function isPublication(activity: unknown): boolean {
-  return isObject(activity) && asArray(activity.classified_as).some(isPublishingType);
+  return isOfKind(activity, PUBLICATION_KIND);
 }
 
 /** What "Add publication" adds: an `Activity` classified as Publishing, in one write. */
 export function newPublication(): JsonObject {
-  return { type: "Activity", classified_as: [{ id: PUBLISHING, type: "Type" }] };
+  return newActivity(PUBLICATION_KIND);
 }
 
 /** One activity of a `publication` Grid cell. */

@@ -1,4 +1,4 @@
-# ADR-0065: Exhibitions: the exhibition widget, the concept and set records, and the venues
+# ADR-0066: Exhibitions: the exhibition widget, the concept and set records, and the venues
 
 **Status:** Accepted · **Date:** 2026-12-04 · **Decided by:** Rob Sanderson (owner decisions on `docs/pattern-ranking.md`, 2026-12-03: Wave 3 item 9, an exhibition with venues and objects; epic #197 decision A1, pattern widgets first); the details below by Claude Opus 5.5 as implementer of issue #208 · **Recorded by:** Claude · **Amends:** ADR-0043 (a slot for every property: ninth and tenth profiled record classes), ADR-0061 item 4 (`PropositionalObject` is no longer link-only), ADR-0064 item 1 (the Activity profile gains an Exhibition section)
 

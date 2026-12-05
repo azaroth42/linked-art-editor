@@ -1503,6 +1503,182 @@ CASES["provenance-acquisition"] = case(
 )
 
 
+# -- issues #199, #200: people and groups (docs/pattern-ranking.md, Wave 3 items 11 and 12) ------
+
+PROFESSIONAL_ACTIVITIES = AAT + "300393177"
+PAINTER_TYPE = AAT + "300025136"
+TOLLAND = "http://vocab.getty.edu/tgn/2017460"
+HARTFORD = "http://vocab.getty.edu/tgn/7013695"
+NEW_HAVEN_TGN = "http://vocab.getty.edu/tgn/7007567"
+LUX_ACTIVE = "https://example.org/concept/professional-activities"
+TRUMBULL = "https://example.org/id/person-trumbull"
+YALE = "https://example.org/id/group-yale"
+GUILD = "https://example.org/id/group-guild-of-st-luke"
+
+
+def actor_record(cls: str, label: str, **properties: Any) -> dict[str, Any]:
+    """A ``Person`` or ``Group`` record with a root ``_label``, which the schema requires."""
+    return {**record(**properties), "type": cls, "_label": label}
+
+
+def year_steps(client: str, path: str, year: str, mint: list[str], **base: Any) -> list[Any]:
+    """What the edtf widget writes for ``year`` at ``path`` (a time-span): the bounds, then the
+    EDTF display name. ``mint`` are the nodes the first write creates."""
+    return [
+        op(
+            client,
+            "set_scalar",
+            path=f"{path}.begin_of_the_begin",
+            value=f"{year}-01-01T00:00:00Z",
+            mint=mint[:-1],
+            **base,
+        ),
+        op(
+            client,
+            "set_scalar",
+            path=f"{path}.end_of_the_end",
+            value=f"{year}-12-31T23:59:59Z",
+            **base,
+        ),
+        op(
+            client,
+            "add_node",
+            path=f"{path}.identified_by[Name]",
+            node={"content": year, "classified_as": [ref(EDTF)]},
+            mint=mint[-1:],
+            **base,
+        ),
+    ]
+
+
+CASES["person-life-events"] = case(
+    "Birth and death as one date-and-place widget each (issue #199): the event widget on the "
+    "single-valued born and died writes through born.timespan and born.took_place_at, the "
+    "paths of the separate date and place slots it replaces. The person has a birth and a "
+    "death with a place and no date, as YUAG writes them. Client a gives the birth its date "
+    "1811 (the time-span is created inside the existing Birth, R21). Meanwhile client b gives "
+    "the death a date, links a second place to it, and adds a professional activity: an "
+    "Activity typed Professional Activities (one add_node), with its dates and a more specific "
+    "type, and a group membership (member_of, a plain reference). Every life event keeps what "
+    "it had.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    actor_record(
+        "Person",
+        "Asa Willard",
+        identified_by=[name(90, "Asa Willard")],
+        born={"id": n(1), "type": "Birth", "took_place_at": [ref(TOLLAND, "Place")]},
+        died={"id": n(2), "type": "Death", "took_place_at": [ref(HARTFORD, "Place")]},
+    ),
+    [
+        *year_steps("a", "born.timespan", "1811", [n(10), n(11)]),
+        *year_steps("b", "died.timespan", "1881", [n(20), n(21)]),
+        op("b", "add_reference", path="died.took_place_at", uri=NEW_HAVEN_TGN, type="Place"),
+        op(
+            "b",
+            "add_node",
+            path="carried_out[Activity]",
+            node={"type": "Activity", "classified_as": [ref(PROFESSIONAL_ACTIVITIES)]},
+            mint=[n(30)],
+        ),
+        *year_steps("b", "timespan", "1832", [n(31), n(32)], base=entry_of("carried_out", 30)),
+        op(
+            "b",
+            "add_reference",
+            path="classified_as",
+            uri=PAINTER_TYPE,
+            type="Type",
+            base=entry_of("carried_out", 30),
+        ),
+        op("b", "add_reference", path="member_of", uri=GUILD, type="Group"),
+        sync("a", "b"),
+        op("a", "get_path", path="born.took_place_at"),
+        op("b", "get_path", path="died.took_place_at"),
+    ],
+    {"a": A, "b": B},
+)
+
+CASES["group-formation-activity"] = case(
+    "Formation and dissolution as one date-and-place widget each, and the professional activity "
+    "of a group (issue #200). The group has LUX's shapes: a formation with a display date and no "
+    "founder, and a professional activity typed with LUX's own concept (an equivalent of "
+    "aat:300393177) with a place. Client a links the formation's founder (carried_out_by, which "
+    "a Formation has) and its place. Meanwhile client b dates the dissolution (the Dissolution "
+    "and its time-span are created by the first write, R21), links a place to LUX's activity, "
+    "adds a second professional activity, typed, with its place, and a membership in a larger "
+    "group. LUX's activity and formation keep everything they had.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    actor_record(
+        "Group",
+        "Trumbull Gallery",
+        identified_by=[name(90, "Trumbull Gallery")],
+        formed_by={
+            "id": n(1),
+            "type": "Formation",
+            "timespan": {
+                "id": n(2),
+                "type": "TimeSpan",
+                "identified_by": [name(3, "1832")],
+                "begin_of_the_begin": "1832-01-01T00:00:00Z",
+                "end_of_the_end": "1832-12-31T23:59:59Z",
+            },
+        },
+        carried_out=[
+            {
+                "id": n(4),
+                "type": "Activity",
+                "classified_as": [
+                    {
+                        "id": LUX_ACTIVE,
+                        "type": "Type",
+                        "_label": "Professional Activities",
+                        "equivalent": [ref(PROFESSIONAL_ACTIVITIES)],
+                    }
+                ],
+                "timespan": {
+                    "id": n(5),
+                    "type": "TimeSpan",
+                    "begin_of_the_begin": "1832-01-01T00:00:00Z",
+                    "end_of_the_end": "1867-12-31T23:59:59Z",
+                },
+            }
+        ],
+    ),
+    [
+        op("a", "add_reference", path="formed_by.carried_out_by", uri=TRUMBULL, type="Person"),
+        op("a", "add_reference", path="formed_by.took_place_at", uri=NEW_HAVEN_TGN, type="Place"),
+        *year_steps("b", "dissolved_by.timespan", "1867", [n(10), n(11), n(12)]),
+        op(
+            "b",
+            "add_reference",
+            path="took_place_at",
+            uri=NEW_HAVEN_TGN,
+            type="Place",
+            base=entry_of("carried_out", 4),
+        ),
+        op(
+            "b",
+            "add_node",
+            path="carried_out[Activity]",
+            node={"type": "Activity", "classified_as": [ref(PROFESSIONAL_ACTIVITIES)]},
+            mint=[n(20)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="took_place_at",
+            uri=HARTFORD,
+            type="Place",
+            base=entry_of("carried_out", 20),
+        ),
+        op("b", "add_reference", path="member_of", uri=YALE, type="Group"),
+        sync("a", "b"),
+        op("a", "get_path", path="carried_out[Activity].took_place_at"),
+        op("b", "get_path", path="formed_by.carried_out_by"),
+    ],
+    {"a": A, "b": B},
+)
+
+
 EXHIBITION = AAT + "300054766"
 TRAVELLING_EXHIBITION = AAT + "300054773"
 EXHIBITION_CONCEPT = AAT + "300417531"

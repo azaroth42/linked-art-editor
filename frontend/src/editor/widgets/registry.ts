@@ -17,6 +17,7 @@ import { IdentifierWidget } from "../../widgets/IdentifierWidget.tsx";
 import { LanguagesWidget } from "../../widgets/LanguagesWidget.tsx";
 import { LangTextWidget } from "../../widgets/LangTextWidget.tsx";
 import { ProductionWidget } from "../../widgets/ProductionWidget.tsx";
+import { ProfessionalActivityWidget } from "../../widgets/ProfessionalActivityWidget.tsx";
 import { ProvenanceWidget } from "../../widgets/ProvenanceWidget.tsx";
 import { PublicationWidget } from "../../widgets/PublicationWidget.tsx";
 import { StatementWidget } from "../../widgets/StatementWidget.tsx";
@@ -43,6 +44,7 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   language: LanguagesWidget,
   provenance: ProvenanceWidget,
   exhibition: ExhibitionWidget,
+  professional_activity: ProfessionalActivityWidget,
 };
 
 /** The component for a slot's widget. */

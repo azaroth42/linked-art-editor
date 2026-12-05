@@ -76,6 +76,7 @@ Widget = Literal[
     "language",
     "provenance",
     "exhibition",
+    "professional_activity",
 ]
 
 

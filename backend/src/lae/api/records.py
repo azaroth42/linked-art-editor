@@ -143,7 +143,7 @@ RECORD_TYPES: Final = frozenset(
 Embedded classes (``Name``, ``TimeSpan``, ...) never have a URI of their own.
 ``PropositionalObject`` (an abstract work, such as the concept of an exhibition) is not in
 linked.art's ``record-types.json``, but ``abstract.json`` validates it as a record (issue #208,
-ADR-0065)."""
+ADR-0066)."""
 
 JSONLD_MEDIA_TYPE: Final = "application/ld+json"
 

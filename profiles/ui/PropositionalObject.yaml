@@ -4,7 +4,7 @@
 # activities are `influenced_by`; also a performance or the "work" of a text. Path syntax and the
 # per-widget path contract are in profiles/README.md; property names follow the Linked Art model
 # (linked.art docs/model/exhibition/ "Exhibition Concept", "Known Artist without Known Objects").
-# Issue #208, ADR-0065.
+# Issue #208, ADR-0066.
 class: PropositionalObject
 version: 1
 sections:

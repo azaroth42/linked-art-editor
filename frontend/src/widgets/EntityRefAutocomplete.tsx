@@ -29,7 +29,7 @@ export const AUTOCOMPLETE_DEBOUNCE = 250;
  * Classes a slot may refer to that are not record classes of the editor, so that no record of
  * them can be searched or created: they are only linked to by URL. None since `PropositionalObject`
  * (the abstract work a VisualItem is `conceptually_part_of`, issue #205) became a record class with
- * a profile (the concept of an exhibition, issue #208, ADR-0065).
+ * a profile (the concept of an exhibition, issue #208, ADR-0066).
  */
 export const LINK_ONLY_CLASSES: ReadonlySet<string> = new Set<string>();
 

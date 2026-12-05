@@ -2,7 +2,7 @@
 # UI Profile for Person. Path syntax and the per-widget path contract are in profiles/README.md;
 # property names follow the Linked Art model (linked.art docs/model/actor/).
 class: Person
-version: 3
+version: 4
 sections:
   - id: identification
     label:
@@ -70,45 +70,49 @@ sections:
     label:
       en: Life
     slots:
-      - id: birth_date
+      - id: birth
         label:
-          en: Birth Date
+          en: Birth
         help_text:
-          en: "When the person was born, as an EDTF date such as 1606 or 1606-07-15."
-        path: born.timespan
-        widget: edtf
+          en: "When and where the person was born. The date is EDTF, such as 1606 or 1606-07-15."
+        path: born
+        widget: event
         multiple: false
         required: false
         advanced: false
-      - id: birth_place
+      - id: death
         label:
-          en: Birth Place
+          en: Death
         help_text:
-          en: Where the person was born.
-        path: born.took_place_at
-        widget: entity_ref
-        allowed_classes: [Place]
+          en: "When and where the person died. The date is EDTF, such as 1669 or 1669-10-04."
+        path: died
+        widget: event
+        multiple: false
+        required: false
+        advanced: false
+  - id: career
+    label:
+      en: Career and Membership
+    slots:
+      - id: carried_out
+        label:
+          en: Professional Activity
+        help_text:
+          en: "When and where the person was professionally active, for example as a painter in Amsterdam from 1631 to 1669. Other activities the person carried out are listed here too."
+        path: carried_out[Activity]
+        widget: professional_activity
+        value_set: vocab:activity_types
         multiple: true
         required: false
         advanced: false
-      - id: death_date
+      - id: member_of
         label:
-          en: Death Date
+          en: Member Of
         help_text:
-          en: "When the person died, as an EDTF date such as 1669 or 1669-10-04."
-        path: died.timespan
-        widget: edtf
-        multiple: false
-        required: false
-        advanced: false
-      - id: death_place
-        label:
-          en: Death Place
-        help_text:
-          en: Where the person died.
-        path: died.took_place_at
+          en: Groups the person is or was a member of, such as a guild, a workshop or a society.
+        path: member_of
         widget: entity_ref
-        allowed_classes: [Place]
+        allowed_classes: [Group]
         multiple: true
         required: false
         advanced: false
@@ -159,17 +163,6 @@ sections:
       en: Relationships
     advanced: true
     slots:
-      - id: member_of
-        label:
-          en: Member Of
-        help_text:
-          en: Groups the person is or was a member of.
-        path: member_of
-        widget: entity_ref
-        allowed_classes: [Group]
-        multiple: true
-        required: false
-        advanced: false
       - id: equivalent
         label:
           en: Same As
@@ -222,17 +215,6 @@ sections:
       en: Activities
     advanced: true
     slots:
-      - id: carried_out
-        label:
-          en: Activities Carried Out
-        help_text:
-          en: Activities the person carried out, for example an expedition or a commission.
-        path: carried_out[Activity]
-        widget: event
-        value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
       - id: participated_in
         label:
           en: Activities Participated In
@@ -248,4 +230,8 @@ grid_columns:
   - slot: names
   - slot: occupation
   - slot: birth_date
+    label:
+      en: Birth Date
   - slot: death_date
+    label:
+      en: Death Date

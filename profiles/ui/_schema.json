@@ -126,7 +126,8 @@
         "publication",
         "language",
         "provenance",
-        "exhibition"
+        "exhibition",
+        "professional_activity"
       ]
     },
     "LocalId": {
@@ -152,7 +153,7 @@
       "pattern": "^[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?(?:\\.[a-z][a-z0-9_]*(?:\\[[A-Z][A-Za-z]*\\])?)*$"
     },
     "RecordClass": {
-      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json), and PropositionalObject, an abstract work such as the concept of an exhibition, which abstract.json validates as a record (ADR-0065).",
+      "description": "A top-level Linked Art record class (linked.art docs/ns/v1/record-types.json), and PropositionalObject, an abstract work such as the concept of an exhibition, which abstract.json validates as a record (ADR-0066).",
       "enum": [
         "HumanMadeObject",
         "DigitalObject",
@@ -174,7 +175,7 @@
       ]
     },
     "ReferenceClass": {
-      "description": "A class a slot may refer to: any record class (ADR-0061; since ADR-0065 the same list as RecordClass, PropositionalObject included).",
+      "description": "A class a slot may refer to: any record class (ADR-0061; since ADR-0066 the same list as RecordClass, PropositionalObject included).",
       "enum": [
         "HumanMadeObject",
         "DigitalObject",
