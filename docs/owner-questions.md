@@ -228,6 +228,14 @@ warnings accepted for the whole batch; revert tombstones created records and nee
 can only check the 503, item 10); a chunk that keeps failing still leaves an import half written
 and unrevertable (item 12); uploads are spooled to disk before the 50 MiB check (item 14).
 
+**B35. Find spots and IIIF standards, Wave 2 items 5 and 7** (detail: `questions.md` "Wave 2:
+encounters and IIIF", 8 items; ADR-0062). Most worth a look: a visible Discovery section on every
+object, after Production; an encounter has no type by default and no Value Set (LUX encounters
+are untyped); a manifest's standard is written as the versioned context URI
+(`…/presentation/3/context.json`); new advisory `vocab:digital_standards`, not bound; a typed or
+dropped web address is looked up and fills the standard only when none is set; the image service
+field is shown on images only.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
