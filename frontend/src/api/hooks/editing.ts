@@ -78,6 +78,17 @@ export function useAutocomplete(q: string, types: readonly string[]) {
   });
 }
 
+/**
+ * `POST /api/records` with a `template`: a new record of `type` that starts with that content
+ * (e.g. a provenance event for the object being edited, issue #209).
+ */
+export function useCreateRecordWith() {
+  return useMutation({
+    mutationFn: ({ type, template }: { type: string; template: Record<string, unknown> }) =>
+      unwrap(api.POST("/api/records", { body: { type, template } })),
+  });
+}
+
 /** `POST /api/records` with a one-name template: a stub to reference from the record being edited. */
 export function useCreateStub() {
   return useMutation({

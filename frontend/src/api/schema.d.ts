@@ -928,7 +928,7 @@ export interface paths {
         };
         /**
          * Get Record Schema
-         * @description The Linked Art JSON Schema that validates records of ``record_class``.
+         * @description The Linked Art JSON Schema that validates records of ``record_class`` with these types.
          */
         get: operations["get_record_schema_api_profiles_schema__record_class__get"];
         put?: never;
@@ -3405,7 +3405,7 @@ export interface components {
              * Widget
              * @enum {string}
              */
-            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object" | "publication" | "language";
+            widget: "text" | "langtext" | "edtf" | "entity_ref" | "classification" | "dimension" | "identifier" | "statement" | "wkt" | "production" | "event" | "digital_object" | "publication" | "language" | "provenance";
             /** Value Set */
             value_set?: string | null;
             /** Allowed Classes */
@@ -6276,7 +6276,10 @@ export interface operations {
     };
     get_record_schema_api_profiles_schema__record_class__get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The record's types (URIs): a provenance Activity has its own schema */
+                classified_as?: string[] | null;
+            };
             header?: never;
             path: {
                 /** @description Record class, e.g. HumanMadeObject */

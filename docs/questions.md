@@ -2912,6 +2912,47 @@ encounter, always one untyped `Encounter` ("Collecting Event") with a place (100
 8. **The image service field is shown on images only** (`representation`), not on web pages,
    and a service's own standard is never replaced. *Default: as built.*
 
+## Issue #209
+
+Provenance events (pattern ranking Wave 3 item 8; ADR-0064): an `Activity` record typed
+Provenance Activity (aat:300055863) whose parts are acquisitions (object, from, to), payments
+(amount and currency, payer, payee) and transfers of custody, as the linked.art Acquisition and
+Custody pages model them. Data: the golden corpus has 26 provenance activities (Acquisition parts
+in 10, Payment in 4, TransferOfCustody in 5, RightAcquisition in 4); LUX has no structured
+provenance (`docs/pattern-ranking.md`).
+
+1. **One Activity profile for provenance events and other activities.** A profile is chosen by
+   the record's `type`, and both are `Activity`; the profile covers `provenance.json` and
+   `event.json`. The Provenance section is in every activity's form; on an activity not typed
+   Provenance Activity it offers only "Make this a provenance event". Issue #208 (exhibitions,
+   periods) will add its sections to the same profile. *Default: one profile; a profile chosen
+   by type as well as class only if #208 finds the shared form confusing.*
+2. **The date and place are the event's, not the parts'.** Every linked.art example puts them on
+   the provenance activity; the schema also allows them on each part, and the widget keeps them
+   there but has no field for them. *Default: as built.*
+3. **`vocab:currencies` is named, not bound,** with the 26 AAT currencies cromulent names (no
+   Euro: cromulent has none). A currency outside it is shown and kept, but cannot be picked: the
+   select offers the set only. Add currencies (Euro, Japanese Yen) or a free web address? Bind it
+   on `part.paid_amount.currency` (`advisory`)? *Default: no binding; add terms on request.*
+4. **One Value Set for the kinds of all parts** (`vocab:provenance_part_types`: Purchase; Loan,
+   Long-term Loan, Return of Loan, Theft, Looting, Loss, Sale of Stolen Goods; Commission), so a
+   transfer of custody is offered Purchase too. Split it per class? Add Gift, Bequest, Exchange
+   (the AAT has them; cromulent does not)? *Default: one advisory set, as built.*
+5. **Not yet edited:** right acquisitions (`RightAcquisition`, whose schema refers to a
+   `LegalRight` that `core.json` lacks: an upstream defect, `tests/corpus/KNOWN_FAILURES.md`),
+   promises, moves and encounters as parts, auctions (the auction of a lot is a `caused_by`
+   reference; the lot's objects a `used_specific_object` Set), a payment's lower and upper value
+   limits, and the provenance sequence (`before`/`after` are plain reference slots). They are
+   kept untouched and editable in the raw inspector. *Default: as listed, for a later wave.*
+6. **The object's Provenance panel reads the backlinks**: only published events, a few moments
+   behind, at most 25 per property ("and N more"). A draft event for the object does not appear
+   until it is published. *Default: as built; no new endpoint.*
+7. **"New provenance event for this object" starts with an untitled event** (validation shows the
+   missing title) whose one acquisition is of the object; the cataloguer adds the parties, the
+   payment and the date. *Default: as built.*
+8. **Grid columns:** title, type, Provenance (one line per part: "Acquisition: Spring, Manet →
+   Proust"; "Payment: 3,000 French Francs, Proust → Manet"), date, place. *Default: as built.*
+
 ## Step 2.19
 
 Backups with pgBackRest, backup jobs, and the LOUD export (ADR-0063; deploy/README.md,

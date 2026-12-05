@@ -12,9 +12,10 @@
   ``{class, entry, schemas}``: ``entry`` is the ``$id`` of the entry-point schema and ``schemas``
   holds it and every file it refers to, byte-for-byte as vendored, keyed by ``$id``. The files
   declare 2020-12 but are read as Draft 7 (``profiles/schema/SOURCE.md``); so must the client
-  be. ``Activity`` is answered with ``event.json``: only the whole record can tell a provenance
-  activity, which the server check alone handles. 404 ``LAE-PROF-002`` for a class that no
-  schema validates.
+  be. ``Activity`` is answered with ``event.json``, unless the query names the record's types
+  (``?classified_as=<uri>``, repeated) and one of them is Provenance Activity (aat:300055863):
+  then with ``provenance.json``, as ``lae.validation.schema_map.schema_name_for`` chooses for the
+  whole record (issue #209). 404 ``LAE-PROF-002`` for a class that no schema validates.
 
 The whole ``profiles/`` directory is checked with ``lae.profiles.validation`` when the API starts
 (``warm_up``, called from the lifespan), so a broken profile stops the start instead of failing the
@@ -30,7 +31,7 @@ from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -38,7 +39,12 @@ from lae.api.errors import ApiError
 from lae.auth import CurrentUser, current_user
 from lae.logging import bind_log_context
 from lae.profiles.validation import PROFILE_SUFFIX, load_yaml, validate_profiles_dir
-from lae.validation.schema_map import SCHEMA_BASE_URI, SCHEMA_BY_TYPE, SCHEMA_DIR
+from lae.validation.schema_map import (
+    SCHEMA_BASE_URI,
+    SCHEMA_BY_TYPE,
+    SCHEMA_DIR,
+    schema_name_for,
+)
 
 PROFILES_DIR: Final = Path(__file__).resolve().parents[4] / "profiles"
 UI_DIR: Final = PROFILES_DIR / "ui"
@@ -68,6 +74,7 @@ Widget = Literal[
     "digital_object",
     "publication",
     "language",
+    "provenance",
 ]
 
 
@@ -214,12 +221,18 @@ async def list_profile_classes(
 async def get_record_schema(
     user: Annotated[CurrentUser, Depends(current_user)],
     record_class: Annotated[str, PathParam(description="Record class, e.g. HumanMadeObject")],
+    classified_as: Annotated[
+        list[str] | None,
+        Query(description="The record's types (URIs): a provenance Activity has its own schema"),
+    ] = None,
 ) -> RecordSchema:
-    """The Linked Art JSON Schema that validates records of ``record_class``."""
+    """The Linked Art JSON Schema that validates records of ``record_class`` with these types."""
     bind_log_context(user_id=user.id)
-    schema_name = SCHEMA_BY_TYPE.get(record_class)
-    if schema_name is None:
+    if record_class not in SCHEMA_BY_TYPE:
         raise ApiError(status.HTTP_404_NOT_FOUND, UNKNOWN_SCHEMA, {"class": record_class})
+    schema_name = schema_name_for(
+        {"type": record_class, "classified_as": [{"id": uri} for uri in classified_as or []]}
+    )
     return RecordSchema(
         record_class=record_class,
         entry=SCHEMA_BASE_URI + schema_name,

@@ -1381,6 +1381,128 @@ CASES["write-forbidden-keys"] = case(
 )
 
 
+PROVENANCE_ACTIVITY = AAT + "300055863"
+FRENCH_FRANCS = AAT + "300412016"
+SPRING = "https://example.org/id/object-spring"
+MANET = "https://example.org/id/person-manet"
+PROUST = "https://example.org/id/person-proust"
+GETTY = "https://example.org/id/group-getty"
+AIC = "https://example.org/id/group-aic"
+LOAN = AAT + "300417645"
+
+
+def provenance_record(**properties: Any) -> dict[str, Any]:
+    """A provenance ``Activity`` record (``provenance.json``), named and labelled."""
+    title = name(90, "Purchase of Spring by Proust from Manet")
+    return {
+        **record(identified_by=[title], classified_as=[ref(PROVENANCE_ACTIVITY)], **properties),
+        "type": "Activity",
+        "_label": "Purchase of Spring by Proust",
+    }
+
+
+CASES["provenance-acquisition"] = case(
+    "The provenance widget (issue #209) on a provenance event that records only who sold the "
+    "object: an Acquisition of Spring from Manet. Client a gives it the buyer, Proust. "
+    "Meanwhile client b presses 'Add payment' (a Payment, one add_node), types its amount "
+    "(the first write through paid_amount creates the single MonetaryAmount, R21), picks its "
+    "currency (one reference, set_object) and links payer and payee; then 'Add transfer of "
+    "custody' (a TransferOfCustody, one add_node) of the same object from the Getty to the "
+    "Art Institute, typed Loan. The parts have the shapes of the linked.art Acquisition and "
+    "Custody pages.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    provenance_record(
+        part=[
+            {
+                "id": n(1),
+                "type": "Acquisition",
+                "transferred_title_of": [{**ref(SPRING, "HumanMadeObject"), "_label": "Spring"}],
+                "transferred_title_from": [ref(MANET, "Person")],
+            }
+        ]
+    ),
+    [
+        op(
+            "a",
+            "add_reference",
+            path="transferred_title_to",
+            uri=PROUST,
+            type="Person",
+            base=entry_of("part", 1),
+        ),
+        op("b", "add_node", path="part", node={"type": "Payment"}, mint=[n(10)]),
+        op(
+            "b",
+            "set_scalar",
+            path="paid_amount.value",
+            value=3000,
+            base=entry_of("part", 10),
+            mint=[n(11)],
+        ),
+        op(
+            "b",
+            "set_object",
+            path="paid_amount.currency",
+            obj={"id": FRENCH_FRANCS, "type": "Currency"},
+            base=entry_of("part", 10),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="paid_from",
+            uri=PROUST,
+            type="Person",
+            base=entry_of("part", 10),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="paid_to",
+            uri=MANET,
+            type="Person",
+            base=entry_of("part", 10),
+        ),
+        op("b", "add_node", path="part", node={"type": "TransferOfCustody"}, mint=[n(20)]),
+        op(
+            "b",
+            "add_reference",
+            path="transferred_custody_of",
+            uri=SPRING,
+            type="HumanMadeObject",
+            base=entry_of("part", 20),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="transferred_custody_from",
+            uri=GETTY,
+            type="Group",
+            base=entry_of("part", 20),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="transferred_custody_to",
+            uri=AIC,
+            type="Group",
+            base=entry_of("part", 20),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="classified_as",
+            uri=LOAN,
+            type="Type",
+            base=entry_of("part", 20),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path="part[Payment].paid_amount.currency"),
+        op("b", "get_path", path="part[Acquisition].transferred_title_to"),
+    ],
+    {"a": A, "b": B},
+)
+
+
 def main() -> None:
     FIXTURE_DIR.mkdir(exist_ok=True)
     for stem, fixture in CASES.items():

@@ -155,8 +155,14 @@
       "identified_by": "Name ({name})",
       "assigned": "Related to ({name})",
       "assigned_property": "Relationship ({name})",
+      "transferred_title_of": "Object ({name})",
       "transferred_title_from": "Ownership from ({name})",
       "transferred_title_to": "Ownership to ({name})",
+      "transferred_custody_of": "Object ({name})",
+      "transferred_custody_from": "Custody from ({name})",
+      "transferred_custody_to": "Custody to ({name})",
+      "paid_from": "Paid by ({name})",
+      "paid_to": "Paid to ({name})",
       "diminished": "Removed from ({name})",
       "carried_out_by": "Carried out by ({name})",
       "possessed_by": "Held by ({name})",
@@ -174,6 +180,27 @@
       "publisher": "Publisher ({name})",
       "add_publication": "Add publication",
       "add_activity": "Add other activity"
+    },
+    "provenance": {
+      "part": "{kind} {number}",
+      "parts": {
+        "Acquisition": "Acquisition",
+        "Payment": "Payment",
+        "TransferOfCustody": "Transfer of custody",
+        "RightAcquisition": "Right acquisition",
+        "Encounter": "Encounter",
+        "Move": "Move",
+        "Activity": "Activity",
+        "Transfer": "Transfer"
+      },
+      "amount": "Amount ({name})",
+      "currency": "Currency ({name})",
+      "add_acquisition": "Add acquisition",
+      "add_payment": "Add payment",
+      "add_transfer_of_custody": "Add transfer of custody",
+      "other_part": "The editor does not edit this kind of part yet; it is kept as it is. Use \"Edit JSON-LD\" to change it.",
+      "not_provenance": "Acquisitions, payments and transfers of custody are parts of a provenance event: an activity typed Provenance Activity.",
+      "make_provenance": "Make this a provenance event"
     },
     "digital_object": {
       "url": "Web address of {name}",
@@ -335,6 +362,19 @@
     "unlink": "Unlink in {label}",
     "unlink_hint": "opens the record in a new tab at the field that refers to this one",
     "reload": "Reload"
+  },
+  "object_provenance": {
+    "title": "Provenance",
+    "new_event": "New provenance event for this object",
+    "create_failed": "The provenance event could not be created.",
+    "lag": "Published provenance events whose acquisitions or transfers of custody name this object. Recently published changes can take a moment to appear here.",
+    "loading": "Looking up the provenance events of this object…",
+    "failed": "The provenance events of this object cannot be listed right now.",
+    "none": "No published provenance event names this object.",
+    "terms": {
+      "transferred_title_of": "change of ownership",
+      "transferred_custody_of": "change of custody"
+    }
   },
   "discard": {
     "button": "Discard draft",

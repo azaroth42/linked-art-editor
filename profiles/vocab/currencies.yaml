@@ -1,0 +1,96 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:currencies and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:currencies
+    version: 1
+    label:
+      en: Currencies
+    scope_note:
+      en: The currency of a monetary amount (a payment's paid_amount), the AAT currencies that the Linked
+        Art vocabulary (cromulent) names, as the linked.art Acquisition page uses them.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://vocab.getty.edu/aat/300411994
+        label:
+          en: US Dollars
+        scope_note:
+          en: ISO 4217 code USD.
+      - uri: http://vocab.getty.edu/aat/300411998
+        label:
+          en: British Pounds
+        scope_note:
+          en: ISO 4217 code GBP.
+      - uri: http://vocab.getty.edu/aat/300412167
+        label:
+          en: British Shillings
+      - uri: http://vocab.getty.edu/aat/300412019
+        label:
+          en: Dutch Guilder
+      - uri: http://vocab.getty.edu/aat/300412157
+        label:
+          en: French Assignats
+      - uri: http://vocab.getty.edu/aat/300412158
+        label:
+          en: Austrian Shillings
+      - uri: http://vocab.getty.edu/aat/300412159
+        label:
+          en: French Ecus
+      - uri: http://vocab.getty.edu/aat/300412160
+        label:
+          en: German Florins
+      - uri: http://vocab.getty.edu/aat/300412163
+        label:
+          en: British Guineas
+      - uri: http://vocab.getty.edu/aat/300412164
+        label:
+          en: Danish Kroner
+      - uri: http://vocab.getty.edu/aat/300412190
+        label:
+          en: Danish Rigsdaler
+      - uri: http://vocab.getty.edu/aat/300412165
+        label:
+          en: French Livres
+      - uri: http://vocab.getty.edu/aat/300412166
+        label:
+          en: French Louis coins
+      - uri: http://vocab.getty.edu/aat/300412168
+        label:
+          en: Thalers
+      - uri: http://vocab.getty.edu/aat/300412169
+        label:
+          en: German Reichsmarks
+      - uri: http://vocab.getty.edu/aat/300412017
+        label:
+          en: German Marks
+      - uri: http://vocab.getty.edu/aat/300412170
+        label:
+          en: Reichsthalers
+      - uri: http://vocab.getty.edu/aat/300412001
+        label:
+          en: Swiss Francs
+      - uri: http://vocab.getty.edu/aat/300412016
+        label:
+          en: French Francs
+      - uri: http://vocab.getty.edu/aat/300412015
+        label:
+          en: Italian Lira
+      - uri: http://vocab.getty.edu/aat/300193382
+        label:
+          en: Ducats
+      - uri: http://vocab.getty.edu/aat/300191473
+        label:
+          en: Groschen
+      - uri: http://vocab.getty.edu/aat/300412171
+        label:
+          en: Silbergroshen
+      - uri: http://vocab.getty.edu/aat/300412172
+        label:
+          en: Stuiver
+      - uri: http://vocab.getty.edu/aat/300435706
+        label:
+          en: Austrian Kronen
+      - uri: http://vocab.getty.edu/aat/300435707
+        label:
+          en: Austro-Hungarian Kronen

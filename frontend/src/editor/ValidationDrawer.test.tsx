@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubFetch } from "../api/testing.ts";
 import { addNode, setScalar } from "../crdt/paths.ts";
 import { project } from "../crdt/project.ts";
-import { draft, renderWidget } from "../widgets/testing.tsx";
+import { hydrate } from "../crdt/hydrate.ts";
+import { draft, RECORD_URI, renderWidget } from "../widgets/testing.tsx";
 import { finding, PROFILE, servedSchema } from "./validation/testing.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 
 const ID = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
 const CLASS = "HumanMadeObject";
+const ACTIVITY = "Activity";
+const EN = "en";
 
 afterEach(() => {
   cleanup();
@@ -235,5 +238,51 @@ describe("ValidationDrawer", () => {
     expect(
       await within(drawer).findByText("Drafts cannot be read right now. Please try again later."),
     ).toBeTruthy();
+  });
+
+  it("checks a provenance activity against provenance.json (issue #209)", async () => {
+    const provenance = "http://vocab.getty.edu/aat/300055863";
+    const requests = stubFetch({
+      "GET /api/profiles/schema/Activity": (request) =>
+        Response.json(
+          new URL(request.url).searchParams.getAll("classified_as").includes(provenance)
+            ? servedSchema("Activity", "provenance.json")
+            : servedSchema("Activity"),
+        ),
+    });
+    const doc = hydrate({
+      "@context": CONTEXT,
+      id: RECORD_URI,
+      type: "Activity",
+      _label: "Purchase of Spring",
+      identified_by: [{ type: "Name", content: "Purchase of Spring" }],
+      classified_as: [{ id: provenance, type: "Type" }],
+      part: [
+        {
+          type: "Acquisition",
+          transferred_title_of: [{ id: "https://data.test/id/spring", type: "HumanMadeObject" }],
+        },
+      ],
+    });
+    renderWidget(
+      <ValidationDrawer
+        recordId={ID}
+        recordClass={ACTIVITY}
+        doc={doc}
+        labelLanguage={EN}
+        profile={PROFILE}
+        ready
+        onJump={vi.fn()}
+        onAnnounce={vi.fn()}
+      />,
+      doc,
+    );
+    const drawer = await screen.findByRole("complementary", { name: "Checks" });
+    // `event.json` has no `part`: checked against it, the acquisition would be a finding.
+    expect(
+      await within(drawer).findByText("No structural problems. Validate to run every check."),
+    ).toBeTruthy();
+    const asked = requests.map((request) => new URL(request.url));
+    expect(asked.map((url) => url.searchParams.getAll("classified_as"))).toEqual([[provenance]]);
   });
 });

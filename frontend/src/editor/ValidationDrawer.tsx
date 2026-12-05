@@ -8,6 +8,8 @@ import { type Diagnostic, useRecordSchema, validateDraft } from "../api/hooks/pu
 import { SECONDARY_BUTTON } from "../app/styles.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { type JsonObject, ProjectionError } from "../crdt/rules.ts";
+import { useYPath } from "../crdt/useYPath.ts";
+import { hasProvenanceType, PROVENANCE_ACTIVITY } from "../widgets/provenance.ts";
 import { HELP } from "../widgets/styles.ts";
 import { DiagnosticList, type LocatedDiagnostic } from "./validation/DiagnosticList.tsx";
 import { slotForDiagnostic } from "./validation/locate.ts";
@@ -15,6 +17,10 @@ import { checkSchema, compileSchemaCheck, type SchemaCheck } from "./validation/
 
 /** The browser's schema check runs this long after the last change (milliseconds). */
 export const LIVE_CHECK_DELAY = 500;
+
+/** The types that choose a record's schema: none, or Provenance Activity (issue #209). */
+const NO_TYPES: readonly string[] = [];
+const PROVENANCE_TYPES: readonly string[] = [PROVENANCE_ACTIVITY];
 
 const SEVERITY_ORDER: Record<Diagnostic["severity"], number> = {
   violation: 0,
@@ -164,7 +170,10 @@ export function ValidationDrawer({
   const headingId = useId();
   const listId = useId();
   const [open, setOpen] = useState(true);
-  const schema = useRecordSchema(recordClass);
+  // A provenance activity has its own schema (`provenance.json`, issue #209).
+  const { json: types } = useYPath(doc, "classified_as");
+  const provenance = recordClass === "Activity" && hasProvenanceType(types);
+  const schema = useRecordSchema(recordClass, provenance ? PROVENANCE_TYPES : NO_TYPES);
   const check = useMemo<SchemaCheck | null>(() => {
     if (schema.data === undefined) {
       return null;

@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:provenance_part_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:provenance_part_types
+    version: 1
+    label:
+      en: Kinds of acquisition, custody transfer and payment
+    scope_note:
+      en: What kind of acquisition, transfer of custody or payment a part of a provenance event is, as
+        the linked.art provenance pages and the Linked Art vocabulary (cromulent) type them.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://vocab.getty.edu/aat/300077989
+        label:
+          en: Purchase
+        scope_note:
+          en: An acquisition in exchange for money.
+      - uri: http://vocab.getty.edu/aat/300417645
+        label:
+          en: Loan
+        scope_note:
+          en: A transfer of custody for a limited time, for example for an exhibition.
+      - uri: http://vocab.getty.edu/aat/300417646
+        label:
+          en: Long-term Loan
+        scope_note:
+          en: A loan without a set end.
+      - uri: http://vocab.getty.edu/aat/300438467
+        label:
+          en: Return of Loan
+        scope_note:
+          en: The transfer of custody back to the lender.
+      - uri: http://vocab.getty.edu/aat/300055292
+        label:
+          en: Theft
+        scope_note:
+          en: The illegal transfer of custody away from the owner.
+      - uri: http://vocab.getty.edu/aat/300379554
+        label:
+          en: Looting
+        scope_note:
+          en: Theft in war or civil disorder.
+      - uri: http://vocab.getty.edu/aat/300417655
+        label:
+          en: Loss
+        scope_note:
+          en: Custody lost without a known recipient.
+      - uri: http://vocab.getty.edu/aat/300438484
+        label:
+          en: Sale of Stolen Goods
+        scope_note:
+          en: The sale of a stolen object, a transfer of custody rather than of ownership.
+      - uri: http://vocab.getty.edu/aat/300393199
+        label:
+          en: Commission
+        scope_note:
+          en: A payment to an agent or auction house for its services.

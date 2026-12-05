@@ -11,6 +11,7 @@ import {
   dominantClass,
   isFillable,
   languageCell,
+  provenanceCell,
   publicationCell,
   recordTitle,
 } from "./cells.ts";
@@ -297,5 +298,42 @@ describe("grid params", () => {
     const url = new URL(path, "http://localhost");
     expect(url.pathname).toBe("/grid");
     expect(url.searchParams.get("search")).toBe("q=night");
+  });
+});
+
+describe("provenance columns (issue #209)", () => {
+  it("summarises each part of a provenance event", () => {
+    const EVENT = {
+      id: "https://data.test/id/4",
+      type: "Activity",
+      part: [
+        {
+          type: "Acquisition",
+          transferred_title_of: [{ id: "https://data.test/id/spring", _label: "Spring" }],
+          transferred_title_from: [{ id: PERSON, type: "Person" }],
+        },
+        {
+          type: "Payment",
+          paid_amount: {
+            type: "MonetaryAmount",
+            value: 3000,
+            currency: { id: `${AAT}300412016`, type: "Currency", _label: "French Francs" },
+          },
+          paid_to: [{ id: PERSON, type: "Person" }],
+        },
+      ],
+    };
+    const part = slot({ id: "part", path: "part", widget: "provenance" });
+    expect(provenanceCell(EVENT, part, null, LABELS, "en")).toEqual([
+      { type: "Acquisition", objects: ["Spring"], from: ["Rembrandt"], to: [], amount: null },
+      {
+        type: "Payment",
+        objects: [],
+        from: [],
+        to: ["Rembrandt"],
+        amount: { value: 3000, currency: "French Francs" },
+      },
+    ]);
+    expect(isFillable(part)).toBe(false);
   });
 });

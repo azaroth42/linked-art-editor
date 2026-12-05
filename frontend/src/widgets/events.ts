@@ -7,8 +7,10 @@
  * the institutional data give every right a `Name`) and who holds it. An `Encounter` on an object
  * (`encountered_by[Encounter]`, issue #198) is where the object was found or collected first, then
  * who found or collected it, when, and its type: the find spot is on 89% of natural-history
- * specimens in LUX, a collector and a date on fewer than half. Other properties of the node stay
- * in the record untouched.
+ * specimens in LUX, a collector and a date on fewer than half. The parts of a provenance event
+ * (issue #209: what an acquisition or a transfer of custody transfers, from whom and to whom, and
+ * who paid whom) are edited by the `provenance` widget with the field specs of this table. Other
+ * properties of the node stay in the record untouched.
  */
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
@@ -19,8 +21,14 @@ export type EventField =
   | "identified_by"
   | "assigned"
   | "assigned_property"
+  | "transferred_title_of"
   | "transferred_title_from"
   | "transferred_title_to"
+  | "transferred_custody_of"
+  | "transferred_custody_from"
+  | "transferred_custody_to"
+  | "paid_from"
+  | "paid_to"
   | "diminished"
   | "carried_out_by"
   | "possessed_by"
@@ -117,13 +125,22 @@ interface FieldSpec {
 
 const ACTORS = ["Person", "Group"];
 
+/** What an acquisition or a transfer of custody transfers (provenance parts, issue #209). */
+const OBJECTS = ["HumanMadeObject"];
+
 const FIELD_SPECS: Record<EventField, FieldSpec> = {
   classified_as: { widget: "entity_ref", allowed_classes: ["Type"], multiple: true },
   identified_by: { widget: "text", multiple: false, path: "identified_by[Name]" },
   assigned: { widget: "entity_ref", allowed_classes: [...ASSIGNABLE_CLASSES], multiple: true },
   assigned_property: { widget: "text", multiple: false },
+  transferred_title_of: { widget: "entity_ref", allowed_classes: OBJECTS, multiple: true },
   transferred_title_from: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   transferred_title_to: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  transferred_custody_of: { widget: "entity_ref", allowed_classes: OBJECTS, multiple: true },
+  transferred_custody_from: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  transferred_custody_to: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  paid_from: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  paid_to: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   diminished: { widget: "entity_ref", allowed_classes: ["HumanMadeObject"], multiple: false },
   carried_out_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   possessed_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },

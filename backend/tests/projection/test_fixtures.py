@@ -15,6 +15,7 @@ from lae.projection.hydrate import assign_node_iris
 from lae.projection.project import strip_internal_iris
 from lae.projection.rules import entry_key, parse_key
 from lae.validation.engine import validate_document
+from lae.validation.schema_map import schema_name_for
 from tests.projection.build_fixtures import AAT, CASES, RECORD, n
 from tests.projection.fixture_runner import fixture_files, run_fixture
 
@@ -48,7 +49,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 19
+    assert len(FILES) == 20
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -622,6 +623,53 @@ def test_digital_standards() -> None:
     assert returns(fixture, "get_path") == [[presentation], [image_api]]
     assert errors(fixture) == []
 
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_provenance_acquisition() -> None:
+    """Issue #209: the provenance widget's parts, as the linked.art Acquisition and Custody pages
+    model them: an ``Acquisition`` of the object from the seller to the buyer; 'Add payment'
+    writes a ``Payment`` whose ``paid_amount`` is one ``MonetaryAmount`` (created by the first
+    write through it, R21) with a value and a currency, from the payer to the payee; 'Add
+    transfer of custody' a ``TransferOfCustody`` of the object, typed Loan. The record is a
+    provenance activity, and passes the vendored ``provenance.json`` and the generated SHACL
+    shapes."""
+    fixture = load("provenance-acquisition")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    spring = {"id": "https://example.org/id/object-spring", "type": "HumanMadeObject"}
+    manet = {"id": "https://example.org/id/person-manet", "type": "Person"}
+    proust = {"id": "https://example.org/id/person-proust", "type": "Person"}
+    francs = {"id": AAT + "300412016", "type": "Currency"}
+    acquisition, payment, custody = public["part"]
+    assert acquisition == {
+        "type": "Acquisition",
+        "transferred_title_of": [{**spring, "_label": "Spring"}],
+        "transferred_title_from": [manet],
+        "transferred_title_to": [proust],
+    }
+    assert payment == {
+        "type": "Payment",
+        "paid_amount": {"type": "MonetaryAmount", "value": 3000, "currency": francs},
+        "paid_from": [proust],
+        "paid_to": [manet],
+    }
+    assert custody == {
+        "type": "TransferOfCustody",
+        "classified_as": [{"id": AAT + "300417645", "type": "Type"}],
+        "transferred_custody_of": [spring],
+        "transferred_custody_from": [{"id": "https://example.org/id/group-getty", "type": "Group"}],
+        "transferred_custody_to": [{"id": "https://example.org/id/group-aic", "type": "Group"}],
+    }
+    # The amount is one node (a single-valued property), never an array entry.
+    assert expected["part"][1]["paid_amount"]["id"] == n(11)
+    assert returns(fixture, "get_path") == [[francs], [proust]]
+    assert errors(fixture) == []
+
+    assert schema_name_for(expected) == "provenance.json"
     found = validate_document(expected, RECORD, context_version=1)
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]

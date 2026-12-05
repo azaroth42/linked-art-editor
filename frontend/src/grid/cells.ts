@@ -11,6 +11,7 @@ import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
 import { parsePath, PathSyntaxError } from "../crdt/pathSyntax.ts";
 import { intlLocale } from "../i18n/formatters.ts";
 import { languageName } from "../widgets/languages.ts";
+import { type PartSummary, partSummaries } from "../widgets/provenance.ts";
 import { type PublicationSummary, publicationSummaries } from "../widgets/publication.ts";
 import { type Reference, readReference, referenceLabel } from "../widgets/vocab.ts";
 
@@ -222,6 +223,23 @@ export function publicationCell(
   language: string,
 ): PublicationSummary[] {
   return publicationSummaries(valuesAt(record, slot.path), (value) => {
+    const reference = readReference(value);
+    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+  });
+}
+
+/**
+ * The parts of a `provenance` column's cell (issue #209), one per part of the provenance event:
+ * its class, the objects it transfers, who it passes from and to, and a payment's amount.
+ */
+export function provenanceCell(
+  record: Json,
+  slot: ProfileSlot,
+  bundle: VocabBundle | null,
+  labels: ReadonlyMap<string, string>,
+  language: string,
+): PartSummary[] {
+  return partSummaries(valuesAt(record, slot.path), (value) => {
     const reference = readReference(value);
     return reference === null ? null : referenceLabel(reference, bundle, labels, language);
   });

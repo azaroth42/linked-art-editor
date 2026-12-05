@@ -1,0 +1,305 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for Activity: above all a provenance event (an Activity classified as Provenance
+# Activity, aat:300055863, validated by provenance.json), whose parts are the acquisitions,
+# payments and transfers of custody of one change of ownership or custody; also any other
+# activity (event.json). Path syntax and the per-widget path contract are in profiles/README.md;
+# property names follow the Linked Art model (linked.art docs/model/provenance/: acquisition,
+# custody). Issue #209, ADR-0064.
+class: Activity
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: "A name for the event, for example \"Purchase of Spring by Proust from Manet\". Mark the main name in each language as the Primary Name."
+        path: identified_by[Name]
+        widget: langtext
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers of the event, for example a lot number or a stock book entry.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: activity_type
+        label:
+          en: Type of Activity
+        help_text:
+          en: "What kind of activity this is. A provenance event is a Provenance Activity; it may also be typed, for example as a Gift."
+        path: classified_as
+        widget: classification
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: provenance
+    label:
+      en: Provenance
+    slots:
+      - id: part
+        label:
+          en: Acquisitions, Payments and Transfers of Custody
+        help_text:
+          en: "What changed hands in this provenance event: each acquisition transfers the ownership of one object from the seller to the buyer; each payment is an amount of money paid by someone to someone; each transfer of custody (a loan, its return, a theft) moves an object without changing its owner."
+        path: part
+        widget: provenance
+        value_set: vocab:provenance_part_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: when_where
+    label:
+      en: Date and Place
+    slots:
+      - id: timespan
+        label:
+          en: Date
+        help_text:
+          en: "When the event took place, as an EDTF date such as 1909, 1881/1883 or 2014-11-05."
+        path: timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: took_place_at
+        label:
+          en: Place
+        help_text:
+          en: Where the event took place.
+        path: took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+      - id: carried_out_by
+        label:
+          en: Carried Out By
+        help_text:
+          en: "Who carried out the activity. In a provenance event: an agent acting for the buyer or the seller, such as a dealer or an auction house."
+        path: carried_out_by
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Provenance statements, notes and other texts about the event, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: participation
+    label:
+      en: Participants, Objects and Techniques
+    advanced: true
+    slots:
+      - id: participant
+        label:
+          en: Participants
+        help_text:
+          en: People and groups who took part in an activity other than a provenance event, for example the visitors of an exhibition. A provenance event has no participants; its parties are on its parts.
+        path: participant
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: used_specific_object
+        label:
+          en: Objects Used
+        help_text:
+          en: Objects or sets used to carry out the activity, for example the set of objects of an auction lot.
+        path: used_specific_object
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject, Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: technique
+        label:
+          en: Techniques
+        help_text:
+          en: General techniques used to carry out the activity.
+        path: technique
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+      - id: influenced_by
+        label:
+          en: Influenced By
+        help_text:
+          en: Anything that influenced the activity.
+        path: influenced_by
+        widget: entity_ref
+        allowed_classes:
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - Type
+          - VisualItem
+          - LinguisticObject
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+        multiple: true
+        required: false
+        advanced: false
+  - id: sequence
+    label:
+      en: Sequence and Context
+    advanced: true
+    slots:
+      - id: part_of
+        label:
+          en: Part Of
+        help_text:
+          en: The larger activity or event this one is part of.
+        path: part_of
+        widget: entity_ref
+        allowed_classes: [Activity, Event]
+        multiple: false
+        required: false
+        advanced: false
+      - id: caused_by
+        label:
+          en: Caused By
+        help_text:
+          en: "Other activities or events that caused this one, for example the auction of a lot that caused a purchase."
+        path: caused_by
+        widget: entity_ref
+        allowed_classes: [Activity, Event]
+        multiple: true
+        required: false
+        advanced: false
+      - id: during
+        label:
+          en: During
+        help_text:
+          en: Periods the activity took place during.
+        path: during
+        widget: entity_ref
+        allowed_classes: [Period]
+        multiple: true
+        required: false
+        advanced: false
+      - id: after
+        label:
+          en: After
+        help_text:
+          en: "Activities, events or periods that ended before this one began, for example the previous provenance event of the same object."
+        path: after
+        widget: entity_ref
+        allowed_classes: [Activity, Event, Period]
+        multiple: true
+        required: false
+        advanced: false
+      - id: before
+        label:
+          en: Before
+        help_text:
+          en: "Activities, events or periods that began after this one ended, for example the next provenance event of the same object."
+        path: before
+        widget: entity_ref
+        allowed_classes: [Activity, Event, Period]
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the activity, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the activity, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Sets the activity belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same activity. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [Activity]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: activity_type
+  - slot: part
+    label:
+      en: Provenance
+  - slot: timespan
+  - slot: took_place_at

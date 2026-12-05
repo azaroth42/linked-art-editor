@@ -1,0 +1,675 @@
+{
+  "description": "The provenance widget (issue #209) on a provenance event that records only who sold the object: an Acquisition of Spring from Manet. Client a gives it the buyer, Proust. Meanwhile client b presses 'Add payment' (a Payment, one add_node), types its amount (the first write through paid_amount creates the single MonetaryAmount, R21), picks its currency (one reference, set_object) and links payer and payee; then 'Add transfer of custody' (a TransferOfCustody, one add_node) of the same object from the Getty to the Art Institute, typed Loan. The parts have the shapes of the linked.art Acquisition and Custody pages.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "Activity",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Purchase of Spring by Proust from Manet"
+      }
+    ],
+    "classified_as": [
+      {
+        "id": "http://vocab.getty.edu/aat/300055863",
+        "type": "Type"
+      }
+    ],
+    "part": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Acquisition",
+        "transferred_title_of": [
+          {
+            "id": "https://example.org/id/object-spring",
+            "type": "HumanMadeObject",
+            "_label": "Spring"
+          }
+        ],
+        "transferred_title_from": [
+          {
+            "id": "https://example.org/id/person-manet",
+            "type": "Person"
+          }
+        ]
+      }
+    ],
+    "_label": "Purchase of Spring by Proust"
+  },
+  "initial_update": "ARuqwbriyYVEACgBBnJlY29yZAhAY29udGV4dAF3KGh0dHBzOi8vbGlua2VkLmFydC9ucy92MS9saW5rZWQtYXJ0Lmpzb24oAQZyZWNvcmQCaWQBdztodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1ZigBBnJlY29yZAR0eXBlAXcIQWN0aXZpdHknAQZyZWNvcmR5WyJpZGVudGlmaWVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEiXQEoAKrBuuLJhUQDAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoAKrBuuLJhUQDBHR5cGUBdwROYW1lJwCqwbriyYVEAwdjb250ZW50AgQAqsG64smFRAYnUHVyY2hhc2Ugb2YgU3ByaW5nIGJ5IFByb3VzdCBmcm9tIE1hbmV0KACqwbriyYVEAwZfb3JkZXIBfAAAAAAnAQZyZWNvcmQ4WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwMDU1ODYzIl0BKACqwbriyYVELwJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDA1NTg2MygAqsG64smFRC8EdHlwZQF3BFR5cGUoAKrBuuLJhUQvBl9vcmRlcgF8AAAAACcBBnJlY29yZHBbInBhcnQiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSJdASgAqsG64smFRDMCaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSgAqsG64smFRDMEdHlwZQF3C0FjcXVpc2l0aW9uJwCqwbriyYVEMz9bInRyYW5zZmVycmVkX3RpdGxlX29mIiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC9vYmplY3Qtc3ByaW5nIl0BKACqwbriyYVENgJpZAF3JGh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvb2JqZWN0LXNwcmluZygAqsG64smFRDYEdHlwZQF3D0h1bWFuTWFkZU9iamVjdCgAqsG64smFRDYGX2xhYmVsAXcGU3ByaW5nKACqwbriyYVENgZfb3JkZXIBfAAAAAAnAKrBuuLJhUQzQFsidHJhbnNmZXJyZWRfdGl0bGVfZnJvbSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvcGVyc29uLW1hbmV0Il0BKACqwbriyYVEOwJpZAF3I2h0dHBzOi8vZXhhbXBsZS5vcmcvaWQvcGVyc29uLW1hbmV0KACqwbriyYVEOwR0eXBlAXcGUGVyc29uKACqwbriyYVEOwZfb3JkZXIBfAAAAAAoAKrBuuLJhUQzBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdxxQdXJjaGFzZSBvZiBTcHJpbmcgYnkgUHJvdXN0AA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300055863\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300055863"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Purchase of Spring by Proust from Manet"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"transferred_title_from\",\"https://example.org/id/person-manet\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-manet"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "[\"transferred_title_of\",\"https://example.org/id/object-spring\"]": {
+            "map": {
+              "_label": {
+                "plain": "Spring"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/object-spring"
+              },
+              "type": {
+                "plain": "HumanMadeObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Acquisition"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Purchase of Spring by Proust"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Activity"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "transferred_title_to",
+        "uri": "https://example.org/id/person-proust",
+        "type": "Person",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]"
+          }
+        ]
+      },
+      "returns": "[\"transferred_title_to\",\"https://example.org/id/person-proust\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "part",
+        "node": {
+          "type": "Payment"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "paid_amount.value",
+        "value": 3000,
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_object",
+      "args": {
+        "path": "paid_amount.currency",
+        "obj": {
+          "id": "http://vocab.getty.edu/aat/300412016",
+          "type": "Currency"
+        },
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "http://vocab.getty.edu/aat/300412016"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "paid_from",
+        "uri": "https://example.org/id/person-proust",
+        "type": "Person",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"paid_from\",\"https://example.org/id/person-proust\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "paid_to",
+        "uri": "https://example.org/id/person-manet",
+        "type": "Person",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"paid_to\",\"https://example.org/id/person-manet\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "part",
+        "node": {
+          "type": "TransferOfCustody"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ]
+      },
+      "returns": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "transferred_custody_of",
+        "uri": "https://example.org/id/object-spring",
+        "type": "HumanMadeObject",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ]
+      },
+      "returns": "[\"transferred_custody_of\",\"https://example.org/id/object-spring\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "transferred_custody_from",
+        "uri": "https://example.org/id/group-getty",
+        "type": "Group",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ]
+      },
+      "returns": "[\"transferred_custody_from\",\"https://example.org/id/group-getty\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "transferred_custody_to",
+        "uri": "https://example.org/id/group-aic",
+        "type": "Group",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ]
+      },
+      "returns": "[\"transferred_custody_to\",\"https://example.org/id/group-aic\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://vocab.getty.edu/aat/300417645",
+        "type": "Type",
+        "base": [
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300417645\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "part[Payment].paid_amount.currency"
+      },
+      "returns": [
+        {
+          "id": "http://vocab.getty.edu/aat/300412016",
+          "type": "Currency"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "part[Acquisition].transferred_title_to"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/person-proust",
+          "type": "Person"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "type": "Activity",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Purchase of Spring by Proust",
+    "part": [
+      {
+        "type": "Acquisition",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "transferred_title_from": [
+          {
+            "type": "Person",
+            "id": "https://example.org/id/person-manet"
+          }
+        ],
+        "transferred_title_to": [
+          {
+            "type": "Person",
+            "id": "https://example.org/id/person-proust"
+          }
+        ],
+        "transferred_title_of": [
+          {
+            "_label": "Spring",
+            "id": "https://example.org/id/object-spring",
+            "type": "HumanMadeObject"
+          }
+        ]
+      },
+      {
+        "type": "Payment",
+        "paid_amount": {
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "currency": {
+            "id": "http://vocab.getty.edu/aat/300412016",
+            "type": "Currency"
+          },
+          "type": "MonetaryAmount",
+          "value": 3000
+        },
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "paid_to": [
+          {
+            "id": "https://example.org/id/person-manet",
+            "type": "Person"
+          }
+        ],
+        "paid_from": [
+          {
+            "id": "https://example.org/id/person-proust",
+            "type": "Person"
+          }
+        ]
+      },
+      {
+        "type": "TransferOfCustody",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+        "transferred_custody_of": [
+          {
+            "id": "https://example.org/id/object-spring",
+            "type": "HumanMadeObject"
+          }
+        ],
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300417645",
+            "type": "Type"
+          }
+        ],
+        "transferred_custody_from": [
+          {
+            "id": "https://example.org/id/group-getty",
+            "type": "Group"
+          }
+        ],
+        "transferred_custody_to": [
+          {
+            "id": "https://example.org/id/group-aic",
+            "type": "Group"
+          }
+        ]
+      }
+    ],
+    "identified_by": [
+      {
+        "content": "Purchase of Spring by Proust from Manet",
+        "type": "Name",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+      }
+    ],
+    "classified_as": [
+      {
+        "type": "Type",
+        "id": "http://vocab.getty.edu/aat/300055863"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300055863\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300055863"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Purchase of Spring by Proust from Manet"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"transferred_title_from\",\"https://example.org/id/person-manet\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-manet"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "[\"transferred_title_of\",\"https://example.org/id/object-spring\"]": {
+            "map": {
+              "_label": {
+                "plain": "Spring"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/object-spring"
+              },
+              "type": {
+                "plain": "HumanMadeObject"
+              }
+            }
+          },
+          "[\"transferred_title_to\",\"https://example.org/id/person-proust\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-proust"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Acquisition"
+          }
+        }
+      },
+      "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+        "map": {
+          "[\"paid_from\",\"https://example.org/id/person-proust\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-proust"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "[\"paid_to\",\"https://example.org/id/person-manet\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-manet"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "paid_amount": {
+            "map": {
+              "currency": {
+                "map": {
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300412016"
+                  },
+                  "type": {
+                    "plain": "Currency"
+                  }
+                }
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "MonetaryAmount"
+              },
+              "value": {
+                "plain": 3000.0
+              }
+            }
+          },
+          "type": {
+            "plain": "Payment"
+          }
+        }
+      },
+      "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300417645\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300417645"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"transferred_custody_from\",\"https://example.org/id/group-getty\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-getty"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "[\"transferred_custody_of\",\"https://example.org/id/object-spring\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/object-spring"
+              },
+              "type": {
+                "plain": "HumanMadeObject"
+              }
+            }
+          },
+          "[\"transferred_custody_to\",\"https://example.org/id/group-aic\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-aic"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "_order": {
+            "plain": 2.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+          },
+          "type": {
+            "plain": "TransferOfCustody"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Purchase of Spring by Proust"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Activity"
+      }
+    }
+  }
+}
