@@ -47,13 +47,14 @@ async def test_green_is_built_from_the_export_settled_watermark(world: World, db
     # A publish of a new version of "late" stays open after its outbox insert: its
     # entity_labels upsert waits for a row lock held here.
     holder = await asyncpg.connect(asyncpg_dsn(db_url))
+    probe = await asyncpg.connect(asyncpg_dsn(db_url))  # the export itself uses world.conn
     try:
         holder_tx = holder.transaction()
         await holder_tx.start()
         uri = await world.conn.fetchval("SELECT uri FROM records WHERE id = $1", late_id)
         await holder.execute("SELECT 1 FROM entity_labels WHERE uri = $1 FOR UPDATE", uri)
         late_publish = asyncio.ensure_future(world.edit(late_id, "Late Lowe the Second"))
-        await until_waiting(world.conn, 1)
+        await until_waiting(probe, 1)
         open_id = await world.conn.fetchval(
             "SELECT last_value FROM pg_sequences WHERE sequencename LIKE 'outbox_events_id%'"
         )
@@ -66,13 +67,14 @@ async def test_green_is_built_from_the_export_settled_watermark(world: World, db
         assert highest_done > open_id
         state = await world.to_phase(RebuildPhase.EXPORTING)
         export = asyncio.ensure_future(world.step(state))
-        await until_waiting(world.conn, 2)  # the export's settle waits for the open publish
+        await until_waiting(probe, 2)  # the export's settle waits for the open publish
         assert not export.done()
         await holder_tx.rollback()
         await late_publish
         state = await export
     finally:
         await holder.close()
+        await probe.close()
     meta = read_meta(Path(state.export["path"]))
     assert meta is not None and state.export["watermark"] == meta["watermark"]
     assert state.export["watermark"] >= open_id

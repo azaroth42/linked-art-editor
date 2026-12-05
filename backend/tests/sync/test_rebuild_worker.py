@@ -268,6 +268,50 @@ async def test_a_rollback_to_the_same_url_is_still_a_new_target(world: World) ->
     await world.assert_exact(world.blue, [first, record])
 
 
+async def test_a_batch_in_flight_across_a_swap_and_a_rollback_to_its_url_is_not_recorded(
+    world: World, db_url: str
+) -> None:
+    """Items 19 and 23 together (review of #279): blue's update is in flight while a swap and
+    then a rollback commit, so the active index has blue's URL again and the watermark is the
+    value the worker read, but another generation. The recording transaction compares
+    generations: nothing is recorded, and the batch is sent again to generation 2. (A check
+    that compared URLs inside the recording transaction passed tests 28-30.)"""
+    state = await ready(world)
+    record, _ = await world.publish("In Flight Twice")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hold() -> None:
+        entered.set()
+        await release.wait()
+
+    world.control.update_faults[BLUE_PORT] = lambda sparql: hold()
+    async with worker_conn(db_url) as connection:
+        target = await world.target()
+        assert target.generation == 0
+        watermark = await connection.fetchval(
+            "SELECT value::text FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK
+        )
+        sending = asyncio.ensure_future(process_batch(connection, target))
+        await entered.wait()
+        await world.swap(state)
+        restored = await rebuild.rollback(
+            world.conn, world.settings, world.control, actor=None, make_client=world.make
+        )
+        assert restored.generation == 2 and restored.url == target.index.url
+        # The case a comparison of URLs and watermarks cannot tell from "nothing happened".
+        assert watermark == await world.conn.fetchval(
+            "SELECT value::text FROM sync_state WHERE key = $1", QLEVER_INDEX_WATERMARK
+        )
+        release.set()
+        result = await sending
+    del world.control.update_faults[BLUE_PORT]
+    assert result.outcome == "target_changed" and result.done == ()
+    assert await status_of(world.conn, record) == ["pending"]
+    await world.sync()
+    assert await status_of(world.conn, record) == ["done"]
+    await world.assert_exact(world.blue, [record])
+
+
 @pytest.mark.parametrize("wake", ["notify", "poll", "busy"])
 async def test_an_idle_worker_switches_within_one_poll(
     world: World, db_url: str, monkeypatch: pytest.MonkeyPatch, wake: str

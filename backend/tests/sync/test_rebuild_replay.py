@@ -85,13 +85,14 @@ async def test_the_horizon_does_not_block_publishing(world: World, open_insert: 
     await ticks()
     assert not waiting.done()
     other, _ = await asyncio.wait_for(world.publish("Unblocked Ure"), timeout=30)
+    assert not waiting.done()
+    await held.rollback()
+    assert await waiting >= held.id  # the sequence value read when it started
+    # Read only now: the waiting horizon polls on world.conn, which serves one query at a time.
     committed = await world.conn.fetchval(
         "SELECT max(id) FROM outbox_events WHERE record_id = $1", other
     )
     assert committed > held.id
-    assert not waiting.done()
-    await held.rollback()
-    assert await waiting >= held.id  # the sequence value read when it started
 
 
 async def test_replay_applies_pending_and_done_and_skips_failed_in_id_order(world: World) -> None:
