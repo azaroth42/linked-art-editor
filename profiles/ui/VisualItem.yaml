@@ -1,0 +1,295 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for VisualItem (the visual content an object shows: an image, a composition, a
+# design). Path syntax and the per-widget path contract are in profiles/README.md; property names
+# follow the Linked Art model (linked.art docs/model/object/aboutness/, "Depiction", "Subject",
+# "Style Classification"; docs/model/object/rights/). Issue #205, ADR-0061.
+class: VisualItem
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: Titles of the visual work. Mark the main title in each language as the Primary Name.
+        path: identified_by[Name]
+        widget: langtext
+        value_set: vocab:work_title_types
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers assigned to the visual work, for example by an iconography database.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: type_of_work
+        label:
+          en: Type and Style
+        help_text:
+          en: "What kind of visual content this is, for example a portrait or a landscape, and its style, for example Impressionism. The kind of physical object (a painting, a print) belongs on the object."
+        path: classified_as
+        widget: classification
+        value_set: vocab:type_of_work
+        multiple: true
+        required: false
+        advanced: false
+  - id: depiction
+    label:
+      en: Depiction
+    slots:
+      - id: represents
+        label:
+          en: Depicts
+        help_text:
+          en: "Who or what can be seen in the image: a person, a place, an object, an event."
+        path: represents
+        widget: entity_ref
+        allowed_classes:
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - Type
+          - VisualItem
+          - LinguisticObject
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+        multiple: true
+        required: false
+        advanced: false
+      - id: represents_instance_of_type
+        label:
+          en: Depicts Something of Type
+        help_text:
+          en: "Things depicted that have no identity of their own, by their type: a tree, a parasol, a child."
+        path: represents_instance_of_type
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+      - id: subjects
+        label:
+          en: About
+        help_text:
+          en: "What the image is about or evokes, rather than what it shows: for example war, or the season spring."
+        path: about
+        widget: entity_ref
+        allowed_classes:
+          - Type
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - LinguisticObject
+          - VisualItem
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Creation
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: Who created the image or design, each with a role such as artist or designer.
+        path: created_by
+        widget: production
+        value_set: vocab:production_roles
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_date
+        label:
+          en: Creation Date
+        help_text:
+          en: "When the image was created, as an EDTF date such as 1881 or 1921/1922"
+        path: created_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_place
+        label:
+          en: Creation Place
+        help_text:
+          en: Where the image was created.
+        path: created_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: rights
+    label:
+      en: Rights
+    slots:
+      - id: subject_to
+        label:
+          en: Rights
+        help_text:
+          en: "The copyright status or licence of the image, for example Public Domain or a Creative Commons licence, with a name to display and who holds the right."
+        path: subject_to[Right]
+        widget: event
+        value_set: vocab:right_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Descriptions of the image, rights statements and other statements, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Web Pages
+    advanced: true
+    slots:
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the image, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: dimensions
+    label:
+      en: Dimensions
+    advanced: true
+    slots:
+      - id: dimensions
+        label:
+          en: Dimensions
+        help_text:
+          en: Dimensions of the image itself, each with a type, a value and a unit.
+        path: dimension
+        widget: dimension
+        value_set: vocab:dimension_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: part_of
+        label:
+          en: Part Of
+        help_text:
+          en: The larger images or texts this image is a part of, for example the whole design of a detail.
+        path: part_of
+        widget: entity_ref
+        allowed_classes: [VisualItem, LinguisticObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: conceptually_part_of
+        label:
+          en: Part of Abstract Work
+        help_text:
+          en: An abstract work, recorded elsewhere, that this image is a component of. Paste its URL to link to it.
+        path: conceptually_part_of
+        widget: entity_ref
+        allowed_classes: [PropositionalObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Collections and other sets the image belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same visual work. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [VisualItem]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: activities
+    label:
+      en: Activities
+    advanced: true
+    slots:
+      - id: used_for
+        label:
+          en: Used For
+        help_text:
+          en: Activities the image was used for, for example a publication or an advertising campaign.
+        path: used_for[Activity]
+        widget: event
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: type_of_work
+  - slot: represents
+  - slot: created_by
+    label:
+      en: Creators
+  - slot: subject_to

@@ -2697,3 +2697,49 @@ publisher 0.3%; `language` 94%; `about` 74%.
 8. **Grid columns:** title, identifiers, Authors (`created_by`), Published (one line per
    activity: "Meulenhoff International, Amsterdam, 1969"; another type is prefixed, "Editing:
    M. Gorniak") and languages. *Default: as built.*
+
+## Issue #205
+
+The VisualItem profile and depiction (pattern ranking Wave 2 item 6; ADR-0061). An object
+`shows` a VisualItem, which has what it depicts (`represents`, `represents_instance_of_type`),
+its subjects (`about`), its type and style, its rights (`subject_to`) and its creation. Data: an
+offline sample of the LUX dump (every VisualItem of `export_full_3`, 13,593): `subject_to` 87%
+(one right, typed by a URI, with a name), `about` 30%, `created_by` 32%, `classified_as` 29%,
+`represents` 18%, `represents_instance_of_type` 0%.
+
+1. **`vocab:right_types` is named, not bound.** The new Value Set (CC0, the Public Domain Mark,
+   six CC BY 4.0 licences, the twelve RightsStatements.org statements) is the list the Rights
+   slots of VisualItem and LinguisticObject offer by name. Bound on
+   `subject_to[Right].classified_as` it would claim every value (ADR-0048); 2.3% of LUX rights
+   (RightsStatements.org spelled `https://`, LUX's own Copyright concept, a `/page/` URL) are
+   outside it. *Default: no binding; values outside the list are shown under Other
+   Classifications and kept. If it is bound later, advisory (information only).*
+2. **Only the canonical `http://rightsstatements.org/vocab/…/1.0/` URIs are in the list.**
+   YUAG/LUX also write `https://rightsstatements.org/vocab/InC/1.0/` (260 of 11,824 rights).
+   *Default: canonical only, as rightsstatements.org publishes them; add the `https://`
+   spellings as terms if they should be offered.*
+3. **CC licences: the 4.0 versions only.** Older versions (2.0, 3.0) and ports are not listed.
+   *Default: 4.0, CC0 and the Public Domain Mark; others can be pasted or added to the set.*
+4. **Depiction is three reference slots, not one widget.** Depicts (`represents`, any record
+   class), Depicts Something of Type (`represents_instance_of_type`, concepts) and About
+   (`about`) are separate slots in a Depiction section, as the Aboutness page presents them.
+   LUX puts concepts on `represents` (73% of its references are Types, e.g. "servant"), which
+   the Aboutness page would write as `represents_instance_of_type`; the editor offers both and
+   rewrites neither. *Default: as built.*
+5. **The visual item is not edited from the object's form.** "Shows Visual Work" links or
+   creates a visual item (a record of its own, which several objects may show); its depiction
+   is edited in its own form. Showing a summary of the shown item's subjects under the slot
+   would need a read of the other record. *Default: as built; a read-only summary can follow.*
+6. **"Shows Visual Work" is in the form, in a Visual Content section** (HumanMadeObject profile
+   version 5), instead of behind "Add details" in Relationships. *Default: as built (95% of art
+   objects show a visual item).*
+7. **`conceptually_part_of` is link-only.** It refers to a `PropositionalObject`, which is not
+   a record class of the editor, so the slot never searches and offers no "Create new"; a
+   pasted URL is linked. *Default: as built until abstract works get records (#207).*
+8. **Not in `image.json`, so no slot:** `representation` on a VisualItem (LUX 83%, YUL) and
+   `shown_by` (a linked.art example). They are kept and editable in the raw inspector only; the
+   schema refuses them (`tests/corpus/KNOWN_FAILURES.md`), so those records cannot be published
+   as they are. The issue's "Digital image (`digitally_shown_by`)" pattern is the same case.
+   *Default: as built; follows the vendored schema.*
+9. **Grid columns:** title, Type and Style, Depicts, Creators, Rights (each right by its name,
+   else its `_label`). *Default: as built.*

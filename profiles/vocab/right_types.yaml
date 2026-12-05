@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:right_types and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:right_types
+    version: 1
+    label:
+      en: Rights and licences
+    scope_note:
+      en: The type of a right an entity is subject to (subject_to), a Creative Commons licence or a RightsStatements.org
+        statement, as the linked.art Rights page recommends.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: https://creativecommons.org/publicdomain/zero/1.0/
+        label:
+          en: Public Domain (CC0)
+        scope_note:
+          en: Creative Commons CC0 1.0 Universal Public Domain Dedication.
+      - uri: https://creativecommons.org/publicdomain/mark/1.0/
+        label:
+          en: Public Domain Mark
+        scope_note:
+          en: Creative Commons Public Domain Mark 1.0.
+      - uri: https://creativecommons.org/licenses/by/4.0/
+        label:
+          en: CC BY 4.0
+        scope_note:
+          en: Creative Commons Attribution 4.0 International.
+      - uri: https://creativecommons.org/licenses/by-sa/4.0/
+        label:
+          en: CC BY-SA 4.0
+        scope_note:
+          en: Creative Commons Attribution-ShareAlike 4.0 International.
+      - uri: https://creativecommons.org/licenses/by-nd/4.0/
+        label:
+          en: CC BY-ND 4.0
+        scope_note:
+          en: Creative Commons Attribution-NoDerivatives 4.0 International.
+      - uri: https://creativecommons.org/licenses/by-nc/4.0/
+        label:
+          en: CC BY-NC 4.0
+        scope_note:
+          en: Creative Commons Attribution-NonCommercial 4.0 International.
+      - uri: https://creativecommons.org/licenses/by-nc-sa/4.0/
+        label:
+          en: CC BY-NC-SA 4.0
+        scope_note:
+          en: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International.
+      - uri: https://creativecommons.org/licenses/by-nc-nd/4.0/
+        label:
+          en: CC BY-NC-ND 4.0
+        scope_note:
+          en: Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International.
+      - uri: http://rightsstatements.org/vocab/InC/1.0/
+        label:
+          en: In Copyright
+      - uri: http://rightsstatements.org/vocab/InC-OW-EU/1.0/
+        label:
+          en: In Copyright - EU Orphan Work
+      - uri: http://rightsstatements.org/vocab/InC-EDU/1.0/
+        label:
+          en: In Copyright - Educational Use Permitted
+      - uri: http://rightsstatements.org/vocab/InC-NC/1.0/
+        label:
+          en: In Copyright - Non-Commercial Use Permitted
+      - uri: http://rightsstatements.org/vocab/InC-RUU/1.0/
+        label:
+          en: In Copyright - Rights-holder(s) Unlocatable or Unidentifiable
+      - uri: http://rightsstatements.org/vocab/NoC-CR/1.0/
+        label:
+          en: No Copyright - Contractual Restrictions
+      - uri: http://rightsstatements.org/vocab/NoC-NC/1.0/
+        label:
+          en: No Copyright - Non-Commercial Use Only
+      - uri: http://rightsstatements.org/vocab/NoC-OKLR/1.0/
+        label:
+          en: No Copyright - Other Known Legal Restrictions
+      - uri: http://rightsstatements.org/vocab/NoC-US/1.0/
+        label:
+          en: No Copyright - United States
+      - uri: http://rightsstatements.org/vocab/CNE/1.0/
+        label:
+          en: Copyright Not Evaluated
+      - uri: http://rightsstatements.org/vocab/UND/1.0/
+        label:
+          en: Copyright Undetermined
+      - uri: http://rightsstatements.org/vocab/NKC/1.0/
+        label:
+          en: No Known Copyright

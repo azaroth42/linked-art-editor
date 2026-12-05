@@ -514,6 +514,79 @@ CASES["text-publication"] = case(
     {"a": A, "b": B},
 )
 
+CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+IN_COPYRIGHT = "http://rightsstatements.org/vocab/InC/1.0/"
+JEANNE = "https://example.org/id/person-jeanne"
+PARASOL, SPRING_SEASON = AAT + "300046218", AAT + "300133097"
+IMPRESSIONISM = AAT + "300021503"
+RIGHTS_HOLDER = "https://example.org/id/group-rights-holder"
+RIGHTS = "subject_to[Right]"
+
+
+def visual_record(**properties: Any) -> dict[str, Any]:
+    """A ``VisualItem`` record with a root ``_label``, which the schema requires."""
+    return {**record(**properties), "type": "VisualItem", "_label": "Visual Content of Spring"}
+
+
+CASES["visual-depiction"] = case(
+    "The VisualItem profile (issue #205) on the visual content of Manet's Spring, which has a "
+    "title and a right as YUAG writes it (typed CC0, with a Name). Client a records what it "
+    "depicts (represents Jeanne Demarsy, represents_instance_of_type Parasol), what it is "
+    "about (Spring, the season) and its style (Impressionism), each an entity_ref or a card. "
+    "Meanwhile client b presses 'Add' in Rights (a Right, one add_node), picks In Copyright "
+    "from vocab:right_types, types its name (the first character creates the Name, R21) and "
+    "names who holds it. The result has the shapes of the linked.art Aboutness and Rights "
+    "pages, and the first right is unchanged.",
+    ["R4", "R7", "R12", "R21"],
+    visual_record(
+        identified_by=[name(1, "Visual Content of Spring")],
+        subject_to=[
+            {
+                "id": n(2),
+                "type": "Right",
+                "_label": "Copyright of Visual Work",
+                "classified_as": [{**ref(CC0), "_label": "Public Domain"}],
+                "identified_by": [name(3, "Public Domain")],
+            }
+        ],
+    ),
+    [
+        op("a", "add_reference", path="represents", uri=JEANNE, type="Person"),
+        op("a", "add_reference", path="represents_instance_of_type", uri=PARASOL, type="Type"),
+        op("a", "add_reference", path="about", uri=SPRING_SEASON, type="Type"),
+        op("a", "add_reference", path=CLASS, uri=IMPRESSIONISM, type="Type"),
+        op("b", "add_node", path=RIGHTS, node={"type": "Right"}, mint=[n(10)]),
+        op(
+            "b",
+            "add_reference",
+            path=CLASS,
+            uri=IN_COPYRIGHT,
+            type="Type",
+            base=entry_of("subject_to", 10),
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="identified_by[Name].content",
+            value="In Copyright",
+            base=entry_of("subject_to", 10),
+            mint=[n(11)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="possessed_by",
+            uri=RIGHTS_HOLDER,
+            type="Group",
+            base=entry_of("subject_to", 10),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path=f"{RIGHTS}.identified_by[Name].content"),
+        op("b", "get_path", path="represents"),
+    ],
+    {"a": A, "b": B},
+)
+
 CASES["rebalance-after-tie"] = case(
     "Two clients insert at the same position and both get the midpoint 0.5; the entry key "
     "breaks the tie. An insert between the two tied entries renumbers the property to 0, 1, 2, "
