@@ -91,6 +91,25 @@ describe("cells", () => {
           },
           { type: "Production" }, // no one yet: not listed
         ],
+        attributed_by: [
+          {
+            type: "AttributeAssignment",
+            classified_as: [{ id: `${AAT}300404272`, type: "Type", _label: "Possibly by" }],
+            assigned_property: "part",
+            assigned: [
+              {
+                type: "Production",
+                carried_out_by: [{ id: HOMER, type: "Person", _label: "Winslow Homer" }],
+              },
+            ],
+          },
+          // Another assertion about the production: not a contributor.
+          {
+            type: "AttributeAssignment",
+            assigned_property: "took_place_at",
+            assigned: [{ id: "https://data.test/id/rome", type: "Place", _label: "Rome" }],
+          },
+        ],
       },
     };
     const production = slot({ id: "production", path: "produced_by", widget: "production" });
@@ -98,6 +117,7 @@ describe("cells", () => {
       { agents: ["Rembrandt"], after: [], roles: ["Artist"] },
       { agents: [], after: ["Winslow Homer"], roles: ["after"] },
       { agents: ["Old shape"], after: [], roles: [] },
+      { agents: ["Winslow Homer"], after: [], roles: ["Possibly by"] },
     ]);
     expect(isFillable(production)).toBe(false);
     expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([

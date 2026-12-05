@@ -2,12 +2,22 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ProfileSlot } from "../api/hooks/editing.ts";
+import { addNode } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { AgentContributor } from "./AgentContributor.tsx";
+import {
+  ATTRIBUTION_QUALIFIERS,
+  ATTRIBUTIONS,
+  newAttribution,
+  partClass,
+  removeAttribution,
+} from "./assertions.ts";
+import { AttributionEntry } from "./AttributionEntry.tsx";
 import { ContributorFields } from "./ContributorFields.tsx";
 import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import {
+  activityClass,
   addContributor,
   moveContributor,
   PRODUCTION_STATEMENT,
@@ -18,7 +28,7 @@ import {
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ENTRY, ROW, SMALL_BUTTON } from "./styles.ts";
 import { TextNodeList } from "./TextNodeList.tsx";
-import { boundVocabularyIds } from "./vocab.ts";
+import { boundVocabularyIds, findVocabulary } from "./vocab.ts";
 
 /** The record's statement types, if its profile binds none (e.g. a Type's creation). */
 const STATEMENT_TYPES = "vocab:statement_types";
@@ -33,6 +43,12 @@ const STATEMENT_TYPES = "vocab:statement_types";
  * at the first edit of the contributors, in the same undo step (`production.ts`). The date and
  * place of the activity are slots of their own (`produced_by.timespan`,
  * `produced_by.took_place_at`); every other property stays in the record untouched.
+ *
+ * Uncertain and former attributions (ADR-0067) follow the contributors: the activity's
+ * `attributed_by` assignments, each with its qualifier ("Possibly by", "Formerly attributed to"),
+ * the people or groups of the part it assigns, who made it and when ({@link AttributionEntry}).
+ * "Add uncertain or former attribution" adds one typed Possibly by that assigns a `part`, in one
+ * write, as the linked.art Assertion page and LUX write it.
  *
  * The role takes the slot's `value_set`, else the Value Sets bound to {@link rolePath}
  * (`vocab:production_roles`).
@@ -77,6 +93,10 @@ export function ProductionWidget({ slot, base }: WidgetProps) {
     value_set: statementSet,
   });
   const contributorsLabel = t("widgets.production.contributors", { name: label });
+  const attributionsPath = `${path}.${ATTRIBUTIONS}`;
+  const attributions = useEntries(env.doc, attributionsPath, base);
+  const qualifiers = findVocabulary(env.bundle, ATTRIBUTION_QUALIFIERS);
+  const assignedClass = partClass(activityClass(path));
 
   return (
     <SlotFieldset label={label} help={help} required={slot.required}>
@@ -149,6 +169,28 @@ export function ProductionWidget({ slot, base }: WidgetProps) {
             </div>
           );
         })}
+      </SlotFieldset>
+      <SlotFieldset
+        label={t("widgets.attribution.list", { name: label })}
+        help={t("widgets.attribution.list_help")}
+        required={false}
+        onAdd={() => addNode(env.doc, attributionsPath, newAttribution(), options)}
+        addLabel={t("widgets.attribution.add")}
+        addDisabled={env.disabled}
+        empty={attributions.length === 0}
+      >
+        {attributions.map(([key, entry], index) => (
+          <AttributionEntry
+            key={key}
+            slot={slot}
+            entry={entry}
+            name={t("widgets.attribution.entry", { number: index + 1 })}
+            activityClass={assignedClass}
+            qualifiers={qualifiers}
+            statementSet={statementSet}
+            onRemove={() => removeAttribution(env.doc, path, key, options)}
+          />
+        ))}
       </SlotFieldset>
       <EntityRefAutocomplete slot={technique} base={base} />
       <EntityRefAutocomplete slot={period} base={base} />

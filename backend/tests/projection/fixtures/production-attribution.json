@@ -1,0 +1,793 @@
+{
+  "description": "Uncertain and former attributions (Wave 3 item 10): the production widget's 'Add uncertain or former attribution' adds an AttributeAssignment to the production typed Possibly by that assigns a part (one add_node), as the linked.art Assertion page writes 'possibly by'. The object 'Forum Romanum' is by Rosa (a part with the role Artist). Client a adds the attribution and picks its artist, Corrodi (the first write through assigned[Production].carried_out_by creates the assigned part, R21), who made it (a curator) and when (1950). Meanwhile client b records an earlier attribution of the whole object on the object: an assignment of produced_by (one add_node, typed Formerly attributed to), whose assigned production Ducros carried out, with a statement.",
+  "rules": [
+    "R4",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "HumanMadeObject",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Forum Romanum",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ],
+    "produced_by": {
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+      "type": "Production",
+      "part": [
+        {
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+          "type": "Production",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300025103",
+              "type": "Type"
+            }
+          ],
+          "carried_out_by": [
+            {
+              "id": "https://example.org/id/person-rosa",
+              "type": "Person",
+              "_label": "Salvator Rosa"
+            }
+          ]
+        }
+      ]
+    },
+    "_label": "Forum Romanum"
+  },
+  "initial_update": "AR7EpKvt5pbrDwAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3D0h1bWFuTWFkZU9iamVjdCcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgAxKSr7eaW6w8DAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoAMSkq+3mlusPAwR0eXBlAXcETmFtZScAxKSr7eaW6w8DB2NvbnRlbnQCBADEpKvt5pbrDwYNRm9ydW0gUm9tYW51bScAxKSr7eaW6w8DOFsiY2xhc3NpZmllZF9hcyIsImh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDQwNDY3MCJdASgAxKSr7eaW6w8UAmlkAXckaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwNDA0NjcwKADEpKvt5pbrDxQEdHlwZQF3BFR5cGUoAMSkq+3mlusPFAZfb3JkZXIBfAAAAAAoAMSkq+3mlusPAwZfb3JkZXIBfAAAAAAnAQZyZWNvcmQLcHJvZHVjZWRfYnkBKADEpKvt5pbrDxkCaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSgAxKSr7eaW6w8ZBHR5cGUBdwpQcm9kdWN0aW9uJwDEpKvt5pbrDxlwWyJwYXJ0IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIiXQEoAMSkq+3mlusPHAJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAyKADEpKvt5pbrDxwEdHlwZQF3ClByb2R1Y3Rpb24nAMSkq+3mlusPHDhbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAwMjUxMDMiXQEoAMSkq+3mlusPHwJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDAyNTEwMygAxKSr7eaW6w8fBHR5cGUBdwRUeXBlKADEpKvt5pbrDx8GX29yZGVyAXwAAAAAJwDEpKvt5pbrDxw3WyJjYXJyaWVkX291dF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvcGVyc29uLXJvc2EiXQEoAMSkq+3mlusPIwJpZAF3Imh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvcGVyc29uLXJvc2EoAMSkq+3mlusPIwR0eXBlAXcGUGVyc29uKADEpKvt5pbrDyMGX2xhYmVsAXcNU2FsdmF0b3IgUm9zYSgAxKSr7eaW6w8jBl9vcmRlcgF8AAAAACgAxKSr7eaW6w8cBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdw1Gb3J1bSBSb21hbnVtAA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Forum Romanum"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Forum Romanum"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "produced_by": {
+        "map": {
+          "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/person-rosa\"]": {
+                "map": {
+                  "_label": {
+                    "plain": "Salvator Rosa"
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/person-rosa"
+                  },
+                  "type": {
+                    "plain": "Person"
+                  }
+                }
+              },
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300025103\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300025103"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "Production"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Production"
+          }
+        }
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "produced_by.attributed_by[AttributeAssignment]",
+        "node": {
+          "type": "AttributeAssignment",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404272",
+              "type": "Type"
+            }
+          ],
+          "assigned_property": "part"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned[Production].carried_out_by",
+        "uri": "https://example.org/id/person-corrodi",
+        "type": "Person",
+        "base": [
+          {
+            "path": "produced_by.attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/person-corrodi\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/person-curator",
+        "type": "Person",
+        "base": [
+          {
+            "path": "produced_by.attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/person-curator\"]"
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "1950-01-01T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+        ],
+        "base": [
+          {
+            "path": "produced_by.attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "1950-12-31T23:59:59Z",
+        "base": [
+          {
+            "path": "produced_by.attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "1950",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000d"
+        ],
+        "base": [
+          {
+            "path": "produced_by.attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000d\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "attributed_by[AttributeAssignment]",
+        "node": {
+          "type": "AttributeAssignment",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404270",
+              "type": "Type"
+            }
+          ],
+          "assigned_property": "produced_by"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ]
+      },
+      "returns": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "assigned[Production].carried_out_by",
+        "uri": "https://example.org/id/person-ducros",
+        "type": "Person",
+        "base": [
+          {
+            "path": "attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015"
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/person-ducros\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "referred_to_by[LinguisticObject]",
+        "node": {
+          "content": "Formerly attributed to Louis Ducros",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300435446",
+              "type": "Type"
+            }
+          ]
+        },
+        "base": [
+          {
+            "path": "attributed_by",
+            "key": "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016"
+        ]
+      },
+      "returns": "[\"referred_to_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "attributed_by[AttributeAssignment].assigned[Production].carried_out_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/person-ducros",
+          "type": "Person"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "produced_by.attributed_by[AttributeAssignment].assigned[Production].carried_out_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/person-corrodi",
+          "type": "Person"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "_label": "Forum Romanum",
+    "produced_by": {
+      "type": "Production",
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+      "attributed_by": [
+        {
+          "timespan": {
+            "begin_of_the_begin": "1950-01-01T00:00:00Z",
+            "type": "TimeSpan",
+            "end_of_the_end": "1950-12-31T23:59:59Z",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c",
+            "identified_by": [
+              {
+                "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000d",
+                "type": "Name",
+                "content": "1950",
+                "classified_as": [
+                  {
+                    "type": "Type",
+                    "id": "http://id.loc.gov/datatypes/edtf"
+                  }
+                ]
+              }
+            ]
+          },
+          "type": "AttributeAssignment",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+          "assigned_property": "part",
+          "carried_out_by": [
+            {
+              "type": "Person",
+              "id": "https://example.org/id/person-curator"
+            }
+          ],
+          "assigned": [
+            {
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+              "type": "Production",
+              "carried_out_by": [
+                {
+                  "type": "Person",
+                  "id": "https://example.org/id/person-corrodi"
+                }
+              ]
+            }
+          ],
+          "classified_as": [
+            {
+              "type": "Type",
+              "id": "http://vocab.getty.edu/aat/300404272"
+            }
+          ]
+        }
+      ],
+      "part": [
+        {
+          "type": "Production",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+          "carried_out_by": [
+            {
+              "_label": "Salvator Rosa",
+              "type": "Person",
+              "id": "https://example.org/id/person-rosa"
+            }
+          ],
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300025103",
+              "type": "Type"
+            }
+          ]
+        }
+      ]
+    },
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "HumanMadeObject",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "attributed_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+        "type": "AttributeAssignment",
+        "assigned_property": "produced_by",
+        "assigned": [
+          {
+            "type": "Production",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015",
+            "carried_out_by": [
+              {
+                "id": "https://example.org/id/person-ducros",
+                "type": "Person"
+              }
+            ]
+          }
+        ],
+        "referred_to_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016",
+            "type": "LinguisticObject",
+            "content": "Formerly attributed to Louis Ducros",
+            "classified_as": [
+              {
+                "type": "Type",
+                "id": "http://vocab.getty.edu/aat/300435446"
+              }
+            ]
+          }
+        ],
+        "classified_as": [
+          {
+            "type": "Type",
+            "id": "http://vocab.getty.edu/aat/300404270"
+          }
+        ]
+      }
+    ],
+    "identified_by": [
+      {
+        "content": "Forum Romanum",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]": {
+        "map": {
+          "[\"assigned\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/person-ducros\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/person-ducros"
+                  },
+                  "type": {
+                    "plain": "Person"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015"
+              },
+              "type": {
+                "plain": "Production"
+              }
+            }
+          },
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404270\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404270"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"referred_to_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016\"]": {
+            "map": {
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300435446\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300435446"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "Formerly attributed to Louis Ducros"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016"
+              },
+              "type": {
+                "plain": "LinguisticObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "assigned_property": {
+            "plain": "produced_by"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+          },
+          "type": {
+            "plain": "AttributeAssignment"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Forum Romanum"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Forum Romanum"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "produced_by": {
+        "map": {
+          "[\"attributed_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+            "map": {
+              "[\"assigned\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+                "map": {
+                  "[\"carried_out_by\",\"https://example.org/id/person-corrodi\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "https://example.org/id/person-corrodi"
+                      },
+                      "type": {
+                        "plain": "Person"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+                  },
+                  "type": {
+                    "plain": "Production"
+                  }
+                }
+              },
+              "[\"carried_out_by\",\"https://example.org/id/person-curator\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/person-curator"
+                  },
+                  "type": {
+                    "plain": "Person"
+                  }
+                }
+              },
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300404272\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300404272"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "assigned_property": {
+                "plain": "part"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+              },
+              "timespan": {
+                "map": {
+                  "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000d\"]": {
+                    "map": {
+                      "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                        "map": {
+                          "_order": {
+                            "plain": 0.0
+                          },
+                          "id": {
+                            "plain": "http://id.loc.gov/datatypes/edtf"
+                          },
+                          "type": {
+                            "plain": "Type"
+                          }
+                        }
+                      },
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "content": {
+                        "text": "1950"
+                      },
+                      "id": {
+                        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000d"
+                      },
+                      "type": {
+                        "plain": "Name"
+                      }
+                    }
+                  },
+                  "begin_of_the_begin": {
+                    "plain": "1950-01-01T00:00:00Z"
+                  },
+                  "end_of_the_end": {
+                    "plain": "1950-12-31T23:59:59Z"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+                  },
+                  "type": {
+                    "plain": "TimeSpan"
+                  }
+                }
+              },
+              "type": {
+                "plain": "AttributeAssignment"
+              }
+            }
+          },
+          "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+            "map": {
+              "[\"carried_out_by\",\"https://example.org/id/person-rosa\"]": {
+                "map": {
+                  "_label": {
+                    "plain": "Salvator Rosa"
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/person-rosa"
+                  },
+                  "type": {
+                    "plain": "Person"
+                  }
+                }
+              },
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300025103\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300025103"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "Production"
+              }
+            }
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Production"
+          }
+        }
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  }
+}

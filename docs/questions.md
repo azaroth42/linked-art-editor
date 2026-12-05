@@ -3149,3 +3149,54 @@ groups, `dissolved_by` on 1.8%.
 7. **LUX's own Professional Activities concept** is not a member of `vocab:activity_types`, so
    it keeps the `extensible` warning of that binding (as before; owner question B21.3 on
    equivalents decides). *Default: unchanged.*
+
+## Wave 3: attribution
+
+Uncertain and former attributions (pattern ranking Wave 3 item 10), and `assigned_property` as a
+fixed list (epic #197 decision A3); issue #198, ADR-0067. Data: the golden corpus has the linked.art
+"possibly by" example (`linkedart/object-forum-1.json`) and five other assignments (`made_of`,
+`classified_as`, related objects and people); an offline sample of the LUX dump (every 10th line
+of `export_full_3`: 62,009 objects) has `produced_by.attributed_by` on 3 objects (Possibly by 2,
+Probably by 1, LUX's own concepts with the AAT terms as `equivalent`, no `assigned_property`, a
+Creator Description statement), qualifier roles on parts on 8 (Attributed to 5, Circle of 1,
+Formerly attributed to 1, Possibly 1), `influenced_by` on a part on 108, and 8 object-level
+assignments, all "Related Library Record" without `assigned_property`.
+
+1. **The qualifiers, `vocab:attribution_qualifiers`:** Possibly by (aat:300404272), Probably by
+   (300404271), Attributed to (300404269), Formerly attributed to (300404270), checked in the
+   local AAT dump. Left out: the other 16 AAT attribution qualifiers (workshop of, studio of,
+   follower of, circle of, school of, style of, manner of, after, copyist of, …), which the
+   linked.art Production page models by the agent (a workshop's Group) or by `influenced_by`,
+   not as an assignment's type. *Default: as built; a Vocabulary Admin can add terms.*
+2. **Not bound.** Bound on `produced_by[Production].attributed_by[AttributeAssignment].classified_as`
+   it would be that path's only binding and claim every value (ADR-0048); advisory, LUX's own
+   qualifier concepts would be `info`. The select shows the assignment's first type whatever it
+   is. *Default: named by the widget, not bound.*
+3. **A new attribution writes `assigned_property: "part"`,** as the Assertion page does; LUX
+   omits it, and its records keep their shape (the widget reads an assignment without the
+   property as a part). *Default: write "part".*
+4. **"Workshop of" is the Group as the agent,** and the Group's formation now has "Workshop,
+   studio or followers of" (`influenced_by`), the Production page's pattern. There is no "workshop
+   of" qualifier on a contributor; Attributed to, Circle of and After stay roles in
+   `vocab:production_roles` for data that records them that way. *Default: as built.*
+5. **`assigned_property` is checked by the editor only.** The select offers the properties the
+   vendored schema allows on the class of the node that has the assignment
+   (`schemaProperties.json`, generated); a value outside the list is shown and kept, and
+   validation does not report it. Should validation report one (at `info` or `warning`)?
+   *Default: editor only.*
+6. **The schema and the docs differ twice here.** `object.json`'s `Production` has no
+   `attributed_by` (the Assertion page's pattern) and the merged `Creation` has no `part` (the
+   pattern ADR-0051 writes); neither definition forbids extra keys, so the JSON Schema and the
+   generated shapes accept both, but neither property is in the select's list for that class.
+   *Default: note for an upstream issue; no change here.*
+7. **The object's assignments are "Attribution History and Other Assertions"** in the Production
+   section (profile version 7), since an earlier attribution of the whole object is one; LUX's
+   "Related Library Record" assignments are listed there too. Other classes keep "Other
+   Relationships" behind "Add details". *Default: as built.*
+8. **Removing an attribution removes a production it leaves empty** (nothing but its type), so
+   that adding an attribution to an object without a production and removing it changes
+   nothing; a production that held only that attribution goes too. *Default: as built.*
+9. **An uncertain contributor has no role field** (no LUX record or docs example has one); a
+   role, place or date inside the assigned part is kept. *Default: none.*
+10. **The Grid's Makers column** lists each attribution after the contributors, "Salomon Corrodi
+    (Possibly by)". *Default: as built.*
