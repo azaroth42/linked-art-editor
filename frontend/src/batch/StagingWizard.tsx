@@ -26,6 +26,7 @@ import { type ProfileSlot, useProfile, useProfileClasses } from "../api/hooks/ed
 import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
+import { eventParts } from "../editor/eventParts.ts";
 import { editorPath } from "../editor/links.ts";
 import { ERROR, FIELD, HELP, LABEL, SELECT } from "../widgets/styles.ts";
 import { localized } from "../widgets/vocab.ts";
@@ -33,8 +34,18 @@ import { localized } from "../widgets/vocab.ts";
 /** Items per page of the review table. */
 export const PAGE_SIZE = 50;
 
-/** Widgets whose slots a CSV column cannot fill (`lae.batch.mapping.UNSUPPORTED_WIDGETS`). */
-export const UNSUPPORTED_WIDGETS: ReadonlySet<string> = new Set(["event", "digital_object"]);
+/**
+ * Widgets whose slots a CSV column cannot fill (`lae.batch.mapping.UNSUPPORTED_WIDGETS`). The
+ * date, place and agents of a single event slot are slots of their own (`eventParts.ts`).
+ */
+export const UNSUPPORTED_WIDGETS: ReadonlySet<string> = new Set([
+  "event",
+  "digital_object",
+  "publication",
+  "language",
+  "provenance",
+  "professional_activity",
+]);
 
 /** The reserved CSV header naming the record a row updates. */
 export const ID_HEADER = "id";
@@ -214,8 +225,14 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
   const classes = useProfileClasses();
   const profile = useProfile(recordClass === "" ? null : recordClass);
   const slots = useMemo(
-    () => profile.data?.sections.flatMap((section) => section.slots) ?? [],
-    [profile.data],
+    () =>
+      (profile.data?.sections.flatMap((section) => section.slots) ?? []).flatMap((slot) => [
+        slot,
+        ...eventParts(slot, (field) => ({
+          en: t(`import.event_part.${field}`, { label: slotLabel(slot, i18n.language) }),
+        })).map((part) => part.slot),
+      ]),
+    [profile.data, t, i18n.language],
   );
   const sortedClasses = [...(classes.data ?? [])].sort();
 

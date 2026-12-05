@@ -49,7 +49,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 20
+    assert len(FILES) == 22
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -674,3 +674,133 @@ def test_provenance_acquisition() -> None:
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
     assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def _year(year: str) -> dict[str, Any]:
+    """A year as the edtf widget writes it (internal IRIs stripped)."""
+    return {
+        "type": "TimeSpan",
+        "begin_of_the_begin": f"{year}-01-01T00:00:00Z",
+        "end_of_the_end": f"{year}-12-31T23:59:59Z",
+        "identified_by": [
+            {
+                "type": "Name",
+                "content": year,
+                "classified_as": [{"id": "http://id.loc.gov/datatypes/edtf", "type": "Type"}],
+            }
+        ],
+    }
+
+
+def _valid(expected: dict[str, Any]) -> None:
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_person_life_events() -> None:
+    """Issue #199: the birth and death widgets write through ``born.timespan``,
+    ``born.took_place_at`` and the same under ``died`` (the paths of the date and place slots
+    they replace), inside the events that are there; 'Add professional activity' writes an
+    ``Activity`` typed Professional Activities (aat:300393177) the person ``carried_out``, with
+    its dates and a more specific type, as the linked.art Actors page ('Active Dates') models
+    it; membership is a plain ``member_of`` reference. The result passes the vendored JSON
+    Schema and the generated SHACL shapes."""
+    fixture = load("person-life-events")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    tolland = "http://vocab.getty.edu/tgn/2017460"
+    hartford = "http://vocab.getty.edu/tgn/7013695"
+    new_haven = "http://vocab.getty.edu/tgn/7007567"
+    assert public["born"] == {
+        "type": "Birth",
+        "took_place_at": [{"id": tolland, "type": "Place"}],
+        "timespan": _year("1811"),
+    }
+    assert public["died"] == {
+        "type": "Death",
+        "took_place_at": [
+            {"id": hartford, "type": "Place"},
+            {"id": new_haven, "type": "Place"},
+        ],
+        "timespan": _year("1881"),
+    }
+    # The existing events keep their nodes: the date is written inside them.
+    assert expected["born"]["id"] == n(1)
+    assert expected["died"]["id"] == n(2)
+    assert public["carried_out"] == [
+        {
+            "type": "Activity",
+            "classified_as": [
+                {"id": AAT + "300393177", "type": "Type"},
+                {"id": AAT + "300025136", "type": "Type"},
+            ],
+            "timespan": _year("1832"),
+        }
+    ]
+    assert public["member_of"] == [
+        {"id": "https://example.org/id/group-guild-of-st-luke", "type": "Group"}
+    ]
+    assert returns(fixture, "get_path") == [
+        [{"id": tolland, "type": "Place"}],
+        [{"id": hartford, "type": "Place"}, {"id": new_haven, "type": "Place"}],
+    ]
+    assert errors(fixture) == []
+    _valid(expected)
+
+
+def test_group_formation_activity() -> None:
+    """Issue #200: a formation's founder (``carried_out_by``, which a ``Formation`` has) and place
+    join LUX's formation; the first write to an absent dissolution creates the ``Dissolution``
+    and its time-span (R21); LUX's professional activity, typed with LUX's own concept, keeps
+    everything and gains a place; a second one is typed Professional Activities. The result
+    passes the vendored JSON Schema and the generated SHACL shapes."""
+    fixture = load("group-formation-activity")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    new_haven = "http://vocab.getty.edu/tgn/7007567"
+    hartford = "http://vocab.getty.edu/tgn/7013695"
+    trumbull = {"id": "https://example.org/id/person-trumbull", "type": "Person"}
+    assert public["formed_by"] == {
+        "type": "Formation",
+        "timespan": {
+            "type": "TimeSpan",
+            "identified_by": [{"type": "Name", "content": "1832"}],
+            "begin_of_the_begin": "1832-01-01T00:00:00Z",
+            "end_of_the_end": "1832-12-31T23:59:59Z",
+        },
+        "carried_out_by": [trumbull],
+        "took_place_at": [{"id": new_haven, "type": "Place"}],
+    }
+    assert public["dissolved_by"] == {"type": "Dissolution", "timespan": _year("1867")}
+    lux, added = public["carried_out"]
+    assert lux == {
+        "type": "Activity",
+        "classified_as": [
+            {
+                "id": "https://example.org/concept/professional-activities",
+                "type": "Type",
+                "_label": "Professional Activities",
+                "equivalent": [{"id": AAT + "300393177", "type": "Type"}],
+            }
+        ],
+        "timespan": {
+            "type": "TimeSpan",
+            "begin_of_the_begin": "1832-01-01T00:00:00Z",
+            "end_of_the_end": "1867-12-31T23:59:59Z",
+        },
+        "took_place_at": [{"id": new_haven, "type": "Place"}],
+    }
+    assert added == {
+        "type": "Activity",
+        "classified_as": [{"id": AAT + "300393177", "type": "Type"}],
+        "took_place_at": [{"id": hartford, "type": "Place"}],
+    }
+    assert public["member_of"] == [{"id": "https://example.org/id/group-yale", "type": "Group"}]
+    assert returns(fixture, "get_path") == [
+        [{"id": new_haven, "type": "Place"}, {"id": hartford, "type": "Place"}],
+        [trumbull],
+    ]
+    assert errors(fixture) == []
+    _valid(expected)

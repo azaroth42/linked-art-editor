@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pycrdt import Doc
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from lae.api.errors import ApiError
+from lae.api.profiles import Widget
 from lae.api.records import new_record_data
 from lae.batch import errors, mapping
 from lae.batch.mapping import (
@@ -168,6 +170,17 @@ columns:
   Shape: boundary
 """
 
+# Issues #199, #200: a single event slot (Group ``formation``, ``formed_by``) is one widget in the
+# form; its date, place and agents are slots of their own for CSV (``lae.profiles.event_parts``).
+GROUP_MAPPING = """
+class: Group
+columns:
+  Founded: formation_date
+  Founded in: formation_place
+  Founders: {slot: formation_agents, separator: "|"}
+  Dissolved: dissolution_date
+"""
+
 
 def expected_person(doc: Doc[Any]) -> None:
     """What the editor's widgets write for the Person row (the ops the importer must call)."""
@@ -241,6 +254,26 @@ def expected_place(doc: Doc[Any]) -> None:
     ops.set_scalar(doc, "defined_by", "POINT(4.9 52.37)")
 
 
+def _year(value: str) -> dict[str, Any]:
+    return {
+        "type": "TimeSpan",
+        "begin_of_the_begin": f"{value}-01-01T00:00:00Z",
+        "end_of_the_end": f"{value}-12-31T23:59:59Z",
+        "identified_by": [
+            {"type": "Name", "content": value, "classified_as": [{"id": EDTF_TYPE, "type": "Type"}]}
+        ],
+    }
+
+
+def expected_group(doc: Doc[Any]) -> None:
+    ops.set_object(doc, "formed_by.timespan", _year("1832"))
+    ops.add_reference(doc, "formed_by.took_place_at", PLACE, "Place")
+    trumbull = "https://people.example.org/trumbull"
+    ops.add_reference(doc, "formed_by.carried_out_by", trumbull, "Person")
+    ops.add_reference(doc, "formed_by.carried_out_by", "https://groups.example.org/yale", "Group")
+    ops.set_object(doc, "dissolved_by.timespan", _year("1860"))
+
+
 ROWS = {
     "Person": (
         PERSON_MAPPING,
@@ -271,10 +304,28 @@ ROWS = {
         {"dimensions": 1},
     ),
     "Place": (PLACE_MAPPING, ["Shape"], ["POINT(4.9 52.37)"], expected_place, {"boundary": 1}),
+    "Group": (
+        GROUP_MAPPING,
+        ["Founded", "Founded in", "Founders", "Dissolved"],
+        [
+            "1832",
+            PLACE,
+            "https://people.example.org/trumbull | https://groups.example.org/yale",
+            "1860",
+        ],
+        expected_group,
+        {"formation_date": 1, "formation_place": 1, "formation_agents": 2, "dissolution_date": 1},
+    ),
 }
 
 FACTS = CellFacts(
-    types={PAINTER: "Type", PLACE: "Place", "https://people.example.org/rembrandt": "Person"},
+    types={
+        PAINTER: "Type",
+        PLACE: "Place",
+        "https://people.example.org/rembrandt": "Person",
+        "https://people.example.org/trumbull": "Person",
+        "https://groups.example.org/yale": "Group",
+    },
 )
 
 
@@ -515,3 +566,50 @@ async def test_an_update_replaces_mapped_slots_and_keeps_the_rest(
     assert items[5]["kind"] == "invalid"
     assert items[5]["diagnostics"][0]["code"] == errors.ITEM_REPEATED
     assert items[5]["diagnostics"][0]["params"]["first_seq"] == 0
+
+
+# -- issues #199, #200 ---------------------------------------------------------------------------
+
+
+def test_every_widget_is_placed_or_refused() -> None:
+    """A column on a slot of any widget is placed or refused with ``unsupported_widget``: none
+    reaches ``place`` unknown (a ``publication`` or ``language`` column was a KeyError)."""
+    placed = set(mapping._OPTIONS_BY_WIDGET)
+    assert placed.isdisjoint(mapping.UNSUPPORTED_WIDGETS)
+    assert placed | mapping.UNSUPPORTED_WIDGETS == set(get_args(Widget))
+
+
+@pytest.mark.parametrize(
+    ("record_class", "slot"),
+    [
+        ("Person", "birth"),
+        ("Person", "carried_out"),
+        ("Group", "formation"),
+        ("LinguisticObject", "publication"),
+        ("LinguisticObject", "language"),
+    ],
+)
+def test_whole_events_and_activity_lists_are_refused(record_class: str, slot: str) -> None:
+    text = f"class: {record_class}\ncolumns: {{Value: {slot}}}\n"
+    with pytest.raises(ApiError) as raised:
+        resolve_mapping(load_mapping(text.encode()), ["Value"])
+    assert raised.value.params["reason"] == "unsupported_widget"
+
+
+def test_the_parts_of_a_single_event_are_slots() -> None:
+    """``birth_date`` and ``birth_place`` keep naming what the Person v3 slots of those ids did;
+    a formation also has its agents, a dissolution has none."""
+    text = (
+        "class: Group\ncolumns: {A: formation_date, B: formation_place, C: formation_agents,"
+        " D: dissolution_place}\n"
+    )
+    resolved = resolve_mapping(load_mapping(text.encode()), ["A", "B", "C", "D"])
+    assert [(c.slot.id, c.slot.widget, c.slot.path) for c in resolved.columns] == [
+        ("formation_date", "edtf", "formed_by.timespan"),
+        ("formation_place", "entity_ref", "formed_by.took_place_at"),
+        ("formation_agents", "entity_ref", "formed_by.carried_out_by"),
+        ("dissolution_place", "entity_ref", "dissolved_by.took_place_at"),
+    ]
+    with pytest.raises(ApiError) as raised:
+        resolve_mapping(load_mapping(b"class: Group\ncolumns: {A: dissolution_agents}\n"), ["A"])
+    assert raised.value.params["reason"] == "unknown_slot"

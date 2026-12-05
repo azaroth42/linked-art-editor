@@ -262,7 +262,7 @@ export function DropProvider({
     () => ({
       active,
       valid: new Set(activeTargets.map((target) => target.key)),
-      validSlots: new Set(activeTargets.map((target) => target.slot.id)),
+      validSlots: new Set(activeTargets.map((target) => target.slotId)),
       disabled: disabled || doc === null || origin === null,
       targetsFor,
       targetName,

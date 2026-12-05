@@ -3,16 +3,18 @@ import { useTranslation } from "react-i18next";
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import { type ActivityKind, isTypeOf } from "./activityKinds.ts";
 import { useWidgetEnv } from "./environment.ts";
 import type { EventField } from "./events.ts";
 import { eventSubSlots } from "./events.ts";
 import { EventSubFields } from "./EventSubFields.tsx";
-import { isPublishingType, PUBLICATION_FIELDS } from "./publication.ts";
 import { ENTRY, SMALL_BUTTON } from "./styles.ts";
 
-interface PublicationEntryProps {
-  /** The `publication` slot (`used_for[Activity]`). */
+interface ActivityEntryProps {
+  /** The slot (`used_for[Activity]`, `carried_out[Activity]`). */
   slot: ProfileSlot;
+  /** The kind of the list (`activityKinds.ts`). */
+  kind: ActivityKind;
   /** The activity's map. */
   entry: YMap;
   /** Its position in the list, from 1. */
@@ -25,34 +27,31 @@ interface PublicationEntryProps {
 }
 
 /**
- * One activity of the `publication` widget. A publication (classified as Publishing, or as a
- * concept that names it as an `equivalent`) is "Publication n" and its agents are its
- * publishers; any other activity (an editing, say) is "Activity n" with the `event` widget's
- * labels. Both edit the same fields: who, when, where, and the type.
+ * One activity of a `publication` or `professional_activity` list. An activity of the list's
+ * kind (classified as its concept, or as a concept that names it as an `equivalent`) is named
+ * and labelled as such ("Publication n" with its publishers; "Professional activity n", active
+ * when and where); any other is "Activity n" with the `event` widget's labels.
  */
-export function PublicationEntry({
+export function ActivityEntry({
   slot,
+  kind,
   entry,
   number,
   typeValueSet,
   typePath,
   onRemove,
-}: PublicationEntryProps) {
+}: ActivityEntryProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const { json: types } = useYPath(env.doc, "classified_as", { base: entry });
-  const publication = types.some(isPublishingType);
-  const name = t(publication ? "widgets.publication.publication" : "widgets.publication.activity", {
-    number,
-  });
+  const own = types.some((type) => isTypeOf(type, kind.type));
+  const name = t(own ? kind.entryKey : kind.otherKey, { number });
   const label = (field: EventField) =>
-    publication && field === "carried_out_by"
-      ? t("widgets.publication.publisher", { name })
-      : t(`widgets.event.${field}`, { name });
+    t((own ? kind.labelKeys[field] : undefined) ?? `widgets.event.${field}`, { name });
   return (
-    <div className={ENTRY} data-testid="publication-entry">
+    <div className={ENTRY} data-testid={kind.testId}>
       <EventSubFields
-        slots={eventSubSlots(slot, "", PUBLICATION_FIELDS, label, typeValueSet)}
+        slots={eventSubSlots(slot, "", own ? kind.fields : kind.otherFields, label, typeValueSet)}
         base={entry}
         typePath={typePath}
       />
