@@ -1265,7 +1265,7 @@ async def revert(
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
     settings: Settings,
-    qlever: QLeverClient | None = None,
+    qlever: IndexClients | None = None,
 ) -> RevertResult:
     """Restore ``version_before`` of every record the commit wrote, as forward versions.
 

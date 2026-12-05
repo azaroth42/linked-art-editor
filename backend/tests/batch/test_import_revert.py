@@ -52,6 +52,7 @@ from tests.batch.conftest import (
 from tests.curation.conftest import outcome
 from tests.merge.conftest import merged, published_person, published_referrer
 from tests.publish.conftest import NO_PRIMARY_NAME, Caller, Network, edit, publish
+from tests.sync.conftest import clients_of
 
 pytestmark = pytest.mark.usefixtures("fresh_index")
 
@@ -541,7 +542,7 @@ async def test_two_reverts_that_planned_the_same_chunk_revert_each_record_once(
             current_user(editor),
             sessions=s.sessions,
             crdt=s.crdt,
-            qlever=curated.qlever,  # type: ignore[arg-type]
+            qlever=clients_of(curated.qlever),
             settings=s.settings,
         )
 

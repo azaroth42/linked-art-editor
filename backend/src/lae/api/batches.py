@@ -377,7 +377,7 @@ async def revert_batch(
     _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
-    qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
+    qlever: Annotated[IndexClients | None, Depends(get_qlever)],
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> RevertResult:
     """Restore every record the commit wrote that nobody changed since; list the others."""

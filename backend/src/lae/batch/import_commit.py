@@ -125,7 +125,7 @@ from lae.publish import errors as publish_errors
 from lae.publish.service import _render, _target_rows
 from lae.rdf import ExpansionError
 from lae.settings import Settings
-from lae.sync.qlever_client import QLeverClient
+from lae.sync.active import IndexClients
 from lae.validation.expansion import expansion_diagnostic
 
 IMPORT_ALIAS_SOURCE: Final = "import"
@@ -897,7 +897,7 @@ async def _unit_left(
     unit: _RevertUnit,
     records: Mapping[UUID, Record],
     *,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
 ) -> dict[int, RowOutcome] | None:
     """§3.8 items 41-42 under the locks: the unit's outcomes when it is left, else ``None``."""
     for member in unit.members:
@@ -1039,7 +1039,7 @@ async def _revert_chunk(
     *,
     batch_id: UUID,
     user: CurrentUser,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> _ChunkDone:
     """One revert transaction (§3.8 item 43): L1, the batch row, the re-checks (the referrer
@@ -1204,7 +1204,7 @@ async def revert_import(
     *,
     sessions: async_sessionmaker[AsyncSession],
     crdt: CrdtWsClient,
-    qlever: QLeverClient | None,
+    qlever: IndexClients | None,
     settings: Settings,
 ) -> RevertResult:
     """Revert a committed import (module docstring).
