@@ -60,6 +60,7 @@ pytestmark = pytest.mark.usefixtures("fresh_index")
 
 ERRORS_JSON = Path(__file__).parents[3] / "frontend" / "public" / "locales" / "en" / "errors.json"
 SPACED = "http://example.org/a b"
+PAINTING_TYPE = "http://vocab.getty.edu/aat/300033618"
 """An IRI with a space: ``LAE-RDF-006``, a warning (``tests.publish.conftest``)."""
 
 
@@ -643,6 +644,104 @@ async def test_two_commits_of_one_import_create_each_record_once(
     assert await count(db_engine, RecordRevision, RecordRevision.record_id.in_(ids)) == 3
     assert len(await batch_events(db_engine, batch_id)) == 3
     assert two.chunks == 0
+
+
+# -- review of #267 ------------------------------------------------------------------------------
+
+
+async def test_a_unit_that_straddles_a_chunk_boundary_is_written_in_one_transaction(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test 28's units all lie inside its first chunk. Here a unit's members are four items
+    apart with a chunk boundary between them, and another unit would not fit the chunk it
+    starts in: each is still written whole, in the chunk of its smallest ``seq``."""
+
+    def citing(name: str, *cited: str) -> dict[str, Any]:
+        more = [{"id": src(f"straddle-{other}"), "type": "Person"} for other in cited]
+        return person_doc(
+            f"Straddle {name}", src(f"straddle-{name}"), **({"equivalent": more} if more else {})
+        )
+
+    documents = [
+        person_doc("Straddle single 0"),
+        citing("a1", "a2"),
+        *[person_doc(f"Straddle single {n}") for n in range(2, 6)],
+        citing("a2"),
+        citing("b1", "b2"),
+        citing("b2", "b3"),
+        citing("b3"),
+        person_doc("Straddle single 10"),
+    ]
+    view = await staged_import(curated, editor, jsonl(*documents))
+    staged = by_seq(await import_items(curated, editor, view["id"]))
+    assert [staged[seq]["unit"] for seq in range(11)] == [0, 1, 2, 3, 4, 5, 1, 7, 7, 7, 10]
+    monkeypatch.setattr(import_commit, "CHUNK_SIZE", 4)
+
+    result = await commit_reviewed(curated, editor, view["id"])
+
+    assert len(result["written"]) == 11 and result["refused"] == []
+    assert result["chunks"] == 3
+    async with AsyncSession(db_engine) as session:
+        found = await session.execute(
+            text(
+                "SELECT e.record_id, r.created_at::text FROM outbox_events AS e "
+                "JOIN records AS r ON r.id = e.record_id "
+                "WHERE e.payload->>'edit_batch_id' = :batch"
+            ),
+            {"batch": view["id"]},
+        )
+        written_in = {row[0]: row[1] for row in found}
+    transaction = [written_in[UUID(staged[seq]["record_id"])] for seq in range(11)]
+    chunks = sorted(set(transaction))
+    assert len(chunks) == 3
+    # Packed by each entry's key: {0, a1 + a2, 2}, {3, 4, 5}, {b1 + b2 + b3, 10}.
+    assert [chunks.index(stamp) for stamp in transaction] == [0, 0, 0, 1, 1, 1, 0, 2, 2, 2, 2]
+    assert max(transaction.count(stamp) for stamp in chunks) <= 4
+
+
+async def test_a_second_commit_that_planned_the_same_chunk_skips_what_the_first_decided(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In test 27 the second commit waits in ``_pin`` and then finds nothing pending. Here both
+    calls have read the items and checked the same chunk before either writes it (§3.5 item 31:
+    "the second waits on L1 or on the batch row, then skips what the first decided")."""
+    target = new_uri()
+    (target_id,) = await bulk_load(
+        db_engine, [thing(target, "Planned twice", types=[PAINTING_TYPE])]
+    )
+    content = (
+        f"id,Title\n{target},Planned twice (updated)\n,Planned twice new 1\n,Planned twice new 2\n"
+    ).encode()
+    view = await staged_import(curated, editor, content, fmt="csv", mapping=csv_update())
+    batch_id = view["id"]
+    result_view = await batch_view(curated, editor, batch_id)
+    digest = result_view["review_digest"]
+    staged = await import_items(curated, editor, batch_id)
+    assert [item["kind"] for item in staged] == ["update", "create", "create"]
+    created = [UUID(item["record_id"]) for item in staged[1:]]
+    park = Park(monkeypatch, import_commit, "_plan_chunk", after=True, calls=2)
+    first = asyncio.create_task(commit_service(curated, editor, batch_id, digest, True))
+    second = asyncio.create_task(commit_service(curated, editor, batch_id, digest, True))
+    try:
+        await park.wait()  # both checked the one chunk; neither has locked anything
+    finally:
+        park.release.set()
+    one, two = await asyncio.gather(first, second)
+
+    assert sorted(one.written) == sorted(two.written) == sorted([target_id, *created])
+    assert one.refused == two.refused == []
+    assert {one.status.value, two.status.value} == {"committed"}
+    items = await import_items(curated, editor, batch_id)
+    assert [item["commit_outcome"]["version_after"] for item in items] == [2, 1, 1]
+    assert [item["commit_outcome"]["code"] for item in items] == [None, None, None]
+    assert await count(db_engine, Record, Record.id.in_(created)) == 2
+    assert await count(db_engine, RecordRevision, RecordRevision.record_id.in_(created)) == 2
+    (updated,) = await rows(db_engine, Record, Record.id == target_id)
+    assert updated.version == 2
+    # One event per version written: the update's and the two first publishes.
+    assert sorted(
+        (event.record_id, event.to_version) for event in await batch_events(db_engine, batch_id)
+    ) == sorted([(target_id, 2), (created[0], 1), (created[1], 1)])
 
 
 # -- 28 -----------------------------------------------------------------------------------------

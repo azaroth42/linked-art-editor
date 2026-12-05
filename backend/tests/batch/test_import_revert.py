@@ -503,3 +503,157 @@ async def test_after_a_revert_the_same_file_imports_again(
     bert = await data(db_engine, record_id(second[1]))
     assert bert["equivalent"][0]["id"] == second[0]["record"]["id"]
     assert second_id != first_id
+
+
+# -- review of #267 ------------------------------------------------------------------------------
+
+
+async def test_two_reverts_that_planned_the_same_chunk_revert_each_record_once(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3.8 item 47: "two reverts at once revert each record once". Both calls have read the
+    items and planned the one chunk before either locks it; the second then finds every item
+    decided and must not report the first's tombstones and restored versions as "left"."""
+    import asyncio
+
+    from lae.batch.import_commit import revert_import
+    from tests.merge.conftest import Park, current_user, services
+
+    target = new_uri()
+    (target_id,) = await bulk_load(
+        db_engine, [thing(target, "Reverted twice", types=["http://vocab.getty.edu/aat/300033618"])]
+    )
+    content = (
+        f"id,Title\n{target},Reverted twice (updated)\n,Reverted twice new 1\n"
+        ",Reverted twice new 2\n"
+    ).encode()
+    batch_id, items = await committed_import(
+        curated, editor, content, accept=True, fmt="csv", mapping=TITLES
+    )
+    created = [record_id(items[1]), record_id(items[2])]
+    before = await data(db_engine, target_id)
+    s = services(curated)
+
+    async def revert() -> Any:
+        return await revert_import(
+            UUID(batch_id),
+            current_user(editor),
+            sessions=s.sessions,
+            crdt=s.crdt,
+            qlever=curated.qlever,  # type: ignore[arg-type]
+            settings=s.settings,
+        )
+
+    park = Park(monkeypatch, import_commit, "_plan_revert", after=True, calls=2)
+    first, second = asyncio.create_task(revert()), asyncio.create_task(revert())
+    try:
+        await park.wait()  # both planned the one chunk; neither has locked anything
+    finally:
+        park.release.set()
+    one, two = await asyncio.gather(first, second)
+
+    assert sorted(one.restored) == sorted(two.restored) == sorted([target_id, *created])
+    assert one.left == two.left == []
+    assert {one.status.value, two.status.value} == {"reverted"}
+    after = by_seq(await import_items(curated, editor, batch_id))
+    assert [after[seq]["revert_outcome"]["code"] for seq in range(3)] == [None, None, None]
+    assert [after[seq]["revert_outcome"]["version_after"] for seq in range(3)] == [3, 2, 2]
+    for member in created:
+        tombstone = await row(db_engine, member)
+        assert (tombstone.status, tombstone.version) == (RecordStatus.DELETED, 2)
+        assert [r.kind for r in await revisions(db_engine, member)] == [
+            RevisionKind.PUBLISH,
+            RevisionKind.DELETE,
+        ]
+    restored = await row(db_engine, target_id)
+    assert restored.version == 3
+    assert (await data(db_engine, target_id))["_label"] != before["_label"]  # the staged title
+    assert (await data(db_engine, target_id))["_label"] == "Reverted twice"
+    assert (
+        await count(
+            db_engine,
+            OutboxEvent,
+            OutboxEvent.payload["edit_batch_id"].astext == batch_id,
+            OutboxEvent.kind == OutboxEventKind.DELETE,
+        )
+        == 2
+    )
+
+
+async def test_an_import_is_finished_only_when_every_item_has_its_outcome(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """§3.5 item 31 and §3.8 item 47: the batch becomes ``committed`` only when no item lacks a
+    ``commit_outcome``, and ``reverted`` only when no written item lacks a ``revert_outcome``.
+    ``_finish`` is asked directly, as a call that ends early would ask it."""
+    from lae.batch.service import _finish
+    from tests.merge.conftest import current_user, services
+
+    s = services(curated)
+    user = current_user(editor)
+    view = await staged_import(
+        curated, editor, jsonl(person_doc("Finished Anna"), person_doc("Finished Bert"))
+    )
+    batch_id = UUID(view["id"])
+
+    async def finish(*, revert: bool) -> str:
+        completeness = import_commit._revert_complete if revert else import_commit._commit_complete
+        batch = await _finish(s.sessions, batch_id, user, revert=revert, completeness=completeness)
+        return batch.status.value
+
+    assert await finish(revert=False) == "staged"  # nothing decided yet
+    async with AsyncSession(db_engine) as session, session.begin():
+        await import_commit._store_outcomes(
+            session,
+            batch_id,
+            {0: {"record_id": None, "version_before": 0, "code": errors.OUTCOME_SKIPPED}},
+            revert=False,
+        )
+    assert await finish(revert=False) == "staged"  # one of two
+    async with AsyncSession(db_engine) as session, session.begin():
+        await session.execute(
+            EditBatchItem.__table__.update()
+            .where(EditBatchItem.batch_id == batch_id)
+            .values(commit_outcome=None)
+        )
+
+    await commit_reviewed(curated, editor, batch_id)
+    assert (await batch_view(curated, editor, batch_id))["status"] == "committed"
+    assert await finish(revert=True) == "committed"  # two written, none reverted
+    result = await reverted(curated, editor, str(batch_id))
+    assert result["status"] == "reverted" and len(result["restored"]) == 2
+
+
+async def test_revert_restores_an_update_whose_earlier_version_cites_another_record(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """§3.8 item 43: the rows a restored document cites are locked ``FOR SHARE`` in the one
+    ``lock_records`` and re-checked; a cited row that is active does not stop the revert."""
+    from tests.batch.conftest import a_set
+
+    collection, target = new_uri(), new_uri()
+    await bulk_load(db_engine, [a_set(collection, "Cited collection")])
+    (target_id,) = await bulk_load(
+        db_engine,
+        [
+            thing(
+                target,
+                "Citing object",
+                types=["http://vocab.getty.edu/aat/300033618"],
+                sets=(collection,),
+            )
+        ],
+    )
+    content = f"id,Title\n{target},Citing object (updated)\n".encode()
+    batch_id, _ = await committed_import(
+        curated, editor, content, accept=True, fmt="csv", mapping=TITLES
+    )
+    assert (await row(db_engine, target_id)).version == 2
+
+    result = await reverted(curated, editor, batch_id)
+
+    assert result["status"] == "reverted" and result["left"] == []
+    assert result["restored"] == [str(target_id)]
+    restored = await data(db_engine, target_id)
+    assert restored["_label"] == "Citing object"
+    assert [member["id"] for member in restored["member_of"]] == [collection]

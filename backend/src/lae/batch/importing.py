@@ -10,7 +10,9 @@ item that may be written, and then inserts the batch row and every item in **one
 before that it only reads, so an error leaves no row (§3.1 item 1). Each call is a new batch.
 
 - A JSON-LD item must be an object with a string ``type`` that is a record class with a UI
-  Profile (``LAE-IMPORT-010``, ``-014``), not nested deeper than ``MAX_DOCUMENT_DEPTH``. Its root
+  Profile (``LAE-IMPORT-010``, ``-014``), not nested deeper than ``MAX_DOCUMENT_DEPTH``, and
+  storable (``lae.batch.sources.unstorable``: no U+0000, no number PostgreSQL would give back
+  out of range; ``LAE-IMPORT-010``). Its root
   ``id`` decides its kind (§3.1 item 4): absent → create; an existing local record →
   ``jsonld_update``; a local-form URI without a record → ``local_id``; a node IRI →
   ``node_iri``; an alias (``record_aliases``) → a create fixed to ``link`` that record; any
@@ -94,7 +96,7 @@ from lae.batch.service import (
     _lock_batch,
     _require,
 )
-from lae.batch.sources import ImportFormat, ImportSource, read_csv, read_jsonld
+from lae.batch.sources import ImportFormat, ImportSource, read_csv, read_jsonld, unstorable
 from lae.bootstrap.remint import local_record_id, remint
 from lae.crdt.projectable import MAX_DOCUMENT_DEPTH, json_depth
 from lae.db.models import (
@@ -670,6 +672,8 @@ def _finish_create(entry: Entry, data: dict[str, Any], settings: Settings) -> En
 
 
 def _sized(entry: Entry, data: dict[str, Any], settings: Settings) -> Entry:
+    if (unfit := unstorable(data)) is not None:  # e.g. a CSV dimension of 1e30
+        return _invalid(entry.seq, entry.source, errors.ITEM_NOT_A_RECORD, {"reason": unfit})
     if json_depth(data) > MAX_DOCUMENT_DEPTH:
         return _invalid(
             entry.seq, entry.source, errors.ITEM_TOO_LARGE, {"max_depth": MAX_DOCUMENT_DEPTH}
@@ -737,6 +741,10 @@ async def _build_jsonld(
             parsed.append(
                 _invalid(seq, source, errors.ITEM_TOO_LARGE, {"max_depth": MAX_DOCUMENT_DEPTH})
             )
+            continue
+        if (unfit := unstorable(document)) is not None:
+            # Before any query: PostgreSQL refuses U+0000 in a parameter too.
+            parsed.append(_invalid(seq, source, errors.ITEM_NOT_A_RECORD, {"reason": unfit}))
             continue
         parsed.append((seq, source, document))
     ids = sorted(
@@ -1068,6 +1076,8 @@ async def stage_import(
         read = await asyncio.to_thread(read_csv, source, settings.import_max_bytes)
         resolved = resolve_mapping(parsed_mapping, read.headers)
         count = len(read.rows)
+        if count == 0:  # a header and no data row: nothing to stage, as for JSON-LD
+            raise errors.import_unreadable("empty", source.name)
     else:
         read = await asyncio.to_thread(read_jsonld, source, settings.import_max_bytes)
         count = len(read.items)

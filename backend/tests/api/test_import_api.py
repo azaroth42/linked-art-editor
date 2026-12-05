@@ -15,7 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.batch import errors
 from lae.batch.importing import CSV_COLUMNS, Entry, diagnostics_csv
-from lae.db.models import EditBatch, EditBatchItem, EditBatchItemDecision, EditBatchItemKind
+from lae.db.models import (
+    EditBatch,
+    EditBatchItem,
+    EditBatchItemDecision,
+    EditBatchItemKind,
+    Record,
+)
+from lae.ops.errors import MAINTENANCE
 from tests.batch.conftest import (
     PAINTING,
     SCULPTURE,
@@ -38,6 +45,7 @@ from tests.merge.conftest import (  # noqa: F401  (fixtures: the names without _
     fresh_index_fixture,
     index_fixture,
 )
+from tests.ops.support import reset_settings, set_setting
 from tests.publish.conftest import Caller, caller
 
 pytestmark = pytest.mark.usefixtures("fresh_index")
@@ -297,3 +305,52 @@ async def test_diagnostics_csv_cannot_carry_formulas(
         assert commit_row[-1] == "'" + value and unneutralized(commit_row[-1]) == value
         assert revert_row[-1] == "revert:" + value  # does not begin with a formula start
         assert unneutralized(commit_row[9]) == orjson_dumps({"value": value})
+
+
+# -- review of #267: the maintenance gate (Step 2.17, ADR-0058) ------------------------------------
+
+
+async def test_maintenance_refuses_an_imports_commit_and_revert_before_any_work(
+    curated: Curated,
+    editor: Caller,  # noqa: F811
+    db_engine: AsyncEngine,
+) -> None:
+    """An import's commit creates records and its revert tombstones them: both are record
+    writes behind the gate, like every batch's. Staging and decisions write no record."""
+
+    async def records() -> int:
+        async with AsyncSession(db_engine) as session:
+            return int(await session.scalar(select(func.count()).select_from(Record)) or 0)
+
+    view = await staged_import(curated, editor, jsonl(person_doc("Gated Anna")))
+    batch_id, digest = view["id"], view["review_digest"]
+    before = await records()
+    try:
+        await set_setting(db_engine, "maintenance_mode", True)
+
+        refused = await commit_with(curated, editor, batch_id, digest)
+        assert code_of(refused) == (503, MAINTENANCE)
+        assert refused.headers["retry-after"] == "60"
+        assert await records() == before
+        # Not even the digest was pinned: decisions are still open, and they write no record.
+        staged = await batch_view(curated, editor, batch_id)
+        assert (staged["status"], staged["review_digest"]) == ("staged", digest)
+        decided = await decide(curated, editor, batch_id, {"seq": 0, "decision": "create"})
+        assert decided.status_code == 200
+        again = await staged_import(curated, editor, jsonl(person_doc("Gated Bert")))
+        assert again["status"] == "staged" and await records() == before
+
+        await set_setting(db_engine, "maintenance_mode", False)
+        committed = await commit_with(curated, editor, batch_id, digest)
+        assert committed.status_code == 200 and len(committed.json()["written"]) == 1
+        assert await records() == before + 1
+
+        await set_setting(db_engine, "maintenance_mode", True)
+        revert = await curated.client.post(
+            f"/api/batches/{batch_id}/revert", headers=editor.headers
+        )
+        assert code_of(revert) == (503, MAINTENANCE)
+        after = await batch_view(curated, editor, batch_id)
+        assert after["status"] == "committed"
+    finally:
+        await reset_settings(db_engine)

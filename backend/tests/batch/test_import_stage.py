@@ -317,9 +317,135 @@ async def test_bad_items_carry_codes_not_prose(curated: Curated, editor: Caller)
     assert [item["source"] for item in items] == [f"items.jsonl:{n}" for n in range(1, 9)]
 
 
+# -- review of #267: what PostgreSQL cannot give back ---------------------------------------------
+
+
+def test_unstorable_names_nul_characters_and_numbers_out_of_range() -> None:
+    from lae.batch.sources import NUMBER_MAX, NUMBER_MIN, unstorable
+
+    fine = {"a": ["text", 0, -1.5, 1e19, NUMBER_MAX, NUMBER_MIN, True, None, {"b": "\u0001"}]}
+    assert unstorable(fine) is None
+    assert unstorable({"a": [{"b": "x\x00y"}]}) == "nul"
+    assert unstorable({"k\x00": 1}) == "nul"
+    for number in (NUMBER_MAX + 1, NUMBER_MIN - 1, 1e30, -1e30, float("inf"), float("nan")):
+        assert unstorable({"a": [{"value": number}]}) == "number_range", number
+    deep: Any = "x\x00"
+    for _ in range(5000):  # iterative: no RecursionError
+        deep = [deep]
+    assert unstorable(deep) == "nul"
+
+
+def _measured(name: str, value: str) -> bytes:
+    """A ``HumanMadeObject`` line whose dimension's ``value`` is the JSON number ``value``."""
+    document = {
+        **person_doc(name),
+        "type": "HumanMadeObject",
+        "dimension": [
+            {
+                "type": "Dimension",
+                "value": "@@",
+                "unit": {"id": "http://vocab.getty.edu/aat/300379098", "type": "MeasurementUnit"},
+            }
+        ],
+    }
+    return json.dumps(document).replace('"@@"', value).encode()
+
+
+async def test_items_postgres_cannot_give_back_are_invalid_and_the_rest_is_committed(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """A ``\\u0000`` failed the staging queries (500, nothing staged for the whole file). A number
+    beyond 64 bits staged, came back from ``jsonb`` as an integer ``orjson`` cannot write, and
+    failed every commit of its chunk: the batch stayed ``staged`` for ever with its earlier
+    chunks written and no way to revert them. A ``type`` that is a list failed the check."""
+    listed_type = person_doc(
+        "Typed Oddly",
+        classified_as=[{"id": "http://vocab.getty.edu/aat/300033618", "type": ["Type"]}],
+    )
+    lines = [
+        json.dumps(person_doc("Nul\x00 Name")).encode(),
+        json.dumps(person_doc("Nul Id", "https://example.org/nul/\x00")).encode(),
+        json.dumps({**person_doc("Nul Key"), "k\x00": 1}).encode(),
+        _measured("Wide Thing", "1e30"),
+        _measured("Huge Thing", "123456789012345678901234567890"),
+        _measured("Negative Thing", "-1e19"),
+        json.dumps(listed_type).encode(),
+        _measured("Largest Thing", "18446744073709551615"),
+        json.dumps(person_doc("Fine Storable")).encode(),
+    ]
+    before = await counts(db_engine)
+
+    view = await staged_import(curated, editor, b"\n".join(lines) + b"\n")
+
+    batch_id = view["id"]
+    items = await import_items(curated, editor, batch_id)
+    found = [(item["kind"], codes(item), item["diagnostics"][0]["params"]) for item in items[:6]]
+    assert found == [
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "nul"}),
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "nul"}),
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "nul"}),
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "number_range"}),
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "number_range"}),
+        ("invalid", [errors.ITEM_NOT_A_RECORD], {"reason": "number_range"}),
+    ]
+    # A list as ``type`` is validation's to report (a violation), not a failure of the check.
+    assert items[6]["kind"] == "create"
+    assert items[6]["diagnostics"][0]["code"].startswith("LAE-SCHEMA-")
+    assert items[6]["diagnostics"][0]["severity"] == "violation"
+    # The largest number that comes back as it went in is staged.
+    assert items[7]["kind"] == "create"
+    assert items[7]["record"]["dimension"][0]["value"] == 18446744073709551615
+    assert (items[8]["kind"], codes(items[8])) == ("create", [])
+
+    result = await commit_reviewed(curated, editor, batch_id, accept_warnings=True)
+
+    assert result["status"] == "committed"
+    assert items[8]["record_id"] in result["written"]
+    outcomes = {refused["params"]["seq"]: refused["code"] for refused in result["refused"]}
+    assert [outcomes[seq] for seq in range(6)] == [errors.OUTCOME_INVALID] * 6
+    after = await counts(db_engine)
+    assert after["records"] - before["records"] == len(result["written"])
+
+
+async def test_csv_cells_postgres_cannot_give_back_make_the_row_invalid(
+    curated: Curated, editor: Caller
+) -> None:
+    mapping = (
+        "class: HumanMadeObject\ncolumns:\n  Title: title\n"
+        '  Height: {slot: dimensions, unit: "http://vocab.getty.edu/aat/300379098"}\n'
+    )
+    content = b"Title,Height\nNul\x00 thing,10\nWide thing,1e30\nFine thing,10\n"
+
+    view = await staged_import(curated, editor, content, fmt="csv", mapping=mapping)
+
+    items = await import_items(curated, editor, view["id"])
+    assert [(item["kind"], item["source"]) for item in items] == [
+        ("invalid", "row 1"),
+        ("invalid", "row 2"),
+        ("create", "row 3"),
+    ]
+    assert [item["diagnostics"][0]["params"] for item in items[:2]] == [
+        {"reason": "nul"},
+        {"reason": "number_range"},
+    ]
+    result = await commit_reviewed(curated, editor, view["id"], accept_warnings=True)
+    assert result["written"] == [items[2]["record_id"]] and result["status"] == "committed"
+
+
 # -- 9 ------------------------------------------------------------------------------------------
 
-LIMITS = ["too_large", "gzip_bomb", "not_utf8", "empty", "duplicate_header", "too_many"]
+LIMITS = [
+    "too_large",
+    "gzip_bomb",
+    "not_utf8",
+    "empty",
+    "duplicate_header",
+    "too_many",
+    "header_only",
+    "nul_in_header",
+    "nul_in_name",
+    "nul_in_mapping",
+]
 
 
 @pytest.mark.parametrize("case", LIMITS)
@@ -343,6 +469,18 @@ async def test_request_level_limits_stage_nothing(
     elif case == "duplicate_header":
         fmt, name, mapping = "csv", "items.csv", b"class: Person\ncolumns: {Name: names}\n"
         content = b"Name,Name\nA,B\n"
+    elif case == "header_only":
+        fmt, name, mapping = "csv", "items.csv", b"class: Person\ncolumns: {Name: names}\n"
+        content = b"Name\n"
+    elif case == "nul_in_header":
+        fmt, name, mapping = "csv", "items.csv", b"class: Person\ncolumns: {Name: names}\n"
+        content = b"Name,Other\x00\nA,B\n"
+    elif case == "nul_in_name":
+        content, name = jsonl(person_doc("Named")), "it\x00ems.jsonl"
+    elif case == "nul_in_mapping":
+        fmt, name = "csv", "items.csv"
+        mapping = b'class: Person\ncolumns: {Name: {slot: names, language: "http://x/\\0"}}\n'
+        content = b"Name\nA\n"
     else:
         settings = settings.model_copy(update={"import_max_bytes": 10_000_000})
         content = b'{"type":"Person"}\n' * 10_001
@@ -353,6 +491,10 @@ async def test_request_level_limits_stage_nothing(
         "empty": (422, errors.IMPORT_UNREADABLE, None),
         "duplicate_header": (422, errors.IMPORT_UNREADABLE, None),
         "too_many": (409, errors.TOO_MANY_RECORDS, {"limit": 10_000}),
+        "header_only": (422, errors.IMPORT_UNREADABLE, None),
+        "nul_in_header": (422, errors.IMPORT_UNREADABLE, None),
+        "nul_in_name": (422, errors.IMPORT_UNREADABLE, None),
+        "nul_in_mapping": (422, errors.IMPORT_BAD_MAPPING, None),
     }[case]
     before = await counts(db_engine)
 
@@ -370,8 +512,17 @@ async def test_request_level_limits_stage_nothing(
     if expected[2] is not None:
         assert raised.value.params == expected[2]
     else:
-        reason = {"not_utf8": "encoding", "empty": "empty", "duplicate_header": "header"}[case]
+        reason = {
+            "not_utf8": "encoding",
+            "empty": "empty",
+            "duplicate_header": "header",
+            "header_only": "empty",
+            "nul_in_header": "header",
+            "nul_in_name": "suffix",
+            "nul_in_mapping": "yaml",
+        }[case]
         assert raised.value.params["reason"] == reason
+        assert "\x00" not in str(raised.value.params)
     assert await counts(db_engine) == before
 
 

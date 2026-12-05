@@ -122,6 +122,26 @@ async def test_mapping_yaml_is_validated_with_codes(
     assert (body["params"]["reason"], body["params"]["path"]) == (reason, path)
 
 
+# -- review of #267 ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 30_000, "{a: " * 12_000, '{"class": "Person", "columns": ' + "[" * 20_000],
+    ids=["flow_sequences", "flow_mappings", "json"],
+)
+async def test_a_mapping_nested_too_deeply_is_refused_not_a_500(
+    text: str, curated: Curated, editor: Caller
+) -> None:
+    """PyYAML composes recursively: under ``MAPPING_MAX_BYTES`` of ``[`` raised
+    ``RecursionError`` out of the staging request."""
+    response = await upload(curated, editor, b"Name\nx\n", fmt="csv", mapping=text)
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert (body["code"], body["params"]["reason"]) == (errors.IMPORT_BAD_MAPPING, "yaml")
+
+
 # -- 15 -----------------------------------------------------------------------------------------
 
 PERSON_MAPPING = f"""

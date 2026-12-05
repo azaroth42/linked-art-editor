@@ -119,7 +119,7 @@ IMPORT_COMMIT_BEGAN: Final = "LAE-IMPORT-007"
 
 ITEM_NOT_A_RECORD: Final = "LAE-IMPORT-010"
 """Item: not a record; ``reason`` (``json``, ``not_object``, ``no_type``, ``field_count``,
-``field_too_large``)."""
+``field_too_large``, ``nul``, ``number_range``)."""
 
 ITEM_CELL: Final = "LAE-IMPORT-011"
 """Item: a CSV cell cannot be placed (path: the slot's JSON Pointer); ``column``, ``slot``,

@@ -49,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lae.api.profiles import ProfileSlot, UiProfile, load_profiles
 from lae.api.records import RECORD_TYPES
 from lae.batch import errors
-from lae.batch.sources import ImportFormat
+from lae.batch.sources import ImportFormat, unstorable
 from lae.db.models import EntityLabel, Record, RecordAlias, RecordStatus
 from lae.ids import NODE_PATH
 from lae.labels.derive import normalize_label
@@ -192,6 +192,10 @@ def load_mapping(raw: bytes) -> CsvMapping:
         loaded = yaml.load(source, Loader=_StrictLoader)  # noqa: S506  (a SafeLoader)
     except yaml.YAMLError as error:
         raise errors.bad_mapping("yaml", "", str(error)[:CELL_VALUE_CHARS]) from None
+    except RecursionError:  # PyYAML composes recursively: 64 KiB of "[" is deep enough
+        raise errors.bad_mapping("yaml", "", "nested too deeply") from None
+    if unstorable(loaded) is not None:  # "\0" in a quoted scalar: the mapping is stored as jsonb
+        raise errors.bad_mapping("yaml", "", "a character or number that cannot be stored")
     try:
         return CsvMapping.model_validate(loaded)
     except ValidationError as error:

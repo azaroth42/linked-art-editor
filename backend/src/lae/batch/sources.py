@@ -17,6 +17,13 @@ staged when any of these raise.
   ``invalid`` item (``LAE-IMPORT-010``), the other rows are read normally. Blank lines are not
   rows; ``row <n>`` numbers the data rows from 1.
 
+**What PostgreSQL cannot give back** (``unstorable``). ``jsonb`` and ``text`` refuse the
+character U+0000, and a number outside ``-2**63 … 2**64 - 1`` comes back from ``jsonb`` as an
+integer that ``orjson`` (the canonical form of every record) cannot write. Such an item would
+fail the staging insert, or stage and then fail every commit; so a JSON-LD item or a CSV row
+with either is an ``invalid`` item (``LAE-IMPORT-010``, ``reason`` ``nul`` or ``number_range``),
+and a file name or a CSV header with U+0000 refuses the file (``LAE-IMPORT-001``).
+
 Raises ``LAE-IMPORT-001`` (``encoding``, ``gzip``, ``empty``, ``header``, ``columns``,
 ``suffix``) and ``LAE-IMPORT-002``.
 """
@@ -32,7 +39,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Final, Literal, cast
+from typing import IO, Any, Final, Literal, cast
 
 from lae.batch import errors
 from lae.bootstrap.source import input_files
@@ -55,6 +62,40 @@ JSONLD_SUFFIXES: Final = (".json", ".jsonl", ".ndjson")
 CSV_SUFFIXES: Final = (".csv",)
 JSONL_SUFFIXES: Final = (".jsonl", ".ndjson")
 GZIP_SUFFIX: Final = ".gz"
+
+NUL: Final = "\x00"
+"""U+0000: PostgreSQL stores it in neither ``text`` nor ``jsonb``."""
+
+NUMBER_MIN: Final = -(2**63)
+NUMBER_MAX: Final = 2**64 - 1
+"""The integers ``orjson`` writes. ``jsonb`` returns any number without a fraction as an
+integer, so a float outside the range (``1e30``) comes back as one that cannot be written."""
+
+
+def unstorable(value: Any) -> Literal["nul", "number_range"] | None:
+    """Why ``value`` (parsed JSON) cannot be stored and read back; ``None`` when it can.
+
+    ``nul``: a string or an object key contains U+0000. ``number_range``: a number is not finite
+    or lies outside ``NUMBER_MIN … NUMBER_MAX``. Iterative, so depth never raises.
+    """
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            if NUL in current:
+                return "nul"
+        elif isinstance(current, bool) or current is None:
+            continue
+        elif isinstance(current, int | float):
+            if current != current or not NUMBER_MIN <= current <= NUMBER_MAX:  # NaN, inf, range
+                return "number_range"
+        elif isinstance(current, dict):
+            if any(isinstance(key, str) and NUL in key for key in current):
+                return "nul"
+            stack.extend(current.values())
+        elif isinstance(current, list | tuple):
+            stack.extend(current)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +168,8 @@ class CsvRow:
     source: str
     cells: list[str]
     problem: str | None = None
-    """``field_count`` or ``field_too_large`` (``LAE-IMPORT-010``); ``None`` when usable."""
+    """``field_count``, ``field_too_large`` or ``nul`` (``LAE-IMPORT-010``); ``None`` when
+    usable."""
 
 
 @dataclass(slots=True)
@@ -148,6 +190,8 @@ def _suffix(name: str) -> str:
 
 def _check_suffix(name: str, fmt: ImportFormat) -> None:
     allowed = CSV_SUFFIXES if fmt == "csv" else JSONLD_SUFFIXES
+    if NUL in name:  # the name is stored (``source``, the manifest)
+        raise errors.import_unreadable("suffix", name.replace(NUL, "\\0"))
     if not _suffix(name).endswith(allowed):
         raise errors.import_unreadable("suffix", name)
 
@@ -238,8 +282,8 @@ def _check_header(headers: Sequence[str]) -> None:
         raise errors.import_unreadable("columns", f"{len(headers)} columns")
     seen: set[str] = set()
     for header in headers:
-        if not header.strip() or header in seen:
-            raise errors.import_unreadable("header", header)
+        if not header.strip() or header in seen or NUL in header:
+            raise errors.import_unreadable("header", header.replace(NUL, "\\0"))
         seen.add(header)
 
 
@@ -263,6 +307,8 @@ def read_csv(source: ImportSource, max_bytes: int, *, limit_rows: int | None = N
             row.problem = "field_count"
         elif any(len(cell.encode("utf-8")) > CSV_MAX_FIELD_BYTES for cell in cells):
             row.problem = "field_too_large"
+        elif any(NUL in cell for cell in cells):
+            row.problem = "nul"
         rows.append(row)
     return ReadInput(counter.digest.hexdigest(), counter.total, headers=headers, rows=rows)
 
