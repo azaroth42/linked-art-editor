@@ -38,7 +38,12 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
 from lae.crdt import store
-from lae.crdt.protocol import decode_awareness, encode_awareness, frame_payload
+from lae.crdt.protocol import (
+    MESSAGE_SYSTEM,
+    decode_awareness,
+    encode_awareness,
+    frame_payload,
+)
 from lae.crdt.rooms import InMemoryRoomManager
 from lae.crdt.server import create_crdt_app
 from lae.db.models import CrdtDraft, CrdtUpdate, Record, RecordStatus
@@ -343,6 +348,8 @@ class YClient:
         self.presence: dict[int, dict[str, Any]] = {}
         """Awareness states received, by client id (removed states are deleted)."""
         self.removed: list[int] = []
+        self.system: list[dict[str, Any]] = []
+        """Typed ``MESSAGE_SYSTEM`` messages received (``{"type": "maintenance"}``, Step 2.17)."""
         self.updates_received = 0
         self.close_code: int | None = None
         self.close_reason: str | None = None
@@ -406,6 +413,8 @@ class YClient:
                     self.removed.append(client_id)
                 else:
                     self.presence[client_id] = state
+        elif message[0] == MESSAGE_SYSTEM:
+            self.system.append(json.loads(frame_payload(message[1:])))
 
     def _send(self, ws: ClientConnection, message: bytes) -> None:
         async def send() -> None:

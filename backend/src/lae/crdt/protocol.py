@@ -117,6 +117,21 @@ def encode_awareness(entries: list[AwarenessEntry]) -> bytes:
     return b"".join(parts)
 
 
+MESSAGE_SYSTEM: Final = 100
+"""Message type of a server-to-client notice on a room socket (Step 2.17).
+
+y-websocket dispatches a binary frame on its first var-uint (0 sync, 1 awareness, 2 auth, 3
+query-awareness) through ``provider.messageHandlers``; the editor registers a handler for this
+type. The frame is ``var-uint 100, var-string <JSON object>``, e.g. ``{"type": "maintenance"}``.
+"""
+
+
+def encode_system_message(message: dict[str, Any]) -> bytes:
+    """A ``MESSAGE_SYSTEM`` frame carrying ``message`` as JSON."""
+    text = json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return _var_uint(MESSAGE_SYSTEM) + _var_uint(len(text)) + text
+
+
 def decode_state_vector(state: bytes) -> dict[int, int]:
     """Decode a state vector to ``{client id: clock}`` (the next clock expected per client)."""
     reader = _Reader(state)

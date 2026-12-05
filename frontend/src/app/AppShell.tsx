@@ -1,29 +1,36 @@
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
+import { HEALTH_PATH, SETTINGS_PATH } from "../admin/ops/opsPaths.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { INBOX_PATH } from "../inbox/inboxPaths.ts";
 import { SEARCH_PATH } from "../search/searchParams.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { LOGIN_PATH, loginPageUrl } from "./loginPaths.ts";
+import { MaintenanceNotice } from "./MaintenanceNotice.tsx";
 import { NotificationBell } from "./NotificationBell.tsx";
 import { RequirePermission } from "./RequirePermission.tsx";
 import { SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
+import { useSystemChannel } from "./useSystemChannel.ts";
 
 const MAIN_CONTENT_ID = "main-content";
 
 /**
  * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
  * signed-in user also gets the navigation (Search, the Review Inbox for Editors and the
- * Vocabulary Manager and the Sidecar Dataset Manager for those who may use them), the command palette (`Cmd+K` / `Ctrl+K`, or
- * its header button) and the notification bell (Step 2.9).
+ * Vocabulary Manager and the Sidecar Dataset Manager for those who may use them), the command
+ * palette (`Cmd+K` / `Ctrl+K`, or its header button) and the notification bell (Step 2.9).
+ * Users with `manage_system` also get the Health dashboard and the system settings (Step
+ * 2.17). Every signed-in user listens to `/ws/system` and sees the maintenance notice
+ * ({@link MaintenanceNotice}).
  */
 export function AppShell() {
   const { t } = useTranslation("common");
   const { formatList } = useFormatters();
   const { status, user, logout, loggingOut } = useAuth();
   const location = useLocation();
+  const maintenance = useSystemChannel({ enabled: status === "authenticated" && user !== null });
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
@@ -60,6 +67,12 @@ export function AppShell() {
                 <Link to="/admin/sidecars" className={STANDALONE_LINK}>
                   {t("nav.sidecars")}
                 </Link>
+                <Link to={HEALTH_PATH} className={STANDALONE_LINK}>
+                  {t("nav.health")}
+                </Link>
+                <Link to={SETTINGS_PATH} className={STANDALONE_LINK}>
+                  {t("nav.settings")}
+                </Link>
               </RequirePermission>
             </nav>
           )}
@@ -95,6 +108,7 @@ export function AppShell() {
           </div>
         </div>
       </header>
+      <MaintenanceNotice status={maintenance} />
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6 outline-none">
         <Outlet />
       </main>

@@ -334,9 +334,20 @@ async def reap_drafts(
 
 
 async def run(ctx: JobContext) -> Mapping[str, Any]:
-    """The ``reap_drafts`` job: one pass with ``settings.draft_ttl_days``."""
+    """The ``reap_drafts`` job: one pass with the ``draft_ttl_days`` system setting.
+
+    Skipped while maintenance mode is on (Step 2.17): nobody can edit a draft then, so none
+    should expire for want of activity; the next run after maintenance catches up.
+    """
+    store = ctx.settings_store()
+    if await store.maintenance_mode(fresh=True):
+        logger.info("reaper_skipped_maintenance")
+        return {"skipped": "maintenance"}
     result = await reap_drafts(
-        ctx.sessions, ctx.crdt(), ctx.settings.draft_ttl_days, should_stop=ctx.should_stop
+        ctx.sessions,
+        ctx.crdt(),
+        await store.draft_ttl_days(fresh=True),
+        should_stop=ctx.should_stop,
     )
     return result.summary()
 
@@ -380,5 +391,6 @@ async def notify_expiring(sessions: async_sessionmaker[AsyncSession], ttl_days: 
 
 
 async def run_expiring(ctx: JobContext) -> Mapping[str, Any]:
-    """The ``expiring_soon`` job: one pass with ``settings.draft_ttl_days``."""
-    return {"notified": await notify_expiring(ctx.sessions, ctx.settings.draft_ttl_days)}
+    """The ``expiring_soon`` job: one pass with the ``draft_ttl_days`` system setting."""
+    ttl_days = await ctx.settings_store().draft_ttl_days(fresh=True)
+    return {"notified": await notify_expiring(ctx.sessions, ttl_days)}

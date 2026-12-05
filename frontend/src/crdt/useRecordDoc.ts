@@ -24,7 +24,12 @@
  *   server does not have; y-websocket reconnects and the next step 2 carries it. Nothing to do.
  * - Local edits are made with {@link RecordSession.localOrigin} (pass it as the `origin` of the
  *   `paths.ts` operations, or use `transact`); undo never reverts a co-editor's change.
+ * - Maintenance mode (Step 2.17): the server drops this client's updates and says so once with
+ *   the typed message {@link MESSAGE_SYSTEM} `{"type": "maintenance"}`; `editsPaused` is then
+ *   true. The edits stay in this document; when maintenance ends the server closes with `4100`
+ *   and the reconnect's sync step 2 carries them, after which `editsPaused` is false again.
  */
+import * as decoding from "lib0/decoding";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { Awareness } from "y-protocols/awareness";
@@ -39,6 +44,26 @@ export const CLOSE_STALE_EPOCH = 4409;
 /** Close code: the server refused an update from this client (it would leave the draft
  * unprojectable); this client's document has diverged and its local copy is discarded. */
 export const CLOSE_UNPROJECTABLE_UPDATE = 4422;
+
+/** Message type of `crdt-ws`'s typed JSON messages in a room (`lae.crdt.protocol`). */
+export const MESSAGE_SYSTEM = 100;
+
+/** The JSON of a {@link MESSAGE_SYSTEM} frame, or `null` when it is not an object with a type. */
+export function parseSystemMessage(text: string): { type: string } | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      typeof (value as { type?: unknown }).type === "string"
+    ) {
+      return value as { type: string };
+    }
+  } catch {
+    // not JSON: ignored
+  }
+  return null;
+}
 
 /** The local copy of a draft epoch's document: y-indexeddb's `IndexeddbPersistence`. */
 export interface LocalCopy {
@@ -72,6 +97,8 @@ export interface RecordSessionState {
   peers: Peer[];
   /** The server lists this user as read-only (no `edit_draft`): edits are dropped. */
   readOnly: boolean;
+  /** Maintenance mode: the server dropped this client's edits (kept here, sent afterwards). */
+  editsPaused: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -151,6 +178,7 @@ export class RecordSession {
     closeCode: null,
     peers: [],
     readOnly: false,
+    editsPaused: false,
     canUndo: false,
     canRedo: false,
   };
@@ -191,7 +219,15 @@ export class RecordSession {
       },
     );
     this.provider.on("status", ({ status }) => this.update({ connected: status === "connected" }));
-    this.provider.on("sync", (synced: boolean) => this.update({ synced }));
+    this.provider.on("sync", (synced: boolean) =>
+      // A new sync step 2 carried the paused edits (or maintenance was over before any).
+      this.update(synced ? { synced, editsPaused: false } : { synced }),
+    );
+    this.provider.messageHandlers[MESSAGE_SYSTEM] = (_encoder, decoder) => {
+      if (parseSystemMessage(decoding.readVarString(decoder))?.type === "maintenance") {
+        this.update({ editsPaused: true });
+      }
+    };
     this.provider.on("closed", ({ code }) => {
       if (code === CLOSE_UNPROJECTABLE_UPDATE) {
         this.discardLocalCopy();
@@ -306,6 +342,7 @@ const CLOSED: RecordSessionState = {
   closeCode: null,
   peers: [],
   readOnly: false,
+  editsPaused: false,
   canUndo: false,
   canRedo: false,
 };

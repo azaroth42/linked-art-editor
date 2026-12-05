@@ -14,6 +14,7 @@ def routers() -> list[APIRouter]:
     """Return every HTTP API router, in registration order."""
     from lae.api import (
         activity,
+        admin_ops,
         batches,
         collab,
         curation,
@@ -26,6 +27,7 @@ def routers() -> list[APIRouter]:
         records,
         revisions,
         sidecars,
+        sparql_public,
         templates,
         users,
         validation,
@@ -62,4 +64,6 @@ def routers() -> list[APIRouter]:
         collab.threads_router,
         introspect.router,
         sidecars.router,
+        admin_ops.router,
+        sparql_public.router,
     ]

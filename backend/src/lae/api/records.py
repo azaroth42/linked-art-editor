@@ -50,6 +50,7 @@ from lae.ids import new_uuid7, record_uri
 from lae.labels.derive import with_derived_label
 from lae.labels.transclude import hydrate_labels
 from lae.logging import bind_log_context, get_logger
+from lae.ops.maintenance import MaintenanceGate
 from lae.projection import (
     ProjectionError,
     assign_node_iris,
@@ -354,6 +355,7 @@ async def create_record(
     body: RecordCreate,
     response: Response,
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
+    _writes_open: MaintenanceGate,
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
