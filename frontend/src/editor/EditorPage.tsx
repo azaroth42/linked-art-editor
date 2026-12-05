@@ -309,6 +309,15 @@ export function EditorPage() {
                 {ending ? t("publish.reloading") : status}
               </p>
               {live.readOnly && <p className="text-slate-700">{t("read_only")}</p>}
+              {live.editsPaused && (
+                <p
+                  role="status"
+                  className="rounded border border-amber-400 bg-amber-50 px-3 py-2 text-slate-900"
+                  data-testid="edits-paused"
+                >
+                  {t("maintenance.edits_paused")}
+                </p>
+              )}
               <PresenceList peers={live.peers} />
               <div className="flex flex-wrap gap-2">
                 <button

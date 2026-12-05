@@ -15,6 +15,7 @@ connection fails and ``LAE-INTRO-001`` when the resource answers with an error s
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Request, status
@@ -24,7 +25,16 @@ from lae.api.errors import ApiError
 from lae.auth import CurrentUser, require
 from lae.introspect.service import IntrospectionError, introspect
 from lae.logging import bind_log_context, get_logger
-from lae.net.egress import FETCH_FAILED, MAX_URL_LENGTH, TIMED_OUT, EgressError, EgressPolicy
+from lae.net.egress import (
+    FETCH_FAILED,
+    MAX_URL_LENGTH,
+    TIMED_OUT,
+    EgressError,
+    EgressPolicy,
+    parse_rules,
+)
+from lae.ops.maintenance import SETTINGS_STORE_STATE
+from lae.settings_store import SettingsStore
 
 EGRESS_POLICY_STATE: Final = "egress_policy"
 """``app.state`` attribute holding the process's ``EgressPolicy`` (built from the settings)."""
@@ -62,9 +72,30 @@ class IntrospectResult(BaseModel):
     """``linked_data``: the Linked Art class the document says it is, if any."""
 
 
-def get_egress_policy(request: Request) -> EgressPolicy:
-    """FastAPI dependency: the process's ``EgressPolicy`` (tests override it)."""
-    policy: EgressPolicy = getattr(request.app.state, EGRESS_POLICY_STATE)
+EGRESS_CACHE_STATE: Final = "egress_policy_lists"
+"""``app.state`` attribute: the lists the last policy was built from, and that policy."""
+
+
+async def get_egress_policy(request: Request) -> EgressPolicy:
+    """FastAPI dependency: the process's ``EgressPolicy`` (tests override it).
+
+    Its allow and deny lists are the ``egress_allow`` / ``egress_deny`` system settings (Step
+    2.17; ``LAE_EGRESS_*`` until an administrator sets them), read through the settings store's
+    short cache; the policy is rebuilt only when a list changes.
+    """
+    base: EgressPolicy = getattr(request.app.state, EGRESS_POLICY_STATE)
+    store: SettingsStore | None = getattr(request.app.state, SETTINGS_STORE_STATE, None)
+    if store is None:
+        return base
+    values = await store.values()
+    lists = (tuple(values["egress_allow"].value), tuple(values["egress_deny"].value))
+    cached: tuple[tuple[tuple[str, ...], tuple[str, ...]], EgressPolicy] | None = getattr(
+        request.app.state, EGRESS_CACHE_STATE, None
+    )
+    if cached is not None and cached[0] == lists:
+        return cached[1]
+    policy = dataclasses.replace(base, allow=parse_rules(lists[0]), deny=parse_rules(lists[1]))
+    setattr(request.app.state, EGRESS_CACHE_STATE, (lists, policy))
     return policy
 
 

@@ -1,3 +1,4 @@
+import * as encoding from "lib0/encoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
@@ -10,6 +11,8 @@ import {
   CLOSE_UNPROJECTABLE_UPDATE,
   createScopedUndoManager,
   draftStoreName,
+  MESSAGE_SYSTEM,
+  parseSystemMessage,
   presencePeers,
   RecordSession,
   roomsUrl,
@@ -101,6 +104,19 @@ class FakeSocket {
   serverCloses(code: number, reason: string): void {
     this.onclose?.({ code, reason });
   }
+
+  serverSends(message: Uint8Array): void {
+    const copy = new Uint8Array(message);
+    this.onmessage?.({ data: copy.buffer });
+  }
+}
+
+/** A `MESSAGE_SYSTEM` frame as `lae.crdt.protocol.encode_system_message` writes it. */
+function systemFrame(message: unknown): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, MESSAGE_SYSTEM);
+  encoding.writeVarString(encoder, JSON.stringify(message));
+  return encoding.toUint8Array(encoder);
 }
 
 describe("RecordSession", () => {
@@ -195,6 +211,28 @@ describe("RecordSession", () => {
     expect(session.getState().closeCode).toBe(CLOSE_STALE_EPOCH);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(localCopy.clearData).not.toHaveBeenCalled();
+  });
+
+  it("pauses on the typed maintenance message and resumes with the next sync", () => {
+    const session = open();
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    socket.serverOpens();
+    expect(session.getState().editsPaused).toBe(false);
+    socket.serverSends(systemFrame({ type: "something else" }));
+    expect(session.getState().editsPaused).toBe(false);
+    socket.serverSends(systemFrame({ type: "maintenance" }));
+    expect(session.getState()).toMatchObject({ editsPaused: true, closeCode: null });
+    // The end of maintenance: 4100 resync, a reconnect, and its sync step 2.
+    socket.serverCloses(4100, "resync");
+    session.provider.emit("sync", [true]);
+    expect(session.getState().editsPaused).toBe(false);
+  });
+
+  it("ignores a system message that is not JSON with a type", () => {
+    expect(parseSystemMessage("not json")).toBeNull();
+    expect(parseSystemMessage("[1]")).toBeNull();
+    expect(parseSystemMessage('{"type": 3}')).toBeNull();
+    expect(parseSystemMessage('{"type": "maintenance"}')).toEqual({ type: "maintenance" });
   });
 
   it("has no local copy to wait for without persistence", async () => {

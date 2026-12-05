@@ -42,6 +42,7 @@ from lae.auth import CurrentUser, require
 from lae.auth.permissions import optional_user
 from lae.crdt.client import CrdtWsClient, crdt_client
 from lae.db.session import get_session
+from lae.ops.maintenance import MaintenanceGate, PublishGate
 from lae.publish.service import (
     AcceptedWarning,
     DiscardResult,
@@ -114,6 +115,7 @@ async def publish_record(
     record_id: UUID,
     body: PublishRequest,
     user: Annotated[CurrentUser, Depends(require("publish"))],
+    _writes_open: PublishGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     request: Request,
@@ -142,6 +144,7 @@ async def publish_record(
 async def discard_draft(
     record_id: UUID,
     user: Annotated[CurrentUser, Depends(require("publish"))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     body: DiscardRequest | None = None,

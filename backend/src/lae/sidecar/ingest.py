@@ -528,8 +528,6 @@ async def _swap(
         row.loaded_at = datetime.now(UTC)
         row.status = SidecarDatasetStatus.ACTIVE
         row.manifest = manifest
-        # TODO(2.17): write_admin_audit inserts the admin_audit_log row once migration 0016 exists;
-        # until then it logs the entry (lae.admin.audit). docs/questions.md, "Step 2.14".
         await write_admin_audit(
             session,
             actor_id=actor_id,

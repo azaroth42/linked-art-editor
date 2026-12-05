@@ -90,6 +90,7 @@ from lae.diff.semantic import Change, semantic_diff
 from lae.labels.refs import reference_ids
 from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
+from lae.ops.maintenance import MaintenanceGate
 from lae.projection import ProjectionError, hydrate
 from lae.publish import errors as publish_errors
 from lae.publish.service import _resolve_aliases, base_tolerated, draft_superseded
@@ -273,6 +274,7 @@ async def revert_to_revision(
     record_id: UUID,
     version: int,
     user: Annotated[CurrentUser, Depends(require("publish"))],
+    _writes_open: MaintenanceGate,
     session: Annotated[AsyncSession, Depends(get_session)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     body: RevertRequest | None = None,

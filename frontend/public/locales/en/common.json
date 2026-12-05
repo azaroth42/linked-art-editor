@@ -42,7 +42,9 @@
     "search": "Search",
     "vocab_manager": "Vocabulary Manager",
     "sidecars": "Sidecar datasets",
-    "inbox": "Review Inbox"
+    "inbox": "Review Inbox",
+    "health": "Health",
+    "settings": "Settings"
   },
   "palette": {
     "open": "Commands",
@@ -139,5 +141,9 @@
     "extend": "Extend",
     "inspect": "Inspect & Publish",
     "failed": "That did not work. Try again."
+  },
+  "maintenance": {
+    "on": "Maintenance: publishing and editing are paused.",
+    "dismiss": "Dismiss"
   }
 }

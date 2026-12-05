@@ -268,7 +268,7 @@ def test_lae_api_serves_health_over_http() -> None:
     assert live.json() == {"status": "ok"}
     assert "x-request-id" in live.headers
     assert ready.status_code == 503
-    assert ready.json()["failing"] == ["postgres"]
+    assert ready.json()["failing"] == ["postgres", "sync"]  # the outbox is in Postgres
     # uvicorn shuts down gracefully, then re-raises SIGTERM so the exit status reports it.
     assert process.returncode in (0, -signal.SIGTERM), output
     events = [json.loads(line) for line in output.splitlines()]  # every line is JSON

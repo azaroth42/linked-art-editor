@@ -583,5 +583,8 @@
       "geojson": "The file is not a GeoJSON geometry, feature, or collection of one feature.",
       "empty": "The geometry is empty."
     }
+  },
+  "maintenance": {
+    "edits_paused": "The editor is in maintenance mode: your changes are kept in this browser and saved when maintenance ends. Do not close this tab."
   }
 }

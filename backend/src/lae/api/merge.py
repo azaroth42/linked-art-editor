@@ -44,6 +44,7 @@ from lae.curation.merge import (
 from lae.curation.merge_errors import NOT_MERGEABLE, changed_since_plan
 from lae.db.models import MergeBatch, Record, RecordStatus
 from lae.logging import bind_log_context
+from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
 from lae.sync.qlever_client import QLeverClient
 
@@ -108,6 +109,7 @@ async def merge_into(
     record_id: UUID,
     target_id: UUID,
     user: Annotated[CurrentUser, Depends(require(MERGE_PERMISSION))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     qlever: Annotated[QLeverClient | None, Depends(get_qlever)],
@@ -149,6 +151,7 @@ async def merge_into(
 async def unmerge_batch(
     batch_id: UUID,
     user: Annotated[CurrentUser, Depends(require(UNMERGE_PERMISSION))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     settings: Annotated[Settings, Depends(get_app_settings)],

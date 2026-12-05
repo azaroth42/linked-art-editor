@@ -45,6 +45,7 @@ from lae.crdt.client import CrdtWsClient
 from lae.db.models import SyncState
 from lae.logging import get_logger
 from lae.settings import Settings
+from lae.settings_store import SettingsStore
 
 JOB_KEY_PREFIX: Final = "job:"
 """``sync_state`` keys of job records are ``job:<name>``."""
@@ -113,6 +114,14 @@ class JobContext:
     sessions: async_sessionmaker[AsyncSession]
     http: httpx.AsyncClient
     stopping: asyncio.Event = field(default_factory=asyncio.Event)
+    store: SettingsStore | None = None
+    """The process's ``system_settings`` (created on first use by ``settings_store``)."""
+
+    def settings_store(self) -> SettingsStore:
+        """The ``system_settings`` store of this process (Step 2.17)."""
+        if self.store is None:
+            self.store = SettingsStore(self.sessions, self.settings)
+        return self.store
 
     def should_stop(self) -> bool:
         """Whether the process is shutting down; check between items of work."""
