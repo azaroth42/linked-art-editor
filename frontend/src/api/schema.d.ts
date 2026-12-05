@@ -1690,6 +1690,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backups
+         * @description The newest backup and verify jobs, newest first.
+         */
+        get: operations["list_backups_api_admin_backups_get"];
+        put?: never;
+        /**
+         * Start Backup
+         * @description Start an on-demand backup; answers at once with the ``queued`` row.
+         */
+        post: operations["start_backup_api_admin_backups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backup
+         * @description One job with its log.
+         */
+        get: operations["get_backup_api_admin_backups__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Verify
+         * @description Restore the newest backup into a scratch cluster and check it; answers at once.
+         */
+        post: operations["start_verify_api_admin_backups_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sparql": {
         parameters: {
             query?: never;
@@ -1945,6 +2009,114 @@ export interface components {
             predicates: components["schemas"]["BacklinkPredicate"][];
             /** Total */
             total: number;
+        };
+        /**
+         * BackupJobOut
+         * @description One ``backup_jobs`` row as the Backups page shows it.
+         */
+        BackupJobOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "scheduled" | "on_demand" | "verify";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Location */
+            location: string | null;
+            /** Checksum */
+            checksum: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * BackupJobWithLog
+         * @description One row with its (redacted, bounded) log.
+         */
+        BackupJobWithLog: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "scheduled" | "on_demand" | "verify";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Location */
+            location: string | null;
+            /** Checksum */
+            checksum: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Log */
+            log: string | null;
+        };
+        /**
+         * BackupList
+         * @description Body of ``GET /api/admin/backups``.
+         */
+        BackupList: {
+            /** Configured */
+            configured: boolean;
+            /** Running Here */
+            running_here: boolean;
+            /** Jobs */
+            jobs: components["schemas"]["BackupJobOut"][];
+        };
+        /**
+         * BackupRequest
+         * @description Body of ``POST /api/admin/backups``.
+         */
+        BackupRequest: {
+            /** Reason */
+            reason: string;
+            /**
+             * Type
+             * @default incr
+             * @enum {string}
+             */
+            type: "incr" | "diff" | "full";
         };
         /**
          * BatchRecord
@@ -4252,6 +4424,14 @@ export interface components {
             rule?: components["schemas"]["RuleBody"] | null;
             /** Terms */
             terms?: components["schemas"]["TermBody"][] | null;
+        };
+        /**
+         * VerifyRequest
+         * @description Body of ``POST /api/admin/backups/verify``.
+         */
+        VerifyRequest: {
+            /** Reason */
+            reason: string;
         };
         /**
          * VocabBundle
@@ -7761,6 +7941,155 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_backups_api_admin_backups_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_backup_api_admin_backups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJobOut"];
+                };
+            };
+            /** @description LAE-OPS-012, LAE-OPS-013 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_backup_api_admin_backups__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJobWithLog"];
+                };
+            };
+            /** @description LAE-OPS-014 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_verify_api_admin_backups_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJobOut"];
+                };
+            };
+            /** @description LAE-OPS-012, LAE-OPS-013 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

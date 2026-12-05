@@ -34,7 +34,8 @@ on every line of an HTTP request; `LAE_LOG_LEVEL` sets the level (default `info`
 | `Qleverfile` | qlever-control configuration: index `lae`, `TEXT_INDEX = from_literals`, `ADD_HAS_WORD_TRIPLES = true`, `PERSIST_UPDATES = true`, `ENABLE_METRICS = true` (Prometheus `/metrics`, token required), `SYSTEM = native`, laptop-sized memory. Reads `QLEVER_PORT`, `QLEVER_INPUT_FILES`, `LAE_QLEVER_ACCESS_TOKEN`. |
 | `postgres/init.sql` | Creates the `vector`, `pg_trgm`, and `btree_gin` extensions (idempotent). |
 | `Procfile` | Process list for `make run` (honcho). |
-| `systemd/` | Unit templates: `lae-api`, `lae-crdt-ws`, `lae-sync-worker`, `lae-scheduler`, `qlever`. |
+| `systemd/` | Unit templates: `lae-api`, `lae-crdt-ws`, `lae-sync-worker`, `lae-scheduler`, `qlever`; `lae-backups.conf`, the drop-in that lets `lae-api` and `lae-scheduler` run pgBackRest through `sudo`. |
+| `pgbackrest/` | `pgbackrest.conf` (stanza `lae`, local repository, S3 commented) and `postgresql-archive.conf` (WAL archiving); see "Backups (pgBackRest)". |
 | `QLEVER_VERSION` | The QLever binary this repository was verified with, and the reference source commit. |
 | `data/` | Default development index directory (`QLEVER_DIR`); not committed. |
 
@@ -376,6 +377,221 @@ Public Reader title follows the setting by itself. **Published records keep thei
 `_label`** (in the raw JSON-LD, the revisions, and `rdfs:label` in QLever) until they are next
 published. AAT rows take the AAT label in the new language when they have one, else the English
 preferred name (the Phase 1 AAT CSV is English only, so they stay English).
+
+## Backups (pgBackRest)
+
+PostgreSQL holds everything that cannot be rebuilt; QLever is rebuilt from it. pgBackRest
+archives every WAL segment and takes base backups, so the database can be restored to any moment
+the retention covers (point-in-time recovery, PITR). Files outside the database are not in these
+backups: `LAE_SIDECAR_DIR`, `LAE_VOCAB_SHAPES_FILE` and `/etc/lae/lae.env` belong in the host's
+file backups. With `LAE_BACKUP_STANZA` set, `lae scheduler` runs (UTC; ADR-0063):
+
+| Job (`/admin/health`) | When | What |
+| :-- | :-- | :-- |
+| `backup_full` | Sunday 01:00 | `pgbackrest backup --type=full` |
+| `backup_incremental` | daily 02:00 | `pgbackrest backup --type=incr` |
+| `backup_verify` | Sunday 05:00 | restores the newest backup into a scratch cluster and checks it |
+
+A System Admin (`manage_backups`) starts a backup (full, differential or incremental) or a check
+with a reason on `/admin/backups`, which lists every run with its log; `POST
+/api/admin/backups` and `POST /api/admin/backups/verify` are audited in `admin_audit_log`. From
+the shell (as `lae`, with `/etc/lae/lae.env` loaded):
+
+```sh
+lae backup run --type full --reason "before the upgrade"   # incr (default), diff or full
+lae backup verify --reason "after moving the repository"
+lae backup list --limit 20                                 # JSON, newest first
+```
+
+They exit 0 on success, 1 when the run failed (its row says why), 2 when `LAE_BACKUP_STANZA` is
+unset and 4 when another run holds the backup lock. One run at a time per database (an advisory
+lock): the API answers 409 `LAE-OPS-012` while one runs, and a scheduled run waits for up to four
+hours. **Maintenance mode does not stop backups or checks**: they write no record, and a backup
+is what you take before maintenance work.
+
+Each run is one `backup_jobs` row: `queued` → `running` → `succeeded` or `failed`, with
+`details.error` naming the failure (`backup_failed`, `timeout`, `pgbackrest_missing`,
+`restore_failed`, `schema_mismatch`, `port_in_use`, `cleanup_incomplete`, `interrupted`, ...).
+A backup records its label, type, `location` (`repo1:<stanza>/<label>`), sizes, WAL range, and
+the database's `records` count and schema revision; its `checksum` is `sha256:` of the backup's
+`backup.manifest` (read with `pgbackrest repo-get`), which lists every file of the backup with
+the file's own checksum, so it identifies the backup and changes if any file of it does. The
+`log` is pgBackRest's console output, the first 16 KiB and the last 48 KiB of it, with the
+cipher passphrase, S3 keys and database passwords replaced by `[REDACTED]`.
+
+**The check (`verify`)** takes the newest backup without an error, creates a scratch cluster in
+`LAE_BACKUP_SCRATCH_DIR` (`initdb` for its configuration, `pgbackrest restore --type=immediate`
+into it), starts it on `LAE_BACKUP_VERIFY_PORT` (Unix socket only, no archiving), and reads
+`SELECT COUNT(*) FROM records`, the `alembic_version` and the columns. It fails when the
+revision is not `alembic heads` of the running code or a table or column of the models is
+missing; a count that differs from the one the backup's run recorded is reported
+(`records_match`), not failed, because writes during the backup move it. It refuses to start
+when the port is in use, and it always stops the cluster (`pg_ctl stop -m immediate`) and
+removes its directory, after a failure, a timeout or a shutdown too (`details.cleanup`); a
+directory left by a killed process is removed by the next check. It needs free space for a full
+restore of the database there.
+
+### Install pgBackRest
+
+pgBackRest 2.36 or later (backups are found by their annotation):
+
+```sh
+brew install pgbackrest                       # macOS (Homebrew)
+sudo apt install -y pgbackrest                # Debian/Ubuntu, from the PGDG repository above
+pgbackrest version
+```
+
+### Configure (production, Debian/Ubuntu)
+
+pgBackRest runs as `postgres`, like the server. `lae` runs the backups through `sudo` and the
+check's restore as itself, as a member of the `postgres` group (to read the repository and the
+configuration).
+
+1. The repository, the log directory and the configuration (`deploy/pgbackrest/pgbackrest.conf`:
+   a local repository in `/var/lib/pgbackrest`, four weekly full backups kept, S3 as a commented
+   alternative). Set `pg1-path` to `SHOW data_directory;` of the server.
+
+   ```sh
+   sudo install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest/conf.d
+   sudo install -o postgres -g postgres -m 0640 /opt/lae/deploy/pgbackrest/pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
+   ```
+
+   To encrypt the repository (required on S3), uncomment `repo1-cipher-type` and give the
+   passphrase (and any S3 keys) a file of their own, before step 3. Keep a copy of the
+   passphrase away from this host: without it no backup can be restored.
+
+   ```sh
+   printf '[global]\nrepo1-cipher-pass=%s\n' "$(openssl rand -base64 48)" | sudo install -o postgres -g postgres -m 0640 /dev/stdin /etc/pgbackrest/conf.d/secrets.conf
+   ```
+
+2. WAL archiving (`deploy/pgbackrest/postgresql-archive.conf`); `archive_mode` needs a restart:
+
+   ```sh
+   sudo install -o postgres -g postgres -m 0644 /opt/lae/deploy/pgbackrest/postgresql-archive.conf /etc/postgresql/16/main/conf.d/lae-archive.conf
+   sudo systemctl restart postgresql
+   ```
+
+3. Create the stanza and check that WAL reaches the repository:
+
+   ```sh
+   sudo -u postgres pgbackrest --stanza=lae stanza-create
+   sudo -u postgres pgbackrest --stanza=lae check
+   ```
+
+4. Let `lae` run pgBackRest as `postgres` (exactly that program, stanza first), read the
+   repository, and keep its scratch clusters in `/var/lib/lae/verify`. The units' default
+   `NoNewPrivileges=true` forbids `sudo`, so `lae-api` and `lae-scheduler` get the drop-in
+   `deploy/systemd/lae-backups.conf` (which sets only `NoNewPrivileges=false`):
+
+   ```sh
+   sudo usermod -aG postgres lae
+   echo 'lae ALL=(postgres) NOPASSWD: /usr/bin/pgbackrest --stanza=lae *' | sudo install -m 0440 /dev/stdin /etc/sudoers.d/lae-pgbackrest
+   sudo visudo -cf /etc/sudoers.d/lae-pgbackrest
+   sudo install -d -o lae -g lae -m 0700 /var/lib/lae/verify
+   for unit in lae-api lae-scheduler; do sudo install -D -m 0644 /opt/lae/deploy/systemd/lae-backups.conf /etc/systemd/system/$unit.service.d/backups.conf; done
+   sudo systemctl daemon-reload
+   ```
+
+5. Add to `/etc/lae/lae.env`, restart `lae-api` and `lae-scheduler`, then take the first full
+   backup and check it:
+
+   ```sh
+   LAE_BACKUP_STANZA=lae
+   LAE_BACKUP_COMMAND=sudo -n -u postgres /usr/bin/pgbackrest
+   # The check's restore runs as lae, into its own scratch cluster.
+   LAE_BACKUP_RESTORE_COMMAND=/usr/bin/pgbackrest
+   # initdb and pg_ctl of the server's major version, for the scratch cluster.
+   LAE_BACKUP_PG_BIN_DIR=/usr/lib/postgresql/16/bin
+   LAE_BACKUP_SCRATCH_DIR=/var/lib/lae/verify
+   # Defaults: pgBackRest's own configuration file, port 5499, 6 h per backup, 3 h per restore.
+   # LAE_BACKUP_CONFIG=/etc/pgbackrest/pgbackrest.conf
+   # LAE_BACKUP_VERIFY_PORT=5499
+   # LAE_BACKUP_TIMEOUT_SECONDS=21600
+   # LAE_BACKUP_VERIFY_TIMEOUT_SECONDS=10800
+   ```
+
+   ```sh
+   sudo systemctl restart lae-api lae-scheduler
+   sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/lae backup run --type full --reason "first full backup"'
+   sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/lae backup verify --reason "first check"'
+   ```
+
+On macOS (Homebrew or Postgres.app) the server runs as your login, so no `sudo` is needed:
+install the configuration as `$(brew --prefix)/etc/pgbackrest/pgbackrest.conf` with the
+`pg1-path` and `pg1-socket-path` noted in it, add the archiving settings to the server's
+`postgresql.conf`, and leave `LAE_BACKUP_COMMAND` at its default `pgbackrest`.
+
+### Point-in-time recovery
+
+**Rehearse it** on a laptop with pgBackRest installed: one local-only test does the whole
+drill in throwaway clusters under `/tmp` (it never touches a running server): a full backup with
+`lae`'s backup job, the check, then a row written, the time noted, the row deleted, a restore to
+the noted time into a second cluster, and the row is back. Both clusters are stopped and removed
+afterwards. Give it a free port:
+
+```sh
+cd backend
+LAE_TEST_PGBACKREST_PORT=5455 uv run pytest -rs tests/backup/test_pgbackrest_real.py
+```
+
+**Restore part of the data** (a record deleted or overwritten by mistake) into a copy next to
+the live server, never over it. Find the moment before the mistake (the record's history, the
+audit log) and restore to it on a spare port:
+
+```sh
+TARGET='2026-12-04 10:15:00+00'     # just before the mistake
+COPY=/var/lib/postgresql/pitr
+sudo install -d -o postgres -g postgres -m 0700 "$COPY"
+sudo -u postgres pgbackrest --stanza=lae --pg1-path="$COPY" --type=time --target="$TARGET" --target-action=promote --archive-mode=off restore
+# Debian keeps the configuration in /etc: give the copy minimal files of its own.
+sudo -u postgres sh -c "touch '$COPY/postgresql.conf' '$COPY/pg_ident.conf' && echo 'local all all peer' > '$COPY/pg_hba.conf'"
+sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D "$COPY" -l "$COPY.log" -w -o "-c port=5456 -c listen_addresses='' -c archive_mode=off" start
+sudo -u postgres psql -p 5456 -d lae -c "SELECT uri, version, status FROM records WHERE uri = '<the record>'"
+```
+
+Take what you need from the copy (`pg_dump -p 5456 --data-only --table=...`, or the record's
+JSON from `records.data` re-imported with `lae import jsonld`), then stop and remove it:
+
+```sh
+sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D "$COPY" -m fast -w stop
+sudo rm -rf "$COPY" "$COPY.log"
+```
+
+**Restore the whole database** (the server or its disk is lost): stop every `lae` unit, stop
+PostgreSQL, restore in place (`--delta` reuses the files that are still right), start it, and
+rebuild the QLever index from PostgreSQL (`lae bootstrap export-nt` and `build-index` as above,
+or the blue/green rebuild); the sync queue's watermark belongs to the old index.
+
+```sh
+sudo systemctl stop lae-api lae-crdt-ws lae-sync-worker lae-scheduler
+sudo systemctl stop postgresql
+sudo -u postgres pgbackrest --stanza=lae --delta restore                              # the latest moment
+# or: sudo -u postgres pgbackrest --stanza=lae --delta --type=time --target="$TARGET" --target-action=promote restore
+sudo systemctl start postgresql
+```
+
+### Preservation export (LOUD)
+
+`lae export loud --out <dir>` writes every published record (`status = 'active'`,
+`version >= 1`; drafts and never-published records are not exported) for a preservation
+download, from one consistent snapshot of the database:
+
+| File | Contents |
+| :-- | :-- |
+| `records.jsonl.gz` | one JSON-LD document per line, as `/id/{uuid}` serves it: embedded nodes have no `id` (internal `/node/` IRIs stripped), no transcluded labels |
+| `records.nt.gz` | the same documents as N-Triples; embedded nodes are blank nodes `_:r<record uuid>b<n>` |
+| `tombstones.jsonl.gz` | records published once and now deleted or merged: `{"id", "status", "merged_into"}`, without data |
+| `manifest.json` | counts, SHA-256 and size of each file, snapshot time, schema revision, expander and context versions, records that could not be written as RDF |
+
+It runs on a live database, streams in batches (`--batch`, default 500) across `--workers`
+processes (default: CPUs; `0` runs in one process), and is deterministic: the same data gives
+the same three data files byte for byte. Files are written as `*.partial` and renamed when
+complete. Exit 0, or 1 when some records could not be written as N-Triples (they are in the
+JSON-LD file and listed in the manifest).
+
+```sh
+sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/lae export loud --out /var/lib/lae/exports/2026-12-04'
+```
 
 ## Dead letters in the sync queue
 
