@@ -199,6 +199,13 @@ the LUX team; TGN has no coordinates, so map seeding uses GeoNames only; autocom
 without a type filter puts short GeoNames names ahead of ULAN (Rembrandt 11th); prune is off by
 default; ULAN/TGN default labels fall back to English.
 
+**B31. Texts: profile, publication and language widgets, #204** (detail: `questions.md`
+"Issue #204", 8 items; ADR-0060). Most worth a look: `vocab:activity_types` is not bound for
+texts (a binding would warn on 85% of LUX texts; see B21.3); languages come from the 57-entry AAT
+table, not a Value Set; Editing activities share the Publication slot; subject headings embedded
+without an `id` can be removed but not edited; `vocab:measurement_units` lacks Pages; rights are
+type and holder only.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
