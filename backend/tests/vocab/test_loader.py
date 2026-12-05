@@ -56,6 +56,8 @@ SEED_SETS = {
     "vocab:dimension_parts",
     # Issue #205: the type of a right (a licence or a rights statement), named by slots only.
     "vocab:right_types",
+    # Issue #206: the standard a digital object conforms to (IIIF), named by the widget only.
+    "vocab:digital_standards",
 }
 
 

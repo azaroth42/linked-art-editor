@@ -4,8 +4,11 @@
  * `Destruction`, `Dissolution`, `Birth` and `Death` have no `carried_out_by`), and how each is
  * edited. A `Right` (`subject_to[Right]`, issue #204) is not an event but an embedded node of the
  * same kind: its type, the name it is displayed with (issue #205: the linked.art Rights page and
- * the institutional data give every right a `Name`) and who holds it. Other properties of the node
- * stay in the record untouched.
+ * the institutional data give every right a `Name`) and who holds it. An `Encounter` on an object
+ * (`encountered_by[Encounter]`, issue #198) is where the object was found or collected first, then
+ * who found or collected it, when, and its type: the find spot is on 89% of natural-history
+ * specimens in LUX, a collector and a date on fewer than half. Other properties of the node stay
+ * in the record untouched.
  */
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
@@ -55,7 +58,34 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
     ["classified_as", "assigned", "assigned_property", "carried_out_by", "timespan"],
   ],
   ["Right", ["classified_as", "identified_by", "possessed_by"]],
+  ["Encounter", ["took_place_at", "carried_out_by", "timespan", "classified_as"]],
 ]);
+
+/**
+ * Sub-fields whose label depends on the node's class (`widgets.event.<prefix>.<field>`): an
+ * encounter's place is its find spot and its agents found or collected the object.
+ */
+const CLASS_LABELS: ReadonlyMap<string, { prefix: string; fields: ReadonlySet<EventField> }> =
+  new Map([
+    ["Encounter", { prefix: "encounter", fields: new Set(["took_place_at", "carried_out_by"]) }],
+  ]);
+
+/** The i18n key of the label of `field` on a node of `nodeClass` (`widgets.event.…`). */
+export function eventLabelKey(nodeClass: string | null, field: EventField): string {
+  const own = nodeClass === null ? undefined : CLASS_LABELS.get(nodeClass);
+  return own?.fields.has(field) === true
+    ? `widgets.event.${own.prefix}.${field}`
+    : `widgets.event.${field}`;
+}
+
+/**
+ * The i18n key of the add button of a list of nodes of `nodeClass` (`null`: the slot's "Add to
+ * …"): "Add find spot or collecting event" for encounters.
+ */
+export function eventAddKey(nodeClass: string | null): string | null {
+  const own = nodeClass === null ? undefined : CLASS_LABELS.get(nodeClass);
+  return own === undefined ? null : `widgets.event.${own.prefix}.add`;
+}
 
 /** Record classes an `AttributeAssignment` may assign (search and "Link to …" targets). */
 export const ASSIGNABLE_CLASSES = [

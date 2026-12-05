@@ -114,7 +114,9 @@ for (const [file, record] of VISUALS) {
     // An edit that changes nothing: add a right, then remove it.
     const rights = page.getByRole("group", { name: "Rights", exact: true });
     const remove = rights.getByRole("button", { name: /^Remove Rights \d+$/ });
-    const count = await remove.count();
+    // Count the record's rights, not the buttons: the form may not show them all yet.
+    const count = Array.isArray(record.subject_to) ? record.subject_to.length : 0;
+    await expect(remove).toHaveCount(count);
     await rights.getByRole("button", { name: "Add to Rights" }).click();
     await expect(remove).toHaveCount(count + 1);
     await rights.getByRole("button", { name: `Remove Rights ${String(count + 1)}` }).click();

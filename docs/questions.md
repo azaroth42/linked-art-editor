@@ -2872,3 +2872,42 @@ offline sample of the LUX dump (every VisualItem of `export_full_3`, 13,593): `s
    *Default: as built; follows the vendored schema.*
 9. **Grid columns:** title, Type and Style, Depicts, Creators, Rights (each right by its name,
    else its `_label`). *Default: as built.*
+
+## Wave 2: encounters and IIIF
+
+The find spot or collecting event of an object (pattern ranking Wave 2 item 5, issue #198) and
+the IIIF standards of its images and web pages (item 7, issue #206); ADR-0062. Data: an offline
+sample of the LUX dump (every 30th line of `export_full_3`, 20,691 objects): 2,895 have an
+encounter, always one untyped `Encounter` ("Collecting Event") with a place (100%), a collector
+(46%) and a date (44%); 1,612 digital objects have a standard, all manifests under `subject_of`,
+95% `http://iiif.io/api/presentation/3/context.json`, 5% `…/2/context.json`.
+
+1. **The Discovery section is in the form for every object,** after Production, not behind "Add
+   details" (HumanMadeObject profile version 6). Art objects rarely have an encounter; 89% of
+   natural-history specimens do. *Default: in the form, as the docs put discovery in place of
+   production.*
+2. **An encounter has no type by default and no Value Set.** "Add find spot or collecting event"
+   writes `{type: Encounter}`, as LUX and the linked.art example do; the type field is a concept
+   search. *Default: as built; a named advisory set (field collecting, excavation, …) can follow
+   if wanted.*
+3. **Only the discovery is edited on the object.** The docs allow `encountered_by` on the object
+   for the discovery only; other encounters, the role pattern (`part` encounters) and an
+   encounter that transfers ownership are provenance events (Wave 3, #209). *Default: kept
+   untouched and editable in the raw inspector until then.*
+4. **No Grid column for the find spot** in the default HumanMadeObject columns (title,
+   identifiers, type, makers, date), which serve art objects. *Default: none; add one to the
+   profile's `grid_columns` for a natural-history installation.*
+5. **A manifest's standard is the versioned context** (`http://iiif.io/api/presentation/3/context.json`)
+   when the lookup completes it, as Yale writes it and Step 2.12 already writes it for a drop;
+   the docs write `http://iiif.io/api/presentation/`. Both are in the select. *Default: as built.*
+6. **`vocab:digital_standards` is named, not bound.** Bound on `conforms_to` it would claim every
+   value (ADR-0048), and the linked.art example's `https://iiif.io/api/image/2/context.json` is
+   outside it. *Default: no binding; only the canonical `http://` URIs are terms; others are
+   entered as a web address and kept.*
+7. **A typed web address is looked up** when its digital object has no standard and no service:
+   one server-side fetch (egress policy, ADR-0054) per new address. Only a IIIF manifest or image
+   service writes anything, and only what the object lacks; it is its own undo step and is
+   announced. An image service's address typed as an image's web address becomes the full
+   image's address with the service beside it, as a drop does. *Default: as built.*
+8. **The image service field is shown on images only** (`representation`), not on web pages,
+   and a service's own standard is never replaced. *Default: as built.*

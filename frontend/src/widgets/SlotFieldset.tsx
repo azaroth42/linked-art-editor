@@ -9,6 +9,8 @@ interface SlotFieldsetProps {
   required: boolean;
   /** Adds an entry; no button when `null`. */
   onAdd?: (() => void) | null;
+  /** The add button's text; default "Add to <label>". */
+  addLabel?: string | null;
   addDisabled?: boolean;
   /** Shown when there are no entries. */
   empty?: boolean;
@@ -21,6 +23,7 @@ export function SlotFieldset({
   help,
   required,
   onAdd = null,
+  addLabel = null,
   addDisabled = false,
   empty = false,
   children,
@@ -42,7 +45,7 @@ export function SlotFieldset({
       {onAdd !== null && (
         <div>
           <button type="button" className={SMALL_BUTTON} disabled={addDisabled} onClick={onAdd}>
-            {t("widgets.add", { label })}
+            {addLabel ?? t("widgets.add", { label })}
           </button>
         </div>
       )}
