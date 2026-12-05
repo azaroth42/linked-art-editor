@@ -400,7 +400,20 @@ fallback before any rebuild. Servers a rebuild started are stopped only by name 
 (`qlever stop --name <name> --cmdline-regex '^\S*qlever-server -i <name> .*-p <port> '`); never
 run a bare `qlever stop`, which stops every QLever on the machine. The new index is started
 detached, not by systemd: if it stops answering, the next job run starts it again from its
-directory.
+directory. `make down` stops a rebuild's servers on `LAE_QLEVER_REBUILD_PORTS` by their name
+(`lae-r<UTC stamp>`) and port, and no other server on those ports.
+
+**Restarting `lae-scheduler` under systemd.** The new index is a child of the scheduler, so it
+is in the control group of `lae-scheduler.service`, and systemd's default
+(`KillMode=control-group`) stops it together with the scheduler: after a rebuild has swapped,
+`systemctl restart lae-scheduler` (every deploy) also stops the active QLever. Nothing is lost
+(its updates are on disk; the sync worker waits), and the next `rebuild_if_needed` run starts it
+again, but until then (up to 10 minutes, plus the time the index takes to load) search,
+autocomplete and delete checks fail and `/health/ready` reports `qlever`. This has not been
+tried on a systemd host. Until it is settled (`docs/questions.md`, Step 2.18 item 17), either
+add `KillMode=process` to the unit with a drop-in (systemd then stops only the scheduler itself;
+the scheduler ends the `qlever index` it started, but any other child is left to finish), or
+plan for that outage at each restart of the unit.
 
 **What to alert on:**
 
