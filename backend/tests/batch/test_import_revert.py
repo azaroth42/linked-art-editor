@@ -516,6 +516,7 @@ async def test_two_reverts_that_planned_the_same_chunk_revert_each_record_once(
     decided and must not report the first's tombstones and restored versions as "left"."""
     import asyncio
 
+    from lae.api.errors import ApiError
     from lae.batch.import_commit import revert_import
     from tests.merge.conftest import Park, current_user, services
 
@@ -550,11 +551,18 @@ async def test_two_reverts_that_planned_the_same_chunk_revert_each_record_once(
         await park.wait()  # both planned the one chunk; neither has locked anything
     finally:
         park.release.set()
-    one, two = await asyncio.gather(first, second)
+    ended = await asyncio.gather(first, second, return_exceptions=True)
 
-    assert sorted(one.restored) == sorted(two.restored) == sorted([target_id, *created])
-    assert one.left == two.left == []
-    assert {one.status.value, two.status.value} == {"reverted"}
+    # The call that comes second to the chunk's locks skips the three items; when the first has
+    # already marked the batch reverted by then, it is 409 instead.
+    late = [end for end in ended if isinstance(end, BaseException)]
+    results = [end for end in ended if not isinstance(end, BaseException)]
+    assert results and len(late) <= 1
+    for error in late:
+        assert isinstance(error, ApiError) and error.code == errors.WRONG_STATUS, error
+    for result in results:
+        assert sorted(result.restored) == sorted([target_id, *created])
+        assert result.left == [] and result.status.value == "reverted"
     after = by_seq(await import_items(curated, editor, batch_id))
     assert [after[seq]["revert_outcome"]["code"] for seq in range(3)] == [None, None, None]
     assert [after[seq]["revert_outcome"]["version_after"] for seq in range(3)] == [3, 2, 2]

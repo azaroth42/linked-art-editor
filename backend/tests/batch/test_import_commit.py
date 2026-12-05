@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from lae.api.errors import ApiError
 from lae.batch import errors, import_commit
 from lae.batch import service as batch_service
 from lae.batch.import_commit import commit_import
@@ -726,11 +727,18 @@ async def test_a_second_commit_that_planned_the_same_chunk_skips_what_the_first_
         await park.wait()  # both checked the one chunk; neither has locked anything
     finally:
         park.release.set()
-    one, two = await asyncio.gather(first, second)
+    ended = await asyncio.gather(first, second, return_exceptions=True)
 
-    assert sorted(one.written) == sorted(two.written) == sorted([target_id, *created])
-    assert one.refused == two.refused == []
-    assert {one.status.value, two.status.value} == {"committed"}
+    # The call that comes second to the chunk's locks skips the three items; when the first has
+    # already marked the batch committed by then, it is 409 instead (as Step 2.8's test 37).
+    late = [end for end in ended if isinstance(end, BaseException)]
+    results = [end for end in ended if not isinstance(end, BaseException)]
+    assert results and len(late) <= 1
+    for error in late:
+        assert isinstance(error, ApiError) and error.code == errors.WRONG_STATUS, error
+    for result in results:
+        assert sorted(result.written) == sorted([target_id, *created])
+        assert result.refused == [] and result.status.value == "committed"
     items = await import_items(curated, editor, batch_id)
     assert [item["commit_outcome"]["version_after"] for item in items] == [2, 1, 1]
     assert [item["commit_outcome"]["code"] for item in items] == [None, None, None]
