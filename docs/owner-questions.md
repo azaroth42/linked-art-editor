@@ -217,6 +217,14 @@ deny list always apply, item 15); `SERVICE` is refused outright, and a comment o
 merely contains `service <x> {` is refused too (item 18); rate limits are per process (add a
 reverse-proxy limit in production); production must set `LAE_ENV` and not route `/metrics`.
 
+**B33. Visual works: profile, depiction and rights, #205** (detail: `questions.md` "Issue #205",
+9 items; ADR-0061). Most worth a look: new advisory Value Set `vocab:right_types` (CC0, PD Mark,
+CC BY 4.0 family, RightsStatements.org), named but not bound (a binding would flag 2.3% of LUX
+rights); only the `http://` RightsStatements URIs, though LUX also writes `https://`; depiction is
+three slots (Depicts, Depicts Something of Type, About), not one widget; "Shows Visual Work" moved
+into a visible Visual Content section on objects; `representation`/`shown_by` have no slot (not in
+`image.json`; editable in the raw inspector).
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
