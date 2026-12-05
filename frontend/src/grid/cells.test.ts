@@ -10,6 +10,8 @@ import {
   dimensionSummaries,
   dominantClass,
   isFillable,
+  languageCell,
+  publicationCell,
   recordTitle,
 } from "./cells.ts";
 import { gridPathForSearch, gridSelector } from "./gridParams.ts";
@@ -184,6 +186,46 @@ describe("profile slots", () => {
       ["materials", "Made of"],
       ["title", "Title"],
     ]);
+  });
+});
+
+describe("text columns (issue #204)", () => {
+  const TEXT = {
+    id: "https://data.test/id/2",
+    type: "LinguisticObject",
+    language: [
+      { id: `${AAT}300388277`, type: "Language" },
+      { id: "https://data.test/id/latin", type: "Language", _label: "Latin" },
+    ],
+    used_for: [
+      {
+        type: "Activity",
+        classified_as: [{ id: `${AAT}300054686`, type: "Type", _label: "Publishing" }],
+        carried_out_by: [{ id: PERSON, type: "Group" }],
+        took_place_at: [{ id: "https://data.test/id/place", type: "Place", _label: "Amsterdam" }],
+        timespan: { type: "TimeSpan", identified_by: [{ type: "Name", content: "1969" }] },
+      },
+      {
+        type: "Activity",
+        classified_as: [{ id: `${AAT}300054700`, type: "Type", _label: "Editing" }],
+      },
+    ],
+  };
+
+  it("summarises the publications and names the languages", () => {
+    const publication = slot({
+      id: "publication",
+      path: "used_for[Activity]",
+      widget: "publication",
+    });
+    expect(publicationCell(TEXT, publication, null, LABELS, "en")).toEqual([
+      { publication: true, types: [], agents: ["Rembrandt"], places: ["Amsterdam"], date: "1969" },
+      { publication: false, types: ["Editing"], agents: [], places: [], date: null },
+    ]);
+    const language = slot({ id: "language", path: "language", widget: "language" });
+    expect(languageCell(TEXT, language, null, LABELS, "en")).toEqual(["English", "Latin"]);
+    expect(isFillable(language)).toBe(false);
+    expect(isFillable(publication)).toBe(false);
   });
 });
 

@@ -88,3 +88,15 @@ export const AAT_LANGUAGE_TAGS: ReadonlyMap<string, string> = new Map(
 export const LANGUAGE_TAGS: ReadonlyMap<string, string> = new Map(
   TAGS.map(([tag, id]) => [`${AAT}${id}`, tag]),
 );
+
+/**
+ * The name of an AAT language concept in the given `Intl` locale (`Intl.DisplayNames`), or
+ * `null` for a language outside the table.
+ */
+export function languageName(uri: string, locale: string): string | null {
+  const tag = LANGUAGE_TAGS.get(uri);
+  if (tag === undefined) {
+    return null;
+  }
+  return new Intl.DisplayNames([locale], { type: "language" }).of(tag) ?? tag;
+}

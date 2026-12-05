@@ -66,6 +66,8 @@ Widget = Literal[
     "production",
     "event",
     "digital_object",
+    "publication",
+    "language",
 ]
 
 
