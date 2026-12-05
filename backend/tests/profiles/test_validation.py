@@ -206,7 +206,8 @@ def test_repository_profiles_are_valid() -> None:
 
 
 def test_human_made_object_has_the_core_slots() -> None:
-    """The Step 0.12 core slots; every other slot waits behind "Add details" (#175)."""
+    """The Step 0.12 core slots, `shows` (#205) and `encountered_by` (#198); every other slot
+    waits behind "Add details"."""
     data = hmo(PROFILES)
     assert data["class"] == "HumanMadeObject"
     core = [section for section in data["sections"] if not section.get("advanced", False)]
@@ -222,6 +223,10 @@ def test_human_made_object_has_the_core_slots() -> None:
         "materials": "made_of",
         "dimensions": "dimension",
         "description": "referred_to_by[LinguisticObject]",
+        # Issue #205: 95% of art objects show a visual item (docs/pattern-ranking.md item 6).
+        "shows": "shows",
+        # Issue #198: the find spot or collecting event of 89% of natural-history specimens.
+        "encountered_by": "encountered_by[Encounter]",
     }
 
 

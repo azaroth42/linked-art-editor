@@ -83,6 +83,9 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
   const label = (id: string) => labels?.get(id) ?? id;
   const close = () => onClose(changed);
   const { operation } = batch;
+  if (operation === null) {
+    return null; // an import (Step 2.15) is reviewed in the Batch Staging Wizard
+  }
   const newLabel = operation.new.label ?? operation.new.id;
   const where = operation.path ?? t("review.anywhere");
   const failure = commit.error ?? revert.error;
@@ -144,7 +147,7 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
                   <OutcomeItem
                     key={outcome.record_id}
                     outcome={outcome}
-                    label={label(outcome.record_id)}
+                    label={label(outcome.record_id ?? "")}
                   />
                 ))}
               </ul>
@@ -165,7 +168,7 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
                   <OutcomeItem
                     key={outcome.record_id}
                     outcome={outcome}
-                    label={label(outcome.record_id)}
+                    label={label(outcome.record_id ?? "")}
                   />
                 ))}
               </ul>

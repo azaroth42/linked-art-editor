@@ -2,7 +2,14 @@ import { useTranslation } from "react-i18next";
 
 import { addNode, removeEntry } from "../crdt/paths.ts";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
-import { type EventField, eventClass, eventFields, eventSubSlots } from "./events.ts";
+import {
+  type EventField,
+  eventAddKey,
+  eventClass,
+  eventFields,
+  eventLabelKey,
+  eventSubSlots,
+} from "./events.ts";
 import { EventSubFields } from "./EventSubFields.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ENTRY, SMALL_BUTTON } from "./styles.ts";
@@ -22,7 +29,9 @@ interface EventWidgetProps extends WidgetProps {
  * `transferred_title_from`/`_to` of an acquisition, `diminished` of a part removal, and
  * `assigned`/`assigned_property` of an attribute assignment. A single node is reached through
  * (the sub-paths create it on the first write); a list has an add and a remove button per node.
- * Every other property of a node stays in the record untouched.
+ * Every other property of a node stays in the record untouched. An encounter (issue #198) lists
+ * its find spot first, labels its agents as who found or collected the object, and its add button
+ * says "Add find spot or collecting event"; it adds an `Encounter` as any other list does.
  *
  * The node's type takes the slot's `value_set`, else the Value Sets bound to
  * `<slot path>.classified_as` (issue #213: `vocab:activity_types` on `carried_out[Activity]`):
@@ -35,7 +44,8 @@ export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
   const entries = useEntries(env.doc, slot.path, base);
   const type = nodeClass ?? eventClass(slot.path) ?? "Activity";
   const shown = only ?? eventFields(type);
-  const labels = (name: string) => (field: EventField) => t(`widgets.event.${field}`, { name });
+  const labels = (name: string) => (field: EventField) => t(eventLabelKey(type, field), { name });
+  const addKey = eventAddKey(type);
   const typePath = `${slot.path}.classified_as`;
   const typeValueSet =
     slot.value_set ?? boundVocabularyIds(env.bundle, env.recordClass, typePath)[0] ?? null;
@@ -58,6 +68,7 @@ export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
       help={help}
       required={slot.required}
       onAdd={() => addNode(env.doc, slot.path, { type }, { base, origin: env.origin })}
+      addLabel={addKey === null ? null : t(addKey)}
       addDisabled={env.disabled}
       empty={entries.length === 0}
     >

@@ -25,6 +25,13 @@ import { referenceLabel } from "./vocab.ts";
 /** Wait this long after the last keystroke before asking the server (milliseconds). */
 export const AUTOCOMPLETE_DEBOUNCE = 250;
 
+/**
+ * Classes a slot may refer to that are not record classes of the editor, so that no record of
+ * them can be searched or created: they are only linked to by URL. `PropositionalObject` is the
+ * abstract work a VisualItem is `conceptually_part_of` (issue #205).
+ */
+export const LINK_ONLY_CLASSES: ReadonlySet<string> = new Set(["PropositionalObject"]);
+
 type Option =
   | { kind: "result"; result: AutocompleteResult }
   | { kind: "create"; recordClass: string }
@@ -73,6 +80,10 @@ export function EntityRefAutocomplete({
   const listId = useId();
   const statusId = useId();
   const classes = useMemo(() => slot.allowed_classes ?? [], [slot.allowed_classes]);
+  const searchable = useMemo(
+    () => classes.filter((recordClass) => !LINK_ONLY_CLASSES.has(recordClass)),
+    [classes],
+  );
   const { json } = useYPath(env.doc, slot.path, { base });
   // `json` changes whenever the references do.
   const references = useMemo(
@@ -86,9 +97,14 @@ export function EntityRefAutocomplete({
   const debounced = useDebounced(query, AUTOCOMPLETE_DEBOUNCE);
   const typed = query.trim();
   const link = httpUrl(typed);
-  // A typed URL is linked to, not searched for.
-  const search = useAutocomplete(link === null ? debounced : "", classes);
-  const creatable = classes.filter((recordClass) => env.profileClasses?.has(recordClass) === true);
+  // A typed URL is linked to, not searched for; a slot of link-only classes is never searched.
+  const search = useAutocomplete(
+    link === null && searchable.length > 0 ? debounced : "",
+    searchable,
+  );
+  const creatable = searchable.filter(
+    (recordClass) => env.profileClasses?.has(recordClass) === true,
+  );
 
   let options: Option[];
   if (link !== null) {
@@ -180,7 +196,9 @@ export function EntityRefAutocomplete({
     }, env.origin);
 
   let status: string;
-  if (typed.length > 0 && typed.length < AUTOCOMPLETE_MIN_LENGTH) {
+  if (typed.length > 0 && link === null && searchable.length === 0) {
+    status = t("widgets.entity_ref.url_only");
+  } else if (typed.length > 0 && typed.length < AUTOCOMPLETE_MIN_LENGTH) {
     status = t("widgets.entity_ref.too_short", { count: AUTOCOMPLETE_MIN_LENGTH });
   } else if (link !== null) {
     status = "";

@@ -1,0 +1,8 @@
+# The mapping of verify_1000.csv (contract 2.15 §5 test 45; see gen_verify_1000.py).
+class: HumanMadeObject
+columns:
+  Title: title
+  Height:
+    slot: dimensions
+    classified_as: ["http://vocab.getty.edu/aat/300055644"]
+    unit: "http://vocab.getty.edu/aat/300379098"

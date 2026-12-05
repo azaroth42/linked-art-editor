@@ -7,7 +7,8 @@ import { stubFetch } from "../api/testing.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { eventClass, eventFields } from "./events.ts";
 import { EventWidget } from "./EventWidget.tsx";
-import { AAT, BUNDLE, draft, projected, renderWidget, slot } from "./testing.tsx";
+import { createScopedUndoManager } from "../crdt/useRecordDoc.ts";
+import { AAT, BUNDLE, draft, ORIGIN, projected, renderWidget, slot } from "./testing.tsx";
 
 const ACQUISITIONS = slot({
   id: "acquisitions",
@@ -22,6 +23,13 @@ const DESTRUCTION = slot({
   path: "destroyed_by",
   widget: "event",
   multiple: false,
+});
+
+const ENCOUNTERS = slot({
+  id: "encountered_by",
+  label: { en: "Find Spot or Collecting Event" },
+  path: "encountered_by[Encounter]",
+  widget: "event",
 });
 
 const RELATIONSHIPS = slot({
@@ -92,7 +100,14 @@ describe("event fields", () => {
     expect(eventFields("Dissolution")).not.toContain("carried_out_by");
     expect(eventFields("Formation")).toContain("carried_out_by");
     expect(eventFields("Acquisition")).toContain("transferred_title_to");
-    expect(eventFields("Right")).toEqual(["classified_as", "possessed_by"]);
+    expect(eventFields("Right")).toEqual(["classified_as", "identified_by", "possessed_by"]);
+    // Issue #198: the find spot first (89% of LUX specimens), then collector, date and type.
+    expect(eventFields("Encounter")).toEqual([
+      "took_place_at",
+      "carried_out_by",
+      "timespan",
+      "classified_as",
+    ]);
     expect(eventFields(null)).toEqual([
       "classified_as",
       "carried_out_by",
@@ -126,6 +141,67 @@ describe("EventWidget", () => {
     expect(projected(doc).changed_ownership_through).toBeUndefined();
   });
 
+  it("adds a find spot or collecting event: an Encounter, in one undo step (issue #198)", async () => {
+    const user = userEvent.setup();
+    const doc = draft();
+    const undo = createScopedUndoManager(doc, ORIGIN);
+    renderWidget(<EventWidget slot={ENCOUNTERS} base={null} />, doc);
+    await user.click(
+      await screen.findByRole("button", { name: "Add find spot or collecting event" }),
+    );
+    expect(projected(doc).encountered_by).toEqual([{ type: "Encounter", id: "<node>" }]);
+    const name = "Find Spot or Collecting Event 1";
+    const groups = [`Find spot (${name})`, `Found or collected by (${name})`, `Type (${name})`].map(
+      (field) => screen.getByRole("group", { name: field }),
+    );
+    const date = screen.getByLabelText(`Date (${name})`);
+    // In form order: find spot, collector, date, type.
+    const follows = (first: Node, second: Node) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const [place, collector, type] = groups;
+    expect(place && collector && follows(place, collector)).toBe(true);
+    expect(collector && follows(collector, date)).toBe(true);
+    expect(type && follows(date, type)).toBe(true);
+    undo.undo();
+    expect(projected(doc).encountered_by).toBeUndefined();
+  });
+
+  it("keeps everything else of a LUX collecting event while its collectors change", async () => {
+    const user = userEvent.setup();
+    const encounter = {
+      type: "Encounter",
+      _label: "Collecting Event",
+      timespan: {
+        type: "TimeSpan",
+        identified_by: [{ type: "Name", content: "1896-09-19" }],
+        begin_of_the_begin: "1896-09-19T00:00:00Z",
+        end_of_the_end: "1896-09-19T23:59:59Z",
+        _seconds_since_epoch_begin_of_the_begin: -2312582400,
+      },
+      took_place_at: [
+        { id: "https://lux.example/place/vp-05082", type: "Place", _label: "VP.05082" },
+      ],
+      carried_out_by: [
+        { id: "https://lux.example/person/hatcher", type: "Person", _label: "J. B. Hatcher" },
+        { id: "https://lux.example/group/peabody", type: "Group", _label: "Peabody Expedition" },
+      ],
+      used_object_of_type: [{ id: "https://lux.example/concept/net", type: "Type", _label: "net" }],
+    };
+    const doc = draft({ encountered_by: [encounter] });
+    renderWidget(<EventWidget slot={ENCOUNTERS} base={null} />, doc);
+    const collectors = await screen.findByRole("group", {
+      name: "Found or collected by (Find Spot or Collecting Event 1)",
+    });
+    await user.click(within(collectors).getByRole("button", { name: "Remove Peabody Expedition" }));
+    const [kept] = projected(doc).encountered_by as Record<string, unknown>[];
+    const { id, ...rest } = kept ?? {};
+    expect(id).toBe("<node>");
+    expect(JSON.parse(JSON.stringify(rest).replaceAll(',"id":"<node>"', ""))).toEqual({
+      ...encounter,
+      carried_out_by: [encounter.carried_out_by[0]],
+    });
+  });
+
   it("edits a right's type and holder, not an event's date or place (issue #204)", async () => {
     const user = userEvent.setup();
     const doc = draft();
@@ -142,6 +218,96 @@ describe("EventWidget", () => {
     expect(screen.getByRole("group", { name: "Held by (Rights 1)" })).toBeTruthy();
     expect(screen.queryByLabelText("Date (Rights 1)")).toBeNull();
     expect(screen.queryByRole("group", { name: "Place (Rights 1)" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Name (Rights 1)" })).toHaveProperty("value", "");
+  });
+
+  it("edits a right's licence from the slot's Value Set and its display name", async () => {
+    // Issue #205: an image's rights as the linked.art Rights page and YUAG/LUX write them, a
+    // Right typed by a Creative Commons or RightsStatements.org URI with a Name.
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const user = userEvent.setup();
+    const cc0 = "https://creativecommons.org/publicdomain/zero/1.0/";
+    const inCopyright = "http://rightsstatements.org/vocab/InC/1.0/";
+    const rightTypes: BundleVocabulary = {
+      id: "vocab:right_types",
+      version: 1,
+      label: { en: "Rights and licences" },
+      mode: "enumerated",
+      enforcement: "advisory",
+      terms: [
+        [cc0, "Public Domain (CC0)"],
+        ["https://creativecommons.org/publicdomain/mark/1.0/", "Public Domain Mark"],
+        ["https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0"],
+        ["https://creativecommons.org/licenses/by-sa/4.0/", "CC BY-SA 4.0"],
+        ["https://creativecommons.org/licenses/by-nc/4.0/", "CC BY-NC 4.0"],
+        ["https://creativecommons.org/licenses/by-nd/4.0/", "CC BY-ND 4.0"],
+        [inCopyright, "In Copyright"],
+      ].map(([uri = "", label = ""]) => ({
+        uri,
+        label: { en: label },
+        default_label: label,
+        is_default: false,
+        deprecated: false,
+      })),
+    };
+    const doc = draft({
+      type: "VisualItem",
+      subject_to: [
+        {
+          type: "Right",
+          _label: "Copyright of Visual Work",
+          classified_as: [{ id: cc0, type: "Type", _label: "Public Domain" }],
+          identified_by: [{ type: "Name", content: "Public Domain" }],
+        },
+      ],
+    });
+    const rights = slot({
+      id: "subject_to",
+      label: { en: "Rights" },
+      path: "subject_to[Right]",
+      widget: "event",
+      value_set: rightTypes.id,
+    });
+    renderWidget(<EventWidget slot={rights} base={null} />, doc, {
+      bundle: { ...BUNDLE, vocabularies: [...BUNDLE.vocabularies, rightTypes] },
+      recordClass: "VisualItem",
+    });
+
+    // The licence is on the set's card, not a concept search; the name is a text field.
+    const type = await screen.findByRole("group", { name: "Type (Rights 1)" });
+    expect(screen.queryByRole("combobox", { name: "Search to add to Type (Rights 1)" })).toBeNull();
+    expect(await within(type).findByRole("button", { name: /Remove Public Domain/ })).toBeTruthy();
+    const name = screen.getByRole("textbox", { name: "Name (Rights 1)" });
+    expect(name).toHaveProperty("value", "Public Domain");
+
+    // Another licence from the list, by keyboard, and a new name.
+    await user.click(within(type).getByRole("button", { name: /Remove Public Domain/ }));
+    const search = within(type).getByRole("combobox", { name: /Search terms for/ });
+    await user.click(search);
+    await user.type(search, "In Copy");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.clear(name);
+    await user.type(name, "In Copyright");
+    expect(projected(doc).subject_to).toEqual([
+      {
+        type: "Right",
+        id: "<node>",
+        _label: "Copyright of Visual Work",
+        classified_as: [{ id: inCopyright, type: "Type" }],
+        identified_by: [{ type: "Name", id: "<node>", content: "In Copyright" }],
+      },
+    ]);
+
+    // Clearing the name removes it: an empty name would not validate (LAE-RULE-003).
+    await user.clear(name);
+    expect(projected(doc).subject_to).toEqual([
+      {
+        type: "Right",
+        id: "<node>",
+        _label: "Copyright of Visual Work",
+        classified_as: [{ id: inCopyright, type: "Type" }],
+      },
+    ]);
   });
 
   it("reaches through a single destruction, which has no actors", async () => {

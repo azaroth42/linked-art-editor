@@ -1,0 +1,738 @@
+{
+  "description": "The standards of digital objects (issue #206), as the linked.art Digital Integration page models IIIF. The record has a web page as Yale writes it. Client a adds a web page entry ('Add': a LinguisticObject with an empty DigitalObject, one add_node), types a IIIF manifest's address and picks IIIF Presentation API 3 as its standard, with the media type and title the link lookup completes. Meanwhile client b adds an image and types its IIIF image service: the first write through digitally_available_via[DigitalService] creates the service (R21) and, in the same transaction, its standard, the IIIF Image API.",
+  "rules": [
+    "R4",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "HumanMadeObject",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Torosaurus Gladius",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ],
+    "subject_of": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "LinguisticObject",
+        "digitally_carried_by": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+            "type": "DigitalObject",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300264578",
+                "type": "Type"
+              }
+            ],
+            "format": "text/html",
+            "access_point": [
+              {
+                "id": "https://example.org/objects/1",
+                "type": "DigitalObject"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "_label": "Torosaurus Gladius"
+  },
+  "initial_update": "AR+p6ICQgLH3CAAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3D0h1bWFuTWFkZU9iamVjdCcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgAqeiAkICx9wgDAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoAKnogJCAsfcIAwR0eXBlAXcETmFtZScAqeiAkICx9wgDB2NvbnRlbnQCBACp6ICQgLH3CAYSVG9yb3NhdXJ1cyBHbGFkaXVzJwCp6ICQgLH3CAM4WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwNDA0NjcwIl0BKACp6ICQgLH3CBkCaWQBdyRodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDA0MDQ2NzAoAKnogJCAsfcIGQR0eXBlAXcEVHlwZSgAqeiAkICx9wgZBl9vcmRlcgF8AAAAACgAqeiAkICx9wgDBl9vcmRlcgF8AAAAACcBBnJlY29yZHZbInN1YmplY3Rfb2YiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSJdASgAqeiAkICx9wgeAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEoAKnogJCAsfcIHgR0eXBlAXcQTGluZ3Vpc3RpY09iamVjdCcAqeiAkICx9wgegAFbImRpZ2l0YWxseV9jYXJyaWVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIiXQEoAKnogJCAsfcIIQJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAyKACp6ICQgLH3CCEEdHlwZQF3DURpZ2l0YWxPYmplY3QnAKnogJCAsfcIIThbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAyNjQ1NzgiXQEoAKnogJCAsfcIJAJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDI2NDU3OCgAqeiAkICx9wgkBHR5cGUBdwRUeXBlKACp6ICQgLH3CCQGX29yZGVyAXwAAAAAKACp6ICQgLH3CCEGZm9ybWF0AXcJdGV4dC9odG1sJwCp6ICQgLH3CCEwWyJhY2Nlc3NfcG9pbnQiLCJodHRwczovL2V4YW1wbGUub3JnL29iamVjdHMvMSJdASgAqeiAkICx9wgpAmlkAXcdaHR0cHM6Ly9leGFtcGxlLm9yZy9vYmplY3RzLzEoAKnogJCAsfcIKQR0eXBlAXcNRGlnaXRhbE9iamVjdCgAqeiAkICx9wgpBl9vcmRlcgF8AAAAACgAqeiAkICx9wghBl9vcmRlcgF8AAAAACgAqeiAkICx9wgeBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdxJUb3Jvc2F1cnVzIEdsYWRpdXMA",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Torosaurus Gladius"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+            "map": {
+              "[\"access_point\",\"https://example.org/objects/1\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/objects/1"
+                  },
+                  "type": {
+                    "plain": "DigitalObject"
+                  }
+                }
+              },
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300264578\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300264578"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "format": {
+                "plain": "text/html"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "DigitalObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "LinguisticObject"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Torosaurus Gladius"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "subject_of[LinguisticObject]",
+        "node": {
+          "type": "LinguisticObject",
+          "digitally_carried_by": [
+            {
+              "type": "DigitalObject"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "access_point",
+        "uri": "https://manifests.example.org/obj/12507",
+        "type": "DigitalObject",
+        "base": [
+          {
+            "path": "subject_of",
+            "key": "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          },
+          {
+            "path": "digitally_carried_by",
+            "key": "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+          }
+        ]
+      },
+      "returns": "[\"access_point\",\"https://manifests.example.org/obj/12507\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "conforms_to",
+        "uri": "http://iiif.io/api/presentation/3/context.json",
+        "type": "InformationObject",
+        "base": [
+          {
+            "path": "subject_of",
+            "key": "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          },
+          {
+            "path": "digitally_carried_by",
+            "key": "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+          }
+        ]
+      },
+      "returns": "[\"conforms_to\",\"http://iiif.io/api/presentation/3/context.json\"]"
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "format",
+        "value": "application/ld+json",
+        "base": [
+          {
+            "path": "subject_of",
+            "key": "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          },
+          {
+            "path": "digitally_carried_by",
+            "key": "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "identified_by[Name]",
+        "node": {
+          "content": "Torosaurus Gladius"
+        },
+        "base": [
+          {
+            "path": "subject_of",
+            "key": "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          },
+          {
+            "path": "digitally_carried_by",
+            "key": "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "representation[VisualItem]",
+        "node": {
+          "type": "VisualItem",
+          "digitally_shown_by": [
+            {
+              "type": "DigitalObject"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015",
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ]
+      },
+      "returns": "[\"representation\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "access_point",
+        "uri": "https://iiif.example.org/iiif/3/45567/full/max/0/default.jpg",
+        "type": "DigitalObject",
+        "base": [
+          {
+            "path": "representation",
+            "key": "[\"representation\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          },
+          {
+            "path": "digitally_shown_by",
+            "key": "[\"digitally_shown_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]"
+          }
+        ]
+      },
+      "returns": "[\"access_point\",\"https://iiif.example.org/iiif/3/45567/full/max/0/default.jpg\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "digitally_available_via[DigitalService].access_point",
+        "uri": "https://iiif.example.org/iiif/3/45567",
+        "type": "DigitalObject",
+        "base": [
+          {
+            "path": "representation",
+            "key": "[\"representation\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          },
+          {
+            "path": "digitally_shown_by",
+            "key": "[\"digitally_shown_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016"
+        ]
+      },
+      "returns": "[\"access_point\",\"https://iiif.example.org/iiif/3/45567\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "digitally_available_via[DigitalService].conforms_to",
+        "uri": "http://iiif.io/api/image",
+        "type": "InformationObject",
+        "base": [
+          {
+            "path": "representation",
+            "key": "[\"representation\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+          },
+          {
+            "path": "digitally_shown_by",
+            "key": "[\"digitally_shown_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]"
+          }
+        ]
+      },
+      "returns": "[\"conforms_to\",\"http://iiif.io/api/image\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "subject_of[LinguisticObject].digitally_carried_by.conforms_to"
+      },
+      "returns": [
+        {
+          "id": "http://iiif.io/api/presentation/3/context.json",
+          "type": "InformationObject"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "representation[VisualItem].digitally_shown_by.digitally_available_via.conforms_to"
+      },
+      "returns": [
+        {
+          "id": "http://iiif.io/api/image",
+          "type": "InformationObject"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "HumanMadeObject",
+    "_label": "Torosaurus Gladius",
+    "subject_of": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "LinguisticObject",
+        "digitally_carried_by": [
+          {
+            "format": "text/html",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002",
+            "type": "DigitalObject",
+            "access_point": [
+              {
+                "type": "DigitalObject",
+                "id": "https://example.org/objects/1"
+              }
+            ],
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300264578",
+                "type": "Type"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "LinguisticObject",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "digitally_carried_by": [
+          {
+            "format": "application/ld+json",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+            "type": "DigitalObject",
+            "conforms_to": [
+              {
+                "id": "http://iiif.io/api/presentation/3/context.json",
+                "type": "InformationObject"
+              }
+            ],
+            "identified_by": [
+              {
+                "content": "Torosaurus Gladius",
+                "type": "Name",
+                "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+              }
+            ],
+            "access_point": [
+              {
+                "type": "DigitalObject",
+                "id": "https://manifests.example.org/obj/12507"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "representation": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+        "type": "VisualItem",
+        "digitally_shown_by": [
+          {
+            "type": "DigitalObject",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015",
+            "access_point": [
+              {
+                "type": "DigitalObject",
+                "id": "https://iiif.example.org/iiif/3/45567/full/max/0/default.jpg"
+              }
+            ],
+            "digitally_available_via": [
+              {
+                "type": "DigitalService",
+                "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016",
+                "access_point": [
+                  {
+                    "type": "DigitalObject",
+                    "id": "https://iiif.example.org/iiif/3/45567"
+                  }
+                ],
+                "conforms_to": [
+                  {
+                    "id": "http://iiif.io/api/image",
+                    "type": "InformationObject"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "identified_by": [
+      {
+        "content": "Torosaurus Gladius",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "classified_as": [
+          {
+            "type": "Type",
+            "id": "http://vocab.getty.edu/aat/300404670"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Torosaurus Gladius"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"representation\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]": {
+        "map": {
+          "[\"digitally_shown_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015\"]": {
+            "map": {
+              "[\"access_point\",\"https://iiif.example.org/iiif/3/45567/full/max/0/default.jpg\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://iiif.example.org/iiif/3/45567/full/max/0/default.jpg"
+                  },
+                  "type": {
+                    "plain": "DigitalObject"
+                  }
+                }
+              },
+              "[\"digitally_available_via\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016\"]": {
+                "map": {
+                  "[\"access_point\",\"https://iiif.example.org/iiif/3/45567\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "https://iiif.example.org/iiif/3/45567"
+                      },
+                      "type": {
+                        "plain": "DigitalObject"
+                      }
+                    }
+                  },
+                  "[\"conforms_to\",\"http://iiif.io/api/image\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://iiif.io/api/image"
+                      },
+                      "type": {
+                        "plain": "InformationObject"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000016"
+                  },
+                  "type": {
+                    "plain": "DigitalService"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000015"
+              },
+              "type": {
+                "plain": "DigitalObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+          },
+          "type": {
+            "plain": "VisualItem"
+          }
+        }
+      },
+      "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002\"]": {
+            "map": {
+              "[\"access_point\",\"https://example.org/objects/1\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://example.org/objects/1"
+                  },
+                  "type": {
+                    "plain": "DigitalObject"
+                  }
+                }
+              },
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300264578\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300264578"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "format": {
+                "plain": "text/html"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000002"
+              },
+              "type": {
+                "plain": "DigitalObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "LinguisticObject"
+          }
+        }
+      },
+      "[\"subject_of\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+        "map": {
+          "[\"digitally_carried_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+            "map": {
+              "[\"access_point\",\"https://manifests.example.org/obj/12507\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "https://manifests.example.org/obj/12507"
+                  },
+                  "type": {
+                    "plain": "DigitalObject"
+                  }
+                }
+              },
+              "[\"conforms_to\",\"http://iiif.io/api/presentation/3/context.json\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://iiif.io/api/presentation/3/context.json"
+                  },
+                  "type": {
+                    "plain": "InformationObject"
+                  }
+                }
+              },
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "Torosaurus Gladius"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "format": {
+                "plain": "application/ld+json"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "DigitalObject"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "type": {
+            "plain": "LinguisticObject"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Torosaurus Gladius"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  }
+}

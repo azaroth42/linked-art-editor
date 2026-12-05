@@ -1143,6 +1143,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batches/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage Import Batch
+         * @description Stage an import: nothing outside the batch is written until it is committed.
+         */
+        post: operations["stage_import_batch_api_batches_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/import/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect Import Csv
+         * @description A CSV's header and its first five data rows (for the mapping step); nothing stored.
+         */
+        post: operations["inspect_import_csv_api_batches_import_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/batches/selection": {
         parameters: {
             query?: never;
@@ -1175,6 +1215,66 @@ export interface paths {
          * @description The batch, its records and what its commit and revert did.
          */
         get: operations["read_batch_api_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Import Items
+         * @description A page of an import's items in ``seq`` order, filtered.
+         */
+        get: operations["read_import_items_api_batches__batch_id__items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Import Decisions
+         * @description Change what the commit does with create items; the answer has the new review digest.
+         */
+        put: operations["put_import_decisions_api_batches__batch_id__decisions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/diagnostics.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Import Diagnostics
+         * @description Every diagnostic and outcome of an import as CSV (formula-neutralized, §3.10).
+         */
+        get: operations["read_import_diagnostics_api_batches__batch_id__diagnostics_csv_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1996,7 +2096,7 @@ export interface components {
             committed_at: string | null;
             /** Reverted At */
             reverted_at: string | null;
-            operation: components["schemas"]["Operation"];
+            operation: components["schemas"]["Operation"] | null;
             /** Records */
             records: components["schemas"]["BatchRecord"][];
             /** Selected */
@@ -2007,6 +2107,9 @@ export interface components {
             committed: components["schemas"]["RowOutcome"][];
             /** Reverted */
             reverted: components["schemas"]["RowOutcome"][];
+            import_summary?: components["schemas"]["ImportSummary"] | null;
+            /** Review Digest */
+            review_digest?: string | null;
         };
         /**
          * BindingBody
@@ -2029,6 +2132,14 @@ export interface components {
              * @description Value Set *.yaml files or zip files
              */
             files: string[];
+        };
+        /** Body_inspect_import_csv_api_batches_import_inspect_post */
+        Body_inspect_import_csv_api_batches_import_inspect_post: {
+            /**
+             * File
+             * @description A .csv (.gz ok)
+             */
+            file: string;
         };
         /** Body_load_sidecar_api_admin_sidecars__dataset_id__load_post */
         Body_load_sidecar_api_admin_sidecars__dataset_id__load_post: {
@@ -2053,6 +2164,24 @@ export interface components {
              * @default false
              */
             prune: boolean;
+        };
+        /** Body_stage_import_batch_api_batches_import_post */
+        Body_stage_import_batch_api_batches_import_post: {
+            /**
+             * File
+             * @description One .json, .jsonl, .ndjson or .csv (.gz ok)
+             */
+            file: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "jsonld" | "csv";
+            /**
+             * Mapping
+             * @description The CSV mapping (YAML or JSON)
+             */
+            mapping?: string | null;
         };
         /**
          * BundleBinding
@@ -2151,6 +2280,40 @@ export interface components {
             terms: components["schemas"]["BundleTerm"][];
         };
         /**
+         * Candidate
+         * @description A probable duplicate of an item (an ``edit_batch_items.candidates`` entry).
+         */
+        Candidate: {
+            /** Uri */
+            uri: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label: string;
+            /** Source */
+            source: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ColumnSpec
+         * @description One column of the mapping in its long form (``{slot: …, …options}``).
+         */
+        ColumnSpec: {
+            /** Slot */
+            slot: string;
+            /** Separator */
+            separator?: string | null;
+            /** Language */
+            language?: string | null;
+            /** Classified As */
+            classified_as?: string[] | null;
+            /** Type */
+            type?: string | null;
+            /** Unit */
+            unit?: string | null;
+        };
+        /**
          * CommentThreadStatus
          * @description ``comment_threads.status`` (migration ``0013``, Step 2.9).
          * @enum {string}
@@ -2187,6 +2350,19 @@ export interface components {
             created_at: string;
         };
         /**
+         * CommitRequest
+         * @description Body of ``POST /api/batches/{id}/commit`` (required for an import, contract 2.15 §3.4).
+         */
+        CommitRequest: {
+            /** Review Digest */
+            review_digest?: string | null;
+            /**
+             * Accept Warnings
+             * @default false
+             */
+            accept_warnings: boolean;
+        };
+        /**
          * CommitResult
          * @description What ``commit`` did.
          */
@@ -2205,6 +2381,18 @@ export interface components {
             refused: components["schemas"]["RowOutcome"][];
             /** Chunks */
             chunks: number;
+        };
+        /**
+         * CsvMapping
+         * @description A CSV mapping: the record class and, per CSV header, a slot of its UI Profile.
+         */
+        CsvMapping: {
+            /** Class */
+            class: string;
+            /** Columns */
+            columns: {
+                [key: string]: string | components["schemas"]["ColumnSpec"];
+            };
         };
         /**
          * Daemon
@@ -2253,6 +2441,29 @@ export interface components {
             record_id: string;
             /** Uri */
             uri: string;
+        };
+        /**
+         * DecisionRequest
+         * @description One entry of ``PUT /api/batches/{id}/decisions``.
+         */
+        DecisionRequest: {
+            /** Seq */
+            seq: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "create" | "skip" | "link";
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+        };
+        /**
+         * DecisionsRequest
+         * @description Body of ``PUT /api/batches/{id}/decisions``.
+         */
+        DecisionsRequest: {
+            /** Decisions */
+            decisions: components["schemas"]["DecisionRequest"][];
         };
         /**
          * DeleteResult
@@ -2445,6 +2656,18 @@ export interface components {
             checked_at: string;
         };
         /**
+         * EditBatchItemDecision
+         * @description ``edit_batch_items.decision``: what the commit does with a create item.
+         * @enum {string}
+         */
+        EditBatchItemDecision: "create" | "skip" | "link";
+        /**
+         * EditBatchItemKind
+         * @description ``edit_batch_items.kind`` (migration ``0015``, Step 2.15).
+         * @enum {string}
+         */
+        EditBatchItemKind: "create" | "update" | "invalid";
+        /**
          * EditBatchKind
          * @description ``edit_batches.kind`` (migration ``0012``): what staged the batch (Step 2.8).
          * @enum {string}
@@ -2622,6 +2845,38 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * ImportItem
+         * @description One ``edit_batch_items`` row, as the API shows it.
+         */
+        ImportItem: {
+            /** Seq */
+            seq: number;
+            /** Source */
+            source: string;
+            kind: components["schemas"]["EditBatchItemKind"];
+            /** Record Id */
+            record_id: string | null;
+            /** Version Before */
+            version_before: number | null;
+            /** Source Uri */
+            source_uri: string | null;
+            /** Record */
+            record: {
+                [key: string]: unknown;
+            } | null;
+            /** Diagnostics */
+            diagnostics: components["schemas"]["Diagnostic"][];
+            /** Candidates */
+            candidates: components["schemas"]["Candidate"][];
+            /** Duplicate Of */
+            duplicate_of: string | null;
+            decision: components["schemas"]["EditBatchItemDecision"] | null;
+            /** Unit */
+            unit?: number | null;
+            commit_outcome?: components["schemas"]["RowOutcome"] | null;
+            revert_outcome?: components["schemas"]["RowOutcome"] | null;
+        };
+        /**
          * ImportResult
          * @description Body of ``POST /api/vocab/import`` (``ImportSummary.as_json``).
          */
@@ -2646,6 +2901,56 @@ export interface components {
             membership: {
                 [key: string]: number;
             };
+        };
+        /**
+         * ImportSummary
+         * @description What ``GET /api/batches/{id}`` says about an import (SQL aggregates over its items).
+         */
+        ImportSummary: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "jsonld" | "csv";
+            /** Source Name */
+            source_name: string;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Source Bytes */
+            source_bytes: number;
+            mapping: components["schemas"]["CsvMapping"] | null;
+            /** Items */
+            items: number;
+            /** By Kind */
+            by_kind: {
+                [key: string]: number;
+            };
+            /** By Decision */
+            by_decision: {
+                [key: string]: number;
+            };
+            /** By Severity */
+            by_severity: {
+                [key: string]: number;
+            };
+            /** By Code */
+            by_code: {
+                [key: string]: number;
+            };
+            /** Duplicates */
+            duplicates: number;
+            /** Unmapped Headers */
+            unmapped_headers: string[];
+        };
+        /**
+         * InspectResult
+         * @description ``POST /api/batches/import/inspect``: a CSV's header and first data rows.
+         */
+        InspectResult: {
+            /** Headers */
+            headers: string[];
+            /** Rows */
+            rows: string[][];
         };
         /**
          * IntrospectRequest
@@ -2683,6 +2988,16 @@ export interface components {
             };
             /** Reference Type */
             reference_type?: string | null;
+        };
+        /**
+         * ItemPage
+         * @description ``GET /api/batches/{id}/items``.
+         */
+        ItemPage: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["ImportItem"][];
         };
         /**
          * LeftReason
@@ -3533,14 +3848,11 @@ export interface components {
         };
         /**
          * RowOutcome
-         * @description What a commit or a revert did with one record.
+         * @description What a commit or a revert did with one record (or one import item).
          */
         RowOutcome: {
-            /**
-             * Record Id
-             * Format: uuid
-             */
-            record_id: string;
+            /** Record Id */
+            record_id: string | null;
             /** Version Before */
             version_before: number;
             /** Version After */
@@ -6513,6 +6825,96 @@ export interface operations {
             };
         };
     };
+    stage_import_batch_api_batches_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_stage_import_batch_api_batches_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchView"];
+                };
+            };
+            /** @description LAE-BATCH-003 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-IMPORT-002 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-IMPORT-001, LAE-IMPORT-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    inspect_import_csv_api_batches_import_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_inspect_import_csv_api_batches_import_inspect_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectResult"];
+                };
+            };
+            /** @description LAE-BATCH-003 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-IMPORT-002 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-IMPORT-001, LAE-IMPORT-003 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     selected_records_api_batches_selection_post: {
         parameters: {
             query?: never;
@@ -6596,7 +6998,98 @@ export interface operations {
             };
         };
     };
-    commit_batch_api_batches__batch_id__commit_post: {
+    read_import_items_api_batches__batch_id__items_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                severity?: ("violation" | "warning" | "info" | "none") | null;
+                code?: string | null;
+                decision?: ("create" | "skip" | "link") | null;
+                duplicates?: boolean | null;
+                outcome?: string | null;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPage"];
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004 (not an import) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_import_decisions_api_batches__batch_id__decisions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchView"];
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-002, LAE-IMPORT-007 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004, LAE-IMPORT-006 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_import_diagnostics_api_batches__batch_id__diagnostics_csv_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6606,6 +7099,46 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description One row per finding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description LAE-BATCH-001 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-BATCH-004 (not an import) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    commit_batch_api_batches__batch_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CommitRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6623,7 +7156,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-BATCH-002 */
+            /** @description LAE-BATCH-002, LAE-IMPORT-005 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6638,6 +7171,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description LAE-IMPORT-004 */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-008 (an import's revert) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6668,7 +7215,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-BATCH-002 */
+            /** @description LAE-BATCH-002, LAE-IMPORT-005 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6683,6 +7230,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description LAE-IMPORT-004 */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-REC-008 (an import's revert) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

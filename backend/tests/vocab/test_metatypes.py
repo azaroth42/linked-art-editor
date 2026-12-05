@@ -91,6 +91,15 @@ def test_a_concept_record_states_its_own_metatypes() -> None:
     assert inline_metatypes({"id": uri, "type": "Person", "classified_as": [{"id": "x"}]}) == {}
 
 
+def test_a_type_that_is_not_a_string_is_no_concept_class() -> None:
+    """Untrusted JSON-LD (a batch import, Step 2.15): a list or an object as ``type`` is a schema
+    violation for validation to report, not an unhashable key that fails the whole check."""
+    states = [{"id": NATIONALITY, "type": "Type"}]
+    for kind in (["Type"], {"a": 1}, 5, None, True):
+        record = person_with({"id": fresh_uri(), "type": kind, "classified_as": states})
+        assert inline_metatypes(record) == {}
+
+
 async def test_the_sql_harvest_selects_what_the_python_one_does_over_the_corpus(
     db_url: str,
 ) -> None:

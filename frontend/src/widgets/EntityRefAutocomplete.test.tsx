@@ -196,6 +196,39 @@ describe("EntityRefAutocomplete", () => {
     expect(requests.filter((request) => request.url.includes("autocomplete"))).toEqual([]);
   });
 
+  it("never searches a link-only class, and links to its URL", async () => {
+    // Issue #205: a VisualItem is `conceptually_part_of` a PropositionalObject, which is not a
+    // record class of the editor (the autocomplete endpoint would refuse it).
+    const user = userEvent.setup();
+    const requests = stubFetch({});
+    const doc = draft({ type: "VisualItem" });
+    const work = slot({
+      id: "conceptually_part_of",
+      label: { en: "Part of Abstract Work" },
+      path: "conceptually_part_of",
+      widget: "entity_ref",
+      allowed_classes: ["PropositionalObject"],
+    });
+    renderWidget(<EntityRefAutocomplete slot={work} base={null} />, doc, {
+      profileClasses: new Set(["PropositionalObject"]),
+    });
+    const input = await screen.findByRole("combobox", {
+      name: "Search to add to Part of Abstract Work",
+    });
+    await user.type(input, "Night Watch series");
+    expect(
+      await screen.findByText("Paste the web address of the record to link to it."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("option")).toBeNull();
+    await user.clear(input);
+    await user.type(input, "https://example.org/work/1");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(projected(doc).conceptually_part_of).toEqual([
+      { id: "https://example.org/work/1", type: "PropositionalObject" },
+    ]);
+    expect(requests.filter((request) => request.url.includes("autocomplete"))).toEqual([]);
+  });
+
   it("writes one reference object to an empty single-valued property", async () => {
     const user = userEvent.setup();
     stubFetch({

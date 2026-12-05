@@ -40,7 +40,9 @@ There is no undelete in this step.
 
 from __future__ import annotations
 
-from typing import Final
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, Final
 from uuid import UUID
 
 from fastapi import status
@@ -180,9 +182,17 @@ def _tombstone(record: Record) -> None:
 
 
 async def _add_delete_revision(
-    session: AsyncSession, record: Record, previous: int, user: CurrentUser
+    session: AsyncSession,
+    record: Record,
+    previous: int,
+    user: CurrentUser,
+    *,
+    summary: str = DELETED_SUMMARY,
 ) -> int:
-    """Insert revision ``previous + 1``; return the context version of revision ``previous``."""
+    """Insert revision ``previous + 1``; return the context version of revision ``previous``.
+
+    ``summary``: the revision's ``summary`` (a batch import's revert passes its own, contract
+    2.15 §3.8 item 46)."""
     jsonld_zstd, context_version = (
         await session.execute(
             select(RecordRevision.jsonld_zstd, RecordRevision.context_version).where(
@@ -201,21 +211,29 @@ async def _add_delete_revision(
             context_version=context_version,
             authors=[],
             published_by=user.id,
-            summary=DELETED_SUMMARY,
+            summary=summary,
             accepted_warnings=[],
         )
     )
     return int(context_version)
 
 
-def _add_delete_event(record: Record, previous: int, context_version: int) -> OutboxEvent:
-    """The outbox event of the delete (written under the row lock: the record's commit order)."""
+def _add_delete_event(
+    record: Record,
+    previous: int,
+    context_version: int,
+    *,
+    payload_extra: Mapping[str, Any] = MappingProxyType({}),
+) -> OutboxEvent:
+    """The outbox event of the delete (written under the row lock: the record's commit order).
+
+    ``payload_extra`` is added to the payload (a batch import's revert: ``edit_batch_id``)."""
     return OutboxEvent(
         kind=OutboxEventKind.DELETE,
         record_id=record.id,
         from_version=previous,
         to_version=previous + 1,
-        payload={"context_version": context_version},
+        payload={"context_version": context_version, **payload_extra},
     )
 
 

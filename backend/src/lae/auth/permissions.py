@@ -80,7 +80,8 @@ restricted to administrative permissions by ``0003``)."""
 DEFAULT_ROLE: Final = "Viewer"
 """Role given to a user who signs in for the first time (and to any user left without a role)."""
 
-AuthMethod = Literal["session", "token", "dev"]
+AuthMethod = Literal["session", "token", "dev", "cli"]
+"""How the caller was authenticated; ``cli`` is ``lae import --user`` (Step 2.15)."""
 
 _STATE_KEY: Final = "lae_current_user"
 """``request.state`` attribute caching the resolved user for the rest of the request."""

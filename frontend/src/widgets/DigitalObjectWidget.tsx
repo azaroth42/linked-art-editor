@@ -13,9 +13,12 @@ import { subFieldVocabulary } from "./vocab.ts";
 /** The React key of the one digital object of a node, whether or not it exists yet. */
 const ONLY = "only";
 
+/** The property that links a `VisualItem` to its digital objects (images). */
+const IMAGE_CARRIER = "digitally_shown_by";
+
 /** The property that links a `VisualItem` (else a `LinguisticObject`) to its digital objects. */
 function carrierProperty(embedClass: string): string {
-  return embedClass === "VisualItem" ? "digitally_shown_by" : "digitally_carried_by";
+  return embedClass === "VisualItem" ? IMAGE_CARRIER : "digitally_carried_by";
 }
 
 interface EmbedProps {
@@ -25,10 +28,20 @@ interface EmbedProps {
   name: string;
   typeVocabulary: ReturnType<typeof subFieldVocabulary>;
   focusOnMount: boolean;
+  /** The slot's property (`representation`, `subject_of`). */
+  own: string | null;
 }
 
 /** The digital objects of one embedded `VisualItem` or `LinguisticObject`. */
-function EmbedObjects({ slot, entry, carrier, name, typeVocabulary, focusOnMount }: EmbedProps) {
+function EmbedObjects({
+  slot,
+  entry,
+  carrier,
+  name,
+  typeVocabulary,
+  focusOnMount,
+  own,
+}: EmbedProps) {
   const env = useWidgetEnv();
   const objects = useEntries(env.doc, `${carrier}[DigitalObject]`, entry);
   if (objects.length > 1) {
@@ -41,6 +54,8 @@ function EmbedObjects({ slot, entry, carrier, name, typeVocabulary, focusOnMount
         name={`${name}.${String(index + 1)}`}
         typeVocabulary={typeVocabulary}
         focusOnMount={focusOnMount && index === 0}
+        own={own}
+        image={carrier === IMAGE_CARRIER}
       />
     ));
   }
@@ -54,6 +69,8 @@ function EmbedObjects({ slot, entry, carrier, name, typeVocabulary, focusOnMount
       name={name}
       typeVocabulary={typeVocabulary}
       focusOnMount={focusOnMount}
+      own={own}
+      image={carrier === IMAGE_CARRIER}
     />
   );
 }
@@ -69,7 +86,9 @@ function EmbedObjects({ slot, entry, carrier, name, typeVocabulary, focusOnMount
  * `<slot path>.<carrier>[DigitalObject].classified_as` (or the slot's `value_set`), else a
  * concept search. An entry whose digital object is a IIIF Manifest or image service can be shown
  * in the IIIF viewer (`IiifPreview`, Step 2.12), and a link dropped on the slot is looked up and
- * added (`useUrlDrop`).
+ * added (`useUrlDrop`). The standard (`conforms_to`) is picked from `vocab:digital_standards` or
+ * entered as a web address, an image has its IIIF image service, and a IIIF address typed into a
+ * web address completes the digital object (issue #206, `digitalStandards.ts`).
  */
 export function DigitalObjectWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -77,7 +96,8 @@ export function DigitalObjectWidget({ slot, base }: WidgetProps) {
   const { label, help } = useSlotText(slot);
   const entries = useEntries(env.doc, slot.path, base);
   const [added, setAdded] = useState<string | null>(null);
-  const embedClass = parsePath(slot.path).at(-1)?.typeFilter ?? "LinguisticObject";
+  const last = parsePath(slot.path).at(-1);
+  const embedClass = last?.typeFilter ?? "LinguisticObject";
   const carrier = carrierProperty(embedClass);
   const typeVocabulary = subFieldVocabulary(
     env.bundle,
@@ -115,6 +135,7 @@ export function DigitalObjectWidget({ slot, base }: WidgetProps) {
               name={name}
               typeVocabulary={typeVocabulary}
               focusOnMount={key === added}
+              own={last?.key ?? null}
             />
             <IiifPreview base={entry} carrier={carrier} name={name} />
             <div>

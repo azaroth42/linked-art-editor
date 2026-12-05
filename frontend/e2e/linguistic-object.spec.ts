@@ -109,7 +109,10 @@ for (const [file, record] of TEXTS) {
     // An edit that changes nothing: add a publication, then remove it.
     const publication = page.getByRole("group", { name: "Publication", exact: true });
     const entries = publication.getByTestId("publication-entry");
-    const count = await entries.count();
+    // Count the record's activities, not the entries: the form may not show them all yet.
+    const usedFor: unknown[] = Array.isArray(record.used_for) ? record.used_for : [];
+    const count = usedFor.filter((activity) => (activity as Json).type === "Activity").length;
+    await expect(entries).toHaveCount(count);
     await publication.getByRole("button", { name: "Add publication" }).click();
     await expect(entries).toHaveCount(count + 1);
     await publication

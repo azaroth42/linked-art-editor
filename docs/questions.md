@@ -2524,6 +2524,41 @@ ADR-0056. Each item has the default the contract follows; none blocks the implem
    items (up to 10,000 documents) in the database. The CLI stages as the user named by `--user`
    (any user holding `publish`), since whoever runs it already has the database password.
    *Default: as stated; a background job with progress and a cleanup of stale batches later.*
+10. **Reverting an import needs QLever when it created records.** Before deleting a created
+    record, the revert asks QLever whether another record now cites it. Without QLever (the
+    browser test stack in CI has none) the revert refuses with "cannot be checked" and changes
+    nothing, so the browser test checks that answer; the tombstone and the "gone" answer are
+    checked by the backend tests. *Default: as stated; the referrer check is never skipped.*
+
+Added by the review of #267:
+
+11. **An item PostgreSQL cannot give back is refused when the file is staged.** A text with the
+    character U+0000, or a number beyond 64 bits (`1e30`), made the whole staging fail, or
+    staged and then failed every commit of its chunk. Such an item (or CSV row) is now reported
+    as "not a record" (`LAE-IMPORT-010`, reason `nul` or `number_range`) and the rest of the
+    file is staged. A CSV with a header and no data row is refused as empty. *Default: as
+    built.*
+12. **A commit that keeps failing leaves its import half written, and nothing can undo it.**
+    An import is committed 200 records at a time. If one chunk fails every time (a bug, a
+    record the database refuses), the chunks before it stay published, the batch stays
+    "staged", its decisions stay frozen, and Revert is refused because the batch is not
+    "committed". The review removed the two ways it found to get there (item 11), but the state
+    itself is still possible. *Default: as built. The alternative: let Revert work on a partly
+    committed import (it would revert what was written and close the batch), as a step of its
+    own with a contract, since it changes when a batch may be reverted.*
+13. **An import can make an outside URI an alias of a new record.** A JSON-LD item whose `id`
+    is, say, an AAT or ULAN URI is created as a local record, and that URI becomes its alias:
+    from then on every reference to the URI in a record that is published is rewritten to the
+    local record (ADR-0030, as for a bulk load). The duplicate check only catches it when the
+    labels are equal. Revert takes the record away again, but not the rewritten references in
+    records published in between. *Default: as built (staging needs `publish` and the wizard
+    shows the source URI). The alternative: refuse a source URI that `entity_labels` knows as a
+    sidecar or vocabulary entity, or that published records already cite (`LAE-IMPORT-012`).*
+14. **Uploads are written to disk before their size is checked.** The 50 MiB limit is applied
+    when the file is read, but the web framework has already received the whole request by
+    then, also for a caller who is not signed in. The same holds for the Value Set and sidecar
+    uploads. *Default: as built; a request size limit belongs in the reverse proxy
+    (`deploy/README.md`) or in the hardening step (2.12), for every upload route at once.*
 
 ## Step 2.14
 
@@ -2810,3 +2845,88 @@ publisher 0.3%; `language` 94%; `about` 74%.
 8. **Grid columns:** title, identifiers, Authors (`created_by`), Published (one line per
    activity: "Meulenhoff International, Amsterdam, 1969"; another type is prefixed, "Editing:
    M. Gorniak") and languages. *Default: as built.*
+
+## Issue #205
+
+The VisualItem profile and depiction (pattern ranking Wave 2 item 6; ADR-0061). An object
+`shows` a VisualItem, which has what it depicts (`represents`, `represents_instance_of_type`),
+its subjects (`about`), its type and style, its rights (`subject_to`) and its creation. Data: an
+offline sample of the LUX dump (every VisualItem of `export_full_3`, 13,593): `subject_to` 87%
+(one right, typed by a URI, with a name), `about` 30%, `created_by` 32%, `classified_as` 29%,
+`represents` 18%, `represents_instance_of_type` 0%.
+
+1. **`vocab:right_types` is named, not bound.** The new Value Set (CC0, the Public Domain Mark,
+   six CC BY 4.0 licences, the twelve RightsStatements.org statements) is the list the Rights
+   slots of VisualItem and LinguisticObject offer by name. Bound on
+   `subject_to[Right].classified_as` it would claim every value (ADR-0048); 2.3% of LUX rights
+   (RightsStatements.org spelled `https://`, LUX's own Copyright concept, a `/page/` URL) are
+   outside it. *Default: no binding; values outside the list are shown under Other
+   Classifications and kept. If it is bound later, advisory (information only).*
+2. **Only the canonical `http://rightsstatements.org/vocab/…/1.0/` URIs are in the list.**
+   YUAG/LUX also write `https://rightsstatements.org/vocab/InC/1.0/` (260 of 11,824 rights).
+   *Default: canonical only, as rightsstatements.org publishes them; add the `https://`
+   spellings as terms if they should be offered.*
+3. **CC licences: the 4.0 versions only.** Older versions (2.0, 3.0) and ports are not listed.
+   *Default: 4.0, CC0 and the Public Domain Mark; others can be pasted or added to the set.*
+4. **Depiction is three reference slots, not one widget.** Depicts (`represents`, any record
+   class), Depicts Something of Type (`represents_instance_of_type`, concepts) and About
+   (`about`) are separate slots in a Depiction section, as the Aboutness page presents them.
+   LUX puts concepts on `represents` (73% of its references are Types, e.g. "servant"), which
+   the Aboutness page would write as `represents_instance_of_type`; the editor offers both and
+   rewrites neither. *Default: as built.*
+5. **The visual item is not edited from the object's form.** "Shows Visual Work" links or
+   creates a visual item (a record of its own, which several objects may show); its depiction
+   is edited in its own form. Showing a summary of the shown item's subjects under the slot
+   would need a read of the other record. *Default: as built; a read-only summary can follow.*
+6. **"Shows Visual Work" is in the form, in a Visual Content section** (HumanMadeObject profile
+   version 5), instead of behind "Add details" in Relationships. *Default: as built (95% of art
+   objects show a visual item).*
+7. **`conceptually_part_of` is link-only.** It refers to a `PropositionalObject`, which is not
+   a record class of the editor, so the slot never searches and offers no "Create new"; a
+   pasted URL is linked. *Default: as built until abstract works get records (#207).*
+8. **Not in `image.json`, so no slot:** `representation` on a VisualItem (LUX 83%, YUL) and
+   `shown_by` (a linked.art example). They are kept and editable in the raw inspector only; the
+   schema refuses them (`tests/corpus/KNOWN_FAILURES.md`), so those records cannot be published
+   as they are. The issue's "Digital image (`digitally_shown_by`)" pattern is the same case.
+   *Default: as built; follows the vendored schema.*
+9. **Grid columns:** title, Type and Style, Depicts, Creators, Rights (each right by its name,
+   else its `_label`). *Default: as built.*
+
+## Wave 2: encounters and IIIF
+
+The find spot or collecting event of an object (pattern ranking Wave 2 item 5, issue #198) and
+the IIIF standards of its images and web pages (item 7, issue #206); ADR-0062. Data: an offline
+sample of the LUX dump (every 30th line of `export_full_3`, 20,691 objects): 2,895 have an
+encounter, always one untyped `Encounter` ("Collecting Event") with a place (100%), a collector
+(46%) and a date (44%); 1,612 digital objects have a standard, all manifests under `subject_of`,
+95% `http://iiif.io/api/presentation/3/context.json`, 5% `…/2/context.json`.
+
+1. **The Discovery section is in the form for every object,** after Production, not behind "Add
+   details" (HumanMadeObject profile version 6). Art objects rarely have an encounter; 89% of
+   natural-history specimens do. *Default: in the form, as the docs put discovery in place of
+   production.*
+2. **An encounter has no type by default and no Value Set.** "Add find spot or collecting event"
+   writes `{type: Encounter}`, as LUX and the linked.art example do; the type field is a concept
+   search. *Default: as built; a named advisory set (field collecting, excavation, …) can follow
+   if wanted.*
+3. **Only the discovery is edited on the object.** The docs allow `encountered_by` on the object
+   for the discovery only; other encounters, the role pattern (`part` encounters) and an
+   encounter that transfers ownership are provenance events (Wave 3, #209). *Default: kept
+   untouched and editable in the raw inspector until then.*
+4. **No Grid column for the find spot** in the default HumanMadeObject columns (title,
+   identifiers, type, makers, date), which serve art objects. *Default: none; add one to the
+   profile's `grid_columns` for a natural-history installation.*
+5. **A manifest's standard is the versioned context** (`http://iiif.io/api/presentation/3/context.json`)
+   when the lookup completes it, as Yale writes it and Step 2.12 already writes it for a drop;
+   the docs write `http://iiif.io/api/presentation/`. Both are in the select. *Default: as built.*
+6. **`vocab:digital_standards` is named, not bound.** Bound on `conforms_to` it would claim every
+   value (ADR-0048), and the linked.art example's `https://iiif.io/api/image/2/context.json` is
+   outside it. *Default: no binding; only the canonical `http://` URIs are terms; others are
+   entered as a web address and kept.*
+7. **A typed web address is looked up** when its digital object has no standard and no service:
+   one server-side fetch (egress policy, ADR-0054) per new address. Only a IIIF manifest or image
+   service writes anything, and only what the object lacks; it is its own undo step and is
+   announced. An image service's address typed as an image's web address becomes the full
+   image's address with the service beside it, as a drop does. *Default: as built.*
+8. **The image service field is shown on images only** (`representation`), not on web pages,
+   and a service's own standard is never replaced. *Default: as built.*

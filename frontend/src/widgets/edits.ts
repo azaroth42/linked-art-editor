@@ -105,3 +105,25 @@ export function setReference(
   }
   setObject(doc, path, object, { base, origin });
 }
+
+/**
+ * Replace the first reference of `property` (from `base`) with `{id: uri, type}` in place, or
+ * remove it (`uri` `null`); further references stay. One transaction with `origin`.
+ */
+export function replaceFirstReference(
+  doc: Y.Doc,
+  property: string,
+  uri: string | null,
+  options: { base: YMap | null; origin: object; type: string },
+): void {
+  const { base, origin, type } = options;
+  doc.transact(() => {
+    const [first, second] = referencesAt(doc, property, base);
+    if (first !== undefined) {
+      removeReference(doc, property, first.key, { base, origin });
+    }
+    if (uri !== null) {
+      addReference(doc, property, uri, { base, origin, type, beforeKey: second?.key ?? null });
+    }
+  }, origin);
+}

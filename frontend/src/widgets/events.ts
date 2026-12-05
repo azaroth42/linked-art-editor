@@ -3,7 +3,12 @@
  * node of each class has, following the vendored Linked Art JSON Schema (`profiles/schema/`;
  * `Destruction`, `Dissolution`, `Birth` and `Death` have no `carried_out_by`), and how each is
  * edited. A `Right` (`subject_to[Right]`, issue #204) is not an event but an embedded node of the
- * same kind: its type and who holds it. Other properties of the node stay in the record untouched.
+ * same kind: its type, the name it is displayed with (issue #205: the linked.art Rights page and
+ * the institutional data give every right a `Name`) and who holds it. An `Encounter` on an object
+ * (`encountered_by[Encounter]`, issue #198) is where the object was found or collected first, then
+ * who found or collected it, when, and its type: the find spot is on 89% of natural-history
+ * specimens in LUX, a collector and a date on fewer than half. Other properties of the node stay
+ * in the record untouched.
  */
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
@@ -11,6 +16,7 @@ import { SINGLE_VALUED_CLASSES } from "../crdt/rules.ts";
 
 export type EventField =
   | "classified_as"
+  | "identified_by"
   | "assigned"
   | "assigned_property"
   | "transferred_title_from"
@@ -51,8 +57,35 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
     "AttributeAssignment",
     ["classified_as", "assigned", "assigned_property", "carried_out_by", "timespan"],
   ],
-  ["Right", ["classified_as", "possessed_by"]],
+  ["Right", ["classified_as", "identified_by", "possessed_by"]],
+  ["Encounter", ["took_place_at", "carried_out_by", "timespan", "classified_as"]],
 ]);
+
+/**
+ * Sub-fields whose label depends on the node's class (`widgets.event.<prefix>.<field>`): an
+ * encounter's place is its find spot and its agents found or collected the object.
+ */
+const CLASS_LABELS: ReadonlyMap<string, { prefix: string; fields: ReadonlySet<EventField> }> =
+  new Map([
+    ["Encounter", { prefix: "encounter", fields: new Set(["took_place_at", "carried_out_by"]) }],
+  ]);
+
+/** The i18n key of the label of `field` on a node of `nodeClass` (`widgets.event.…`). */
+export function eventLabelKey(nodeClass: string | null, field: EventField): string {
+  const own = nodeClass === null ? undefined : CLASS_LABELS.get(nodeClass);
+  return own?.fields.has(field) === true
+    ? `widgets.event.${own.prefix}.${field}`
+    : `widgets.event.${field}`;
+}
+
+/**
+ * The i18n key of the add button of a list of nodes of `nodeClass` (`null`: the slot's "Add to
+ * …"): "Add find spot or collecting event" for encounters.
+ */
+export function eventAddKey(nodeClass: string | null): string | null {
+  const own = nodeClass === null ? undefined : CLASS_LABELS.get(nodeClass);
+  return own === undefined ? null : `widgets.event.${own.prefix}.add`;
+}
 
 /** Record classes an `AttributeAssignment` may assign (search and "Link to …" targets). */
 export const ASSIGNABLE_CLASSES = [
@@ -70,17 +103,23 @@ export const ASSIGNABLE_CLASSES = [
   "Period",
 ] as const;
 
-/** How one sub-field is edited: the widget, and for references the classes and cardinality. */
+/**
+ * How one sub-field is edited: the widget, and for references the classes and cardinality. A
+ * `text` sub-field on `identified_by[Name]` is the node's first name (`EventSubFields`).
+ */
 interface FieldSpec {
   widget: "entity_ref" | "edtf" | "text";
   allowed_classes?: string[];
   multiple: boolean;
+  /** The path from the node, when it is not the field itself (`identified_by[Name]`). */
+  path?: string;
 }
 
 const ACTORS = ["Person", "Group"];
 
 const FIELD_SPECS: Record<EventField, FieldSpec> = {
   classified_as: { widget: "entity_ref", allowed_classes: ["Type"], multiple: true },
+  identified_by: { widget: "text", multiple: false, path: "identified_by[Name]" },
   assigned: { widget: "entity_ref", allowed_classes: [...ASSIGNABLE_CLASSES], multiple: true },
   assigned_property: { widget: "text", multiple: false },
   transferred_title_from: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
@@ -123,10 +162,11 @@ export function eventSubSlots(
 ): ProfileSlot[] {
   return fields.map((field) => {
     const spec = FIELD_SPECS[field];
+    const relative = spec.path ?? field;
     const sub: ProfileSlot = {
       id: `${slot.id}_${field}`,
       label: { en: label(field) },
-      path: prefix === "" ? field : `${prefix}.${field}`,
+      path: prefix === "" ? relative : `${prefix}.${relative}`,
       widget: spec.widget,
       multiple: spec.multiple,
       required: false,

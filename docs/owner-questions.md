@@ -9,15 +9,6 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A11. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 9 items; contract
-`docs/contracts/2.15-batch-import.md`, ADR-0056). Being implemented now with these defaults;
-answer before it merges if you want a change. Most worth a look: a probable duplicate (exact
-default label, same class, local or sidecar) is skipped unless someone decides otherwise; ids
-are minted at staging; JSON-LD only creates, updates come from CSV (a column replaces the slot,
-an empty cell leaves it); no event or digital-object columns yet, dates EDTF level 0; warnings
-are accepted for the whole batch; reverting deletes the created records (tombstones), so it
-needs `delete` and QLever; imports run inside one request and staged imports are never cleaned.
-
 **A12. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 12 items;
 contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059). Implementation starts after
 Step 2.17 (#263) merges, with these defaults; answer before it merges if you want a change. Most
@@ -205,6 +196,45 @@ texts (a binding would warn on 85% of LUX texts; see B21.3); languages come from
 table, not a Value Set; Editing activities share the Publication slot; subject headings embedded
 without an `id` can be removed but not edited; `vocab:measurement_units` lacks Pages; rights are
 type and holder only.
+
+**B32. Settings, maintenance mode, metrics and public SPARQL, Step 2.17** (detail: `questions.md`
+"Step 2.17", 18 items; ADR-0058). The Fable review fixed a `SERVICE` smuggling hole in public
+SPARQL (an SSRF through QLever), a parser stall, empty tokens opening `/metrics` and crdt-ws
+`/internal/`, and the in-flight counter covering publish only. Most worth a look: the audit log is
+append-only by trigger, but the app role owns the table and could disable that; a real fix needs
+a separate migration-owner role (deployment change, item 14); maintenance is a gate, not a drain;
+environment values are only defaults until a setting is saved (the reviewer would make the env
+deny list always apply, item 15); `SERVICE` is refused outright, and a comment or string that
+merely contains `service <x> {` is refused too (item 18); rate limits are per process (add a
+reverse-proxy limit in production); production must set `LAE_ENV` and not route `/metrics`.
+
+**B33. Visual works: profile, depiction and rights, #205** (detail: `questions.md` "Issue #205",
+9 items; ADR-0061). Most worth a look: new advisory Value Set `vocab:right_types` (CC0, PD Mark,
+CC BY 4.0 family, RightsStatements.org), named but not bound (a binding would flag 2.3% of LUX
+rights); only the `http://` RightsStatements URIs, though LUX also writes `https://`; depiction is
+three slots (Depicts, Depicts Something of Type, About), not one widget; "Shows Visual Work" moved
+into a visible Visual Content section on objects; `representation`/`shown_by` have no slot (not in
+`image.json`; editable in the raw inspector).
+
+**B34. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 14 items; contract
+`docs/contracts/2.15-batch-import.md`, ADR-0056; was A11). The Fable review fixed four input
+defects (one left a half-committed import that could neither finish nor be reverted). **Most
+important, item 13:** a JSON-LD item whose `id` is an outside URI (AAT, ULAN…) makes that URI an
+alias of the new local record, so later publishes rewrite references to it, e.g. every use of an
+AAT term would point at the local record. Default as built; the alternative is to refuse source
+URIs known to `entity_labels` or already cited. Also: a probable duplicate is skipped unless
+someone decides otherwise; ids are minted at staging; JSON-LD only creates, updates come from CSV;
+warnings accepted for the whole batch; revert tombstones created records and needs QLever (e2e
+can only check the 503, item 10); a chunk that keeps failing still leaves an import half written
+and unrevertable (item 12); uploads are spooled to disk before the 50 MiB check (item 14).
+
+**B35. Find spots and IIIF standards, Wave 2 items 5 and 7** (detail: `questions.md` "Wave 2:
+encounters and IIIF", 8 items; ADR-0062). Most worth a look: a visible Discovery section on every
+object, after Production; an encounter has no type by default and no Value Set (LUX encounters
+are untyped); a manifest's standard is written as the versioned context URI
+(`…/presentation/3/context.json`); new advisory `vocab:digital_standards`, not bound; a typed or
+dropped web address is looked up and fills the standard only when none is set; the image service
+field is shown on images only.
 
 ## C. Technical questions waiting on a yes/no
 

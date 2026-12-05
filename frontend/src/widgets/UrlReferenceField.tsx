@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { addReference, type YMap } from "../crdt/paths.ts";
+import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
-import { referencesAt, removeReference } from "./edits.ts";
+import { replaceFirstReference } from "./edits.ts";
 import { useWidgetEnv } from "./environment.ts";
 import { ERROR, FIELD, HELP, INPUT, LABEL } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
@@ -20,6 +20,12 @@ interface UrlReferenceFieldProps {
   referenceType: string;
   /** Take the focus when first shown (a newly added entry). */
   focusOnMount?: boolean;
+  /** Turns the typed address into the one written (e.g. without `/info.json`). */
+  normalize?: (uri: string) => string;
+  /** Called inside the transaction of a write, with what was written (`null`: removed). */
+  afterWrite?: ((uri: string | null) => void) | null;
+  /** Called after a new address was written (e.g. to look it up). */
+  onWritten?: ((uri: string) => void) | null;
 }
 
 /**
@@ -27,7 +33,8 @@ interface UrlReferenceFieldProps {
  * (`access_point`, `conforms_to` of a digital object). What is typed is written when the field
  * loses the focus or on Enter, in one undo step that replaces that first reference in place;
  * an address that is not an absolute `http(s)` URL is not written and an error says so. An empty
- * field removes the reference. Further references of the property stay as they are.
+ * field removes the reference. Further references of the property stay as they are. `afterWrite`
+ * adds to the same transaction (one undo step); `onWritten` follows it.
  */
 export function UrlReferenceField({
   label,
@@ -36,6 +43,9 @@ export function UrlReferenceField({
   property,
   referenceType,
   focusOnMount = false,
+  normalize = (uri: string) => uri,
+  afterWrite = null,
+  onWritten = null,
 }: UrlReferenceFieldProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
@@ -56,18 +66,12 @@ export function UrlReferenceField({
 
   const write = (uri: string | null) => {
     env.doc.transact(() => {
-      const [first, second] = referencesAt(env.doc, property, base);
-      if (first !== undefined) {
-        removeReference(env.doc, property, first.key, { base, origin: env.origin });
-      }
-      if (uri !== null) {
-        addReference(env.doc, property, uri, {
-          base,
-          origin: env.origin,
-          type: referenceType,
-          beforeKey: second?.key ?? null,
-        });
-      }
+      replaceFirstReference(env.doc, property, uri, {
+        base,
+        origin: env.origin,
+        type: referenceType,
+      });
+      afterWrite?.(uri);
     }, env.origin);
   };
 
@@ -77,12 +81,18 @@ export function UrlReferenceField({
     }
     const typed = draft.trim();
     if (typed !== (current ?? "")) {
-      const uri = typed === "" ? null : httpUrl(typed);
-      if (typed !== "" && uri === null) {
+      const valid = typed === "" ? null : httpUrl(typed);
+      if (typed !== "" && valid === null) {
         setInvalid(true);
         return;
       }
-      write(uri);
+      const uri = valid === null ? null : normalize(valid);
+      if (uri !== (current ?? null)) {
+        write(uri);
+        if (uri !== null) {
+          onWritten?.(uri);
+        }
+      }
     }
     setDraft(null);
     setInvalid(false);

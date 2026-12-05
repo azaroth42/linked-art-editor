@@ -84,7 +84,9 @@ describe("DigitalObjectWidget", () => {
     expect(JSON.stringify(projected(doc))).not.toContain(PAGE_URL);
     await user.click(within(entry).getByRole("textbox", { name: "Title of Web Pages 1" }));
     await user.keyboard("Home page");
-    const standard = within(entry).getByRole("textbox", { name: "Standard of Web Pages 1" });
+    const standard = within(entry).getByRole("textbox", {
+      name: "Web address of the standard of Web Pages 1",
+    });
     await user.click(standard);
     await user.keyboard(`${IIIF}{Tab}`);
     const pages = projected(doc).subject_of as Record<string, unknown>[];

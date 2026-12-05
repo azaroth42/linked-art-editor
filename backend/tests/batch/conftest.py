@@ -8,6 +8,7 @@ worker's ``process_batch`` (``sync``), or a real QLever for the tests parametriz
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -120,6 +121,126 @@ async def typed(client: QLeverClient, uri: str) -> int:
     )
     count: int = rows[0]["c"]
     return count
+
+
+# -- batch import (Step 2.15) --------------------------------------------------------------------
+
+
+def jsonl(*documents: dict[str, Any]) -> bytes:
+    """JSON Lines of ``documents``."""
+    return b"".join(json.dumps(document).encode() + b"\n" for document in documents)
+
+
+def person_doc(name: str, uri: str | None = None, **more: Any) -> dict[str, Any]:
+    """A JSON-LD ``Person`` item that validates without a diagnostic (``id`` only when given)."""
+    document: dict[str, Any] = {
+        "@context": CONTEXT,
+        "type": "Person",
+        "_label": name,
+        "identified_by": [{"type": "Name", "content": name}],
+        **more,
+    }
+    if uri is not None:
+        document["id"] = uri
+    return document
+
+
+async def upload(
+    app: Curated,
+    who: Caller,
+    content: bytes,
+    *,
+    fmt: str = "jsonld",
+    name: str | None = None,
+    mapping: str | None = None,
+) -> httpx.Response:
+    """``POST /api/batches/import`` (multipart)."""
+    data: dict[str, str] = {"format": fmt}
+    if mapping is not None:
+        data["mapping"] = mapping
+    filename = name or ("items.jsonl" if fmt == "jsonld" else "items.csv")
+    return await app.client.post(
+        "/api/batches/import",
+        files={"file": (filename, content, "application/octet-stream")},
+        data=data,
+        headers=who.headers,
+    )
+
+
+async def staged_import(
+    app: Curated, who: Caller, content: bytes, **options: Any
+) -> dict[str, Any]:
+    """Stage an import and return its ``BatchView`` (asserts 201)."""
+    response = await upload(app, who, content, **options)
+    assert response.status_code == 201, response.text
+    view: dict[str, Any] = response.json()
+    return view
+
+
+async def batch_view(app: Curated, who: Caller, batch_id: str | UUID) -> dict[str, Any]:
+    response = await app.client.get(f"/api/batches/{batch_id}", headers=who.headers)
+    assert response.status_code == 200, response.text
+    view: dict[str, Any] = response.json()
+    return view
+
+
+async def import_items(
+    app: Curated, who: Caller, batch_id: str | UUID, **params: Any
+) -> list[dict[str, Any]]:
+    """Every item of the import (``GET …/items``, paged), in ``seq`` order."""
+    found: list[dict[str, Any]] = []
+    while True:
+        response = await app.client.get(
+            f"/api/batches/{batch_id}/items",
+            params={**params, "offset": len(found), "limit": 500},
+            headers=who.headers,
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        found.extend(page["items"])
+        if len(found) >= page["total"] or not page["items"]:
+            return found
+
+
+async def decide(
+    app: Curated, who: Caller, batch_id: str | UUID, *decisions: dict[str, Any]
+) -> httpx.Response:
+    return await app.client.put(
+        f"/api/batches/{batch_id}/decisions",
+        json={"decisions": list(decisions)},
+        headers=who.headers,
+    )
+
+
+async def commit_with(
+    app: Curated,
+    who: Caller,
+    batch_id: str | UUID,
+    digest: str | None,
+    *,
+    accept_warnings: bool = False,
+) -> httpx.Response:
+    """``POST /api/batches/{id}/commit`` with ``{review_digest, accept_warnings}``."""
+    return await app.client.post(
+        f"/api/batches/{batch_id}/commit",
+        json={"review_digest": digest, "accept_warnings": accept_warnings},
+        headers=who.headers,
+    )
+
+
+async def commit_reviewed(
+    app: Curated, who: Caller, batch_id: str | UUID, *, accept_warnings: bool = False
+) -> dict[str, Any]:
+    """Commit with the digest of the current view (asserts 200)."""
+    digest = (await batch_view(app, who, batch_id))["review_digest"]
+    response = await commit_with(app, who, batch_id, digest, accept_warnings=accept_warnings)
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()
+    return result
+
+
+def codes(item: dict[str, Any]) -> list[str]:
+    return [diagnostic["code"] for diagnostic in item["diagnostics"]]
 
 
 __all__ = ["IndexClient", "StartQLever", "new_uri", "sync"]

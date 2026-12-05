@@ -514,6 +514,291 @@ CASES["text-publication"] = case(
     {"a": A, "b": B},
 )
 
+CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
+IN_COPYRIGHT = "http://rightsstatements.org/vocab/InC/1.0/"
+JEANNE = "https://example.org/id/person-jeanne"
+PARASOL, SPRING_SEASON = AAT + "300046218", AAT + "300133097"
+IMPRESSIONISM = AAT + "300021503"
+RIGHTS_HOLDER = "https://example.org/id/group-rights-holder"
+RIGHTS = "subject_to[Right]"
+
+
+def visual_record(**properties: Any) -> dict[str, Any]:
+    """A ``VisualItem`` record with a root ``_label``, which the schema requires."""
+    return {**record(**properties), "type": "VisualItem", "_label": "Visual Content of Spring"}
+
+
+CASES["visual-depiction"] = case(
+    "The VisualItem profile (issue #205) on the visual content of Manet's Spring, which has a "
+    "title and a right as YUAG writes it (typed CC0, with a Name). Client a records what it "
+    "depicts (represents Jeanne Demarsy, represents_instance_of_type Parasol), what it is "
+    "about (Spring, the season) and its style (Impressionism), each an entity_ref or a card. "
+    "Meanwhile client b presses 'Add' in Rights (a Right, one add_node), picks In Copyright "
+    "from vocab:right_types, types its name (the first character creates the Name, R21) and "
+    "names who holds it. The result has the shapes of the linked.art Aboutness and Rights "
+    "pages, and the first right is unchanged.",
+    ["R4", "R7", "R12", "R21"],
+    visual_record(
+        identified_by=[name(1, "Visual Content of Spring")],
+        subject_to=[
+            {
+                "id": n(2),
+                "type": "Right",
+                "_label": "Copyright of Visual Work",
+                "classified_as": [{**ref(CC0), "_label": "Public Domain"}],
+                "identified_by": [name(3, "Public Domain")],
+            }
+        ],
+    ),
+    [
+        op("a", "add_reference", path="represents", uri=JEANNE, type="Person"),
+        op("a", "add_reference", path="represents_instance_of_type", uri=PARASOL, type="Type"),
+        op("a", "add_reference", path="about", uri=SPRING_SEASON, type="Type"),
+        op("a", "add_reference", path=CLASS, uri=IMPRESSIONISM, type="Type"),
+        op("b", "add_node", path=RIGHTS, node={"type": "Right"}, mint=[n(10)]),
+        op(
+            "b",
+            "add_reference",
+            path=CLASS,
+            uri=IN_COPYRIGHT,
+            type="Type",
+            base=entry_of("subject_to", 10),
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="identified_by[Name].content",
+            value="In Copyright",
+            base=entry_of("subject_to", 10),
+            mint=[n(11)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="possessed_by",
+            uri=RIGHTS_HOLDER,
+            type="Group",
+            base=entry_of("subject_to", 10),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path=f"{RIGHTS}.identified_by[Name].content"),
+        op("b", "get_path", path="represents"),
+    ],
+    {"a": A, "b": B},
+)
+
+ENCOUNTER = "encountered_by[Encounter]"
+LOCALITY = "https://example.org/id/place-lance-creek"
+HATCHER = "https://example.org/id/person-hatcher"
+MARSH = "https://example.org/id/person-marsh"
+PEABODY_EXPEDITION = "https://example.org/id/group-peabody-expedition"
+
+
+def specimen_record(**properties: Any) -> dict[str, Any]:
+    """A natural-history ``HumanMadeObject`` with a name and a root ``_label``, as LUX's
+    specimens have."""
+    title = name(90, "Torosaurus Gladius", classified_as=[ref(AAT + "300404670")])  # Primary Name
+    named = record(identified_by=[title], **properties)
+    return {**named, "_label": "Torosaurus Gladius"}
+
+
+CASES["encounter-find-spot"] = case(
+    "The find spot or collecting event of a specimen (issue #198), on the object's own "
+    "Encounter (linked.art Production, 'Discovery versus Production'). The record has the "
+    "collecting event as LUX writes it for the Peabody: an Encounter with a _label and a place, "
+    "no collector. Client a adds its collector. Meanwhile client b presses 'Add find spot or "
+    "collecting event' (an Encounter, one add_node), links the find spot and the collector and "
+    "gives it the date 1891 (the bounds and the EDTF name, as the edtf widget writes them). "
+    "Both encounters have the linked.art shape; the first keeps its label.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    specimen_record(
+        encountered_by=[
+            {
+                "id": n(1),
+                "type": "Encounter",
+                "_label": "Collecting Event",
+                "took_place_at": [{**ref(LOCALITY, "Place"), "_label": "Lance Creek"}],
+            }
+        ]
+    ),
+    [
+        op(
+            "a",
+            "add_reference",
+            path="carried_out_by",
+            uri=PEABODY_EXPEDITION,
+            type="Group",
+            base=entry_of("encountered_by", 1),
+        ),
+        op("b", "add_node", path=ENCOUNTER, node={"type": "Encounter"}, mint=[n(10)]),
+        op(
+            "b",
+            "add_reference",
+            path="took_place_at",
+            uri=LOCALITY,
+            type="Place",
+            base=entry_of("encountered_by", 10),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="carried_out_by",
+            uri=HATCHER,
+            type="Person",
+            base=entry_of("encountered_by", 10),
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="timespan.begin_of_the_begin",
+            value="1891-01-01T00:00:00Z",
+            base=entry_of("encountered_by", 10),
+            mint=[n(11)],
+        ),
+        op(
+            "b",
+            "set_scalar",
+            path="timespan.end_of_the_end",
+            value="1891-12-31T23:59:59Z",
+            base=entry_of("encountered_by", 10),
+        ),
+        op(
+            "b",
+            "add_node",
+            path="timespan.identified_by[Name]",
+            node={"content": "1891", "classified_as": [ref(EDTF)]},
+            base=entry_of("encountered_by", 10),
+            mint=[n(12)],
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path=f"{ENCOUNTER}.took_place_at"),
+        op("b", "get_path", path=f"{ENCOUNTER}.carried_out_by"),
+    ],
+    {"a": A, "b": B},
+)
+
+PRESENTATION_3 = "http://iiif.io/api/presentation/3/context.json"
+IIIF_IMAGE_API = "http://iiif.io/api/image"
+WEB_PAGE = AAT + "300264578"
+MANIFEST = "https://manifests.example.org/obj/12507"
+IMAGE_SERVICE = "https://iiif.example.org/iiif/3/45567"
+IMAGE_FILE = IMAGE_SERVICE + "/full/max/0/default.jpg"
+
+
+def embedded(prop: str, number: int, carrier: str, inner: int) -> list[dict[str, Any]]:
+    """``base`` for the digital object ``n(inner)`` of entry ``n(number)`` of ``prop``."""
+    return [*entry_of(prop, number), {"path": carrier, "key": ek(carrier, n(inner))}]
+
+
+CASES["digital-standards"] = case(
+    "The standards of digital objects (issue #206), as the linked.art Digital Integration page "
+    "models IIIF. The record has a web page as Yale writes it. Client a adds a web page entry "
+    "('Add': a LinguisticObject with an empty DigitalObject, one add_node), types a IIIF "
+    "manifest's address and picks IIIF Presentation API 3 as its standard, with the media type "
+    "and title the link lookup completes. Meanwhile client b adds an image and types its IIIF "
+    "image service: the first write through digitally_available_via[DigitalService] creates "
+    "the service (R21) and, in the same transaction, its standard, the IIIF Image API.",
+    ["R4", "R12", "R21", "R22"],
+    specimen_record(
+        subject_of=[
+            {
+                "id": n(1),
+                "type": "LinguisticObject",
+                "digitally_carried_by": [
+                    {
+                        "id": n(2),
+                        "type": "DigitalObject",
+                        "classified_as": [ref(WEB_PAGE)],
+                        "format": "text/html",
+                        "access_point": [ref("https://example.org/objects/1", "DigitalObject")],
+                    }
+                ],
+            }
+        ]
+    ),
+    [
+        op(
+            "a",
+            "add_node",
+            path="subject_of[LinguisticObject]",
+            node={"type": "LinguisticObject", "digitally_carried_by": [{"type": "DigitalObject"}]},
+            mint=[n(11), n(10)],
+        ),
+        op(
+            "a",
+            "add_reference",
+            path="access_point",
+            uri=MANIFEST,
+            type="DigitalObject",
+            base=embedded("subject_of", 10, "digitally_carried_by", 11),
+        ),
+        op(
+            "a",
+            "add_reference",
+            path="conforms_to",
+            uri=PRESENTATION_3,
+            type="InformationObject",
+            base=embedded("subject_of", 10, "digitally_carried_by", 11),
+        ),
+        op(
+            "a",
+            "set_scalar",
+            path="format",
+            value="application/ld+json",
+            base=embedded("subject_of", 10, "digitally_carried_by", 11),
+        ),
+        op(
+            "a",
+            "add_node",
+            path="identified_by[Name]",
+            node={"content": "Torosaurus Gladius"},
+            base=embedded("subject_of", 10, "digitally_carried_by", 11),
+            mint=[n(12)],
+        ),
+        op(
+            "b",
+            "add_node",
+            path="representation[VisualItem]",
+            node={"type": "VisualItem", "digitally_shown_by": [{"type": "DigitalObject"}]},
+            mint=[n(21), n(20)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="access_point",
+            uri=IMAGE_FILE,
+            type="DigitalObject",
+            base=embedded("representation", 20, "digitally_shown_by", 21),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="digitally_available_via[DigitalService].access_point",
+            uri=IMAGE_SERVICE,
+            type="DigitalObject",
+            base=embedded("representation", 20, "digitally_shown_by", 21),
+            mint=[n(22)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="digitally_available_via[DigitalService].conforms_to",
+            uri=IIIF_IMAGE_API,
+            type="InformationObject",
+            base=embedded("representation", 20, "digitally_shown_by", 21),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path="subject_of[LinguisticObject].digitally_carried_by.conforms_to"),
+        op(
+            "b",
+            "get_path",
+            path="representation[VisualItem].digitally_shown_by.digitally_available_via"
+            ".conforms_to",
+        ),
+    ],
+    {"a": A, "b": B},
+)
+
 CASES["rebalance-after-tie"] = case(
     "Two clients insert at the same position and both get the midpoint 0.5; the entry key "
     "breaks the tie. An insert between the two tied entries renumbers the property to 0, 1, 2, "

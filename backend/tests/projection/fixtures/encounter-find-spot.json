@@ -1,0 +1,538 @@
+{
+  "description": "The find spot or collecting event of a specimen (issue #198), on the object's own Encounter (linked.art Production, 'Discovery versus Production'). The record has the collecting event as LUX writes it for the Peabody: an Encounter with a _label and a place, no collector. Client a adds its collector. Meanwhile client b presses 'Add find spot or collecting event' (an Encounter, one add_node), links the find spot and the collector and gives it the date 1891 (the bounds and the EDTF name, as the edtf widget writes them). Both encounters have the linked.art shape; the first keeps its label.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "HumanMadeObject",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Torosaurus Gladius",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ],
+    "encountered_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "type": "Encounter",
+        "_label": "Collecting Event",
+        "took_place_at": [
+          {
+            "id": "https://example.org/id/place-lance-creek",
+            "type": "Place",
+            "_label": "Lance Creek"
+          }
+        ]
+      }
+    ],
+    "_label": "Torosaurus Gladius"
+  },
+  "initial_update": "ARilreGe5p2+DQAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3D0h1bWFuTWFkZU9iamVjdCcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgApa3hnuadvg0DAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoAKWt4Z7mnb4NAwR0eXBlAXcETmFtZScApa3hnuadvg0DB2NvbnRlbnQCBAClreGe5p2+DQYSVG9yb3NhdXJ1cyBHbGFkaXVzJwClreGe5p2+DQM4WyJjbGFzc2lmaWVkX2FzIiwiaHR0cDovL3ZvY2FiLmdldHR5LmVkdS9hYXQvMzAwNDA0NjcwIl0BKAClreGe5p2+DRkCaWQBdyRodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDA0MDQ2NzAoAKWt4Z7mnb4NGQR0eXBlAXcEVHlwZSgApa3hnuadvg0ZBl9vcmRlcgF8AAAAACgApa3hnuadvg0DBl9vcmRlcgF8AAAAACcBBnJlY29yZHpbImVuY291bnRlcmVkX2J5IiwiaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiXQEoAKWt4Z7mnb4NHgJpZAF3ZWh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDAxKAClreGe5p2+DR4EdHlwZQF3CUVuY291bnRlcigApa3hnuadvg0eBl9sYWJlbAF3EENvbGxlY3RpbmcgRXZlbnQnAKWt4Z7mnb4NHjxbInRvb2tfcGxhY2VfYXQiLCJodHRwczovL2V4YW1wbGUub3JnL2lkL3BsYWNlLWxhbmNlLWNyZWVrIl0BKAClreGe5p2+DSICaWQBdyhodHRwczovL2V4YW1wbGUub3JnL2lkL3BsYWNlLWxhbmNlLWNyZWVrKAClreGe5p2+DSIEdHlwZQF3BVBsYWNlKAClreGe5p2+DSIGX2xhYmVsAXcLTGFuY2UgQ3JlZWsoAKWt4Z7mnb4NIgZfb3JkZXIBfAAAAAAoAKWt4Z7mnb4NHgZfb3JkZXIBfAAAAAAoAQZyZWNvcmQGX2xhYmVsAXcSVG9yb3NhdXJ1cyBHbGFkaXVzAA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"took_place_at\",\"https://example.org/id/place-lance-creek\"]": {
+            "map": {
+              "_label": {
+                "plain": "Lance Creek"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-lance-creek"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_label": {
+            "plain": "Collecting Event"
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Encounter"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Torosaurus Gladius"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Torosaurus Gladius"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/group-peabody-expedition",
+        "type": "Group",
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-peabody-expedition\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "encountered_by[Encounter]",
+        "node": {
+          "type": "Encounter"
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "took_place_at",
+        "uri": "https://example.org/id/place-lance-creek",
+        "type": "Place",
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"took_place_at\",\"https://example.org/id/place-lance-creek\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/person-hatcher",
+        "type": "Person",
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/person-hatcher\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "1891-01-01T00:00:00Z",
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "1891-12-31T23:59:59Z",
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "1891",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "base": [
+          {
+            "path": "encountered_by",
+            "key": "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ],
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "encountered_by[Encounter].took_place_at"
+      },
+      "returns": [
+        {
+          "_label": "Lance Creek",
+          "id": "https://example.org/id/place-lance-creek",
+          "type": "Place"
+        },
+        {
+          "type": "Place",
+          "id": "https://example.org/id/place-lance-creek"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "encountered_by[Encounter].carried_out_by"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/group-peabody-expedition",
+          "type": "Group"
+        },
+        {
+          "type": "Person",
+          "id": "https://example.org/id/person-hatcher"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "_label": "Torosaurus Gladius",
+    "type": "HumanMadeObject",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "encountered_by": [
+      {
+        "_label": "Collecting Event",
+        "type": "Encounter",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001",
+        "carried_out_by": [
+          {
+            "id": "https://example.org/id/group-peabody-expedition",
+            "type": "Group"
+          }
+        ],
+        "took_place_at": [
+          {
+            "_label": "Lance Creek",
+            "id": "https://example.org/id/place-lance-creek",
+            "type": "Place"
+          }
+        ]
+      },
+      {
+        "timespan": {
+          "type": "TimeSpan",
+          "begin_of_the_begin": "1891-01-01T00:00:00Z",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "end_of_the_end": "1891-12-31T23:59:59Z",
+          "identified_by": [
+            {
+              "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c",
+              "type": "Name",
+              "content": "1891",
+              "classified_as": [
+                {
+                  "type": "Type",
+                  "id": "http://id.loc.gov/datatypes/edtf"
+                }
+              ]
+            }
+          ]
+        },
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+        "type": "Encounter",
+        "took_place_at": [
+          {
+            "type": "Place",
+            "id": "https://example.org/id/place-lance-creek"
+          }
+        ],
+        "carried_out_by": [
+          {
+            "id": "https://example.org/id/person-hatcher",
+            "type": "Person"
+          }
+        ]
+      }
+    ],
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Torosaurus Gladius",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001\"]": {
+        "map": {
+          "[\"carried_out_by\",\"https://example.org/id/group-peabody-expedition\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/group-peabody-expedition"
+              },
+              "type": {
+                "plain": "Group"
+              }
+            }
+          },
+          "[\"took_place_at\",\"https://example.org/id/place-lance-creek\"]": {
+            "map": {
+              "_label": {
+                "plain": "Lance Creek"
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-lance-creek"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_label": {
+            "plain": "Collecting Event"
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000001"
+          },
+          "type": {
+            "plain": "Encounter"
+          }
+        }
+      },
+      "[\"encountered_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+        "map": {
+          "[\"carried_out_by\",\"https://example.org/id/person-hatcher\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/person-hatcher"
+              },
+              "type": {
+                "plain": "Person"
+              }
+            }
+          },
+          "[\"took_place_at\",\"https://example.org/id/place-lance-creek\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "https://example.org/id/place-lance-creek"
+              },
+              "type": {
+                "plain": "Place"
+              }
+            }
+          },
+          "_order": {
+            "plain": 1.0
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "timespan": {
+            "map": {
+              "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c\"]": {
+                "map": {
+                  "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                    "map": {
+                      "_order": {
+                        "plain": 0.0
+                      },
+                      "id": {
+                        "plain": "http://id.loc.gov/datatypes/edtf"
+                      },
+                      "type": {
+                        "plain": "Type"
+                      }
+                    }
+                  },
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "content": {
+                    "text": "1891"
+                  },
+                  "id": {
+                    "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000c"
+                  },
+                  "type": {
+                    "plain": "Name"
+                  }
+                }
+              },
+              "begin_of_the_begin": {
+                "plain": "1891-01-01T00:00:00Z"
+              },
+              "end_of_the_end": {
+                "plain": "1891-12-31T23:59:59Z"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "TimeSpan"
+              }
+            }
+          },
+          "type": {
+            "plain": "Encounter"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Torosaurus Gladius"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Torosaurus Gladius"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "HumanMadeObject"
+      }
+    }
+  }
+}

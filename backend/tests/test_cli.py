@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import signal
 import socket
@@ -13,11 +15,14 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 import lae
 import lae.cli
@@ -30,7 +35,9 @@ from lae.cli import (
     main,
 )
 from lae.db import migrate
+from lae.db.models import EditBatch, EditBatchItem, EditBatchKind, User
 from lae.settings import Settings, get_settings
+from tests.auth.conftest import create_user
 
 UNREACHABLE_DATABASE_URL = "postgresql+asyncpg://lae@127.0.0.1:1/lae_unreachable"
 
@@ -65,6 +72,7 @@ def test_expected_commands_exist() -> None:
         "bootstrap",
         "vocab",
         "relabel",
+        "import",
         "sidecar",
         "qlever",
     }
@@ -276,3 +284,142 @@ def test_lae_api_serves_health_over_http() -> None:
     assert events[-1]["event"].startswith("Finished server process")
     assert any(event["logger"] == "uvicorn.error" for event in events)
     assert any(event["event"] == "readiness_check_failed" for event in events)
+
+
+# -- lae import (Step 2.15; contract 2.15 §2.6, §5 test 44) ---------------------------------------
+
+IMPORT_CONTEXT = "https://linked.art/ns/v1/linked-art.json"
+
+
+def cli_person(name: str) -> dict[str, Any]:
+    return {
+        "@context": IMPORT_CONTEXT,
+        "type": "Person",
+        "_label": name,
+        "identified_by": [{"type": "Name", "content": name}],
+    }
+
+
+def error_line(stderr: str) -> dict[str, Any]:
+    """The ``{code, params}`` object among the JSON lines on stderr (the others are logs)."""
+    found = [
+        line
+        for line in (json.loads(raw) for raw in stderr.splitlines() if raw.startswith("{"))
+        if set(line) == {"code", "params"}
+    ]
+    assert len(found) == 1, stderr
+    return found[0]
+
+
+async def import_batches(engine: AsyncEngine) -> dict[UUID, tuple[EditBatch, int]]:
+    """Every import batch with its item count."""
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        batches = list(
+            await session.scalars(select(EditBatch).where(EditBatch.kind == EditBatchKind.IMPORT))
+        )
+        found: dict[UUID, tuple[EditBatch, int]] = {}
+        for batch in batches:
+            items = await session.scalar(
+                select(func.count())
+                .select_from(EditBatchItem)
+                .where(EditBatchItem.batch_id == batch.id)
+            )
+            found[batch.id] = (batch, int(items or 0))
+        return found
+
+
+async def test_lae_import_stages_and_prints_the_batch(
+    db_url: str,
+    db_engine: AsyncEngine,
+    tmp_path: Path,
+    settings_env: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    editor_id = await create_user(db_engine, "Editor")
+    collaborator_id = await create_user(db_engine, "Collaborator")
+    email = f"importer-{editor_id}@example.org"
+    async with AsyncSession(db_engine) as session:
+        await session.execute(update(User).where(User.id == editor_id).values(email=email))
+        await session.commit()
+    source = tmp_path / "jsonld"
+    source.mkdir()
+    (source / "one.json").write_text(json.dumps(cli_person("CLI One")))
+    (source / "more.jsonl").write_text(
+        "".join(json.dumps(cli_person(f"CLI More {n}")) + "\n" for n in range(2))
+    )
+    table = tmp_path / "people.csv"
+    table.write_text("Name\nCLI Row 1\nCLI Row 2\n")
+    mapping = tmp_path / "mapping.yaml"
+    mapping.write_text("class: Person\ncolumns:\n  Name: names\n")
+
+    # 1. The real command on a directory of JSON-LD; the user named by e-mail, in another case.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LAE_")}
+    env |= {"LAE_DATABASE_URL": db_url, "LAE_LOG_LEVEL": "info"}
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "lae.cli",
+        "import",
+        "jsonld",
+        str(source),
+        "--stage",
+        "--user",
+        email.upper(),
+        env=env,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await asyncio.wait_for(process.communicate(), 120)
+    assert process.returncode == 0, err.decode()
+    printed = json.loads(out.decode())  # stdout is exactly one JSON object; logs go to stderr
+    assert set(printed) == {"batch_id", "items", "by_kind", "by_severity", "duplicates", "path"}
+    assert printed["items"] == 3 and printed["by_kind"] == {"create": 3}
+    assert printed["path"] == f"/import?batch={printed['batch_id']}"
+    batch, items = (await import_batches(db_engine))[UUID(printed["batch_id"])]
+    assert items == 3 and batch.created_by == editor_id
+
+    # In-process from here: settings from the environment; the command's logging setup (to
+    # stderr) is undone after the test.
+    settings_env.setenv("LAE_DATABASE_URL", db_url)
+    root = logging.getLogger()
+    settings_env.setattr(root, "handlers", root.handlers[:])
+    settings_env.setattr(root, "level", root.level)
+
+    async def run(*argv: str) -> tuple[int, str, str]:
+        capsys.readouterr()
+        code = await asyncio.to_thread(main, ["import", *argv])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    # 2. A CSV with its mapping; the user named by id.
+    code, out_text, _ = await run(
+        "csv", str(table), "--mapping", str(mapping), "--stage", "--user", str(editor_id)
+    )
+    assert code == 0
+    staged = json.loads(out_text)
+    assert staged["items"] == 2 and staged["by_kind"] == {"create": 2}
+    assert (await import_batches(db_engine))[UUID(staged["batch_id"])][1] == 2
+
+    # 3. Without --stage: a usage error.
+    with pytest.raises(SystemExit) as usage:
+        main(["import", "jsonld", str(source), "--user", str(editor_id)])
+    assert usage.value.code == 2
+
+    before = set(await import_batches(db_engine))
+    # 4. An unknown user; a user without publish.
+    code, out_text, err_text = await run(
+        "jsonld", str(source), "--stage", "--user", "00000000-0000-7000-8000-000000000000"
+    )
+    assert (code, out_text) == (1, "") and "no active user" in err_text
+    code, out_text, err_text = await run(
+        "jsonld", str(source), "--stage", "--user", str(collaborator_id)
+    )
+    assert (code, out_text) == (1, "")
+    assert error_line(err_text)["code"] == "LAE-AUTH-001"
+
+    # 5. A request-level error: a CSV without its mapping.
+    code, out_text, err_text = await run("csv", str(table), "--stage", "--user", str(editor_id))
+    assert (code, out_text) == (1, "")
+    refused = error_line(err_text)
+    assert refused["code"] == "LAE-IMPORT-001" and refused["params"]["reason"] == "format"
+    assert set(await import_batches(db_engine)) == before  # the refused calls staged nothing
