@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 
 import { IMPORT_PATH } from "../batch/importPaths.ts";
+import { BACKUPS_PATH } from "../admin/backupPaths.ts";
 import { HEALTH_PATH, SETTINGS_PATH } from "../admin/ops/opsPaths.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { INBOX_PATH } from "../inbox/inboxPaths.ts";
@@ -86,6 +87,11 @@ export function AppShell() {
                 </Link>
                 <Link to={SETTINGS_PATH} className={STANDALONE_LINK}>
                   {t("nav.settings")}
+                </Link>
+              </RequirePermission>
+              <RequirePermission permission="manage_backups">
+                <Link to={BACKUPS_PATH} className={STANDALONE_LINK}>
+                  {t("nav.backups")}
                 </Link>
               </RequirePermission>
             </nav>

@@ -236,6 +236,14 @@ are untyped); a manifest's standard is written as the versioned context URI
 dropped web address is looked up and fills the standard only when none is set; the image service
 field is shown on images only.
 
+**B36. Backups and LOUD export, Step 2.19** (detail: `questions.md` "Step 2.19", 11 items;
+ADR-0063). Most worth a look: the systemd units' `NoNewPrivileges=true` blocks the sudo-based
+backup command, so the default drop-in sets it false on lae-api and lae-scheduler (alternative:
+the API only queues, the scheduler runs); `lae` joins the `postgres` group and can read the
+repository and cipher pass; a restore check whose record count differs is reported, not failed;
+backups are allowed in maintenance mode; full Sunday 01:00, incremental daily 02:00, check Sunday
+05:00 UTC, 4 fulls kept; the LOUD export lists tombstones and has no transcluded labels.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
@@ -262,6 +270,12 @@ set's metatype is flagged by validation but shown under Other Classifications by
 Should validation not claim it, or should the card show it? (Predates #212.)
 
 ## D. Actions only you can take
+
+**D-2.19. Run the real pgBackRest check** (Step 2.19 item 1). Not run here: pgBackRest is not
+installed. `brew install pgbackrest`, then in `backend/`:
+`LAE_TEST_PGBACKREST_PORT=5455 uv run pytest -rs tests/backup/test_pgbackrest_real.py` (throwaway
+clusters under /tmp; touches nothing running). Production PITR steps: `deploy/README.md`,
+"Point-in-time recovery".
 
 **D1. Run the production install once on a Debian/Ubuntu host** (Step 0.3 item 1): the systemd
 units and install steps in `deploy/README.md` were written but only run on macOS.

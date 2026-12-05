@@ -2952,3 +2952,61 @@ provenance (`docs/pattern-ranking.md`).
    payment and the date. *Default: as built.*
 8. **Grid columns:** title, type, Provenance (one line per part: "Acquisition: Spring, Manet →
    Proust"; "Payment: 3,000 French Francs, Proust → Manet"), date, place. *Default: as built.*
+
+## Step 2.19
+
+Backups with pgBackRest, backup jobs, and the LOUD export (ADR-0063; deploy/README.md,
+"Backups (pgBackRest)"). Each item has the default the code follows; none blocks the step.
+
+1. **Owner action: the point-in-time recovery Verify was not run.** pgBackRest is not installed
+   on the development Mac, and installing it, or archiving WAL from the running server, was
+   out of bounds for the agent. Everything else ran: the backup and check jobs against a
+   stand-in for pgBackRest, the check restoring (a file copy) into a real scratch cluster that
+   it starts, counts, compares with `alembic heads`, stops and removes. To run the guide's
+   Verify (a backup, the check with matching counts, a row deleted and brought back by a
+   restore to the moment before): `brew install pgbackrest`, then in `backend/`
+   `LAE_TEST_PGBACKREST_PORT=5455 uv run pytest -rs tests/backup/test_pgbackrest_real.py`
+   (throwaway clusters under `/tmp`, nothing running is touched, everything removed after).
+   The production commands for a restore to a moment are in deploy/README.md, "Point-in-time
+   recovery". *Default: run the test once before relying on the backups.*
+2. **How `lae` runs pgBackRest in production.** Backups run as `postgres` through
+   `sudo -n -u postgres /usr/bin/pgbackrest` (a sudoers rule for exactly that program with the
+   stanza first), from both `lae-api` (on request) and `lae-scheduler`. The units'
+   `NoNewPrivileges=true` forbids `sudo`, so both get the drop-in
+   `deploy/systemd/lae-backups.conf` with `NoNewPrivileges=false`. The alternative keeps
+   `lae-api` hardened: the API only queues a request and the scheduler runs it (a few seconds
+   to a minute later, and the scheduler must be running). *Default: the drop-in on both.*
+3. **`lae` is in the `postgres` group.** The check restores as `lae` into a cluster `lae` owns,
+   so it must read the repository and pgBackRest's configuration, including the cipher
+   passphrase and S3 keys (`conf.d/`, mode 0640). `lae` already owns the database, so this
+   gives it a copy of what it has, but also the passphrase. The alternative is restoring as
+   `postgres` and starting the scratch cluster as `postgres` through more `sudo` rules.
+   *Default: the group.*
+4. **A different record count is reported, not failed.** The check compares the restored
+   `records` count with the count the backup's run read when it finished; writes during the
+   backup can move it by a few, and a backup without a recorded count (taken outside `lae`)
+   has nothing to compare with. The check fails on a schema revision other than `alembic heads`,
+   a missing table or column, or a copy that cannot be started or read. *Default: report
+   (`records_match`).*
+5. **Maintenance mode allows backups and checks.** Neither writes a record, and a backup is what
+   an operator takes before maintenance work. *Default: allowed.*
+6. **The checksum is the SHA-256 of the backup's manifest** (`backup.manifest`, read with
+   `pgbackrest repo-get`, never stored), which lists every file with its own checksum; it
+   identifies the backup and changes if any file does. pgBackRest checks the files themselves
+   on restore. *Default: as stated.*
+7. **Schedule (UTC):** full on Sunday 01:00, incremental daily 02:00, check on Sunday 05:00;
+   four full backups kept (`repo1-retention-full=4`), so a restore to any moment of about the
+   last four weeks. The times are constants, not settings. *Default: as stated.*
+8. **The LOUD export does not transclude labels of referenced entities** (a reference is its
+   `id`, with `_label` only where storage keeps one: unresolved references). Labels depend on
+   the reader's language, and every local entity is in the export with all its names.
+   *Default: no transcluded labels.*
+9. **Deleted and merged records are listed, without data,** in `tombstones.jsonl.gz` (`id`,
+   `status`, `merged_into`), so that a consumer of an older export can remove or redirect them.
+   *Default: listed.*
+10. **Embedded nodes are anonymous in the export:** their internal `/node/` IRIs are removed
+    (`strip_internal_iris`, as `/id/{uuid}` serves them) and they are blank nodes
+    `_:r<record uuid>b<n>` in the N-Triples, the same labels in every export of the same data.
+    *Default: as stated.*
+11. **Check port 5499** (`LAE_BACKUP_VERIFY_PORT`); the check refuses to run while anything uses
+    it. *Default: 5499.*
