@@ -86,7 +86,9 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECT
  * also announces what a drop or link did.
  */
 export function EditorPage() {
-  const { t } = useTranslation(["editor", "errors"]);
+  // `graph` is the diagram's (`RecordDiagram`), which mounts only once the record has loaded: load
+  // it with the page, so that the page does not suspend again then and blank itself (issue #258).
+  const { t } = useTranslation(["editor", "errors", "graph"]);
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
