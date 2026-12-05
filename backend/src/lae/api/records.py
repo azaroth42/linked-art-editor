@@ -136,10 +136,14 @@ RECORD_TYPES: Final = frozenset(
         "Activity",
         "Event",
         "Period",
+        "PropositionalObject",
     }
 )
 """Classes a record may have: the top-level classes of the Linked Art model (glossary "Record").
-Embedded classes (``Name``, ``TimeSpan``, ...) never have a URI of their own."""
+Embedded classes (``Name``, ``TimeSpan``, ...) never have a URI of their own.
+``PropositionalObject`` (an abstract work, such as the concept of an exhibition) is not in
+linked.art's ``record-types.json``, but ``abstract.json`` validates it as a record (issue #208,
+ADR-0066)."""
 
 JSONLD_MEDIA_TYPE: Final = "application/ld+json"
 

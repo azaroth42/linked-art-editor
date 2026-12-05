@@ -230,7 +230,7 @@ sections:
         label:
           en: Part of Abstract Work
         help_text:
-          en: An abstract work, recorded elsewhere, that this image is a component of. Paste its URL to link to it.
+          en: An abstract work that this image is a component of. Search for it, create it, or paste the URL of one recorded elsewhere.
         path: conceptually_part_of
         widget: entity_ref
         allowed_classes: [PropositionalObject]

@@ -49,7 +49,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 23
+    assert len(FILES) == 25
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -880,3 +880,73 @@ def test_the_corpus_possibly_by_has_the_shape_the_widget_writes() -> None:
     assert example["classified_as"][0]["id"] == written["classified_as"][0]["id"]
     assert [part["type"] for part in example["assigned"]] == ["Production"]
     assert set(example["assigned"][0]) == set(written["assigned"][0]) == {"type", "carried_out_by"}
+
+
+def test_exhibition_venue() -> None:
+    """Issue #208: one venue of an exhibition at several venues, as the linked.art Exhibitions
+    page models it: an ``Activity`` typed Exhibition, ``part_of`` the travelling exhibition (one
+    reference), ``influenced_by`` its concept (a ``PropositionalObject``), ``used_specific_object``
+    the ``Set`` of the objects it shows, with its place, organizer and dates. It passes the
+    vendored ``event.json`` and the generated SHACL shapes."""
+    fixture = load("exhibition-venue")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    assert public["part_of"] == {
+        "id": "https://example.org/id/activity-manet-beauty",
+        "type": "Activity",
+        "_label": "Manet and Modern Beauty",
+    }
+    assert public["influenced_by"] == [
+        {"id": "https://example.org/id/concept-manet-beauty", "type": "PropositionalObject"}
+    ]
+    objects = {
+        "id": "https://example.org/id/set-manet-beauty-aic",
+        "type": "Set",
+        "_label": "Manet and Modern Beauty",
+    }
+    assert public["used_specific_object"] == [objects]
+    assert public["took_place_at"] == [
+        {"id": "https://example.org/id/place-chicago", "type": "Place"}
+    ]
+    assert public["carried_out_by"] == [{"id": "https://example.org/id/group-aic", "type": "Group"}]
+    assert public["timespan"]["begin_of_the_begin"] == "2019-05-26T00:00:00Z"
+    assert public["timespan"]["end_of_the_end"] == "2019-09-08T23:59:59Z"
+    # The class filter of the path types the new reference (R22).
+    assert returns(fixture, "get_path")[1] == [objects]
+    assert errors(fixture) == []
+
+    assert schema_name_for(expected) == "event.json"
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_exhibition_concept() -> None:
+    """Issue #208: the concept of an exhibition, a ``PropositionalObject`` record typed Exhibition
+    (aat:300417531), about its subjects, whose creation (created by the first write through
+    ``created_by``, R21) is influenced by the artist whose works were shown and has a curator as
+    a contributor. It passes the vendored ``abstract.json`` and the generated SHACL shapes."""
+    fixture = load("exhibition-concept")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    manet = {"id": "https://example.org/id/person-manet", "type": "Person"}
+    assert public["about"] == [{"id": AAT + "300055821", "type": "Type"}, manet]
+    assert public["created_by"] == {
+        "type": "Creation",
+        "influenced_by": [manet],
+        "part": [
+            {
+                "type": "Creation",
+                "carried_out_by": [{"id": "https://example.org/id/person-allan", "type": "Person"}],
+            }
+        ],
+    }
+    assert expected["created_by"]["id"] == n(10)
+    assert errors(fixture) == []
+
+    assert schema_name_for(expected) == "abstract.json"
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]

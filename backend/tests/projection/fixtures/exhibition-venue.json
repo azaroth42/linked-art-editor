@@ -1,0 +1,448 @@
+{
+  "description": "The exhibition widget (issue #208) on one venue of an exhibition at several venues, as the linked.art Exhibitions page models it ('Multiple Venues'). The venue was created part of the travelling exhibition and influenced by its concept (a PropositionalObject). Client a refers to the set of objects it shows (a Set, which 'Create set of exhibited objects' created) and gives its place; meanwhile client b gives its organizer and its dates. part_of stays one reference, as event.json wants it.",
+  "rules": [
+    "R4",
+    "R7",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "Activity",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Manet and Modern Beauty"
+      }
+    ],
+    "classified_as": [
+      {
+        "id": "http://vocab.getty.edu/aat/300054766",
+        "type": "Type"
+      }
+    ],
+    "part_of": {
+      "id": "https://example.org/id/activity-manet-beauty",
+      "type": "Activity",
+      "_label": "Manet and Modern Beauty"
+    },
+    "influenced_by": [
+      {
+        "id": "https://example.org/id/concept-manet-beauty",
+        "type": "PropositionalObject"
+      }
+    ],
+    "_label": "Manet and Modern Beauty (AIC)"
+  },
+  "initial_update": "ARbXxdTnxc6YCwAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3CEFjdGl2aXR5JwEGcmVjb3JkeVsiaWRlbnRpZmllZF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvMDE5MmYwYzEtN2IxZS03YzNhLTlkMmUtNWExYjJjM2Q0ZTVmL25vZGUvMDE5MmYwYzEtN2IxZS03MDAwLTgwMDAtMDAwMDAwMDAwMDVhIl0BKADXxdTnxc6YCwMCaWQBd2VodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSgA18XU58XOmAsDBHR5cGUBdwROYW1lJwDXxdTnxc6YCwMHY29udGVudAIEANfF1OfFzpgLBhdNYW5ldCBhbmQgTW9kZXJuIEJlYXV0eSgA18XU58XOmAsDBl9vcmRlcgF8AAAAACcBBnJlY29yZDhbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDAwNTQ3NjYiXQEoANfF1OfFzpgLHwJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDA1NDc2NigA18XU58XOmAsfBHR5cGUBdwRUeXBlKADXxdTnxc6YCx8GX29yZGVyAXwAAAAAJwEGcmVjb3JkB3BhcnRfb2YBKADXxdTnxc6YCyMCaWQBdyxodHRwczovL2V4YW1wbGUub3JnL2lkL2FjdGl2aXR5LW1hbmV0LWJlYXV0eSgA18XU58XOmAsjBHR5cGUBdwhBY3Rpdml0eSgA18XU58XOmAsjBl9sYWJlbAF3F01hbmV0IGFuZCBNb2Rlcm4gQmVhdXR5JwEGcmVjb3JkP1siaW5mbHVlbmNlZF9ieSIsImh0dHBzOi8vZXhhbXBsZS5vcmcvaWQvY29uY2VwdC1tYW5ldC1iZWF1dHkiXQEoANfF1OfFzpgLJwJpZAF3K2h0dHBzOi8vZXhhbXBsZS5vcmcvaWQvY29uY2VwdC1tYW5ldC1iZWF1dHkoANfF1OfFzpgLJwR0eXBlAXcTUHJvcG9zaXRpb25hbE9iamVjdCgA18XU58XOmAsnBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdx1NYW5ldCBhbmQgTW9kZXJuIEJlYXV0eSAoQUlDKQA=",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300054766\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300054766"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"influenced_by\",\"https://example.org/id/concept-manet-beauty\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/concept-manet-beauty"
+          },
+          "type": {
+            "plain": "PropositionalObject"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Manet and Modern Beauty (AIC)"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "part_of": {
+        "map": {
+          "_label": {
+            "plain": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/activity-manet-beauty"
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "type": {
+        "plain": "Activity"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "used_specific_object[Set]",
+        "uri": "https://example.org/id/set-manet-beauty-aic",
+        "label": "Manet and Modern Beauty"
+      },
+      "returns": "[\"used_specific_object\",\"https://example.org/id/set-manet-beauty-aic\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "took_place_at",
+        "uri": "https://example.org/id/place-chicago",
+        "type": "Place"
+      },
+      "returns": "[\"took_place_at\",\"https://example.org/id/place-chicago\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "carried_out_by",
+        "uri": "https://example.org/id/group-aic",
+        "type": "Group"
+      },
+      "returns": "[\"carried_out_by\",\"https://example.org/id/group-aic\"]"
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "2019-05-26T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "2019-09-08T23:59:59Z"
+      },
+      "returns": null
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "2019-05-26/2019-09-08",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "influenced_by[PropositionalObject]"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/concept-manet-beauty",
+          "type": "PropositionalObject"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "used_specific_object[Set]"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/set-manet-beauty-aic",
+          "_label": "Manet and Modern Beauty",
+          "type": "Set"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "Activity",
+    "timespan": {
+      "begin_of_the_begin": "2019-05-26T00:00:00Z",
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+      "type": "TimeSpan",
+      "end_of_the_end": "2019-09-08T23:59:59Z",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "2019-05-26/2019-09-08",
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        }
+      ]
+    },
+    "part_of": {
+      "type": "Activity",
+      "id": "https://example.org/id/activity-manet-beauty",
+      "_label": "Manet and Modern Beauty"
+    },
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "_label": "Manet and Modern Beauty (AIC)",
+    "identified_by": [
+      {
+        "content": "Manet and Modern Beauty",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name"
+      }
+    ],
+    "took_place_at": [
+      {
+        "id": "https://example.org/id/place-chicago",
+        "type": "Place"
+      }
+    ],
+    "carried_out_by": [
+      {
+        "type": "Group",
+        "id": "https://example.org/id/group-aic"
+      }
+    ],
+    "used_specific_object": [
+      {
+        "_label": "Manet and Modern Beauty",
+        "id": "https://example.org/id/set-manet-beauty-aic",
+        "type": "Set"
+      }
+    ],
+    "influenced_by": [
+      {
+        "id": "https://example.org/id/concept-manet-beauty",
+        "type": "PropositionalObject"
+      }
+    ],
+    "classified_as": [
+      {
+        "type": "Type",
+        "id": "http://vocab.getty.edu/aat/300054766"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"carried_out_by\",\"https://example.org/id/group-aic\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/group-aic"
+          },
+          "type": {
+            "plain": "Group"
+          }
+        }
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300054766\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300054766"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"influenced_by\",\"https://example.org/id/concept-manet-beauty\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/concept-manet-beauty"
+          },
+          "type": {
+            "plain": "PropositionalObject"
+          }
+        }
+      },
+      "[\"took_place_at\",\"https://example.org/id/place-chicago\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/place-chicago"
+          },
+          "type": {
+            "plain": "Place"
+          }
+        }
+      },
+      "[\"used_specific_object\",\"https://example.org/id/set-manet-beauty-aic\"]": {
+        "map": {
+          "_label": {
+            "plain": "Manet and Modern Beauty"
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/set-manet-beauty-aic"
+          },
+          "type": {
+            "plain": "Set"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Manet and Modern Beauty (AIC)"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "part_of": {
+        "map": {
+          "_label": {
+            "plain": "Manet and Modern Beauty"
+          },
+          "id": {
+            "plain": "https://example.org/id/activity-manet-beauty"
+          },
+          "type": {
+            "plain": "Activity"
+          }
+        }
+      },
+      "timespan": {
+        "map": {
+          "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+            "map": {
+              "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://id.loc.gov/datatypes/edtf"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "2019-05-26/2019-09-08"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "begin_of_the_begin": {
+            "plain": "2019-05-26T00:00:00Z"
+          },
+          "end_of_the_end": {
+            "plain": "2019-09-08T23:59:59Z"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "type": {
+            "plain": "TimeSpan"
+          }
+        }
+      },
+      "type": {
+        "plain": "Activity"
+      }
+    }
+  }
+}

@@ -1802,6 +1802,118 @@ CASES["production-attribution"] = case(
 )
 
 
+EXHIBITION = AAT + "300054766"
+TRAVELLING_EXHIBITION = AAT + "300054773"
+EXHIBITION_CONCEPT = AAT + "300417531"
+EXHIBITION_IDEA = "https://example.org/id/concept-manet-beauty"
+EXHIBITION_SET = "https://example.org/id/set-manet-beauty-aic"
+TRAVELLING = "https://example.org/id/activity-manet-beauty"
+CHICAGO = "https://example.org/id/place-chicago"
+SCOTT_ALLAN = "https://example.org/id/person-allan"
+BEAUTY = AAT + "300055821"
+
+
+def exhibition_record(**properties: Any) -> dict[str, Any]:
+    """An exhibition ``Activity`` record (``event.json``), named and labelled."""
+    title = name(90, "Manet and Modern Beauty")
+    return {
+        **record(identified_by=[title], classified_as=[ref(EXHIBITION)], **properties),
+        "type": "Activity",
+        "_label": "Manet and Modern Beauty (AIC)",
+    }
+
+
+CASES["exhibition-venue"] = case(
+    "The exhibition widget (issue #208) on one venue of an exhibition at several venues, as the "
+    "linked.art Exhibitions page models it ('Multiple Venues'). The venue was created part of "
+    "the travelling exhibition and influenced by its concept (a PropositionalObject). Client a "
+    "refers to the set of objects it shows (a Set, which 'Create set of exhibited objects' "
+    "created) and gives its place; meanwhile client b gives its organizer and its dates. "
+    "part_of stays one reference, as event.json wants it.",
+    ["R4", "R7", "R21", "R22"],
+    exhibition_record(
+        part_of={**ref(TRAVELLING, "Activity"), "_label": "Manet and Modern Beauty"},
+        influenced_by=[ref(EXHIBITION_IDEA, "PropositionalObject")],
+    ),
+    [
+        op(
+            "a",
+            "add_reference",
+            path="used_specific_object[Set]",
+            uri=EXHIBITION_SET,
+            label="Manet and Modern Beauty",
+        ),
+        op("a", "add_reference", path="took_place_at", uri=CHICAGO, type="Place"),
+        op("b", "add_reference", path="carried_out_by", uri=AIC, type="Group"),
+        op(
+            "b",
+            "set_scalar",
+            path="timespan.begin_of_the_begin",
+            value="2019-05-26T00:00:00Z",
+            mint=[n(10)],
+        ),
+        op("b", "set_scalar", path="timespan.end_of_the_end", value="2019-09-08T23:59:59Z"),
+        op(
+            "b",
+            "add_node",
+            path="timespan.identified_by[Name]",
+            node={"content": "2019-05-26/2019-09-08", "classified_as": [ref(EDTF)]},
+            mint=[n(11)],
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path="influenced_by[PropositionalObject]"),
+        op("b", "get_path", path="used_specific_object[Set]"),
+    ],
+    {"a": A, "b": B},
+)
+
+
+def concept_record(**properties: Any) -> dict[str, Any]:
+    """An exhibition concept: a ``PropositionalObject`` record (``abstract.json``), named."""
+    title = name(90, "Manet and Modern Beauty")
+    return {
+        **record(identified_by=[title], classified_as=[ref(EXHIBITION_CONCEPT)], **properties),
+        "type": "PropositionalObject",
+        "_label": "Manet and Modern Beauty",
+    }
+
+
+CASES["exhibition-concept"] = case(
+    "The PropositionalObject profile (issue #208) on the concept of an exhibition, as the "
+    "linked.art Exhibitions page models it ('Exhibition Concept', 'Known Artist without Known "
+    "Objects'). Client a gives it its subjects (beauty, and Manet) and, through the Influenced "
+    "By field of its creation, the artist whose works were shown (the first write through "
+    "created_by creates the single Creation, R21); client b adds a curator as a contributor "
+    "(a part of the creation, ADR-0051).",
+    ["R4", "R7", "R21", "R22"],
+    concept_record(),
+    [
+        op("a", "add_reference", path="about", uri=BEAUTY, type="Type"),
+        op("a", "add_reference", path="about", uri=MANET, type="Person"),
+        op(
+            "a",
+            "add_reference",
+            path="created_by.influenced_by",
+            uri=MANET,
+            type="Person",
+            mint=[n(10)],
+        ),
+        sync("a", "b"),
+        op(
+            "b",
+            "add_node",
+            path="created_by.part",
+            node={"type": "Creation", "carried_out_by": [ref(SCOTT_ALLAN, "Person")]},
+            mint=[n(20)],
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path="created_by.influenced_by"),
+        op("b", "get_path", path="created_by.part.carried_out_by"),
+    ],
+    {"a": A, "b": B},
+)
+
+
 def main() -> None:
     FIXTURE_DIR.mkdir(exist_ok=True)
     for stem, fixture in CASES.items():
