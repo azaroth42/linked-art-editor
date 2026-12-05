@@ -408,3 +408,259 @@ describe("ProductionWidget", () => {
     ).toBeTruthy();
   });
 });
+
+const POSSIBLY = `${AAT}300404272`;
+const FORMERLY = `${AAT}300404270`;
+const CORRODI = "https://data.test/id/corrodi";
+const CURATOR = "https://data.test/id/curator";
+const ROME = "https://data.test/id/rome";
+const LUX_POSSIBLY = "https://data.test/concept/maker-possibly-by";
+const QUALIFIERS: BundleVocabulary = {
+  id: "vocab:attribution_qualifiers",
+  version: 1,
+  label: { en: "Attribution qualifiers" },
+  mode: "enumerated",
+  enforcement: "advisory",
+  terms: [
+    term(POSSIBLY, "Possibly by"),
+    term(`${AAT}300404271`, "Probably by"),
+    term(`${AAT}300404269`, "Attributed to"),
+    term(FORMERLY, "Formerly attributed to"),
+  ],
+};
+const ATTRIBUTION_BUNDLE: VocabBundle = {
+  ...ROLE_BUNDLE,
+  vocabularies: [...ROLE_BUNDLE.vocabularies, QUALIFIERS],
+};
+
+type Assignment = Record<string, unknown>;
+
+function attributions(doc: Y.Doc): Assignment[] {
+  return (projected(doc).produced_by as { attributed_by: Assignment[] }).attributed_by;
+}
+
+async function linkAgent(user: ReturnType<typeof userEvent.setup>, field: string, uri: string) {
+  await user.type(screen.getByRole("combobox", { name: `Search to add to ${field}` }), uri);
+  await user.click(await screen.findByRole("option", { name: `Link to ${uri} as Person` }));
+}
+
+describe("uncertain and former attributions", () => {
+  it("adds a 'possibly by' attribution as the linked.art Assertion page writes it", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft();
+    const undo = undoManager(doc);
+    render(doc, ATTRIBUTION_BUNDLE);
+    await user.click(
+      await screen.findByRole("button", { name: "Add uncertain or former attribution" }),
+    );
+    // One write, one undo step: the assignment typed Possibly by, assigning a part.
+    expect(undo.undoStack).toHaveLength(1);
+    expect(projected(doc).produced_by).toEqual({
+      type: "Production",
+      id: "<node>",
+      attributed_by: [
+        {
+          type: "AttributeAssignment",
+          id: "<node>",
+          classified_as: [{ id: POSSIBLY, type: "Type" }],
+          assigned_property: "part",
+        },
+      ],
+    });
+    expect(screen.getByRole("combobox", { name: "Qualifier (Attribution 1)" })).toHaveProperty(
+      "value",
+      POSSIBLY,
+    );
+    await linkAgent(user, "Person or group (Attribution 1)", CORRODI);
+    await linkAgent(user, "Attributed by (Attribution 1)", CURATOR);
+    await user.type(screen.getByLabelText("Date of the attribution (Attribution 1)"), "1950");
+    const assignment = attributions(doc)[0] as Assignment;
+    expect(assignment.assigned).toEqual([
+      { type: "Production", id: "<node>", carried_out_by: [{ id: CORRODI, type: "Person" }] },
+    ]);
+    expect(assignment.carried_out_by).toEqual([{ id: CURATOR, type: "Person" }]);
+    expect((assignment.timespan as Assignment).begin_of_the_begin).toBe("1950-01-01T00:00:00Z");
+    // The contributors are untouched: the attribution is not a part of the production.
+    expect(screen.queryAllByTestId("contributor")).toHaveLength(0);
+  });
+
+  it("changes the qualifier by replacing the assignment's type", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft({
+      produced_by: {
+        type: "Production",
+        attributed_by: [
+          {
+            type: "AttributeAssignment",
+            classified_as: [{ id: POSSIBLY, type: "Type" }],
+            assigned_property: "part",
+          },
+        ],
+      },
+    });
+    render(doc, ATTRIBUTION_BUNDLE);
+    const qualifier = await screen.findByRole("combobox", { name: "Qualifier (Attribution 1)" });
+    await user.selectOptions(qualifier, FORMERLY);
+    expect(attributions(doc)[0]?.classified_as).toEqual([{ id: FORMERLY, type: "Type" }]);
+  });
+
+  it("reads LUX's shape and changes nothing until an edit", async () => {
+    // LUX: no assigned_property, its own qualifier concept (an equivalent of Possibly by), a
+    // Creator Description statement.
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const lux = {
+      type: "AttributeAssignment",
+      assigned: [
+        {
+          type: "Production",
+          carried_out_by: [{ id: CORRODI, type: "Person", _label: "Salomon Corrodi" }],
+        },
+      ],
+      classified_as: [
+        {
+          id: LUX_POSSIBLY,
+          type: "Type",
+          _label: "Maker, possibly by",
+          equivalent: [{ id: POSSIBLY, type: "Type", _label: "Maker, possibly by" }],
+        },
+      ],
+      referred_to_by: [
+        {
+          type: "LinguisticObject",
+          content: "Maker, possibly by: Salomon Corrodi",
+          classified_as: [{ id: CREATOR_DESCRIPTION, type: "Type" }],
+        },
+      ],
+    };
+    const doc = draft({ produced_by: { type: "Production", attributed_by: [lux] } });
+    const before = projected(doc);
+    render(doc, ATTRIBUTION_BUNDLE);
+    const qualifier = await screen.findByRole("combobox", { name: "Qualifier (Attribution 1)" });
+    expect(qualifier).toHaveProperty("value", LUX_POSSIBLY);
+    expect(screen.getByRole("button", { name: "Remove Salomon Corrodi" })).toBeTruthy();
+    expect(screen.getByDisplayValue("Maker, possibly by: Salomon Corrodi")).toBeTruthy();
+    expect(projected(doc)).toEqual(before);
+  });
+
+  it("removes a part left empty with its last agent, and keeps one with anything else", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const corrodi = { id: CORRODI, type: "Person", _label: "Salomon Corrodi" };
+    const doc = draft({
+      produced_by: {
+        type: "Production",
+        attributed_by: [
+          {
+            type: "AttributeAssignment",
+            assigned_property: "part",
+            assigned: [{ type: "Production", carried_out_by: [corrodi] }],
+          },
+          {
+            type: "AttributeAssignment",
+            assigned_property: "part",
+            assigned: [
+              {
+                type: "Production",
+                carried_out_by: [corrodi],
+                took_place_at: [{ id: ROME, type: "Place" }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const undo = undoManager(doc);
+    render(doc, ATTRIBUTION_BUNDLE);
+    const entries = await screen.findAllByTestId("attribution");
+    for (const entry of entries) {
+      await user.click(within(entry).getByRole("button", { name: "Remove Salomon Corrodi" }));
+      undo.stopCapturing();
+    }
+    const [one, two] = attributions(doc);
+    expect(one).toEqual({ type: "AttributeAssignment", id: "<node>", assigned_property: "part" });
+    expect(two?.assigned).toEqual([
+      { type: "Production", id: "<node>", took_place_at: [{ id: ROME, type: "Place" }] },
+    ]);
+    // Each removal, with the part it emptied, is one undo step.
+    expect(undo.undoStack).toHaveLength(2);
+    undo.undo();
+    expect((attributions(doc)[1]?.assigned as Assignment[])[0]?.carried_out_by).toHaveLength(1);
+  });
+
+  it("edits the agents themselves when the assignment assigns carried_out_by", async () => {
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft({
+      produced_by: {
+        type: "Production",
+        attributed_by: [
+          {
+            type: "AttributeAssignment",
+            assigned_property: "carried_out_by",
+            assigned: [{ id: CORRODI, type: "Person", _label: "Salomon Corrodi" }],
+          },
+        ],
+      },
+    });
+    render(doc, ATTRIBUTION_BUNDLE);
+    const attribution = await screen.findByTestId("attribution");
+    expect(
+      within(attribution).getByRole("group", { name: "Person or group (Attribution 1)" }),
+    ).toBeTruthy();
+    expect(
+      within(attribution).getByRole("button", { name: "Remove Salomon Corrodi" }),
+    ).toBeTruthy();
+  });
+
+  it("is removed with its button, by keyboard", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft({
+      produced_by: {
+        type: "Production",
+        attributed_by: [{ type: "AttributeAssignment", assigned_property: "part" }],
+      },
+    });
+    render(doc, ATTRIBUTION_BUNDLE);
+    (await screen.findByRole("button", { name: "Remove Attribution 1" })).focus();
+    await user.keyboard("{Enter}");
+    // The production held nothing else, so it goes too.
+    expect(projected(doc).produced_by).toBeUndefined();
+  });
+
+  it("adds and removes an attribution on an object without a production, changing nothing", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft();
+    const before = projected(doc);
+    const undo = undoManager(doc);
+    render(doc, ATTRIBUTION_BUNDLE);
+    await user.click(
+      await screen.findByRole("button", { name: "Add uncertain or former attribution" }),
+    );
+    undo.stopCapturing();
+    await user.click(screen.getByRole("button", { name: "Remove Attribution 1" }));
+    expect(projected(doc)).toEqual(before);
+    expect(undo.undoStack).toHaveLength(2);
+  });
+
+  it("keeps a production that holds anything else when its last attribution goes", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": () => Response.json([]) });
+    const doc = draft({
+      produced_by: {
+        type: "Production",
+        technique: [{ id: `${AAT}300053643`, type: "Type" }],
+        attributed_by: [{ type: "AttributeAssignment", assigned_property: "part" }],
+      },
+    });
+    render(doc, ATTRIBUTION_BUNDLE);
+    await user.click(await screen.findByRole("button", { name: "Remove Attribution 1" }));
+    expect(projected(doc).produced_by).toEqual({
+      type: "Production",
+      id: "<node>",
+      technique: [{ id: `${AAT}300053643`, type: "Type" }],
+    });
+  });
+});

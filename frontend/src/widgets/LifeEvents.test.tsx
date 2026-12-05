@@ -48,7 +48,7 @@ afterEach(() => {
 function fieldNames(fieldset: HTMLElement): string[] {
   const texts = Array.from(fieldset.querySelectorAll("label, legend"))
     .map((node) => node.textContent.trim())
-    .filter((text) => /^\w[\w ]*\((Birth|Death|Formation|Dissolution)\)$/.test(text))
+    .filter((text) => /^\w[\w ,]*\((Birth|Death|Formation|Dissolution)\)$/.test(text))
     .filter((text) => !text.startsWith("Search to add to"));
   return [...new Set(texts)];
 }
@@ -62,6 +62,7 @@ describe("life event fields", () => {
       "timespan",
       "took_place_at",
       "carried_out_by",
+      "influenced_by",
       "classified_as",
     ]);
     expect(eventLabelKey("Formation", "carried_out_by")).toBe(
@@ -148,6 +149,7 @@ describe("the formation and dissolution widgets", () => {
       "Date (Formation)",
       "Place (Formation)",
       "Formed by (Formation)",
+      "Workshop, studio or followers of (Formation)",
       "Type (Formation)",
     ]);
     const search = within(fieldset).getByRole("combobox", {
@@ -159,6 +161,24 @@ describe("the formation and dissolution widgets", () => {
       type: "Formation",
       id: "<node>",
       carried_out_by: [{ id: TRUMBULL, type: "Person" }],
+    });
+  });
+
+  it("connect a workshop to its master as linked.art models 'workshop of'", async () => {
+    // The Production page, "Attribution of a Group Related to an Artist": the workshop is a
+    // Group whose formation was influenced by the master.
+    const user = userEvent.setup();
+    const doc = draft({ type: "Group" });
+    renderWidget(<EventWidget slot={FORMATION} base={null} />, doc, { recordClass: "Group" });
+    const search = await screen.findByRole("combobox", {
+      name: "Search to add to Workshop, studio or followers of (Formation)",
+    });
+    await user.type(search, TRUMBULL);
+    await user.click(await screen.findByRole("option", { name: `Link to ${TRUMBULL} as Person` }));
+    expect(projected(doc).formed_by).toEqual({
+      type: "Formation",
+      id: "<node>",
+      influenced_by: [{ id: TRUMBULL, type: "Person" }],
     });
   });
 

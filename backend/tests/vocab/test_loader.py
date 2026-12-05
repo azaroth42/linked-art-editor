@@ -61,6 +61,8 @@ SEED_SETS = {
     # Issue #209: a payment's currency and the kind of a provenance part, named by slots only.
     "vocab:currencies",
     "vocab:provenance_part_types",
+    # Wave 3 item 10: the qualifier of an uncertain or former attribution, named by the widget only.
+    "vocab:attribution_qualifiers",
 }
 
 

@@ -186,7 +186,8 @@ function referenceLabels(
 
 /**
  * The contributors of a `production` column's cell (issue #236), one per `part` of the
- * activity, then one per agent directly on it (the old shape), as the widget lists them.
+ * activity, then one per agent directly on it (the old shape), as the widget lists them, then
+ * one per uncertain or former attribution (ADR-0067).
  */
 export function contributorSummaries(
   record: Json,
@@ -207,6 +208,25 @@ export function contributorSummaries(
           roles: read(part.classified_as),
         })),
       ...read(activity.carried_out_by).map((agent) => ({ agents: [agent], after: [], roles: [] })),
+      // Uncertain and former attributions (ADR-0067): the agents of the part each assigns (or
+      // the agents it assigns), with its qualifier as the role: "Corrodi (Possibly by)".
+      ...asArray(activity.attributed_by)
+        .filter(isObject)
+        .filter((assignment) =>
+          [undefined, "part", "carried_out_by"].includes(
+            assignment.assigned_property as string | undefined,
+          ),
+        )
+        .map((assignment) => ({
+          agents: [
+            ...read(assignment.assigned),
+            ...asArray(assignment.assigned)
+              .filter(isObject)
+              .flatMap((part) => read(part.carried_out_by)),
+          ],
+          after: [],
+          roles: read(assignment.classified_as),
+        })),
     ])
     .filter((summary) => summary.agents.length > 0 || summary.after.length > 0);
 }

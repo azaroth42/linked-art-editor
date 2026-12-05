@@ -49,7 +49,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 22
+    assert len(FILES) == 23
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -804,3 +804,79 @@ def test_group_formation_activity() -> None:
     ]
     assert errors(fixture) == []
     _valid(expected)
+
+
+def test_production_attribution() -> None:
+    """Wave 3 item 10 (ADR-0067): an uncertain attribution is an ``AttributeAssignment`` on the
+    production, typed Possibly by, that assigns a ``part`` its artist carried out, with who made
+    it and when, exactly as the linked.art Assertion page ('Uncertain or Former Assignments')
+    writes it; an earlier attribution of the whole object assigns ``produced_by`` on the object.
+    The production's own part (the current artist) is untouched. The result passes the vendored
+    JSON Schema and the generated SHACL shapes."""
+    fixture = load("production-attribution")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    corrodi = {"id": "https://example.org/id/person-corrodi", "type": "Person"}
+    ducros = {"id": "https://example.org/id/person-ducros", "type": "Person"}
+    assert public["produced_by"]["part"] == [
+        {
+            "type": "Production",
+            "classified_as": [{"id": AAT + "300025103", "type": "Type"}],
+            "carried_out_by": [
+                {
+                    "id": "https://example.org/id/person-rosa",
+                    "type": "Person",
+                    "_label": "Salvator Rosa",
+                }
+            ],
+        }
+    ]
+    assert public["produced_by"]["attributed_by"] == [
+        {
+            "type": "AttributeAssignment",
+            "classified_as": [{"id": AAT + "300404272", "type": "Type"}],
+            "assigned_property": "part",
+            "assigned": [{"type": "Production", "carried_out_by": [corrodi]}],
+            "carried_out_by": [{"id": "https://example.org/id/person-curator", "type": "Person"}],
+            "timespan": _year("1950"),
+        }
+    ]
+    assert public["attributed_by"] == [
+        {
+            "type": "AttributeAssignment",
+            "classified_as": [{"id": AAT + "300404270", "type": "Type"}],
+            "assigned_property": "produced_by",
+            "assigned": [{"type": "Production", "carried_out_by": [ducros]}],
+            "referred_to_by": [
+                {
+                    "type": "LinguisticObject",
+                    "content": "Formerly attributed to Louis Ducros",
+                    "classified_as": [{"id": AAT + "300435446", "type": "Type"}],
+                }
+            ],
+        }
+    ]
+    # The production keeps its node; the assigned part is a node of its own (R21).
+    assert expected["produced_by"]["id"] == n(1)
+    assert expected["produced_by"]["attributed_by"][0]["assigned"][0]["id"] == n(11)
+    assert returns(fixture, "get_path") == [[ducros], [corrodi]]
+    assert errors(fixture) == []
+    _valid(expected)
+
+
+def test_the_corpus_possibly_by_has_the_shape_the_widget_writes() -> None:
+    """The linked.art example of 'possibly by' (``object-forum-1``) is the shape the widget writes:
+    the same keys on the assignment and on the assigned part."""
+    forum = json.loads(
+        (
+            Path(__file__).resolve().parents[3] / "tests/corpus/linkedart/object-forum-1.json"
+        ).read_text(encoding="utf-8")
+    )
+    (example,) = forum["produced_by"]["attributed_by"]
+    written = strip_internal_iris(load("production-attribution")["expected"], RECORD)[
+        "produced_by"
+    ]["attributed_by"][0]
+    assert example["assigned_property"] == written["assigned_property"] == "part"
+    assert example["classified_as"][0]["id"] == written["classified_as"][0]["id"]
+    assert [part["type"] for part in example["assigned"]] == ["Production"]
+    assert set(example["assigned"][0]) == set(written["assigned"][0]) == {"type", "carried_out_by"}

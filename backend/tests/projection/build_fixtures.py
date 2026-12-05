@@ -1679,6 +1679,129 @@ CASES["group-formation-activity"] = case(
 )
 
 
+# -- Wave 3 item 10: uncertain and former attributions (docs/pattern-ranking.md; ADR-0067) ------
+
+POSSIBLY_BY = AAT + "300404272"
+FORMERLY_ATTRIBUTED_TO = AAT + "300404270"
+ARTIST_ROLE = AAT + "300025103"
+CREATOR_DESCRIPTION = AAT + "300435446"
+ROSA = "https://example.org/id/person-rosa"
+CORRODI = "https://example.org/id/person-corrodi"
+CURATOR = "https://example.org/id/person-curator"
+DUCROS = "https://example.org/id/person-ducros"
+
+
+def attribution_base(number: int) -> list[dict[str, Any]]:
+    """``base`` for the production's assignment whose node is ``n(number)``."""
+    return [{"path": "produced_by.attributed_by", "key": ek("attributed_by", n(number))}]
+
+
+CASES["production-attribution"] = case(
+    "Uncertain and former attributions (Wave 3 item 10): the production widget's 'Add uncertain "
+    "or former attribution' adds an AttributeAssignment to the production typed Possibly by "
+    "that assigns a part (one add_node), as the linked.art Assertion page writes 'possibly by'. "
+    "The object 'Forum Romanum' is by Rosa (a part with the role Artist). Client a adds the "
+    "attribution and picks its artist, Corrodi (the first write through "
+    "assigned[Production].carried_out_by creates the assigned part, R21), who made it (a "
+    "curator) and when (1950). Meanwhile client b records an earlier attribution of the whole "
+    "object on the object: an assignment of produced_by (one add_node, typed Formerly "
+    "attributed to), whose assigned production Ducros carried out, with a statement.",
+    ["R4", "R12", "R21", "R22"],
+    {
+        **record(
+            identified_by=[name(90, "Forum Romanum", classified_as=[ref(AAT + "300404670")])],
+            produced_by={
+                "id": n(1),
+                "type": "Production",
+                "part": [
+                    {
+                        "id": n(2),
+                        "type": "Production",
+                        "classified_as": [ref(ARTIST_ROLE)],
+                        "carried_out_by": [{**ref(ROSA, "Person"), "_label": "Salvator Rosa"}],
+                    }
+                ],
+            },
+        ),
+        "_label": "Forum Romanum",
+    },
+    [
+        op(
+            "a",
+            "add_node",
+            path="produced_by.attributed_by[AttributeAssignment]",
+            node={
+                "type": "AttributeAssignment",
+                "classified_as": [ref(POSSIBLY_BY)],
+                "assigned_property": "part",
+            },
+            mint=[n(10)],
+        ),
+        op(
+            "a",
+            "add_reference",
+            path="assigned[Production].carried_out_by",
+            uri=CORRODI,
+            type="Person",
+            base=attribution_base(10),
+            mint=[n(11)],
+        ),
+        op(
+            "a",
+            "add_reference",
+            path="carried_out_by",
+            uri=CURATOR,
+            type="Person",
+            base=attribution_base(10),
+        ),
+        *year_steps("a", "timespan", "1950", [n(12), n(13)], base=attribution_base(10)),
+        op(
+            "b",
+            "add_node",
+            path="attributed_by[AttributeAssignment]",
+            node={
+                "type": "AttributeAssignment",
+                "classified_as": [ref(FORMERLY_ATTRIBUTED_TO)],
+                "assigned_property": "produced_by",
+            },
+            mint=[n(20)],
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="assigned[Production].carried_out_by",
+            uri=DUCROS,
+            type="Person",
+            base=entry_of("attributed_by", 20),
+            mint=[n(21)],
+        ),
+        op(
+            "b",
+            "add_node",
+            path="referred_to_by[LinguisticObject]",
+            node={
+                "content": "Formerly attributed to Louis Ducros",
+                "classified_as": [ref(CREATOR_DESCRIPTION)],
+            },
+            base=entry_of("attributed_by", 20),
+            mint=[n(22)],
+        ),
+        sync("a", "b"),
+        op(
+            "a",
+            "get_path",
+            path="attributed_by[AttributeAssignment].assigned[Production].carried_out_by",
+        ),
+        op(
+            "b",
+            "get_path",
+            path="produced_by.attributed_by[AttributeAssignment].assigned[Production].carried_out_by",
+        ),
+    ],
+    {"a": A, "b": B},
+)
+
+
 def main() -> None:
     FIXTURE_DIR.mkdir(exist_ok=True)
     for stem, fixture in CASES.items():
