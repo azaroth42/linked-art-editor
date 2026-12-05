@@ -220,6 +220,22 @@ async def inline_metatype_in_a_stub(context: Context) -> UUID:
     return record_id
 
 
+async def large_integer_in_the_record(context: Context) -> UUID:
+    """A dimension of ``2**64 - 1``: the warning ``LAE-RDF-007`` (issue #293, ADR-0069)."""
+    template = {
+        **painting("Measured"),
+        "dimension": [
+            {
+                "type": "Dimension",
+                "value": 2**64 - 1,
+                "unit": {"id": f"{AAT}300379098", "type": "MeasurementUnit", "_label": "cm"},
+            }
+        ],
+    }
+    record_id, _ = await new_draft(context.served, context.editor, "HumanMadeObject", template)
+    return record_id
+
+
 SCENARIOS: dict[str, Callable[[Context], Awaitable[UUID]]] = {
     "a clean draft": clean,
     "a warning in the record": warning_in_the_record,
@@ -228,6 +244,7 @@ SCENARIOS: dict[str, Callable[[Context], Awaitable[UUID]]] = {
     "a reference through an alias": reference_through_an_alias,
     "a reference to a merged record": reference_to_a_merged_record,
     "an inline metatype in a stub": inline_metatype_in_a_stub,
+    "a large integer in the record": large_integer_in_the_record,
 }
 
 
@@ -259,6 +276,13 @@ async def test_validate_and_publish_report_the_same_diagnostics(
     elif scenario == "a reference through an alias":
         assert len(stubs) == 1  # the never-published record behind the alias
         assert [d["path"] for d in severity(own, "violation")] == ["/produced_by/carried_out_by/0"]
+    elif scenario == "a large integer in the record":
+        assert stubs == {}
+        assert [(d["code"], d["path"], d["severity"]) for d in own] == [
+            ("LAE-RDF-007", "/dimension/0/value", "warning"),
+            (NO_PRIMARY_NAME["code"], NO_PRIMARY_NAME["path"], "warning"),
+        ]
+        assert own[0]["params"] == {"value": str(2**64 - 1), "indexed": "1.8446744073709552e+19"}
     elif scenario == "a reference to a merged record":
         assert stubs == {}
         assert [d["path"] for d in severity(own, "violation")] == ["/produced_by/carried_out_by/0"]

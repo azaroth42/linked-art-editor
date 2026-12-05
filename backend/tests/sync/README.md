@@ -33,7 +33,7 @@ tests 1–61; ADR-0059):
 | `../curation/test_referrers.py` | 54–55 (delete protection across a swap) | PostgreSQL |
 | `test_active.py` | 56–57 (every live client from the active index; an unreadable row) | PostgreSQL |
 | `test_rebuild_audit.py` | 58 (the nightly audit) | PostgreSQL |
-| `test_rebuild_qlever_integration.py` | 59–61 | PostgreSQL and a real QLever 0.6.0; **local only** |
+| `test_rebuild_qlever_integration.py` | 59–61; issue #293 (integers QLever cannot hold: build, update, audit, rebuild) | PostgreSQL and a real QLever 0.6.0; **local only** |
 
 `rebuild_support.py` holds the `world` fixture: `FakeControl` (an `IndexControl` whose `build`
 parses the export into a `pyoxigraph.Store` and whose servers are stores registered under their

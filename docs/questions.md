@@ -3250,3 +3250,22 @@ record has a condition assessment or a conservation activity.
     production widget's attributions only). The existing slots already edit their type, date,
     place and agents. *Default: a follow-up: presets "Add condition assessment" and "Add
     conservation" in those slots, with statements, technique and `part_of`.*
+
+## Issue #293
+
+A valid record with an integer QLever cannot hold (2⁶⁴−1 failed the whole `qlever index`; values
+beyond 60 bits were stored wrapped) is now written to the index as an `xsd:decimal`, which QLever
+holds as the nearest double; validation warns with `LAE-RDF-007`; ADR-0069. QLever 0.6.0 ignores
+`parser-integer-overflow-behavior` (fixed upstream after 0.6.0).
+
+1. **A warning or a violation?** `LAE-RDF-007` is a warning, acknowledged at publish like
+   `LAE-RDF-006`; the record keeps the exact value and only SPARQL sees the nearest double. A
+   violation would refuse records the projection, publish and the import accept today (the #267
+   import test commits 2⁶⁴−1), and stored records would still need the index form. *Default: a
+   warning.*
+2. **Integer literals that are not digits under a derived integer type** (`"abc"^^xsd:long`)
+   would also fail `qlever index` ("could not be parsed as an integer value"), and a decimal
+   beyond the double range ("could not be parsed as a floating point value"). Neither can come
+   from a JSON number (the context coerces only `xsd:dateTime`, and the schema has no typed
+   `@value` objects), so nothing is done about them. *Default: leave; revisit if typed literals
+   are ever allowed.*

@@ -2,7 +2,8 @@
 
 ``audit_index`` samples ``sample`` (500) active published records outside the referrer check's
 unsynced set ``S`` (``lae.curation.referrers.unsynced_records``, read before any query, with the
-active index it names) and compares, for each, as RDF terms (numeric literals by value):
+active index it names) and compares, for each, as RDF terms (numeric literals by value; an
+integer QLever cannot hold by the double the index has for it, ``lae.rdf.index_form``):
 
 - **found**: the triples of the active index in its default graph whose subject is the record URI
   or under ``<uri>/node/``;
@@ -38,6 +39,7 @@ from lae.bootstrap.export import expand_record
 from lae.curation.referrers import ReferrersUnavailable, unsynced_records
 from lae.logging import get_logger
 from lae.rdf import EXPANDER_VERSION, decompress
+from lae.rdf.index_form import INTEGER_TYPES, fits_index
 from lae.sparql import iri, string_literal
 from lae.sync.active import IndexClients
 from lae.sync.qlever_client import QLeverClient, parse_term
@@ -52,27 +54,7 @@ AUDIT_ACTION: Final = "qlever.audit"
 logger = get_logger(__name__)
 
 _XSD: Final = "http://www.w3.org/2001/XMLSchema#"
-_NUMERIC: Final = frozenset(
-    _XSD + name
-    for name in (
-        "integer",
-        "int",
-        "long",
-        "short",
-        "byte",
-        "nonNegativeInteger",
-        "nonPositiveInteger",
-        "negativeInteger",
-        "positiveInteger",
-        "unsignedLong",
-        "unsignedInt",
-        "unsignedShort",
-        "unsignedByte",
-        "decimal",
-        "double",
-        "float",
-    )
-)
+_NUMERIC: Final = INTEGER_TYPES | {_XSD + "decimal", _XSD + "double", _XSD + "float"}
 _STRING: Final = _XSD + "string"
 _DOUBLE: Final = _XSD + "double"
 _FLOAT: Final = _XSD + "float"
@@ -133,6 +115,11 @@ def _floating_term(lexical: str, datatype: str) -> Term | None:
     return ("number", Decimal(value))
 
 
+def _beyond_index(number: Decimal) -> bool:
+    """An integer QLever cannot hold, which the index has as a double (``lae.rdf.index_form``)."""
+    return number == number.to_integral_value() and not fits_index(int(number))
+
+
 def _literal_term(lexical: str, language: str | None, datatype: str | None) -> Term:
     if language:
         return ("literal", lexical, language.lower(), None)
@@ -143,9 +130,14 @@ def _literal_term(lexical: str, language: str | None, datatype: str | None) -> T
             return term
     elif datatype in _NUMERIC:
         try:
-            return ("number", Decimal(lexical.strip()))
+            number = Decimal(lexical.strip())
         except InvalidOperation:
             pass
+        else:
+            if datatype in INTEGER_TYPES and _beyond_index(number):
+                # The index holds the nearest double (lae.rdf.index_form, ADR-0069).
+                return _floating_term(lexical, _DOUBLE) or ("number", number)
+            return ("number", number)
     return ("literal", lexical, None, datatype)
 
 
