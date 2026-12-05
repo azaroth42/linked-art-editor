@@ -9,7 +9,15 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-No open decisions.
+**A13. Step 2.20, the 10M-record performance gate: where and when to run it.** The last Phase 2
+step loads 10M records from the LUX dump (bulk bootstrap, `export-nt`, `build-index`), runs the
+autocomplete and search benchmarks, then a full blue/green rebuild (two indexes on disk at once).
+No staging host is known, so the guide falls back to this Mac. On 2026-12-05 the data volume was
+95% full with 206 GB free; the 1M run (1.22) left `lae_i35` behind, and 10M plus a second index for
+the rebuild may not fit. The load and index build also take hours of full CPU and disk. Options:
+(a) run here after you free disk (e.g. drop `lae_i35`) and pick a time; (b) run on a staging host
+you provide; (c) run at a smaller scale here (e.g. 3M) and record it as a partial gate. Nothing
+starts until you choose. Also confirms whether the 1M rebuild check (B40) should run first.
 
 ## B. Implemented defaults to confirm or overturn
 
