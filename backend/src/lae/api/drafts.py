@@ -79,7 +79,9 @@ from lae.db.session import get_session
 from lae.labels.extract import labels_from_record
 from lae.labels.transclude import resolve_label
 from lae.logging import bind_log_context, get_logger
+from lae.ops.maintenance import get_settings_store
 from lae.settings import Settings
+from lae.settings_store import SettingsStore
 
 logger = get_logger(__name__)
 
@@ -352,6 +354,13 @@ def _contributor(value: str | None) -> ContributorKind | UUID | None:
         raise _bad_query("contributor", value, "human, agent or a user id") from None
 
 
+async def draft_ttl_days(
+    store: Annotated[SettingsStore, Depends(get_settings_store)],
+) -> int:
+    """FastAPI dependency: the ``draft_ttl_days`` system setting (Step 2.17)."""
+    return await store.draft_ttl_days()
+
+
 @router.get(
     "/drafts",
     responses={status.HTTP_403_FORBIDDEN: {"description": "LAE-AUTH-001 (filters need publish)"}},
@@ -360,6 +369,7 @@ async def list_drafts(
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
+    ttl_days: Annotated[int, Depends(draft_ttl_days)],
     chain: Annotated[list[str], Depends(locale_chain)],
     contributor: Annotated[
         str | None, Query(description="human, agent, or a user id (Editor-only)")
@@ -379,16 +389,14 @@ async def list_drafts(
         validation=frozenset(validation or ()),
         expires_within=expires_within,
     )
-    if expires_within is not None and expires_within > 24 * settings.draft_ttl_days:
-        raise _bad_query(
-            "expires_within", str(expires_within), f"at most {24 * settings.draft_ttl_days}"
-        )
+    if expires_within is not None and expires_within > 24 * ttl_days:
+        raise _bad_query("expires_within", str(expires_within), f"at most {24 * ttl_days}")
     editor = user.has(PUBLISH)
     if filters.given and not editor:
         raise permission_denied([PUBLISH], [PUBLISH])
     return await load_drafts(
         session,
-        ttl_days=settings.draft_ttl_days,
+        ttl_days=ttl_days,
         chain=chain,
         label_language=settings.label_language,
         visible_to=None if editor else user.id,
@@ -405,6 +413,7 @@ async def extend_draft(
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
+    ttl_days: Annotated[int, Depends(draft_ttl_days)],
     chain: Annotated[list[str], Depends(locale_chain)],
 ) -> DraftSummary:
     """Reset the draft's ``last_activity_at`` to now, postponing its expiry by a full TTL."""
@@ -421,7 +430,7 @@ async def extend_draft(
         raise ApiError(status.HTTP_404_NOT_FOUND, crdt_errors.DRAFT_NOT_FOUND)
     found = await load_drafts(
         session,
-        ttl_days=settings.draft_ttl_days,
+        ttl_days=ttl_days,
         chain=chain,
         label_language=settings.label_language,
         record_id=record_id,

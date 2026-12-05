@@ -13,10 +13,12 @@ Contract ``docs/contracts/2.15-batch-import.md`` §2.1, ADR-0056:
 - ``ix_entity_labels_type_lower_label`` on ``entity_labels (type, lower(default_label))``: the
   exact-label duplicate check (§3.2 item 14).
 
-Numbered ``0015`` as the guide says; ``down_revision`` is the single head of ``main`` (``0014``).
+Numbered ``0015`` as the guide says; migrations chain by ``down_revision``, not by number:
+Step 2.17's ``0016`` merged first, so this migration sits on top of it
+(``… 0014 → 0016 → 0015``, head ``0015``).
 
 Revision ID: 0015
-Revises: 0014
+Revises: 0016
 Create Date: 2026-12-04
 """
 
@@ -27,7 +29,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0015"
-down_revision: str | Sequence[str] | None = "0014"
+down_revision: str | Sequence[str] | None = "0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

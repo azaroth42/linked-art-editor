@@ -22,6 +22,7 @@ import { SEARCH_PATH } from "../search/searchParams.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
+import type { PublicationSummary } from "../widgets/publication.ts";
 import { collectReferenceLabels, localized, referenceLabel } from "../widgets/vocab.ts";
 import { BatchPublishDialog } from "./BatchPublishDialog.tsx";
 import { BatchReviewDialog } from "./BatchReviewDialog.tsx";
@@ -34,6 +35,8 @@ import {
   dimensionSummaries,
   dominantClass,
   isFillable,
+  languageCell,
+  publicationCell,
   recordTitle,
 } from "./cells.ts";
 import { FillDownDialog, type FillValue } from "./FillDownDialog.tsx";
@@ -161,6 +164,7 @@ export function GridView() {
   const titles = new Map(rows.map((row) => [row.id, row.title]));
 
   const names = new Intl.ListFormat(language, { type: "conjunction" });
+  const listing = new Intl.ListFormat(language, { type: "unit", style: "short" });
   /** A contributor of a `production` cell: "Rembrandt (Artist)", "after Homer". */
   const contributorText = (contributor: ContributorSummary): string => {
     const after =
@@ -181,6 +185,22 @@ export function GridView() {
     return dimension.parts.length === 0
       ? measured
       : t("cell.dimension_part", { dimension: measured, parts: names.format(dimension.parts) });
+  };
+  /**
+   * An activity of a `publication` cell: "Meulenhoff International, Amsterdam, 1969"; an
+   * activity of another type is prefixed with it ("Editing: M. Gorniak").
+   */
+  const publicationText = (activity: PublicationSummary): string => {
+    const parts = [...activity.agents, ...activity.places];
+    if (activity.date !== null) {
+      parts.push(activity.date);
+    }
+    const details = listing.format(parts);
+    if (activity.publication || activity.types.length === 0) {
+      return details;
+    }
+    const types = names.format(activity.types);
+    return details === "" ? types : t("cell.activity", { types, details });
   };
 
   const fillDown = (source: GridRow, slot: GridColumnSlot["slot"]) => {
@@ -275,6 +295,12 @@ export function GridView() {
           texts = contributorSummaries(record, slot, bundle, labels, language).map(contributorText);
         } else if (slot.widget === "dimension") {
           texts = dimensionSummaries(record, slot, bundle, labels, language).map(dimensionText);
+        } else if (slot.widget === "publication") {
+          texts = publicationCell(record, slot, bundle, labels, language)
+            .map(publicationText)
+            .filter((text) => text !== "");
+        } else if (slot.widget === "language") {
+          texts = languageCell(record, slot, bundle, labels, language);
         } else {
           texts = cellTexts(record, slot, bundle, labels, language);
         }

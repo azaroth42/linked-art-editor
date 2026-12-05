@@ -49,6 +49,7 @@ from lae.db.models import RecordStatus
 from lae.db.session import get_session
 from lae.ids import new_uuid7, record_uri
 from lae.logging import bind_log_context, get_logger
+from lae.ops.maintenance import MaintenanceGate
 from lae.profiles.templates import Template, instantiate, load_templates
 from lae.settings import Settings
 
@@ -132,6 +133,7 @@ async def create_from_template(
     name: str,
     response: Response,
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
+    _writes_open: MaintenanceGate,
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
@@ -179,6 +181,7 @@ async def clone_record(
     record_id: UUID,
     response: Response,
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
+    _writes_open: MaintenanceGate,
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],

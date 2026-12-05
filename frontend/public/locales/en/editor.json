@@ -78,6 +78,11 @@
     "language": {
       "none": "No language"
     },
+    "languages": {
+      "choose": "Language to add to {label}",
+      "none": "Choose a language",
+      "add": "Add to {label}"
+    },
     "text": {
       "language": "Language of {name}",
       "direction": "Text direction of {name}",
@@ -152,8 +157,16 @@
       "transferred_title_to": "Ownership to ({name})",
       "diminished": "Removed from ({name})",
       "carried_out_by": "Carried out by ({name})",
+      "possessed_by": "Held by ({name})",
       "timespan": "Date ({name})",
       "took_place_at": "Place ({name})"
+    },
+    "publication": {
+      "publication": "Publication {number}",
+      "activity": "Activity {number}",
+      "publisher": "Publisher ({name})",
+      "add_publication": "Add publication",
+      "add_activity": "Add other activity"
     },
     "digital_object": {
       "url": "Web address of {name}",
@@ -641,5 +654,8 @@
     "reverted": "{count, plural, =0 {No record was reverted.} one {# record was reverted.} other {# records were reverted.}}",
     "left": "{count, plural, one {# record was left as it is:} other {# records were left as they are:}}",
     "revert_failed": "The import could not be reverted."
+  },
+  "maintenance": {
+    "edits_paused": "The editor is in maintenance mode: your changes are kept in this browser and saved when maintenance ends. Do not close this tab."
   }
 }

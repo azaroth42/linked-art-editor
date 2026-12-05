@@ -67,6 +67,7 @@ from lae.batch.service import (
 from lae.batch.sources import ImportFormat, ImportSource, inspect_csv
 from lae.crdt.client import CrdtWsClient, crdt_client
 from lae.db.models import EditBatchKind
+from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
 from lae.sync.qlever_client import QLeverClient
 
@@ -350,6 +351,7 @@ async def read_import_diagnostics(
 async def commit_batch(
     batch_id: UUID,
     user: Annotated[CurrentUser, Depends(require(BATCH_PERMISSION))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     settings: Annotated[Settings, Depends(get_app_settings)],
@@ -372,6 +374,7 @@ async def commit_batch(
 async def revert_batch(
     batch_id: UUID,
     user: Annotated[CurrentUser, Depends(require(BATCH_PERMISSION))],
+    _writes_open: MaintenanceGate,
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     qlever: Annotated[QLeverClient | None, Depends(get_qlever)],

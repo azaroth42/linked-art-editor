@@ -126,8 +126,6 @@ async def unload(
                     "memberships": memberships,
                 }
             }
-            # TODO(2.17): write_admin_audit inserts the admin_audit_log row once migration 0016
-            # exists; until then it logs the entry. docs/questions.md, "Step 2.14".
             await write_admin_audit(
                 session,
                 actor_id=actor_id,

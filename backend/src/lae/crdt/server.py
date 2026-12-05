@@ -72,6 +72,21 @@ endpoint answers 401 ``LAE-CRDT-001``; a server without ``LAE_INTERNAL_TOKEN`` r
   for one that depends on changes the server does not have, 409 ``LAE-CRDT-012`` for a frozen
   draft
 - ``POST /internal/users/{id}/eject`` → ``{closed}``
+- ``POST /internal/system/broadcast`` body ``{type, payload}`` → ``{delivered}``: send a message
+  to every ``/ws/system`` socket (``lae.crdt.system``; Step 2.17)
+- ``GET  /internal/system/stats`` → ``{rooms_open, room_sockets, system_sockets}`` (for
+  ``api``'s ``GET /metrics``)
+
+Maintenance mode (Step 2.17, ``lae.ops.maintenance``)
+-----------------------------------------------------
+
+The process has a ``lae.settings_store.SettingsStore``. The room manager's ``write_gate`` is its
+``maintenance_mode`` (snapshot at most ``CACHE_SECONDS`` old): while it is on, rooms drop socket
+updates and send ``{"type": "maintenance"}`` (``lae.crdt.rooms``), and ``POST
+/internal/rooms/{id}/apply`` answers 503 ``LAE-OPS-001`` before it opens the room. A broadcast
+drops the snapshot, so a change made through ``api`` applies here at once.
+
+WebSocket ``/ws/system``: the read-only broadcast channel (``lae.crdt.system``).
 
 The first edit of a draft epoch (Step 2.9, contract 2.9 §3.2, ADR-0050)
 ------------------------------------------------------------------------
@@ -136,10 +151,19 @@ from lae.crdt.rooms import (
     Snapshot,
     UnprojectableUpdateError,
 )
+from lae.crdt.system import (
+    MAINTENANCE_TYPE,
+    Delivered,
+    SystemChannel,
+    SystemMessage,
+    maintenance_message,
+)
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import RequestContextMiddleware, get_logger
+from lae.ops.errors import MAINTENANCE
 from lae.projection import ProjectionError
 from lae.settings import Settings
+from lae.settings_store import SettingsStore
 
 INTERNAL_TOKEN_HEADER: Final = "X-Internal-Token"
 EPOCH_HEADER: Final = "X-Draft-Epoch"
@@ -403,13 +427,52 @@ async def serve_room(websocket: WebSocket, record_id: str) -> None:
                 await websocket.close(code=connection.close_code, reason=connection.close_reason)
 
 
+async def serve_system(websocket: WebSocket) -> None:
+    """The ``/ws/system`` endpoint: origin, accept, authenticate, then send until it closes."""
+    settings: Settings = websocket.app.state.settings
+    channel: SystemChannel = websocket.app.state.system_channel
+    store: SettingsStore = websocket.app.state.settings_store
+    origin = websocket.headers.get("origin")
+    if not origin_allowed(origin, settings):
+        logger.warning("ws_origin_refused", channel="system", origin=(origin or "")[:200])
+        await websocket.close()  # before accept: HTTP 403
+        return
+    await websocket.accept()
+    user = await authenticate_websocket(websocket, settings)
+    if user is None:
+        with contextlib.suppress(Exception):
+            await websocket.close(code=CLOSE_UNAUTHENTICATED, reason="unauthenticated")
+        return
+    channel.add(websocket)
+    try:
+        try:
+            current = await maintenance_message(store)
+        except Exception as exc:  # the settings cannot be read: the next broadcast tells
+            logger.warning("system_status_unreadable", error=repr(exc))
+        else:
+            await channel.send(websocket, current)
+        while True:  # read-only: whatever the client sends is ignored
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+    except Exception:
+        pass
+    finally:
+        channel.discard(websocket)
+
+
 def require_internal_token(request: Request) -> None:
     """Dependency of every ``/internal/`` endpoint: check ``X-Internal-Token``."""
     settings: Settings = request.app.state.settings
     expected = settings.internal_token
     given = request.headers.get(INTERNAL_TOKEN_HEADER, "")
-    if expected is None or not hmac.compare_digest(
-        given.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+    # An empty token is no token: it would equal the header a caller did not send.
+    if (
+        expected is None
+        or not expected.get_secret_value()
+        or not hmac.compare_digest(
+            given.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+        )
     ):
         raise ApiError(status.HTTP_401_UNAUTHORIZED, errors.INTERNAL_TOKEN_REQUIRED)
 
@@ -511,8 +574,13 @@ async def close_room(record_id: UUID, body: CloseBody, rooms: Rooms) -> Response
 
 
 @internal_router.post("/rooms/{record_id}/apply", status_code=status.HTTP_204_NO_CONTENT)
-async def apply_update(record_id: UUID, body: ApplyBody, rooms: Rooms) -> Response:
+async def apply_update(
+    record_id: UUID, body: ApplyBody, rooms: Rooms, request: Request
+) -> Response:
     """Persist, apply and broadcast one Yjs update."""
+    store: SettingsStore = request.app.state.settings_store
+    if await store.maintenance_mode():
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, MAINTENANCE)
     try:
         update = base64.b64decode(body.update, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -522,6 +590,37 @@ async def apply_update(record_id: UUID, body: ApplyBody, rooms: Rooms) -> Respon
     except ROOM_ERRORS as exc:
         raise _room_error(exc, record_id) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class SystemStats(BaseModel):
+    """Answer of ``GET /internal/system/stats``."""
+
+    rooms_open: int
+    room_sockets: int
+    system_sockets: int
+
+
+@internal_router.post("/system/broadcast")
+async def broadcast(body: SystemMessage, rooms: Rooms, request: Request) -> Delivered:
+    """Send a message to every ``/ws/system`` socket (``lae.crdt.system``)."""
+    store: SettingsStore = request.app.state.settings_store
+    channel: SystemChannel = request.app.state.system_channel
+    store.invalidate()
+    if body.type == MAINTENANCE_TYPE and body.payload.get("maintenance_mode") is False:
+        resumed = rooms.resume_after_maintenance()
+        logger.info("maintenance_ended", resumed_sockets=resumed)
+    return Delivered(delivered=await channel.broadcast(body))
+
+
+@internal_router.get("/system/stats")
+async def system_stats(rooms: Rooms, request: Request) -> SystemStats:
+    """Rooms in memory and sockets served (rooms and ``/ws/system``)."""
+    channel: SystemChannel = request.app.state.system_channel
+    return SystemStats(
+        rooms_open=len(await rooms.list_rooms()),
+        room_sockets=rooms.socket_count(),
+        system_sockets=len(channel),
+    )
 
 
 @internal_router.post("/users/{user_id}/eject")
@@ -591,11 +690,14 @@ def create_crdt_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings.database_url)
         sessionmaker = create_sessionmaker(engine)
+        store = SettingsStore(sessionmaker, settings)
+        channel = SystemChannel()
         manager = manager_class(
             sessionmaker,
             idle_seconds=float(settings.crdt_room_idle_seconds),
             label_language=settings.label_language,
             on_first_edit=draft_started_notifier(sessionmaker),
+            write_gate=store.maintenance_mode,
         )
 
         async def lock_lost() -> None:
@@ -610,6 +712,8 @@ def create_crdt_app(
         app.state.sessionmaker = sessionmaker
         app.state.rooms = manager
         app.state.instance_lock = lock
+        app.state.settings_store = store
+        app.state.system_channel = channel
         try:
             # One crdt-ws per database (decision A4): taken before any room can be opened.
             await lock.acquire()
@@ -617,6 +721,7 @@ def create_crdt_app(
             try:
                 yield
             finally:
+                await channel.close_all()
                 await manager.stop()
         finally:
             await lock.release()
@@ -639,6 +744,7 @@ def create_crdt_app(
     app.include_router(health_router)
     app.include_router(internal_router)
     app.add_api_websocket_route("/ws/rooms/{record_id}", serve_room)
+    app.add_api_websocket_route("/ws/system", serve_system)
     return app
 
 

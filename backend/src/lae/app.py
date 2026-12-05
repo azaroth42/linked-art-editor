@@ -8,7 +8,12 @@ record alias to the record (``not_found_handler``, ADR-0030). Its lifespan owns 
 process-wide resources, both kept on ``app.state``: the SQLAlchemy async engine (with its
 session factory, see ``lae.db.session.get_session``) and one ``httpx.AsyncClient`` for outgoing
 calls to QLever and ``crdt-ws`` (``lae.net.internal``; user-supplied URLs go through
-``lae.net.egress`` instead, ADR-0054).
+``lae.net.egress`` instead, ADR-0054). It also keeps the process's ``SettingsStore``
+(``system_settings``, Step 2.17), its ``OpsState`` (publishes past the maintenance gate) and the
+``DaemonRunner`` of the dashboard's Run Now.
+
+``GET /health/ready`` checks PostgreSQL, QLever and the sync queue (``lae.ops.health``);
+``GET /metrics`` serves Prometheus text to an authorised scraper (``lae.ops.metrics``).
 
 The built Public Reader script is mounted under ``/reader/assets`` (``lae.reader.assets``).
 
@@ -27,7 +32,6 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, Request, Response, status
 from fastapi.exception_handlers import http_exception_handler
 from pydantic import BaseModel, SecretStr
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -40,19 +44,25 @@ from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import RequestContextMiddleware, get_logger
 from lae.net.egress import EgressPolicy
 from lae.net.internal import internal_client
+from lae.ops import health
+from lae.ops.health import ComponentStatus, check_postgres, check_qlever, check_sync
+from lae.ops.maintenance import OPS_STATE, SETTINGS_STORE_STATE, OpsState
+from lae.ops.metrics import METRICS_PATH, ApiMetrics, RequestDurationMiddleware, authorize
 from lae.reader.assets import mount_assets
 from lae.settings import Settings
+from lae.settings_store import SettingsStore
 
 HTTP_TIMEOUT_SECONDS = 30.0
 """Default timeout of the shared HTTP client."""
 
-READY_TIMEOUT_SECONDS = 2.0
+READY_TIMEOUT_SECONDS = health.READY_TIMEOUT_SECONDS
 """Time each readiness check may take before its component counts as failing."""
 
-QLEVER_READY_QUERY = "ASK {}"
+QLEVER_READY_QUERY = health.QLEVER_READY_QUERY
 """The trivial query ``/health/ready`` sends to QLever."""
 
-ComponentStatus = Literal["ok", "error", "not_configured"]
+METRICS_STATE = "metrics"
+DAEMONS_STATE = "daemon_runner"
 
 logger = get_logger(__name__)
 
@@ -64,10 +74,11 @@ class LiveStatus(BaseModel):
 
 
 class ReadyStatus(BaseModel):
-    """Body of ``GET /health/ready``: overall status, failing components, every component."""
+    """Body of ``GET /health/ready``: overall status, failing and degraded components, all."""
 
-    status: Literal["ok", "unavailable"]
+    status: Literal["ok", "degraded", "unavailable"]
     failing: list[str]
+    degraded: list[str]
     components: dict[str, ComponentStatus]
 
 
@@ -89,33 +100,11 @@ def get_http_client(request: Request) -> httpx.AsyncClient:
     return client
 
 
-async def check_postgres(engine: AsyncEngine) -> None:
-    """Run ``SELECT 1``; raise if PostgreSQL cannot answer."""
-    async with engine.connect() as connection:
-        await connection.execute(text("SELECT 1"))
-
-
-async def check_qlever(client: httpx.AsyncClient, qlever_url: str) -> None:
-    """Send ``ASK {}`` to the QLever query endpoint; raise unless it answers with a boolean."""
-    response = await client.get(
-        qlever_url,
-        params={"query": QLEVER_READY_QUERY},
-        headers={"Accept": "application/sparql-results+json"},
-        timeout=READY_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    if not isinstance(response.json().get("boolean"), bool):
-        raise ValueError("QLever answered ASK without a boolean result")
-
-
-async def _component_status(name: str, check: Coroutine[Any, Any, None]) -> ComponentStatus:
-    """Await one readiness check under the timeout; any failure is logged and reported."""
-    try:
-        await asyncio.wait_for(check, READY_TIMEOUT_SECONDS)
-    except Exception as exc:
-        logger.warning("readiness_check_failed", component=name, error=repr(exc))
-        return "error"
-    return "ok"
+async def _component_status(
+    name: str, check: Coroutine[Any, Any, ComponentStatus]
+) -> ComponentStatus:
+    """Await one readiness check under the timeout; any failure is logged and is ``error``."""
+    return await health.component_status(name, check, READY_TIMEOUT_SECONDS)
 
 
 health_router = APIRouter(prefix="/health", tags=["health"])
@@ -137,19 +126,46 @@ async def health_ready(
     engine: Annotated[AsyncEngine, Depends(get_engine)],
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> ReadyStatus:
-    """Readiness: PostgreSQL and, when ``LAE_QLEVER_URL`` is set, QLever answer; else 503."""
-    checks: dict[str, Coroutine[Any, Any, None]] = {"postgres": check_postgres(engine)}
+    """Readiness: PostgreSQL, QLever (when ``LAE_QLEVER_URL`` is set) and the sync queue.
+
+    503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
+    holds a dead letter (``lae.ops.health``).
+    """
+    checks: dict[str, Coroutine[Any, Any, ComponentStatus]] = {"postgres": check_postgres(engine)}
     if settings.qlever_url:
         checks["qlever"] = check_qlever(client, settings.qlever_url)
+    checks["sync"] = check_sync(engine)
     results = await asyncio.gather(*(_component_status(n, c) for n, c in checks.items()))
-    components: dict[str, ComponentStatus] = dict(zip(checks, results, strict=True))
-    components.setdefault("qlever", "not_configured")
+    found: dict[str, ComponentStatus] = dict(zip(checks, results, strict=True))
+    found.setdefault("qlever", "not_configured")
+    components = {name: found[name] for name in ("postgres", "qlever", "sync")}
     failing = [name for name, result in components.items() if result == "error"]
+    degraded = [name for name, result in components.items() if result == "degraded"]
     if failing:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return ReadyStatus(
-        status="unavailable" if failing else "ok", failing=failing, components=components
+    overall: Literal["ok", "degraded", "unavailable"] = (
+        "unavailable" if failing else "degraded" if degraded else "ok"
     )
+    return ReadyStatus(status=overall, failing=failing, degraded=degraded, components=components)
+
+
+async def serve_metrics(request: Request) -> Response:
+    """``GET /metrics``: Prometheus text for an authorised scraper (``lae.ops.metrics``)."""
+    app = request.app
+    settings: Settings = app.state.settings
+    authorize(request, settings)
+    metrics: ApiMetrics = getattr(app.state, METRICS_STATE)
+    try:
+        await metrics.refresh(
+            engine=app.state.engine,
+            http=app.state.http_client,
+            settings=settings,
+            store=getattr(app.state, SETTINGS_STORE_STATE),
+            ops=getattr(app.state, OPS_STATE),
+        )
+    except TimeoutError:
+        logger.warning("metrics_refresh_timed_out")
+    return metrics.render()
 
 
 async def not_found_handler(request: Request, exc: Exception) -> Response:
@@ -185,8 +201,10 @@ def create_app(
         # lae.api.validation imports lae.publish.service, which imports lae.api.records, which
         # imports this module: imported here, not at the top.
         from lae.api.validation import SNAPSHOT_SOURCE_STATE
+        from lae.ops.daemons import DaemonRunner
         from lae.profiles.templates import warm_up as warm_up_templates
         from lae.reader.render import warm_up as warm_up_reader
+        from lae.scheduler.main import registered_jobs
         from lae.validation import warm_up
 
         await asyncio.to_thread(warm_up)
@@ -196,14 +214,27 @@ def create_app(
         engine = create_engine(settings.database_url)
         # QLever and crdt-ws only (operator-configured, ADR-0054); never a user-supplied URL.
         http_client = internal_client(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
+        sessions = create_sessionmaker(engine)
         app.state.engine = engine
-        app.state.sessionmaker = create_sessionmaker(engine)
+        app.state.sessionmaker = sessions
         app.state.http_client = http_client
+        # system_settings (Step 2.17): a short per-process cache; written through the store.
+        setattr(app.state, SETTINGS_STORE_STATE, SettingsStore(sessions, settings))
+        setattr(app.state, OPS_STATE, OpsState())
+        daemons = DaemonRunner(
+            registered_jobs(settings),
+            settings=settings,
+            engine=engine,
+            sessions=sessions,
+            http=http_client,
+        )
+        setattr(app.state, DAEMONS_STATE, daemons)
         # Live drafts are read from crdt-ws (decision A4); validation's SnapshotReader.
         setattr(app.state, SNAPSHOT_SOURCE_STATE, CrdtWsClient.from_settings(settings, http_client))
         try:
             yield
         finally:
+            await daemons.stop()
             await http_client.aclose()
             await engine.dispose()
 
@@ -213,9 +244,13 @@ def create_app(
     app.state.egress_policy = EgressPolicy.from_settings(settings)
     install_auth(app, settings, http_transport)
     app.add_middleware(RequestContextMiddleware)
+    metrics = ApiMetrics()
+    setattr(app.state, METRICS_STATE, metrics)
+    app.add_middleware(RequestDurationMiddleware, metrics=metrics)
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(StarletteHTTPException, not_found_handler)
     app.include_router(health_router)
+    app.add_api_route(METRICS_PATH, serve_metrics, methods=["GET"], include_in_schema=False)
     for router in api.routers():
         app.include_router(router)
     mount_assets(app, settings)

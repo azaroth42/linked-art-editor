@@ -1,0 +1,287 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for LinguisticObject (a text: a book, an article, a letter, a catalogue entry). Path
+# syntax and the per-widget path contract are in profiles/README.md; property names follow the
+# Linked Art model (linked.art docs/model/document/). Issue #204, ADR-0060.
+class: LinguisticObject
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: Titles of the text. Mark the main title in each language as the Primary Name.
+        path: identified_by[Name]
+        widget: langtext
+        value_set: vocab:work_title_types
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: ISBNs, DOIs, call numbers and other identifiers assigned to the text.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: type_of_work
+        label:
+          en: Type of Text
+        help_text:
+          en: What kind of text this is, for example a book, an article or a letter.
+        path: classified_as
+        widget: classification
+        value_set: vocab:type_of_work
+        multiple: true
+        required: false
+        advanced: false
+      - id: language
+        label:
+          en: Languages
+        help_text:
+          en: The languages the text is written in.
+        path: language
+        widget: language
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Authorship
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: Who wrote the text, each with a role such as author, editor or translator.
+        path: created_by
+        widget: production
+        value_set: vocab:production_roles
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_date
+        label:
+          en: Creation Date
+        help_text:
+          en: "When the text was written, as an EDTF date such as 1969 or 1880~/1895?"
+        path: created_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_place
+        label:
+          en: Creation Place
+        help_text:
+          en: Where the text was written.
+        path: created_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: publication
+    label:
+      en: Publication
+    slots:
+      - id: publication
+        label:
+          en: Publication
+        help_text:
+          en: "When, where and by whom the text was published. Other activities the text was used for, such as editing, are listed here too."
+        path: used_for[Activity]
+        widget: publication
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: subjects
+    label:
+      en: Subjects
+    slots:
+      - id: subjects
+        label:
+          en: About
+        help_text:
+          en: "What the text is about: people, groups, places, objects, other texts, events or concepts."
+        path: about
+        widget: entity_ref
+        allowed_classes:
+          - Type
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - LinguisticObject
+          - VisualItem
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Abstracts, notes and other statements about the text, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: content
+    label:
+      en: Content
+    advanced: true
+    slots:
+      - id: content
+        label:
+          en: Text Content
+        help_text:
+          en: The text itself, when it is short enough to record, for example a letter or an inscription.
+        path: content
+        widget: text
+        multiple: false
+        required: false
+        advanced: false
+      - id: format
+        label:
+          en: Media Type
+        help_text:
+          en: "The media type of the text content, for example text/plain or text/html."
+        path: format
+        widget: text
+        multiple: false
+        required: false
+        advanced: false
+      - id: dimensions
+        label:
+          en: Dimensions
+        help_text:
+          en: Counts and other dimensions of the text, for example its number of pages, each with a type, a value and a unit.
+        path: dimension
+        widget: dimension
+        value_set: vocab:dimension_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the text, for example of its cover, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, digital copies and other online documents about the text or carrying it, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: part_of
+        label:
+          en: Part Of
+        help_text:
+          en: The larger texts or images this text is a part of, for example the book of a chapter or the journal issue of an article.
+        path: part_of
+        widget: entity_ref
+        allowed_classes: [LinguisticObject, VisualItem]
+        multiple: true
+        required: false
+        advanced: false
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Collections and other sets the text belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: Records elsewhere that describe the same text. Paste a URL to link to an external record.
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [LinguisticObject]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: rights
+    label:
+      en: Rights
+    advanced: true
+    slots:
+      - id: subject_to
+        label:
+          en: Rights
+        help_text:
+          en: Rights and licences the text is subject to, each with its type (for example a Creative Commons licence) and who holds it.
+        path: subject_to[Right]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: identifiers
+  - slot: created_by
+    label:
+      en: Authors
+  - slot: publication
+    label:
+      en: Published
+  - slot: language

@@ -81,6 +81,7 @@ function liveDraft(doc: Y.Doc): RecordDoc {
     closeCode: null,
     peers: [],
     readOnly: false,
+    editsPaused: false,
     canUndo: false,
     canRedo: false,
   };

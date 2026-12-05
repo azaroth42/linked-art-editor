@@ -2,7 +2,8 @@
  * What the `event` widget edits on an embedded event node: which sub-fields a
  * node of each class has, following the vendored Linked Art JSON Schema (`profiles/schema/`;
  * `Destruction`, `Dissolution`, `Birth` and `Death` have no `carried_out_by`), and how each is
- * edited. Other properties of the node stay in the record untouched.
+ * edited. A `Right` (`subject_to[Right]`, issue #204) is not an event but an embedded node of the
+ * same kind: its type and who holds it. Other properties of the node stay in the record untouched.
  */
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { parsePath } from "../crdt/pathSyntax.ts";
@@ -16,6 +17,7 @@ export type EventField =
   | "transferred_title_to"
   | "diminished"
   | "carried_out_by"
+  | "possessed_by"
   | "timespan"
   | "took_place_at";
 
@@ -49,6 +51,7 @@ const FIELDS_BY_CLASS: ReadonlyMap<string, readonly EventField[]> = new Map([
     "AttributeAssignment",
     ["classified_as", "assigned", "assigned_property", "carried_out_by", "timespan"],
   ],
+  ["Right", ["classified_as", "possessed_by"]],
 ]);
 
 /** Record classes an `AttributeAssignment` may assign (search and "Link to …" targets). */
@@ -84,6 +87,7 @@ const FIELD_SPECS: Record<EventField, FieldSpec> = {
   transferred_title_to: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   diminished: { widget: "entity_ref", allowed_classes: ["HumanMadeObject"], multiple: false },
   carried_out_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
+  possessed_by: { widget: "entity_ref", allowed_classes: ACTORS, multiple: true },
   timespan: { widget: "edtf", multiple: false },
   took_place_at: { widget: "entity_ref", allowed_classes: ["Place"], multiple: true },
 };
