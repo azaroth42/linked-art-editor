@@ -206,6 +206,17 @@ table, not a Value Set; Editing activities share the Publication slot; subject h
 without an `id` can be removed but not edited; `vocab:measurement_units` lacks Pages; rights are
 type and holder only.
 
+**B32. Settings, maintenance mode, metrics and public SPARQL, Step 2.17** (detail: `questions.md`
+"Step 2.17", 18 items; ADR-0058). The Fable review fixed a `SERVICE` smuggling hole in public
+SPARQL (an SSRF through QLever), a parser stall, empty tokens opening `/metrics` and crdt-ws
+`/internal/`, and the in-flight counter covering publish only. Most worth a look: the audit log is
+append-only by trigger, but the app role owns the table and could disable that; a real fix needs
+a separate migration-owner role (deployment change, item 14); maintenance is a gate, not a drain;
+environment values are only defaults until a setting is saved (the reviewer would make the env
+deny list always apply, item 15); `SERVICE` is refused outright, and a comment or string that
+merely contains `service <x> {` is refused too (item 18); rate limits are per process (add a
+reverse-proxy limit in production); production must set `LAE_ENV` and not route `/metrics`.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
