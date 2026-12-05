@@ -79,9 +79,11 @@ UNSUPPORTED_WIDGETS: Final = frozenset(
         "provenance",
         "professional_activity",
         "exhibition",
+        "typical_member",
     }
 )
-"""Widgets no CSV column fills (an exhibition's concept and set are records of their own). A
+"""Widgets no CSV column fills (an exhibition's concept and set are records of their own; a
+typical member of a set is a whole embedded description). A
 single event slot's date, place and agents are slots of their own (``lae.profiles.event_parts``),
 which a column can fill."""
 

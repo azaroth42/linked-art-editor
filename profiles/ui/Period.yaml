@@ -1,0 +1,288 @@
+# yaml-language-server: $schema=_schema.json
+# UI Profile for Period: a span of time, likely somewhat arbitrarily defined, such as an age, a
+# century or a dynasty, with its temporal and geographic extent (its time-span and the places it
+# took place at). Validated by event.json, as events and activities are. Path syntax and the
+# per-widget path contract are in profiles/README.md; property names follow the Linked Art model
+# (linked.art docs/model/event/: "Types", "During vs Part Of", "Relative Times"). Issue #208,
+# ADR-0068.
+class: Period
+version: 1
+sections:
+  - id: identification
+    label:
+      en: Identification
+    slots:
+      - id: title
+        label:
+          en: Title
+        help_text:
+          en: "Names of the period, for example \"19th Century\" or \"Early Roman Empire\". Mark the main name in each language as the Primary Name."
+        path: identified_by[Name]
+        widget: langtext
+        multiple: true
+        required: true
+        advanced: false
+      - id: identifiers
+        label:
+          en: Identifiers
+        help_text:
+          en: Identifiers of the period, for example in a thesaurus of periods.
+        path: identified_by[Identifier]
+        widget: identifier
+        value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: period_type
+        label:
+          en: Type of Period
+        help_text:
+          en: "What kind of period this is, for example Period (aat:300081446), dynasty or century."
+        path: classified_as
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+  - id: extent
+    label:
+      en: Extent
+    slots:
+      - id: timespan
+        label:
+          en: Date
+        help_text:
+          en: "When the period was, as an EDTF date such as 18XX, 1800/1899 or -0030/0193."
+        path: timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: took_place_at
+        label:
+          en: Place
+        help_text:
+          en: "Where the period was, for example Italy for the Italian Renaissance."
+        path: took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Description
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Descriptions and other statements about the period, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: sequence
+    label:
+      en: Sequence and Context
+    advanced: true
+    slots:
+      - id: during
+        label:
+          en: During
+        help_text:
+          en: "Larger periods this one falls within without being one of the parts they are divided into."
+        path: during
+        widget: entity_ref
+        allowed_classes: [Period]
+        multiple: true
+        required: false
+        advanced: false
+      - id: part_of
+        label:
+          en: Part Of
+        help_text:
+          en: "The larger event or activity this period is one of the parts of. The model also has a period as a part of a larger period (the Early Roman Empire of the Roman Empire), but the Linked Art JSON Schema accepts only an event or an activity here."
+        path: part_of
+        widget: entity_ref
+        allowed_classes: [Event, Activity]
+        multiple: false
+        required: false
+        advanced: false
+      - id: after
+        label:
+          en: After
+        help_text:
+          en: Periods, events or activities that ended before this period began.
+        path: after
+        widget: entity_ref
+        allowed_classes: [Period, Event, Activity]
+        multiple: true
+        required: false
+        advanced: false
+      - id: before
+        label:
+          en: Before
+        help_text:
+          en: Periods, events or activities that began after this period ended.
+        path: before
+        widget: entity_ref
+        allowed_classes: [Period, Event, Activity]
+        multiple: true
+        required: false
+        advanced: false
+      - id: caused_by
+        label:
+          en: Caused By
+        help_text:
+          en: Events or activities that caused this period.
+        path: caused_by
+        widget: entity_ref
+        allowed_classes: [Event, Activity]
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    advanced: true
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the period, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the period, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: relationships
+    label:
+      en: Relationships
+    advanced: true
+    slots:
+      - id: member_of
+        label:
+          en: Collections and Sets
+        help_text:
+          en: Sets the period belongs to.
+        path: member_of
+        widget: entity_ref
+        allowed_classes: [Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: equivalent
+        label:
+          en: Same As
+        help_text:
+          en: "Records elsewhere that describe the same period. Paste a URL to link to an external record. The Linked Art JSON Schema types an equivalent of a period, event or activity as an activity."
+        path: equivalent
+        widget: entity_ref
+        allowed_classes: [Activity]
+        multiple: true
+        required: false
+        advanced: false
+      - id: attributed_by
+        label:
+          en: Other Relationships
+        help_text:
+          en: Relationships to other entities recorded as attribute assignments, each with what is related and how.
+        path: attributed_by[AttributeAssignment]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+  - id: activity
+    label:
+      en: Properties of Activities
+    advanced: true
+    slots:
+      - id: carried_out_by
+        label:
+          en: Carried Out By
+        help_text:
+          en: "Who carried it out. Linked Art uses this on activities; a period is not carried out by anyone, so it is rarely needed here."
+        path: carried_out_by
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: participant
+        label:
+          en: Participants
+        help_text:
+          en: People and groups who took part. Linked Art uses this on activities.
+        path: participant
+        widget: entity_ref
+        allowed_classes: [Person, Group]
+        multiple: true
+        required: false
+        advanced: false
+      - id: used_specific_object
+        label:
+          en: Objects Used
+        help_text:
+          en: Objects or sets that were used. Linked Art uses this on activities.
+        path: used_specific_object
+        widget: entity_ref
+        allowed_classes: [HumanMadeObject, Set]
+        multiple: true
+        required: false
+        advanced: false
+      - id: technique
+        label:
+          en: Techniques
+        help_text:
+          en: Techniques that were used. Linked Art uses this on activities.
+        path: technique
+        widget: entity_ref
+        allowed_classes: [Type]
+        multiple: true
+        required: false
+        advanced: false
+      - id: influenced_by
+        label:
+          en: Influenced By
+        help_text:
+          en: Anything that influenced it. Linked Art uses this on activities.
+        path: influenced_by
+        widget: entity_ref
+        allowed_classes:
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - Type
+          - VisualItem
+          - LinguisticObject
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - PropositionalObject
+        multiple: true
+        required: false
+        advanced: false
+grid_columns:
+  - slot: title
+  - slot: period_type
+  - slot: timespan
+  - slot: took_place_at

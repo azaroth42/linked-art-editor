@@ -272,7 +272,7 @@ def test_corpus_has_no_violation_beyond_the_known_schema_failures() -> None:
     assert schema_failures == KNOWN_FAILURES
     # docs/spikes/S4-shacl.md, Appendix C lists these; update both together.
     assert warnings == {
-        "LAE-SHACL-001": 46,
+        "LAE-SHACL-001": 45,
         "LAE-SHACL-002": 7,
         "LAE-SHACL-014": 1,
         "LAE-SHACL-015": 18,

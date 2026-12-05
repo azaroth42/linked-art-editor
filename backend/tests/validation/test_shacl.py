@@ -391,6 +391,32 @@ def test_an_embedded_object_is_a_focus_node() -> None:
     assert found(run(doc)) == [("LAE-SHACL-001", "warning", "/part/0/identified_by")]
 
 
+def test_a_typical_member_of_a_set_needs_no_name() -> None:
+    """Issue #203: the typical member of a set (``members_exemplified_by``) describes the set's
+    members rather than being an object of its own, so LAE-SHACL-001 does not ask it for a
+    Name. An object embedded inside it (a ``part`` of the member) still gets the warning."""
+    member = {
+        "type": "HumanMadeObject",
+        "classified_as": [{"id": "http://vocab.getty.edu/aat/300033618", "type": "Type"}],
+        "produced_by": {
+            "type": "Production",
+            "carried_out_by": [{"id": "https://example.org/person/manet", "type": "Person"}],
+        },
+    }
+    doc = {
+        "@context": "https://linked.art/ns/v1/linked-art.json",
+        "id": "https://example.org/set/1",
+        "type": "Set",
+        "_label": "Exhibition objects",
+        "members_exemplified_by": [member],
+    }
+    assert run(doc) == []
+    member["part"] = [{"type": "HumanMadeObject", "_label": "Frame", "made_of": base()["made_of"]}]
+    assert found(run(doc)) == [
+        ("LAE-SHACL-001", "warning", "/members_exemplified_by/0/part/0/identified_by")
+    ]
+
+
 def test_a_node_of_another_record_is_not_ours() -> None:
     """An internal node IRI of a different record is a foreign id like any other."""
     doc = base()

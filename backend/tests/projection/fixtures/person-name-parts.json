@@ -1,0 +1,346 @@
+{
+  "description": "Name parts (issue #199, linked.art Names): the langtext widget lists the parts of a person's name, each a Name of its own in the name's part, with its text and its type from vocab:person_name_parts. Client a adds the given name: an empty part (one add_node), then its text and its type, written inside the part. Meanwhile client b adds the family name in one add_node. Both parts are kept; the name's own text is untouched.",
+  "rules": [
+    "R4",
+    "R7",
+    "R12",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "Person",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Elena Iarskaia-Smirnova",
+        "classified_as": [
+          {
+            "id": "http://vocab.getty.edu/aat/300404670",
+            "type": "Type"
+          }
+        ]
+      }
+    ],
+    "_label": "Elena Iarskaia-Smirnova"
+  },
+  "initial_update": "AQ6GpL3mz9mtAwAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3BlBlcnNvbicBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgAhqS95s/ZrQMDAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoAIakvebP2a0DAwR0eXBlAXcETmFtZScAhqS95s/ZrQMDB2NvbnRlbnQCBACGpL3mz9mtAwYXRWxlbmEgSWFyc2thaWEtU21pcm5vdmEnAIakvebP2a0DAzhbImNsYXNzaWZpZWRfYXMiLCJodHRwOi8vdm9jYWIuZ2V0dHkuZWR1L2FhdC8zMDA0MDQ2NzAiXQEoAIakvebP2a0DHgJpZAF3JGh0dHA6Ly92b2NhYi5nZXR0eS5lZHUvYWF0LzMwMDQwNDY3MCgAhqS95s/ZrQMeBHR5cGUBdwRUeXBlKACGpL3mz9mtAx4GX29yZGVyAXwAAAAAKACGpL3mz9mtAwMGX29yZGVyAXwAAAAAKAEGcmVjb3JkBl9sYWJlbAF3F0VsZW5hIElhcnNrYWlhLVNtaXJub3ZhAA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Elena Iarskaia-Smirnova"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Elena Iarskaia-Smirnova"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Person"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "part[Name]",
+        "node": {
+          "content": ""
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ],
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]"
+          }
+        ]
+      },
+      "returns": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "content",
+        "value": "Elena",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]"
+          },
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://vocab.getty.edu/aat/300404651",
+        "type": "Type",
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]"
+          },
+          {
+            "path": "part",
+            "key": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]"
+          }
+        ]
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300404651\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_node",
+      "args": {
+        "path": "part[Name]",
+        "node": {
+          "content": "Iarskaia-Smirnova",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404652",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+        ],
+        "base": [
+          {
+            "path": "identified_by",
+            "key": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]"
+          }
+        ]
+      },
+      "returns": "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "identified_by[Name].part[Name].content"
+      },
+      "returns": [
+        "Elena",
+        "Iarskaia-Smirnova"
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "identified_by[Name].part[Name].classified_as"
+      },
+      "returns": [
+        {
+          "type": "Type",
+          "id": "http://vocab.getty.edu/aat/300404651"
+        },
+        {
+          "id": "http://vocab.getty.edu/aat/300404652",
+          "type": "Type"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "type": "Person",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "_label": "Elena Iarskaia-Smirnova",
+    "identified_by": [
+      {
+        "content": "Elena Iarskaia-Smirnova",
+        "type": "Name",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "part": [
+          {
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+            "type": "Name",
+            "content": "Elena",
+            "classified_as": [
+              {
+                "type": "Type",
+                "id": "http://vocab.getty.edu/aat/300404651"
+              }
+            ]
+          },
+          {
+            "type": "Name",
+            "content": "Iarskaia-Smirnova",
+            "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014",
+            "classified_as": [
+              {
+                "id": "http://vocab.getty.edu/aat/300404652",
+                "type": "Type"
+              }
+            ]
+          }
+        ],
+        "classified_as": [
+          {
+            "type": "Type",
+            "id": "http://vocab.getty.edu/aat/300404670"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "[\"classified_as\",\"http://vocab.getty.edu/aat/300404670\"]": {
+            "map": {
+              "_order": {
+                "plain": 0.0
+              },
+              "id": {
+                "plain": "http://vocab.getty.edu/aat/300404670"
+              },
+              "type": {
+                "plain": "Type"
+              }
+            }
+          },
+          "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a\"]": {
+            "map": {
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300404651\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300404651"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "Elena"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "[\"part\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014\"]": {
+            "map": {
+              "[\"classified_as\",\"http://vocab.getty.edu/aat/300404652\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://vocab.getty.edu/aat/300404652"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "Iarskaia-Smirnova"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-000000000014"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Elena Iarskaia-Smirnova"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Elena Iarskaia-Smirnova"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Person"
+      }
+    }
+  }
+}

@@ -1,10 +1,18 @@
 import { useTranslation } from "react-i18next";
 
+import { parsePath } from "../crdt/pathSyntax.ts";
 import { addNode, removeEntry, type YMap } from "../crdt/paths.ts";
+import { claimsEveryValue } from "../vocab/useVocabBundle.ts";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
+import { NAME_PARTS_PATH } from "./NameParts.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { TextNodeEntry } from "./TextNodeEntry.tsx";
+import { type NamePartTypes, TextNodeEntry } from "./TextNodeEntry.tsx";
 import { defaultClassification, subFieldVocabulary } from "./vocab.ts";
+
+/** Whether a slot path addresses `Name` nodes (`identified_by[Name]`), which may have parts. */
+function addressesNames(path: string): boolean {
+  return parsePath(path).at(-1)?.typeFilter === "Name";
+}
 
 interface TextNodeListProps extends WidgetProps {
   /** The type of a new entry instead of the Value Set's default term (a statement's role). */
@@ -17,7 +25,8 @@ interface TextNodeListProps extends WidgetProps {
  * The `Name` or `LinguisticObject` nodes a slot path addresses (`identified_by[Name]`,
  * `referred_to_by[LinguisticObject]`), one {@link TextNodeEntry} each, or those `only` accepts.
  * A new entry takes the class of the path's filter and `defaultType`, else the type Value Set's
- * default term.
+ * default term. A `Name` also lists its parts (`NameParts`) where their type has a Value
+ * Set bound for the record class, or where it has parts already.
  */
 export function TextNodeList({ slot, base, defaultType = null, only = null }: TextNodeListProps) {
   const { t } = useTranslation("editor");
@@ -32,6 +41,19 @@ export function TextNodeList({ slot, base, defaultType = null, only = null }: Te
     "classified_as",
     slot.value_set,
   );
+  // Names have parts (issue #199): their type is bound at `<slot path>.part[Name].classified_as`.
+  const partTypesPath = `${slot.path}.${NAME_PARTS_PATH}.classified_as`;
+  const partTypes: NamePartTypes | null = addressesNames(slot.path)
+    ? {
+        vocabulary: subFieldVocabulary(
+          env.bundle,
+          env.recordClass,
+          `${slot.path}.${NAME_PARTS_PATH}`,
+          "classified_as",
+        ),
+        claimsAll: claimsEveryValue(env.bundle, env.recordClass, partTypesPath),
+      }
+    : null;
 
   const add = () =>
     addNode(
@@ -61,6 +83,7 @@ export function TextNodeList({ slot, base, defaultType = null, only = null }: Te
           entry={entry}
           name={t("widgets.entry", { label, number: index + 1 })}
           typeVocabulary={typeVocabulary}
+          partTypes={partTypes}
           onRemove={() => removeEntry(env.doc, slot.path, key, { base, origin: env.origin })}
         />
       ))}

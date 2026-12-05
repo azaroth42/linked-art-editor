@@ -1,0 +1,331 @@
+{
+  "description": "The Period profile (issue #208), as the linked.art page on periods, events and activities models a period: its temporal extent (timespan, as the edtf widget writes it) and its geographic extent (took_place_at), the larger period it falls within (during) and its type. Client a dates it and places it; meanwhile client b types it Period and links the 19th century it falls within.",
+  "rules": [
+    "R4",
+    "R7",
+    "R21",
+    "R22"
+  ],
+  "record_uri": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+  "clients": {
+    "a": 101,
+    "b": 202
+  },
+  "initial": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "type": "Period",
+    "identified_by": [
+      {
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "type": "Name",
+        "content": "Revolutions of 1848"
+      }
+    ],
+    "_label": "Revolutions of 1848"
+  },
+  "initial_update": "AQq7tNXTrL/eDgAoAQZyZWNvcmQIQGNvbnRleHQBdyhodHRwczovL2xpbmtlZC5hcnQvbnMvdjEvbGlua2VkLWFydC5qc29uKAEGcmVjb3JkAmlkAXc7aHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYoAQZyZWNvcmQEdHlwZQF3BlBlcmlvZCcBBnJlY29yZHlbImlkZW50aWZpZWRfYnkiLCJodHRwczovL2V4YW1wbGUub3JnL2lkLzAxOTJmMGMxLTdiMWUtN2MzYS05ZDJlLTVhMWIyYzNkNGU1Zi9ub2RlLzAxOTJmMGMxLTdiMWUtNzAwMC04MDAwLTAwMDAwMDAwMDA1YSJdASgAu7TV06y/3g4DAmlkAXdlaHR0cHM6Ly9leGFtcGxlLm9yZy9pZC8wMTkyZjBjMS03YjFlLTdjM2EtOWQyZS01YTFiMmMzZDRlNWYvbm9kZS8wMTkyZjBjMS03YjFlLTcwMDAtODAwMC0wMDAwMDAwMDAwNWEoALu01dOsv94OAwR0eXBlAXcETmFtZScAu7TV06y/3g4DB2NvbnRlbnQCBAC7tNXTrL/eDgYTUmV2b2x1dGlvbnMgb2YgMTg0OCgAu7TV06y/3g4DBl9vcmRlcgF8AAAAACgBBnJlY29yZAZfbGFiZWwBdxNSZXZvbHV0aW9ucyBvZiAxODQ4AA==",
+  "initial_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Revolutions of 1848"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Revolutions of 1848"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "type": {
+        "plain": "Period"
+      }
+    }
+  },
+  "steps": [
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.begin_of_the_begin",
+        "value": "1848-01-01T00:00:00Z",
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+        ]
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "set_scalar",
+      "args": {
+        "path": "timespan.end_of_the_end",
+        "value": "1848-12-31T23:59:59Z"
+      },
+      "returns": null
+    },
+    {
+      "client": "a",
+      "op": "add_node",
+      "args": {
+        "path": "timespan.identified_by[Name]",
+        "node": {
+          "content": "1848",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        },
+        "mint": [
+          "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+        ]
+      },
+      "returns": "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]"
+    },
+    {
+      "client": "a",
+      "op": "add_reference",
+      "args": {
+        "path": "took_place_at",
+        "uri": "https://example.org/id/place-europe",
+        "type": "Place"
+      },
+      "returns": "[\"took_place_at\",\"https://example.org/id/place-europe\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "classified_as",
+        "uri": "http://vocab.getty.edu/aat/300081446",
+        "type": "Type"
+      },
+      "returns": "[\"classified_as\",\"http://vocab.getty.edu/aat/300081446\"]"
+    },
+    {
+      "client": "b",
+      "op": "add_reference",
+      "args": {
+        "path": "during",
+        "uri": "https://example.org/id/period-19th-century",
+        "type": "Period"
+      },
+      "returns": "[\"during\",\"https://example.org/id/period-19th-century\"]"
+    },
+    {
+      "sync": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "client": "a",
+      "op": "get_path",
+      "args": {
+        "path": "during"
+      },
+      "returns": [
+        {
+          "type": "Period",
+          "id": "https://example.org/id/period-19th-century"
+        }
+      ]
+    },
+    {
+      "client": "b",
+      "op": "get_path",
+      "args": {
+        "path": "took_place_at"
+      },
+      "returns": [
+        {
+          "id": "https://example.org/id/place-europe",
+          "type": "Place"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "timespan": {
+      "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a",
+      "type": "TimeSpan",
+      "begin_of_the_begin": "1848-01-01T00:00:00Z",
+      "end_of_the_end": "1848-12-31T23:59:59Z",
+      "identified_by": [
+        {
+          "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b",
+          "content": "1848",
+          "type": "Name",
+          "classified_as": [
+            {
+              "id": "http://id.loc.gov/datatypes/edtf",
+              "type": "Type"
+            }
+          ]
+        }
+      ]
+    },
+    "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f",
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Revolutions of 1848",
+    "type": "Period",
+    "during": [
+      {
+        "type": "Period",
+        "id": "https://example.org/id/period-19th-century"
+      }
+    ],
+    "classified_as": [
+      {
+        "type": "Type",
+        "id": "http://vocab.getty.edu/aat/300081446"
+      }
+    ],
+    "identified_by": [
+      {
+        "type": "Name",
+        "id": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a",
+        "content": "Revolutions of 1848"
+      }
+    ],
+    "took_place_at": [
+      {
+        "type": "Place",
+        "id": "https://example.org/id/place-europe"
+      }
+    ]
+  },
+  "expected_state": {
+    "map": {
+      "@context": {
+        "plain": "https://linked.art/ns/v1/linked-art.json"
+      },
+      "[\"classified_as\",\"http://vocab.getty.edu/aat/300081446\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "http://vocab.getty.edu/aat/300081446"
+          },
+          "type": {
+            "plain": "Type"
+          }
+        }
+      },
+      "[\"during\",\"https://example.org/id/period-19th-century\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/period-19th-century"
+          },
+          "type": {
+            "plain": "Period"
+          }
+        }
+      },
+      "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "content": {
+            "text": "Revolutions of 1848"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000005a"
+          },
+          "type": {
+            "plain": "Name"
+          }
+        }
+      },
+      "[\"took_place_at\",\"https://example.org/id/place-europe\"]": {
+        "map": {
+          "_order": {
+            "plain": 0.0
+          },
+          "id": {
+            "plain": "https://example.org/id/place-europe"
+          },
+          "type": {
+            "plain": "Place"
+          }
+        }
+      },
+      "_label": {
+        "plain": "Revolutions of 1848"
+      },
+      "id": {
+        "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f"
+      },
+      "timespan": {
+        "map": {
+          "[\"identified_by\",\"https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b\"]": {
+            "map": {
+              "[\"classified_as\",\"http://id.loc.gov/datatypes/edtf\"]": {
+                "map": {
+                  "_order": {
+                    "plain": 0.0
+                  },
+                  "id": {
+                    "plain": "http://id.loc.gov/datatypes/edtf"
+                  },
+                  "type": {
+                    "plain": "Type"
+                  }
+                }
+              },
+              "_order": {
+                "plain": 0.0
+              },
+              "content": {
+                "text": "1848"
+              },
+              "id": {
+                "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000b"
+              },
+              "type": {
+                "plain": "Name"
+              }
+            }
+          },
+          "begin_of_the_begin": {
+            "plain": "1848-01-01T00:00:00Z"
+          },
+          "end_of_the_end": {
+            "plain": "1848-12-31T23:59:59Z"
+          },
+          "id": {
+            "plain": "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f/node/0192f0c1-7b1e-7000-8000-00000000000a"
+          },
+          "type": {
+            "plain": "TimeSpan"
+          }
+        }
+      },
+      "type": {
+        "plain": "Period"
+      }
+    }
+  }
+}

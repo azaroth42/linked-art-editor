@@ -12,7 +12,7 @@ sections:
         label:
           en: Names
         help_text:
-          en: Names of the person. Mark the main name in each language as the Primary Name.
+          en: "Names of the person. Mark the main name in each language as the Primary Name. A name can also be split into its parts, such as the given name and the family name."
         path: identified_by[Name]
         widget: langtext
         multiple: true

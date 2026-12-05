@@ -3200,3 +3200,53 @@ assignments, all "Related Library Record" without `assigned_property`.
    role, place or date inside the assigned part is kept. *Default: none.*
 10. **The Grid's Makers column** lists each attribution after the contributors, "Salomon Corrodi
     (Possibly by)". *Default: as built.*
+
+## Wave 3: sets, names, periods, condition
+
+A set's typical members (pattern ranking Wave 3 item 13, issue #203), the parts of a person's
+name, a period with its extent, and condition assessment and conservation (item 14, issues
+#199, #208, #198); ADR-0068. Data: an offline sample of the LUX dump (the first 400,000 lines of
+`export_full_3`): `members_exemplified_by` on 26.7% of 11,867 sets, every one an object whose
+only content is a production date; name parts on 0.4% of 54,299 persons (Given Name and Family
+Name, LUX's concepts); a time-span on 78% of 210 periods, a place on none. No corpus or LUX
+record has a condition assessment or a conservation activity.
+
+1. **Only "Add typical object".** A typical member of any other class (the docs' Group example
+   has a person, which `group.json` refuses) is shown with its class and kept; its fields are
+   edited in the inspector. Should "Add typical text" (archives of documents) follow? *Default:
+   objects only, as all the data is.*
+2. **A typical member's makers are parts of its production** (owner decision 2 of the ranking),
+   though the docs' example puts the artist directly on the production; that shape is read and
+   becomes parts at the first edit of the makers. *Default: parts.*
+3. **References in `members_exemplified_by`** (what the reference slot of Set profile version 1
+   wrote) are shown by name and can be removed, but no longer added: a typical member is a
+   description in the set, not one of its members. *Default: as built.*
+4. **`LAE-SHACL-001` no longer warns on a typical member** ("an object should have a name"):
+   it describes the members and is never shown as an object of its own. The corpus count of the
+   warning goes from 46 to 45. *Default: as built.*
+5. **Name parts are offered on Person names only** (where `vocab:person_name_parts` is bound),
+   and shown on any name that has parts. Should Group names (or works' titles) be split too?
+   *Default: Person only; a binding on another class turns them on there.*
+6. **The name's text is independent of its parts**: neither is composed from the other, since
+   names are written in many orders and forms. *Default: as built.*
+7. **A period `part_of` a period, and a period's `equivalent` of class `Period`**, are what the
+   docs (the Early Roman Empire, part of the Roman Empire) and LUX write, but `event.json`
+   refuses both (`part_of` must be an `Event` or `Activity`, `equivalent` an `Activity`). The
+   Period form follows the schema, so what it writes publishes. Report it to the schema
+   (json-validator)? *Default: follow the schema; raise it upstream.*
+8. **The activity-only properties of a period** (`carried_out_by`, `participant`,
+   `used_specific_object`, `technique`, `influenced_by`, which `event.json` allows on any
+   temporal entity) are in "Properties of Activities", behind "Add details". *Default: as
+   built.*
+9. **A period's type is a concept search** (LUX types every period with its concept for
+   aat:300081446, Period); there is no Value Set of period types. *Default: no Value Set.*
+10. **`Event` still has no profile** (the corpus has two, the eruption of Vesuvius); it would be
+    the Period profile with its own help texts. *Default: a follow-up under #208.*
+11. **Condition assessment and conservation are not built.** A condition assessment (an
+    `AttributeAssignment` on the object, `assigned_property: classified_as`, the condition type
+    `assigned`, a statement, `part_of` a conservation project) needs the assignment's statements
+    and `part_of`, and a conservation activity (`modified_by[Modification]`) its technique and
+    statements, which the `event` widget does not edit (ADR-0067 gave statements to the
+    production widget's attributions only). The existing slots already edit their type, date,
+    place and agents. *Default: a follow-up: presets "Add condition assessment" and "Add
+    conservation" in those slots, with statements, technique and `part_of`.*
