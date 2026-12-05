@@ -16,6 +16,9 @@ order:
 
 ``verify_1000.json`` lists, by row ``seq`` (0-based data row), the update targets, the bad rows'
 codes and the duplicate rows.
+
+The test does not use these ids or titles verbatim: each run swaps every id for a fresh one and
+tags every title (``test_import_verify.this_run``, #281), so its runs never share a record.
 """
 
 from __future__ import annotations
