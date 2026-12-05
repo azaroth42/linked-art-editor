@@ -9,15 +9,6 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A11. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 9 items; contract
-`docs/contracts/2.15-batch-import.md`, ADR-0056). Being implemented now with these defaults;
-answer before it merges if you want a change. Most worth a look: a probable duplicate (exact
-default label, same class, local or sidecar) is skipped unless someone decides otherwise; ids
-are minted at staging; JSON-LD only creates, updates come from CSV (a column replaces the slot,
-an empty cell leaves it); no event or digital-object columns yet, dates EDTF level 0; warnings
-are accepted for the whole batch; reverting deletes the created records (tombstones), so it
-needs `delete` and QLever; imports run inside one request and staged imports are never cleaned.
-
 **A12. Blue/green QLever rebuild, Step 2.18** (detail: `questions.md` "Step 2.18", 12 items;
 contract `docs/contracts/2.18-qlever-blue-green.md`, ADR-0059). Implementation starts after
 Step 2.17 (#263) merges, with these defaults; answer before it merges if you want a change. Most
@@ -224,6 +215,18 @@ rights); only the `http://` RightsStatements URIs, though LUX also writes `https
 three slots (Depicts, Depicts Something of Type, About), not one widget; "Shows Visual Work" moved
 into a visible Visual Content section on objects; `representation`/`shown_by` have no slot (not in
 `image.json`; editable in the raw inspector).
+
+**B34. Batch import, Step 2.15** (detail: `questions.md` "Step 2.15", 14 items; contract
+`docs/contracts/2.15-batch-import.md`, ADR-0056; was A11). The Fable review fixed four input
+defects (one left a half-committed import that could neither finish nor be reverted). **Most
+important, item 13:** a JSON-LD item whose `id` is an outside URI (AAT, ULAN…) makes that URI an
+alias of the new local record, so later publishes rewrite references to it, e.g. every use of an
+AAT term would point at the local record. Default as built; the alternative is to refuse source
+URIs known to `entity_labels` or already cited. Also: a probable duplicate is skipped unless
+someone decides otherwise; ids are minted at staging; JSON-LD only creates, updates come from CSV;
+warnings accepted for the whole batch; revert tombstones created records and needs QLever (e2e
+can only check the 503, item 10); a chunk that keeps failing still leaves an import half written
+and unrevertable (item 12); uploads are spooled to disk before the 50 MiB check (item 14).
 
 ## C. Technical questions waiting on a yes/no
 
