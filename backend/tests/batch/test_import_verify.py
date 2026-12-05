@@ -7,19 +7,27 @@ Staged through the route, the duplicates decided ``create``, committed in five c
 the index has the 950 new records and the 40 updates. The revert tombstones the 950, restores the
 40 byte for byte, and the index follows. Both durations are printed (``VERIFY_TIMING``) for the
 PR.
+
+Each run makes the committed fixture its own (``this_run``, #281): the fixture's fixed ids become
+fresh ones and every title gets the run's tag, so the ``store`` and ``qlever`` runs share no record
+id and no duplicate-check label, and pass in one database in either order.
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import time
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import asyncpg
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from uuid_utils.compat import uuid7
 
 from lae.batch import errors
 from lae.db.models import EntityLabel, Record, RecordStatus
@@ -59,6 +67,31 @@ async def named(client: QLeverClient, prefix: str) -> int:
     return found
 
 
+def this_run(content: bytes, expected: dict[str, Any]) -> tuple[bytes, dict[str, Any], str]:
+    """The fixture made this run's own: ``(csv, expected, tag)``.
+
+    Every id cell (the update targets, the rows naming no record and the rows repeating an
+    update's id; all under ``BASE_URI``) becomes a fresh URI, the same fixed id always the same
+    fresh one, so the repeats still repeat; every title ends in ``tag``. The rows, their order,
+    their kinds and the codes they earn are the committed fixture's.
+    """
+    tag = uuid7().hex[-12:]
+    fresh: dict[str, str] = {}
+    rows = list(csv.reader(io.StringIO(content.decode())))
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(rows[0])
+    for row in rows[1:]:
+        if row[0]:
+            assert row[0].startswith(BASE_URI), row
+            row[0] = fresh.setdefault(row[0], new_uri())
+        row[1] = f"{row[1]} {tag}"
+        writer.writerow(row)
+    updates = {seq: fresh[uri] for seq, uri in expected["updates"].items()}
+    assert len(set(updates.values())) == 40 and len(rows) == 1001
+    return out.getvalue().encode(), {**expected, "updates": updates}, tag
+
+
 def timing(step: str, seconds: float) -> None:
     print(f"VERIFY_TIMING {step}: {seconds:.2f} s")  # noqa: T201  (the PR records it)
 
@@ -74,14 +107,15 @@ async def test_import_1000_csv_rows_end_to_end_and_revert(
         curated.qlever = (await backend()).client()
     client = curated.qlever
     assert client is not None
-    expected = json.loads((DATA / "verify_1000.json").read_text())
-    content = (DATA / "verify_1000.csv").read_bytes()
+    content, expected, tag = this_run(
+        (DATA / "verify_1000.csv").read_bytes(),
+        json.loads((DATA / "verify_1000.json").read_text()),
+    )
     mapping = (DATA / "verify_1000.yaml").read_text()
-    assert BASE_URI == "https://data.test/id/"  # the fixture's update ids are under it
     # The 40 update targets and the 10 records the "Verify Dup" rows duplicate, in the index.
     targets = sorted(set(expected["updates"].values()))
     documents = [thing(uri, f"Verify Old {n:02d}", types=[]) for n, uri in enumerate(targets)]
-    duplicated = [thing(new_uri(), f"Verify Dup {n:02d}", types=[]) for n in range(10)]
+    duplicated = [thing(new_uri(), f"Verify Dup {n:02d} {tag}", types=[]) for n in range(10)]
     await bulk_load(db_engine, documents + duplicated)
     async with AsyncSession(db_engine) as session:
         for document in duplicated:

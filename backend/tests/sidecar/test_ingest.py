@@ -121,15 +121,20 @@ async def test_a_load_writes_labels_graph_files_and_manifest(
 async def test_inline_metatypes_reach_the_concepts_rows(
     db_engine: AsyncEngine, sidecar_settings: Settings, tmp_path: Path
 ) -> None:
-    aat = write_jsonl(tmp_path / "aat.jsonl", concept("300111175", "Dutch"))
+    # A concept no other record names (#281): Dutch is a nationality in corpus records other
+    # tests publish into the same database, and the load harvests those records' metatypes too.
+    culture = f"{AAT}300999281"
+    aat = write_jsonl(tmp_path / "aat.jsonl", concept("300999281", "Dutch"))
     await load(sidecar_settings, None, "aat", aat, "v1")
-    dutch = await label_row(db_engine, DUTCH)
+    dutch = await label_row(db_engine, culture)
     assert dutch is not None and dutch.metatype_uris == []
 
-    ulan = write_jsonl(tmp_path / "ulan.jsonl", person("500011051", "Rembrandt"))
+    ulan = write_jsonl(
+        tmp_path / "ulan.jsonl", person("500011051", "Rembrandt", nationality=culture)
+    )
     manifest = await load(sidecar_settings, None, "ulan", ulan, "v1")
     assert manifest["metatype_pairs"] == 1 and manifest["graph_built"] is False
-    dutch = await label_row(db_engine, DUTCH)
+    dutch = await label_row(db_engine, culture)
     assert dutch is not None and dutch.metatype_uris == [NATIONALITY]
 
 
