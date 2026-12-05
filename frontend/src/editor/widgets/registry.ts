@@ -22,6 +22,7 @@ import { ProvenanceWidget } from "../../widgets/ProvenanceWidget.tsx";
 import { PublicationWidget } from "../../widgets/PublicationWidget.tsx";
 import { StatementWidget } from "../../widgets/StatementWidget.tsx";
 import { TextWidget } from "../../widgets/TextWidget.tsx";
+import { TypicalMemberWidget } from "../../widgets/TypicalMemberWidget.tsx";
 import { WktMapEditor } from "../../widgets/WktMapEditor.tsx";
 
 export type WidgetName = ProfileSlot["widget"];
@@ -45,6 +46,7 @@ export const WIDGETS: Record<WidgetName, ComponentType<WidgetProps>> = {
   provenance: ProvenanceWidget,
   exhibition: ExhibitionWidget,
   professional_activity: ProfessionalActivityWidget,
+  typical_member: TypicalMemberWidget,
 };
 
 /** The component for a slot's widget. */

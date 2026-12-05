@@ -238,6 +238,25 @@
       "add": "Add professional activity",
       "add_activity": "Add other activity"
     },
+    "name_parts": {
+      "label": "Name parts of {name}",
+      "empty": "No parts. A name can be split into its parts, for example the given name and the family name.",
+      "part": "Part {number} of {name}",
+      "add": "Add name part to {name}"
+    },
+    "typical_member": {
+      "add": "Add typical object",
+      "kind": "Kind of member: {class}",
+      "type": "Type of Work ({name})",
+      "date_produced": "Date made ({name})",
+      "date_created": "Date created ({name})",
+      "place_produced": "Place made ({name})",
+      "place_created": "Place created ({name})",
+      "production": "Production of {name}",
+      "creation": "Creation of {name}",
+      "linked": "Refers to the record {label}. A typical member is usually described here instead.",
+      "other_class": "Other properties of this member are kept as they are; they are edited in the JSON-LD inspector."
+    },
     "digital_object": {
       "url": "Web address of {name}",
       "title": "Title of {name}",

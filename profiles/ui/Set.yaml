@@ -4,9 +4,10 @@
 # the members are not edited here (they are listed by the set's backlinks and its Grid). Path
 # syntax and the per-widget path contract are in profiles/README.md; property names follow the
 # Linked Art model (linked.art docs/model/collection/, docs/model/exhibition/ "Objects"). Issue
-# #208, ADR-0066.
+# #208, ADR-0066. Typical members (`members_exemplified_by`, docs/model/collection/ "Prototypical
+# Members"): issue #203, ADR-0068.
 class: Set
-version: 1
+version: 2
 sections:
   - id: identification
     label:
@@ -84,6 +85,20 @@ sections:
           - Currency
           - MeasurementUnit
           - PropositionalObject
+        multiple: true
+        required: false
+        advanced: false
+  - id: members
+    label:
+      en: Typical Members
+    slots:
+      - id: members_exemplified_by
+        label:
+          en: Typical Members
+        help_text:
+          en: "What the members of the set typically are and how they were made, when not every member is described: for example letters written between 1925 and 1989, or paintings by Manet. It describes the set, not one member, and need not be true of every member."
+        path: members_exemplified_by
+        widget: typical_member
         multiple: true
         required: false
         advanced: false
@@ -177,17 +192,6 @@ sections:
         help_text:
           en: Physical objects, such as a box or a folder, that hold the members of the set.
         path: members_contained_by
-        widget: entity_ref
-        allowed_classes: [HumanMadeObject]
-        multiple: true
-        required: false
-        advanced: false
-      - id: members_exemplified_by
-        label:
-          en: Typical Members
-        help_text:
-          en: "Records that exemplify the members of the set. Descriptions of a typical member written inside the set are kept as they are; they are edited in the JSON-LD inspector."
-        path: members_exemplified_by
         widget: entity_ref
         allowed_classes: [HumanMadeObject]
         multiple: true

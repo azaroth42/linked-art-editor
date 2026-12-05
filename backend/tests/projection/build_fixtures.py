@@ -1791,6 +1791,188 @@ CASES["exhibition-concept"] = case(
 )
 
 
+PAINTING = AAT + "300033618"
+ARTIST_ROLE = AAT + "300025103"
+LUX_DISPLAY_TITLE = "https://example.org/concept/display-title"
+NEW_HAVEN = "https://example.org/id/place-new-haven"
+MEMBERS = "members_exemplified_by"
+
+
+def set_record(**properties: Any) -> dict[str, Any]:
+    """A ``Set`` record (``set.json``), named and labelled."""
+    title = name(90, "Manuscripts and Archives")
+    return {
+        **record(identified_by=[title], **properties),
+        "type": "Set",
+        "_label": "Manuscripts and Archives",
+    }
+
+
+CASES["set-typical-member"] = case(
+    "The typical_member widget (issue #203) on a set's prototypical members "
+    "(members_exemplified_by), as the linked.art Collections page ('Prototypical Members') and "
+    "LUX model them: a description of an object embedded in the set. The set has LUX's shape, an "
+    "object whose production has a date with a display title. Client a adds a typical object "
+    "(one add_node) and describes it: typed Painting, made in 1874 (the Production and its "
+    "time-span are created by the first write inside the new node, R21), by an artist, a part of "
+    "the production with a role (ADR-0051). Meanwhile client b gives LUX's member a place of "
+    "production. LUX's member keeps everything it had.",
+    ["R4", "R7", "R12", "R21", "R22"],
+    set_record(
+        members_exemplified_by=[
+            {
+                "id": n(1),
+                "type": "HumanMadeObject",
+                "_label": "Faculty Biblio., 1956 - 1959",
+                "produced_by": {
+                    "id": n(2),
+                    "type": "Production",
+                    "timespan": {
+                        "id": n(3),
+                        "type": "TimeSpan",
+                        "identified_by": [
+                            name(4, "1956 - 1959", classified_as=[ref(LUX_DISPLAY_TITLE)])
+                        ],
+                        "begin_of_the_begin": "1956-01-01T00:00:00",
+                        "end_of_the_end": "1959-12-31T23:59:59",
+                    },
+                },
+            }
+        ],
+    ),
+    [
+        op("a", "add_node", path=MEMBERS, node={"type": "HumanMadeObject"}, mint=[n(10)]),
+        op(
+            "a",
+            "add_reference",
+            path="classified_as",
+            uri=PAINTING,
+            type="Type",
+            base=entry_of(MEMBERS, 10),
+        ),
+        *year_steps(
+            "a", "produced_by.timespan", "1874", [n(11), n(12), n(13)], base=entry_of(MEMBERS, 10)
+        ),
+        op(
+            "a",
+            "add_node",
+            path="produced_by.part",
+            node={
+                "type": "Production",
+                "classified_as": [ref(ARTIST_ROLE)],
+                "carried_out_by": [ref(MANET, "Person")],
+            },
+            mint=[n(14)],
+            base=entry_of(MEMBERS, 10),
+        ),
+        op(
+            "b",
+            "add_reference",
+            path="produced_by.took_place_at",
+            uri=NEW_HAVEN,
+            type="Place",
+            base=entry_of(MEMBERS, 1),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path=f"{MEMBERS}.produced_by.took_place_at"),
+        op("b", "get_path", path=f"{MEMBERS}.produced_by.part.carried_out_by"),
+    ],
+    {"a": A, "b": B},
+)
+
+GIVEN_NAME = AAT + "300404651"
+FAMILY_NAME = AAT + "300404652"
+PRIMARY_NAME = AAT + "300404670"
+
+
+def name_part_base(part: int) -> list[dict[str, Any]]:
+    """``base`` for the part ``n(part)`` of the person's name ``n(90)``."""
+    return [*entry_of(IDENT, 90), {"path": "part", "key": ek("part", n(part))}]
+
+
+CASES["person-name-parts"] = case(
+    "Name parts (issue #199, linked.art Names): the langtext widget lists the parts of a "
+    "person's name, each a Name of its own in the name's part, with its text and its type from "
+    "vocab:person_name_parts. Client a adds the given name: an empty part (one add_node), then "
+    "its text and its type, written inside the part. Meanwhile client b adds the family name in "
+    "one add_node. Both parts are kept; the name's own text is untouched.",
+    ["R4", "R7", "R12", "R22"],
+    actor_record(
+        "Person",
+        "Elena Iarskaia-Smirnova",
+        identified_by=[
+            name(90, "Elena Iarskaia-Smirnova", classified_as=[ref(PRIMARY_NAME)]),
+        ],
+    ),
+    [
+        op(
+            "a",
+            "add_node",
+            path="part[Name]",
+            node={"content": ""},
+            mint=[n(10)],
+            base=entry_of(IDENT, 90),
+        ),
+        op("a", "set_scalar", path="content", value="Elena", base=name_part_base(10)),
+        op(
+            "a",
+            "add_reference",
+            path="classified_as",
+            uri=GIVEN_NAME,
+            type="Type",
+            base=name_part_base(10),
+        ),
+        op(
+            "b",
+            "add_node",
+            path="part[Name]",
+            node={"content": "Iarskaia-Smirnova", "classified_as": [ref(FAMILY_NAME)]},
+            mint=[n(20)],
+            base=entry_of(IDENT, 90),
+        ),
+        sync("a", "b"),
+        op("a", "get_path", path="identified_by[Name].part[Name].content"),
+        op("b", "get_path", path="identified_by[Name].part[Name].classified_as"),
+    ],
+    {"a": A, "b": B},
+)
+
+PERIOD_TYPE = AAT + "300081446"
+EUROPE = "https://example.org/id/place-europe"
+NINETEENTH_CENTURY = "https://example.org/id/period-19th-century"
+
+
+def period_record(**properties: Any) -> dict[str, Any]:
+    """A ``Period`` record (``event.json``), named and labelled."""
+    title = name(90, "Revolutions of 1848")
+    return {
+        **record(identified_by=[title], **properties),
+        "type": "Period",
+        "_label": "Revolutions of 1848",
+    }
+
+
+CASES["period-extent"] = case(
+    "The Period profile (issue #208), as the linked.art page on periods, events and activities "
+    "models a period: its temporal extent (timespan, as the edtf widget writes it) and its "
+    "geographic extent (took_place_at), the larger period it falls within (during) and its type. "
+    "Client a dates it and places it; meanwhile client b types it Period and links the 19th "
+    "century it falls within.",
+    ["R4", "R7", "R21", "R22"],
+    period_record(),
+    [
+        *year_steps("a", "timespan", "1848", [n(10), n(11)]),
+        op("a", "add_reference", path="took_place_at", uri=EUROPE, type="Place"),
+        op("b", "add_reference", path="classified_as", uri=PERIOD_TYPE, type="Type"),
+        op("b", "add_reference", path="during", uri=NINETEENTH_CENTURY, type="Period"),
+        sync("a", "b"),
+        op("a", "get_path", path="during"),
+        op("b", "get_path", path="took_place_at"),
+    ],
+    {"a": A, "b": B},
+)
+
+
 def main() -> None:
     FIXTURE_DIR.mkdir(exist_ok=True)
     for stem, fixture in CASES.items():

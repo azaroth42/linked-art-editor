@@ -354,7 +354,7 @@ have **zero violations** from SHACL and the Python rules, and these warnings
 
 | Code | Results | Where |
 | :-- | --: | :-- |
-| `LAE-SHACL-001` | 46 | 45 object roots without a `Name`, and the embedded object at `members_exemplified_by/0` of `set-exhset-2.json` |
+| `LAE-SHACL-001` | 45 | 45 object roots without a `Name` (since issue #203 not the typical member at `members_exemplified_by/0` of `set-exhset-2.json`, ADR-0068) |
 | `LAE-SHACL-002` | 7 | Objects with Names, none classified as Primary Name |
 | `LAE-SHACL-014` | 1 | A `TimeSpan` without both outer bounds: `carried_out/0/timespan` of `yuag-agt-67740.json` |
 | `LAE-SHACL-015` | 18 | `Person` roots without a `Name` |

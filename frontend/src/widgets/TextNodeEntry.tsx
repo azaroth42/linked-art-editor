@@ -5,6 +5,7 @@ import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import { setScalar, type YMap } from "../crdt/paths.ts";
 import { useWidgetEnv, useValue } from "./environment.ts";
 import { LanguageSelect } from "./LanguageSelect.tsx";
+import { NameParts } from "./NameParts.tsx";
 import { ENTRY, FIELD, LABEL, ROW, SELECT, SMALL_BUTTON, TEXTAREA } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { useBoundText } from "./useBoundText.ts";
@@ -14,6 +15,12 @@ import { TYPE_FIELD } from "./vocab.ts";
 const DIRECTIONS = ["auto", "ltr", "rtl"] as const;
 type Direction = (typeof DIRECTIONS)[number];
 
+/** The Value Set of a name's parts' types, and whether it claims every value on its path. */
+export interface NamePartTypes {
+  vocabulary: BundleVocabulary | null;
+  claimsAll: boolean;
+}
+
 interface TextNodeEntryProps {
   /** The `Name` or `LinguisticObject` map. */
   entry: YMap;
@@ -21,6 +28,8 @@ interface TextNodeEntryProps {
   name: string;
   /** The Value Set of the node's `classified_as` (its type), if any. */
   typeVocabulary: BundleVocabulary | null;
+  /** For a `Name`, the types of its parts; `null` (a statement): no parts are shown. */
+  partTypes?: NamePartTypes | null;
   onRemove: () => void;
 }
 
@@ -29,7 +38,13 @@ interface TextNodeEntryProps {
  * that turns the old text into the new, so concurrent edits elsewhere in it survive), language,
  * type, and a display direction for the text area (`auto` by default; not stored).
  */
-export function TextNodeEntry({ entry, name, typeVocabulary, onRemove }: TextNodeEntryProps) {
+export function TextNodeEntry({
+  entry,
+  name,
+  typeVocabulary,
+  partTypes = null,
+  onRemove,
+}: TextNodeEntryProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const contentId = useId();
@@ -91,6 +106,14 @@ export function TextNodeEntry({ entry, name, typeVocabulary, onRemove }: TextNod
           {t("widgets.remove", { name })}
         </button>
       </div>
+      {partTypes !== null && (
+        <NameParts
+          entry={entry}
+          name={name}
+          vocabulary={partTypes.vocabulary}
+          claimsAll={partTypes.claimsAll}
+        />
+      )}
     </div>
   );
 }

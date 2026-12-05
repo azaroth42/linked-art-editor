@@ -127,7 +127,8 @@
         "language",
         "provenance",
         "exhibition",
-        "professional_activity"
+        "professional_activity",
+        "typical_member"
       ]
     },
     "LocalId": {

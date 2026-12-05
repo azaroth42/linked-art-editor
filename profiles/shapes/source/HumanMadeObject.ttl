@@ -12,7 +12,9 @@
 
 # 1. "It is strongly RECOMMENDED that every entity that should be rendered to an end user also
 #    have at least one specific name" (Name in identified_by). Warning, not Violation: 66 of the
-#    99 corpus objects are documentation snippets without a Name.
+#    99 corpus objects are documentation snippets without a Name. Not for the typical member of a
+#    set (`members_exemplified_by`, issue #203): a description of the set's members, not an
+#    object rendered on its own.
 laes:HumanMadeObject-name
     a sh:NodeShape ;
     lae:code "LAE-SHACL-001" ;
@@ -32,6 +34,9 @@ laes:HumanMadeObject-name
                 FILTER EXISTS {
                     $this ?property ?value .
                     FILTER (?property NOT IN (rdf:type, rdfs:label))
+                }
+                FILTER NOT EXISTS {
+                    ?set <https://linked.art/ns/terms/members_exemplified_by> $this .
                 }
             }
             """ ;

@@ -49,7 +49,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 24
+    assert len(FILES) == 27
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -874,3 +874,112 @@ def test_exhibition_concept() -> None:
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
     assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_set_typical_member() -> None:
+    """Issue #203: 'Add typical object' writes a description embedded in the set's
+    ``members_exemplified_by`` (no ``id`` once published), typed Painting, with its production
+    (created inside the new node by the first write, R21): a date as the edtf widget writes it
+    and an artist as a part with a role, as the linked.art Collections page ('Prototypical
+    Members') models it. LUX's member, an object with a production date, keeps everything and
+    gains a place. The result passes the vendored ``set.json`` and the generated SHACL shapes."""
+    fixture = load("set-typical-member")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    new_haven = {"id": "https://example.org/id/place-new-haven", "type": "Place"}
+    manet = {"id": "https://example.org/id/person-manet", "type": "Person"}
+    lux, added = public["members_exemplified_by"]
+    assert lux == {
+        "type": "HumanMadeObject",
+        "_label": "Faculty Biblio., 1956 - 1959",
+        "produced_by": {
+            "type": "Production",
+            "timespan": {
+                "type": "TimeSpan",
+                "identified_by": [
+                    {
+                        "type": "Name",
+                        "content": "1956 - 1959",
+                        "classified_as": [
+                            {"id": "https://example.org/concept/display-title", "type": "Type"}
+                        ],
+                    }
+                ],
+                "begin_of_the_begin": "1956-01-01T00:00:00",
+                "end_of_the_end": "1959-12-31T23:59:59",
+            },
+            "took_place_at": [new_haven],
+        },
+    }
+    assert added == {
+        "type": "HumanMadeObject",
+        "classified_as": [{"id": AAT + "300033618", "type": "Type"}],
+        "produced_by": {
+            "type": "Production",
+            "timespan": _year("1874"),
+            "part": [
+                {
+                    "type": "Production",
+                    "classified_as": [{"id": AAT + "300025103", "type": "Type"}],
+                    "carried_out_by": [manet],
+                }
+            ],
+        },
+    }
+    # The existing member keeps its nodes: the place is written inside its production.
+    assert expected["members_exemplified_by"][0]["produced_by"]["id"] == n(2)
+    assert returns(fixture, "get_path") == [[new_haven], [manet]]
+    assert errors(fixture) == []
+
+    assert schema_name_for(expected) == "set.json"
+    _valid(expected)
+
+
+def test_person_name_parts() -> None:
+    """Issue #199: name parts are ``Name`` nodes in the name's ``part``, each with its text and
+    a type of ``vocab:person_name_parts`` (Given Name, Family Name), as the linked.art Names
+    section ('Name Parts') models them. A part added empty and then written, and one added
+    whole by another client, are both kept beside the name's own text. The result passes the
+    vendored ``person.json`` and the generated SHACL shapes."""
+    fixture = load("person-name-parts")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    (name,) = public["identified_by"]
+    assert name["content"] == "Elena Iarskaia-Smirnova"
+    assert name["classified_as"] == [{"id": AAT + "300404670", "type": "Type"}]
+    assert sorted(name["part"], key=lambda part: part["content"]) == [
+        {
+            "type": "Name",
+            "content": "Elena",
+            "classified_as": [{"id": AAT + "300404651", "type": "Type"}],
+        },
+        {
+            "type": "Name",
+            "content": "Iarskaia-Smirnova",
+            "classified_as": [{"id": AAT + "300404652", "type": "Type"}],
+        },
+    ]
+    assert errors(fixture) == []
+    _valid(expected)
+
+
+def test_period_extent() -> None:
+    """Issue #208: a ``Period`` record with its temporal extent (``timespan``, as the edtf widget
+    writes it, created by the first write, R21), its geographic extent (``took_place_at``), the
+    larger period it falls within (``during``) and its type, as the linked.art page on periods,
+    events and activities models them. It passes the vendored ``event.json`` and the generated
+    SHACL shapes."""
+    fixture = load("period-extent")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    europe = {"id": "https://example.org/id/place-europe", "type": "Place"}
+    century = {"id": "https://example.org/id/period-19th-century", "type": "Period"}
+    assert public["timespan"] == _year("1848")
+    assert public["took_place_at"] == [europe]
+    assert public["during"] == [century]
+    assert public["classified_as"] == [{"id": AAT + "300081446", "type": "Type"}]
+    assert returns(fixture, "get_path") == [[century], [europe]]
+    assert errors(fixture) == []
+
+    assert schema_name_for(expected) == "event.json"
+    _valid(expected)
