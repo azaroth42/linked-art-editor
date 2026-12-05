@@ -2,7 +2,7 @@
 # UI Profile for HumanMadeObject. Path syntax and the per-widget path contract are in
 # profiles/README.md; property names follow the Linked Art model (linked.art docs/model/object/).
 class: HumanMadeObject
-version: 5
+version: 6
 sections:
   - id: identification
     label:
@@ -74,6 +74,20 @@ sections:
         path: produced_by.took_place_at
         widget: entity_ref
         allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: discovery
+    label:
+      en: Discovery
+    slots:
+      - id: encountered_by
+        label:
+          en: Find Spot or Collecting Event
+        help_text:
+          en: "For a specimen or an object that entered documented history by being found rather than made: where it was found or collected, who found or collected it, and when. Later encounters belong in its provenance."
+        path: encountered_by[Encounter]
+        widget: event
         multiple: true
         required: false
         advanced: false
@@ -313,16 +327,6 @@ sections:
         path: used_for[Activity]
         widget: event
         value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: encountered_by
-        label:
-          en: Encounters
-        help_text:
-          en: Events in which the object was found or observed, for example an excavation.
-        path: encountered_by[Encounter]
-        widget: event
         multiple: true
         required: false
         advanced: false

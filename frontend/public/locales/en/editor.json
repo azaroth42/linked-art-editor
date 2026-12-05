@@ -161,7 +161,12 @@
       "carried_out_by": "Carried out by ({name})",
       "possessed_by": "Held by ({name})",
       "timespan": "Date ({name})",
-      "took_place_at": "Place ({name})"
+      "took_place_at": "Place ({name})",
+      "encounter": {
+        "took_place_at": "Find spot ({name})",
+        "carried_out_by": "Found or collected by ({name})",
+        "add": "Add find spot or collecting event"
+      }
     },
     "publication": {
       "publication": "Publication {number}",
@@ -177,8 +182,17 @@
       "format_help": "For example image/jpeg, text/html or application/ld+json.",
       "type": "Type of {name}",
       "conforms_to": "Standard of {name}",
-      "conforms_to_help": "Optional: the web address of the standard the resource follows, for example http://iiif.io/api/presentation/3/context.json for a IIIF manifest.",
-      "invalid_url": "Enter a full web address that starts with http:// or https://."
+      "conforms_to_help": "The standard the resource follows, for example a IIIF manifest. Choose Other to enter the web address of another standard.",
+      "invalid_url": "Enter a full web address that starts with http:// or https://.",
+      "conforms_to_other": "Other standard (web address)",
+      "conforms_to_url": "Web address of the standard of {name}",
+      "conforms_to_url_help": "For example http://iiif.io/api/presentation/3/context.json.",
+      "image_service": "IIIF image service of {name}",
+      "image_service_help": "Optional: the address of a IIIF Image API service for this image (without /info.json). It is recorded as conforming to the IIIF Image API.",
+      "completed": {
+        "iiif_manifest": "{url} is a IIIF manifest: its standard was recorded.",
+        "iiif_image": "{url} is a IIIF image service: the image and its service were recorded."
+      }
     },
     "create_stub": {
       "title": "Create a new {class}",

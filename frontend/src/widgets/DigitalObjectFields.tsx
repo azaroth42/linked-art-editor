@@ -2,21 +2,28 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { BundleVocabulary, ProfileSlot } from "../api/hooks/editing.ts";
+import { useIntrospect } from "../api/hooks/introspect.ts";
 import { removeValue, setScalar, type YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import { useEditorDrop } from "../editor/dropContext.ts";
+import {
+  ACCESS_POINT_TYPE,
+  afterServiceWrite,
+  completeFromLookup,
+  DIGITAL_STANDARDS,
+  digitalObjectAt,
+  hasStandardOrService,
+  SERVICE,
+  serviceAddress,
+} from "./digitalStandards.ts";
 import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useWidgetEnv } from "./environment.ts";
 import { NameField } from "./NameField.tsx";
+import { StandardField } from "./StandardField.tsx";
 import { FIELD, HELP, INPUT, LABEL, ROW } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { UrlReferenceField } from "./UrlReferenceField.tsx";
-import { TYPE_FIELD } from "./vocab.ts";
-
-/** The class of an `access_point` reference (a web address of a digital object). */
-const ACCESS_POINT_TYPE = "DigitalObject";
-
-/** The class of a `conforms_to` reference (a standard such as IIIF Presentation 3). */
-const STANDARD_TYPE = "InformationObject";
+import { findVocabulary, TYPE_FIELD } from "./vocab.ts";
 
 interface DigitalObjectFieldsProps {
   /** The slot of the `digital_object` widget (ids of the sub-slots derive from it). */
@@ -31,13 +38,24 @@ interface DigitalObjectFieldsProps {
   typeVocabulary: BundleVocabulary | null;
   /** Focus the web address (a newly added entry). */
   focusOnMount: boolean;
+  /** The slot's property (`representation`, `subject_of`): the lookup fragment to prefer. */
+  own: string | null;
+  /** An image (`digitally_shown_by`): the address of its IIIF image service is edited too. */
+  image: boolean;
 }
 
 /**
  * One `DigitalObject`: its web address (`access_point`), title (`identified_by[Name]`, the
  * first name), media type (`format`), type (`classified_as`: the bound Value Set's select, else
- * a concept search), and the standard it conforms to (`conforms_to`, e.g. IIIF Presentation).
- * Paths are `prefix` + key from `base`, so a missing digital object is created on the first write.
+ * a concept search), the standard it conforms to (`conforms_to`: {@link StandardField}, issue
+ * #206) and, for an image, the address of its IIIF image service (`digitally_available_via`, a
+ * `DigitalService` that conforms to the IIIF Image API). Paths are `prefix` + key from `base`, so
+ * a missing digital object is created on the first write.
+ *
+ * In the editor (inside its drop context), a new web address of a digital object that has no
+ * standard and no service is looked up (`POST /api/introspect`, Step 2.12): a IIIF manifest or
+ * image service completes the digital object as a drop of the same link writes it
+ * (`completeFromLookup`), as an undoable edit of its own, and is announced.
  */
 export function DigitalObjectFields({
   slot,
@@ -46,9 +64,13 @@ export function DigitalObjectFields({
   name,
   typeVocabulary,
   focusOnMount,
+  own,
+  image,
 }: DigitalObjectFieldsProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
+  const drop = useEditorDrop();
+  const introspect = useIntrospect();
   const formatId = useId();
   const formatHelpId = useId();
 
@@ -60,6 +82,34 @@ export function DigitalObjectFields({
       removeValue(env.doc, formatPath, { base, origin: env.origin });
     } else {
       setScalar(env.doc, formatPath, text, { base, origin: env.origin });
+    }
+  };
+
+  const object = () => digitalObjectAt(env.doc, base, prefix);
+  const lookUp = (url: string) => {
+    const found = object();
+    if (drop === null || drop.disabled || found === null) {
+      return;
+    }
+    if (hasStandardOrService(env.doc, found)) {
+      return;
+    }
+    introspect.mutate(url, {
+      onSuccess: (result) => {
+        const target = object();
+        if (
+          target !== null &&
+          completeFromLookup(env.doc, target, url, result, { origin: env.origin, own })
+        ) {
+          drop.announce(t(`widgets.digital_object.completed.${result.kind}`, { url }));
+        }
+      },
+    });
+  };
+  const afterServiceChange = (uri: string | null) => {
+    const found = object();
+    if (found !== null) {
+      afterServiceWrite(env.doc, found, uri, { origin: env.origin });
     }
   };
 
@@ -83,6 +133,7 @@ export function DigitalObjectFields({
         property={`${prefix}access_point`}
         referenceType={ACCESS_POINT_TYPE}
         focusOnMount={focusOnMount}
+        onWritten={lookUp}
       />
       <div className={ROW}>
         <NameField
@@ -119,13 +170,23 @@ export function DigitalObjectFields({
           referenceType={TYPE_FIELD.referenceType}
         />
       )}
-      <UrlReferenceField
-        label={t("widgets.digital_object.conforms_to", { name })}
-        help={t("widgets.digital_object.conforms_to_help")}
+      <StandardField
+        name={name}
         base={base}
         property={`${prefix}conforms_to`}
-        referenceType={STANDARD_TYPE}
+        vocabulary={findVocabulary(env.bundle, DIGITAL_STANDARDS)}
       />
+      {image && (
+        <UrlReferenceField
+          label={t("widgets.digital_object.image_service", { name })}
+          help={t("widgets.digital_object.image_service_help")}
+          base={base}
+          property={`${prefix}${SERVICE}.access_point`}
+          referenceType={ACCESS_POINT_TYPE}
+          normalize={serviceAddress}
+          afterWrite={afterServiceChange}
+        />
+      )}
     </div>
   );
 }

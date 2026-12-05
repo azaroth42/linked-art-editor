@@ -48,7 +48,7 @@ def errors(fixture: dict[str, Any]) -> list[str]:
 
 def test_the_files_are_what_the_builder_defines() -> None:
     assert sorted(p.stem for p in FILES) == sorted(CASES)
-    assert len(FILES) == 17
+    assert len(FILES) == 19
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -509,6 +509,117 @@ def test_visual_depiction() -> None:
     }
     # Every client reads both rights' names through one path.
     assert returns(fixture, "get_path")[0] == ["Public Domain", "In Copyright"]
+    assert errors(fixture) == []
+
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_encounter_find_spot() -> None:
+    """Issue #198: 'Add find spot or collecting event' writes an ``Encounter`` the object is
+    ``encountered_by``, with its find spot, collector and date, as the linked.art Production page
+    ('Discovery versus Production') models it; the collecting event that was there, in LUX's
+    shape, keeps its label and place and gains its collector; the result passes the vendored
+    JSON Schema and the generated SHACL shapes."""
+    fixture = load("encounter-find-spot")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    locality = "https://example.org/id/place-lance-creek"
+    kept, added = public["encountered_by"]
+    assert kept == {
+        "type": "Encounter",
+        "_label": "Collecting Event",
+        "took_place_at": [{"id": locality, "type": "Place", "_label": "Lance Creek"}],
+        "carried_out_by": [
+            {"id": "https://example.org/id/group-peabody-expedition", "type": "Group"}
+        ],
+    }
+    assert added == {
+        "type": "Encounter",
+        "took_place_at": [{"id": locality, "type": "Place"}],
+        "carried_out_by": [{"id": "https://example.org/id/person-hatcher", "type": "Person"}],
+        "timespan": {
+            "type": "TimeSpan",
+            "begin_of_the_begin": "1891-01-01T00:00:00Z",
+            "end_of_the_end": "1891-12-31T23:59:59Z",
+            "identified_by": [
+                {
+                    "type": "Name",
+                    "content": "1891",
+                    "classified_as": [{"id": "http://id.loc.gov/datatypes/edtf", "type": "Type"}],
+                }
+            ],
+        },
+    }
+    assert expected["encountered_by"][1]["id"] == n(10)
+    # Both clients read both encounters' find spots and collectors through one path.
+    assert returns(fixture, "get_path")[0] == [
+        {"id": locality, "type": "Place", "_label": "Lance Creek"},
+        {"id": locality, "type": "Place"},
+    ]
+    assert errors(fixture) == []
+
+    found = validate_document(expected, RECORD, context_version=1)
+    assert found.ok, [item.code for item in found.items]
+    assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
+    assert not [item for item in found.items if item.code.startswith("LAE-SCHEMA")]
+
+
+def test_digital_standards() -> None:
+    """Issue #206: a IIIF manifest's digital object ``conforms_to`` the Presentation API (the
+    versioned context, as Yale writes it and the link lookup completes it), with its media type
+    and title; an image's IIIF image service, created by the first write through
+    ``digitally_available_via[DigitalService]`` (R21), ``conforms_to`` the Image API, as the
+    linked.art Digital Integration page models both; the web page that was there is unchanged;
+    the result passes the vendored JSON Schema and the generated SHACL shapes."""
+    fixture = load("digital-standards")
+    expected = fixture["expected"]
+    public = strip_internal_iris(expected, RECORD)
+    page, manifest = public["subject_of"]
+    assert page == strip_internal_iris(fixture["initial"], RECORD)["subject_of"][0]
+    presentation = {
+        "id": "http://iiif.io/api/presentation/3/context.json",
+        "type": "InformationObject",
+    }
+    assert manifest == {
+        "type": "LinguisticObject",
+        "digitally_carried_by": [
+            {
+                "type": "DigitalObject",
+                "access_point": [
+                    {"id": "https://manifests.example.org/obj/12507", "type": "DigitalObject"}
+                ],
+                "conforms_to": [presentation],
+                "format": "application/ld+json",
+                "identified_by": [{"type": "Name", "content": "Torosaurus Gladius"}],
+            }
+        ],
+    }
+    service = "https://iiif.example.org/iiif/3/45567"
+    image_api = {"id": "http://iiif.io/api/image", "type": "InformationObject"}
+    assert public["representation"] == [
+        {
+            "type": "VisualItem",
+            "digitally_shown_by": [
+                {
+                    "type": "DigitalObject",
+                    "access_point": [
+                        {"id": f"{service}/full/max/0/default.jpg", "type": "DigitalObject"}
+                    ],
+                    "digitally_available_via": [
+                        {
+                            "type": "DigitalService",
+                            "access_point": [{"id": service, "type": "DigitalObject"}],
+                            "conforms_to": [image_api],
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    assert returns(fixture, "get_path") == [[presentation], [image_api]]
     assert errors(fixture) == []
 
     found = validate_document(expected, RECORD, context_version=1)

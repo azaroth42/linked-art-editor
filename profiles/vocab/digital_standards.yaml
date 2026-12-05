@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=_schema.json
+# Value Set vocab:digital_standards and its bindings. Written by `lae vocab export`; edit it and run
+# `lae vocab import` (profiles/README.md, spec section 7).
+value_sets:
+  - id: vocab:digital_standards
+    version: 1
+    label:
+      en: Digital standards
+    scope_note:
+      en: The standard a digital object or a digital service conforms to (conforms_to), above all the
+        IIIF APIs, as the linked.art Digital Integration page and Yale's records write them.
+    mode: enumerated
+    enforcement: advisory
+    terms:
+      - uri: http://iiif.io/api/presentation/3/context.json
+        label:
+          en: IIIF Presentation API 3
+        scope_note:
+          en: A IIIF manifest of version 3, as Yale's records and the link lookup write it.
+      - uri: http://iiif.io/api/presentation/2/context.json
+        label:
+          en: IIIF Presentation API 2
+        scope_note:
+          en: A IIIF manifest of version 2.
+      - uri: http://iiif.io/api/presentation/
+        label:
+          en: IIIF Presentation API
+        scope_note:
+          en: A IIIF manifest of any version, as the linked.art Digital Integration page writes it.
+      - uri: http://iiif.io/api/image
+        label:
+          en: IIIF Image API
+        scope_note:
+          en: A IIIF image service of any version, as the linked.art Digital Integration page and the
+            link lookup write it (on the image's DigitalService).
+      - uri: http://iiif.io/api/image/3/context.json
+        label:
+          en: IIIF Image API 3
+        scope_note:
+          en: A IIIF image service of version 3.
+      - uri: http://iiif.io/api/image/2/context.json
+        label:
+          en: IIIF Image API 2
+        scope_note:
+          en: A IIIF image service of version 2.
+      - uri: http://w3.org/TR/html
+        label:
+          en: HTML
+        scope_note:
+          en: A web page, as the linked.art Digital Integration page writes it.

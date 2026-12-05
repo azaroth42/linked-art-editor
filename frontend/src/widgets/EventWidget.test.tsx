@@ -7,7 +7,8 @@ import { stubFetch } from "../api/testing.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { eventClass, eventFields } from "./events.ts";
 import { EventWidget } from "./EventWidget.tsx";
-import { AAT, BUNDLE, draft, projected, renderWidget, slot } from "./testing.tsx";
+import { createScopedUndoManager } from "../crdt/useRecordDoc.ts";
+import { AAT, BUNDLE, draft, ORIGIN, projected, renderWidget, slot } from "./testing.tsx";
 
 const ACQUISITIONS = slot({
   id: "acquisitions",
@@ -22,6 +23,13 @@ const DESTRUCTION = slot({
   path: "destroyed_by",
   widget: "event",
   multiple: false,
+});
+
+const ENCOUNTERS = slot({
+  id: "encountered_by",
+  label: { en: "Find Spot or Collecting Event" },
+  path: "encountered_by[Encounter]",
+  widget: "event",
 });
 
 const RELATIONSHIPS = slot({
@@ -93,6 +101,13 @@ describe("event fields", () => {
     expect(eventFields("Formation")).toContain("carried_out_by");
     expect(eventFields("Acquisition")).toContain("transferred_title_to");
     expect(eventFields("Right")).toEqual(["classified_as", "identified_by", "possessed_by"]);
+    // Issue #198: the find spot first (89% of LUX specimens), then collector, date and type.
+    expect(eventFields("Encounter")).toEqual([
+      "took_place_at",
+      "carried_out_by",
+      "timespan",
+      "classified_as",
+    ]);
     expect(eventFields(null)).toEqual([
       "classified_as",
       "carried_out_by",
@@ -124,6 +139,67 @@ describe("EventWidget", () => {
     expect(screen.getByLabelText(`Date (${name})`)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: `Remove ${name}` }));
     expect(projected(doc).changed_ownership_through).toBeUndefined();
+  });
+
+  it("adds a find spot or collecting event: an Encounter, in one undo step (issue #198)", async () => {
+    const user = userEvent.setup();
+    const doc = draft();
+    const undo = createScopedUndoManager(doc, ORIGIN);
+    renderWidget(<EventWidget slot={ENCOUNTERS} base={null} />, doc);
+    await user.click(
+      await screen.findByRole("button", { name: "Add find spot or collecting event" }),
+    );
+    expect(projected(doc).encountered_by).toEqual([{ type: "Encounter", id: "<node>" }]);
+    const name = "Find Spot or Collecting Event 1";
+    const groups = [`Find spot (${name})`, `Found or collected by (${name})`, `Type (${name})`].map(
+      (field) => screen.getByRole("group", { name: field }),
+    );
+    const date = screen.getByLabelText(`Date (${name})`);
+    // In form order: find spot, collector, date, type.
+    const follows = (first: Node, second: Node) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const [place, collector, type] = groups;
+    expect(place && collector && follows(place, collector)).toBe(true);
+    expect(collector && follows(collector, date)).toBe(true);
+    expect(type && follows(date, type)).toBe(true);
+    undo.undo();
+    expect(projected(doc).encountered_by).toBeUndefined();
+  });
+
+  it("keeps everything else of a LUX collecting event while its collectors change", async () => {
+    const user = userEvent.setup();
+    const encounter = {
+      type: "Encounter",
+      _label: "Collecting Event",
+      timespan: {
+        type: "TimeSpan",
+        identified_by: [{ type: "Name", content: "1896-09-19" }],
+        begin_of_the_begin: "1896-09-19T00:00:00Z",
+        end_of_the_end: "1896-09-19T23:59:59Z",
+        _seconds_since_epoch_begin_of_the_begin: -2312582400,
+      },
+      took_place_at: [
+        { id: "https://lux.example/place/vp-05082", type: "Place", _label: "VP.05082" },
+      ],
+      carried_out_by: [
+        { id: "https://lux.example/person/hatcher", type: "Person", _label: "J. B. Hatcher" },
+        { id: "https://lux.example/group/peabody", type: "Group", _label: "Peabody Expedition" },
+      ],
+      used_object_of_type: [{ id: "https://lux.example/concept/net", type: "Type", _label: "net" }],
+    };
+    const doc = draft({ encountered_by: [encounter] });
+    renderWidget(<EventWidget slot={ENCOUNTERS} base={null} />, doc);
+    const collectors = await screen.findByRole("group", {
+      name: "Found or collected by (Find Spot or Collecting Event 1)",
+    });
+    await user.click(within(collectors).getByRole("button", { name: "Remove Peabody Expedition" }));
+    const [kept] = projected(doc).encountered_by as Record<string, unknown>[];
+    const { id, ...rest } = kept ?? {};
+    expect(id).toBe("<node>");
+    expect(JSON.parse(JSON.stringify(rest).replaceAll(',"id":"<node>"', ""))).toEqual({
+      ...encounter,
+      carried_out_by: [encounter.carried_out_by[0]],
+    });
   });
 
   it("edits a right's type and holder, not an event's date or place (issue #204)", async () => {
