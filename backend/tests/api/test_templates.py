@@ -216,7 +216,9 @@ async def test_list_templates(served: Served, db_engine: AsyncEngine) -> None:
     of_class = await served.client.get(
         "/api/templates", params={"class": "HumanMadeObject"}, headers=headers
     )
-    assert [t["name"] for t in of_class.json()] == [t["name"] for t in listed]
+    assert [t["name"] for t in of_class.json()] == [
+        t["name"] for t in listed if t["class"] == "HumanMadeObject"
+    ]
     none = await served.client.get("/api/templates", params={"class": "Place"}, headers=headers)
     assert none.json() == []
 

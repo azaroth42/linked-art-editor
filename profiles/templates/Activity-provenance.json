@@ -1,0 +1,33 @@
+{
+  "label": {
+    "en": "Provenance event"
+  },
+  "description": {
+    "en": "A change of ownership or custody of objects: a purchase, gift, loan or theft, with its acquisitions, payments and transfers of custody."
+  },
+  "records": [
+    {
+      "type": "Activity",
+      "identified_by": [
+        {
+          "type": "Name",
+          "content": "",
+          "classified_as": [
+            {
+              "id": "http://vocab.getty.edu/aat/300404670",
+              "type": "Type",
+              "_label": "Primary Name"
+            }
+          ]
+        }
+      ],
+      "classified_as": [
+        {
+          "id": "http://vocab.getty.edu/aat/300055863",
+          "type": "Type",
+          "_label": "Provenance Activity"
+        }
+      ]
+    }
+  ]
+}

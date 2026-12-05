@@ -65,7 +65,9 @@ async def test_the_profile_classes_are_the_yaml_files(
     assert {"Group", "HumanMadeObject", "Person", "Place", "Type"} <= set(expected)
 
 
-@pytest.mark.parametrize("record_class", ["HumanMadeObject", "Person", "Group", "Place", "Type"])
+@pytest.mark.parametrize(
+    "record_class", ["HumanMadeObject", "Person", "Group", "Place", "Type", "Activity"]
+)
 async def test_a_profile_is_its_yaml_as_json(
     served: Served, viewer: dict[str, str], record_class: str
 ) -> None:
@@ -124,6 +126,44 @@ async def test_a_record_schema_is_the_vendored_entry_point_and_what_it_refers_to
     assert set(body["schemas"]) == {entry, SCHEMA_BASE_URI + "core.json"}
     for uri, schema in body["schemas"].items():
         assert schema == json.loads((SCHEMA_DIR / uri.removeprefix(SCHEMA_BASE_URI)).read_bytes())
+
+
+PROVENANCE = "http://vocab.getty.edu/aat/300055863"
+
+
+@pytest.mark.parametrize(
+    ("query", "schema_name"),
+    [
+        ("", "event.json"),
+        (f"?classified_as={PROVENANCE}", "provenance.json"),
+        (
+            f"?classified_as=http://vocab.getty.edu/aat/300054766&classified_as={PROVENANCE}",
+            "provenance.json",
+        ),
+        ("?classified_as=http://vocab.getty.edu/aat/300054766", "event.json"),
+    ],
+)
+async def test_an_activity_schema_follows_its_types(
+    served: Served, viewer: dict[str, str], query: str, schema_name: str
+) -> None:
+    """Issue #209: the browser check of a provenance activity uses ``provenance.json``, as the
+    server's does (``schema_name_for``); any other activity ``event.json``."""
+    response = await served.client.get(f"/api/profiles/schema/Activity{query}", headers=viewer)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["class"] == "Activity"
+    assert body["entry"] == SCHEMA_BASE_URI + schema_name
+    assert set(body["schemas"]) == {SCHEMA_BASE_URI + schema_name, SCHEMA_BASE_URI + "core.json"}
+
+
+async def test_types_do_not_change_the_schema_of_other_classes(
+    served: Served, viewer: dict[str, str]
+) -> None:
+    response = await served.client.get(
+        f"/api/profiles/schema/HumanMadeObject?classified_as={PROVENANCE}", headers=viewer
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["entry"] == SCHEMA_BASE_URI + "object.json"
 
 
 def test_the_served_files_resolve_every_reference_of_the_entry_point() -> None:

@@ -105,6 +105,16 @@
     "contributor": "{names} ({roles})",
     "dimension": "{types} {amount}",
     "dimension_part": "{dimension} ({parts})",
-    "activity": "{types}: {details}"
+    "activity": "{types}: {details}",
+    "transfer": "{from} → {to}",
+    "parts": {
+      "Acquisition": "Acquisition",
+      "Payment": "Payment",
+      "TransferOfCustody": "Transfer of custody",
+      "RightAcquisition": "Right acquisition",
+      "Encounter": "Encounter",
+      "Move": "Move",
+      "Activity": "Activity"
+    }
   }
 }

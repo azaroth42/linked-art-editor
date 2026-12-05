@@ -22,6 +22,7 @@ import { SEARCH_PATH } from "../search/searchParams.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
+import type { PartSummary } from "../widgets/provenance.ts";
 import type { PublicationSummary } from "../widgets/publication.ts";
 import { collectReferenceLabels, localized, referenceLabel } from "../widgets/vocab.ts";
 import { BatchPublishDialog } from "./BatchPublishDialog.tsx";
@@ -36,6 +37,7 @@ import {
   dominantClass,
   isFillable,
   languageCell,
+  provenanceCell,
   publicationCell,
   recordTitle,
 } from "./cells.ts";
@@ -203,6 +205,31 @@ export function GridView() {
     return details === "" ? types : t("cell.activity", { types, details });
   };
 
+  const amounts = new Intl.NumberFormat(language);
+  /**
+   * A part of a `provenance` cell: "Acquisition: Spring, Manet → Proust", "Payment: 3,000 French
+   * Francs, Proust → Manet".
+   */
+  const partText = (part: PartSummary): string => {
+    const details: string[] = [];
+    if (part.objects.length > 0) {
+      details.push(names.format(part.objects));
+    }
+    if (part.amount !== null) {
+      const value = amounts.format(part.amount.value);
+      details.push(part.amount.currency === null ? value : `${value} ${part.amount.currency}`);
+    }
+    if (part.from.length > 0 || part.to.length > 0) {
+      details.push(
+        t("cell.transfer", { from: names.format(part.from), to: names.format(part.to) }),
+      );
+    }
+    const kind = t(`cell.parts.${part.type}`, { defaultValue: part.type });
+    return details.length === 0
+      ? kind
+      : t("cell.activity", { types: kind, details: listing.format(details) });
+  };
+
   const fillDown = (source: GridRow, slot: GridColumnSlot["slot"]) => {
     if (source.record === null) {
       return;
@@ -299,6 +326,8 @@ export function GridView() {
           texts = publicationCell(record, slot, bundle, labels, language)
             .map(publicationText)
             .filter((text) => text !== "");
+        } else if (slot.widget === "provenance") {
+          texts = provenanceCell(record, slot, bundle, labels, language).map(partText);
         } else if (slot.widget === "language") {
           texts = languageCell(record, slot, bundle, labels, language);
         } else {

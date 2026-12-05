@@ -24,14 +24,22 @@ export type DiscardResult = Schemas["DiscardResult"];
 /** Longest edit summary `POST /api/records/{id}/publish` accepts (`SUMMARY_MAX_LENGTH`). */
 export const SUMMARY_MAX_LENGTH = 2000;
 
-/** `GET /api/profiles/schema/{class}`; the vendored schemas change only with a deployment. */
-export function useRecordSchema(recordClass: string | null) {
+/**
+ * `GET /api/profiles/schema/{class}`; the vendored schemas change only with a deployment.
+ * `types` are the record's `classified_as` URIs that choose between the schemas of one class: a
+ * provenance `Activity` (typed Provenance Activity, issue #209) has `provenance.json`, any other
+ * `event.json`.
+ */
+export function useRecordSchema(recordClass: string | null, types: readonly string[] = []) {
   return useQuery({
-    queryKey: ["profiles", "schema", recordClass],
+    queryKey: ["profiles", "schema", recordClass, ...types],
     queryFn: () =>
       unwrap(
         api.GET("/api/profiles/schema/{record_class}", {
-          params: { path: { record_class: recordClass ?? "" } },
+          params: {
+            path: { record_class: recordClass ?? "" },
+            query: types.length === 0 ? undefined : { classified_as: [...types] },
+          },
         }),
       ),
     enabled: recordClass !== null,

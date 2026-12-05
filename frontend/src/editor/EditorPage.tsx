@@ -28,6 +28,7 @@ import { EntityWorkbench } from "../workbench/EntityWorkbench.tsx";
 import { entityFromRecord } from "../workbench/refPayload.ts";
 import { rememberRecent } from "../workbench/workbenchStore.ts";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import { ObjectProvenancePanel } from "./ObjectProvenancePanel.tsx";
 import { CommentThreads, type PendingAnchor } from "./CommentThreads.tsx";
 import { CreateSimilarButton } from "./CreateSimilarButton.tsx";
 import { DeleteButton } from "./DeleteButton.tsx";
@@ -122,6 +123,7 @@ export function EditorPage() {
   const [focusRequest, setFocusRequest] = useState<SlotFocusRequest | null>(null);
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [backlinksReload, setBacklinksReload] = useState(0);
+  const [provenanceOpen, setProvenanceOpen] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [superseded, setSuperseded] = useState(false);
   const [commentAnchor, setCommentAnchor] = useState<PendingAnchor | null>(null);
@@ -405,6 +407,16 @@ export function EditorPage() {
                 >
                   {refusal}
                 </p>
+              )}
+              {recordClass === "HumanMadeObject" && (
+                <ObjectProvenancePanel
+                  recordId={id}
+                  recordUri={recordUri}
+                  label={typeof jsonld?._label === "string" ? jsonld._label : null}
+                  expanded={provenanceOpen}
+                  onToggle={setProvenanceOpen}
+                  mayEdit={mayEdit}
+                />
               )}
               <BacklinksPanel
                 recordId={id}
