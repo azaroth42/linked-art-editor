@@ -185,6 +185,22 @@ async def test_create_record_with_template(served: Served, db_engine: AsyncEngin
     assert all(node_id.startswith(node_prefix(uri)) for node_id in ids)
 
 
+async def test_create_record_of_an_abstract_work(served: Served, db_engine: AsyncEngine) -> None:
+    """Issue #208 (ADR-0066): the concept of an exhibition is a ``PropositionalObject`` record."""
+    headers = await auth_headers(db_engine, "Editor", "edit_draft")
+    template = {
+        "identified_by": [{"type": "Name", "content": "Manet and Modern Beauty"}],
+        "classified_as": [{"id": "http://vocab.getty.edu/aat/300417531", "type": "Type"}],
+    }
+    response = await served.client.post(
+        "/api/records", json={"type": "PropositionalObject", "template": template}, headers=headers
+    )
+    assert response.status_code == 201, response.text
+    data = (await stored(db_engine, id_of(response.json()["uri"]))).data
+    assert data["type"] == "PropositionalObject"
+    assert data["identified_by"][0]["content"] == "Manet and Modern Beauty"
+
+
 async def test_create_record_rejects_unknown_type(served: Served, db_engine: AsyncEngine) -> None:
     headers = await auth_headers(db_engine, "Collaborator", "edit_draft")
     response = await served.client.post("/api/records", json={"type": "Name"}, headers=headers)

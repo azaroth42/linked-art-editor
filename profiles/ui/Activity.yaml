@@ -1,12 +1,14 @@
 # yaml-language-server: $schema=_schema.json
 # UI Profile for Activity: above all a provenance event (an Activity classified as Provenance
 # Activity, aat:300055863, validated by provenance.json), whose parts are the acquisitions,
-# payments and transfers of custody of one change of ownership or custody; also any other
-# activity (event.json). Path syntax and the per-widget path contract are in profiles/README.md;
-# property names follow the Linked Art model (linked.art docs/model/provenance/: acquisition,
-# custody). Issue #209, ADR-0064.
+# payments and transfers of custody of one change of ownership or custody; an exhibition (an
+# Activity classified as Exhibition, aat:300054766, or Exhibition at Several Venues,
+# aat:300054773), with its concept, its objects and its venues; also any other activity
+# (event.json). Path syntax and the per-widget path contract are in profiles/README.md; property
+# names follow the Linked Art model (linked.art docs/model/provenance/: acquisition, custody;
+# docs/model/exhibition/). Issues #209 (ADR-0064) and #208 (ADR-0066).
 class: Activity
-version: 1
+version: 2
 sections:
   - id: identification
     label:
@@ -59,6 +61,20 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: exhibition
+    label:
+      en: Exhibition
+    slots:
+      - id: exhibition
+        label:
+          en: Exhibition
+        help_text:
+          en: "An exhibition is the activity of showing objects at one place and time. Its concept (the idea of the exhibition, with its subjects and curators) is an abstract work of its own, and the objects it shows are the members of a set. An exhibition at several venues has each venue as an exhibition of its own that is part of it."
+        path: used_specific_object[Set]
+        widget: exhibition
+        multiple: true
+        required: false
+        advanced: false
   - id: when_where
     label:
       en: Date and Place
@@ -88,7 +104,7 @@ sections:
         label:
           en: Carried Out By
         help_text:
-          en: "Who carried out the activity. In a provenance event: an agent acting for the buyer or the seller, such as a dealer or an auction house."
+          en: "Who carried out the activity. In a provenance event: an agent acting for the buyer or the seller, such as a dealer or an auction house. In an exhibition: who organized it at this venue."
         path: carried_out_by
         widget: entity_ref
         allowed_classes: [Person, Group]
@@ -130,7 +146,7 @@ sections:
         label:
           en: Objects Used
         help_text:
-          en: Objects or sets used to carry out the activity, for example the set of objects of an auction lot.
+          en: Objects or sets used to carry out the activity, for example the set of objects of an auction lot or of an exhibition.
         path: used_specific_object
         widget: entity_ref
         allowed_classes: [HumanMadeObject, Set]
@@ -152,7 +168,7 @@ sections:
         label:
           en: Influenced By
         help_text:
-          en: Anything that influenced the activity.
+          en: Anything that influenced the activity, for example the concept of an exhibition.
         path: influenced_by
         widget: entity_ref
         allowed_classes:
@@ -168,6 +184,7 @@ sections:
           - Activity
           - Event
           - Period
+          - PropositionalObject
         multiple: true
         required: false
         advanced: false
@@ -180,7 +197,7 @@ sections:
         label:
           en: Part Of
         help_text:
-          en: The larger activity or event this one is part of.
+          en: The larger activity or event this one is part of, for example the exhibition at several venues that this venue is part of.
         path: part_of
         widget: entity_ref
         allowed_classes: [Activity, Event]

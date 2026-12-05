@@ -45,6 +45,7 @@ export const UNSUPPORTED_WIDGETS: ReadonlySet<string> = new Set([
   "language",
   "provenance",
   "professional_activity",
+  "exhibition",
 ]);
 
 /** The reserved CSV header naming the record a row updates. */
