@@ -16,6 +16,7 @@ from lae.rdf.index_form import (
     INTEGER_TYPES,
     QLEVER_INT_MAX,
     QLEVER_INT_MIN,
+    held_double,
     index_line,
     index_lines,
     index_value,
@@ -79,7 +80,41 @@ def test_an_integer_qlever_cannot_hold_becomes_a_decimal(value: int, digits: str
     assert indexed == f'{S} {P} "{digits}"^^<{XSD}decimal> .'
     assert is_canonical_line(indexed)
     assert index_line(indexed) == indexed  # idempotent
-    assert index_value(value) == float(value)
+    assert index_value(value) == float(value)  # the lowest four mantissa bits are zero
+
+
+@pytest.mark.parametrize(
+    ("value", "held"),
+    [
+        # What QLever 0.6.0 answered for the decimal (review of #296): a double of 60 bits.
+        (2**59 + 128, 2**59),
+        (576460752303423999, 2**59),
+        (2**64 - 2049, 18446744073709518848),
+        (12345678901234567890, 12345678901234565120),
+        (123456789012345678901, 123456789012345520128),
+        (-(2**63) + 1025, -9223372036854759424),
+        (-(2**59) - 129, -(2**59)),
+        (999999999999999999999, 10**21),
+    ],
+)
+def test_the_index_holds_a_double_of_60_bits(value: int, held: int) -> None:
+    """QLever drops the lowest four mantissa bits of the nearest double (towards zero)."""
+    assert index_value(value) == held and isinstance(index_value(value), float)
+    assert held_double(float(value)) == held
+    assert held_double(float(held)) == held  # idempotent
+    ((key, _),) = triples_of([typed(str(value))]).items()
+    assert key[2] == cell_term(f'"{held}.0"^^<{XSD}decimal>')  # as QLever answers it
+    assert key[2] == cell_term(index_line(typed(str(value))).split(" ", 2)[2][:-2])
+    # A value the index would hold as another double is still a mismatch.
+    other = float(held) * (1 + 2**-47)
+    assert key[2] != cell_term(f'"{other:.1f}"^^<{XSD}decimal>')
+
+
+def test_held_double_leaves_what_qlever_holds_exactly() -> None:
+    for value in (0.0, -0.0, 0.5, 2.0**70, -(2.0**59), float("inf"), float("-inf")):
+        assert held_double(value) == value
+    assert held_double(59.4) == 59.39999999999998 and held_double(-59.4) == -59.39999999999998
+    assert index_value(10**400) == float("inf") and index_value(-(10**400)) == float("-inf")
 
 
 def test_sign_and_leading_zeros_are_dropped_only_from_a_rewritten_literal() -> None:

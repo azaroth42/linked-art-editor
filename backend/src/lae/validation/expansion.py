@@ -33,7 +33,7 @@ editor can offer the encoded form as the fix.
 
 Nor is ``LAE-RDF-007``. The SPARQL index (QLever) stores an integer exactly only within
 ``-2**59 … 2**59 - 1``; a larger one, which a record may hold (up to ``2**64 - 1``), is written to
-it as a decimal and held as the nearest double (``lae.rdf.index_form``, ADR-0069, issue #293).
+it as a decimal and held as a double of 60 bits (``lae.rdf.index_form``, ADR-0069, issue #293).
 ``index_number_warnings`` reports each such integer at its own pointer, with ``params.value``
 (the integer) and ``params.indexed`` (the double SPARQL queries see), both as text. The stored
 JSON-LD and the published record keep the exact value; only queries of the index see the other.
@@ -55,7 +55,7 @@ from lae.rdf import (
     repair_iri,
     repaired_iris,
 )
-from lae.rdf.index_form import fits_index
+from lae.rdf.index_form import fits_index, index_value
 from lae.validation.diagnostics import Diagnostic, child, diagnostic, pointer
 
 RDF_BLANK_NODE: Final = "LAE-RDF-001"
@@ -76,7 +76,7 @@ RDF_IRI_REPAIRED: Final = "LAE-RDF-006"
 """Warning: an ``id`` is percent-encoded in RDF; params ``original`` and ``encoded``."""
 
 RDF_INDEX_NUMBER: Final = "LAE-RDF-007"
-"""Warning: the index holds an integer as the nearest double; params ``value``, ``indexed``."""
+"""Warning: the index holds an integer as a double; params ``value``, ``indexed``."""
 
 RDF_CODES: Final = (*(code for _, code in _CODE_BY_ERROR), RDF_IRI_REPAIRED, RDF_INDEX_NUMBER)
 """Every code this module emits."""
@@ -181,7 +181,7 @@ def index_number_warnings(jsonld: Any, record_uri: str | None = None) -> list[Di
             RDF_INDEX_NUMBER,
             pointer(path),
             "warning",
-            {"value": str(value), "indexed": f"{float(value):.17g}"},
+            {"value": str(value), "indexed": f"{index_value(value):.17g}"},
         )
         for path, value in kept_numbers(jsonld, uri)
         if isinstance(value, int) and not fits_index(value)

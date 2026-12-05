@@ -178,6 +178,9 @@ def test_each_expansion_error_has_its_own_code(error: ExpansionError, code: str)
         (2**59, "5.7646075230342349e+17"),  # QLever wrapped it to -2**59
         (-(2**59) - 1, "-5.7646075230342349e+17"),
         (-(2**63), "-9.2233720368547758e+18"),
+        # A double of 60 bits, not the nearest double (review of #296): QLever answers
+        # 12345678901234565120.
+        (12345678901234567890, "1.2345678901234565e+19"),
     ],
 )
 def test_an_integer_the_index_holds_approximately_is_a_warning(value: int, indexed: str) -> None:

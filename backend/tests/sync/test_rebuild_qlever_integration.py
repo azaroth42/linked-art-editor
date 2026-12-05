@@ -508,26 +508,6 @@ async def test_the_fixture_never_touches_the_owners_servers(
 HAS_VALUE = "http://www.cidoc-crm.org/cidoc-crm/P90_has_value"
 
 
-def measured(title: str, *values: int) -> dict[str, Any]:
-    """A ``HumanMadeObject`` template with one ``Dimension`` per value."""
-    return {
-        "_label": title,
-        "identified_by": [{"type": "Name", "content": title}],
-        "dimension": [
-            {
-                "type": "Dimension",
-                "value": value,
-                "unit": {
-                    "id": "http://vocab.getty.edu/aat/300379098",
-                    "type": "MeasurementUnit",
-                    "_label": "cm",
-                },
-            }
-            for value in values
-        ],
-    }
-
-
 async def dimension_values(url: str, settings: Settings, uri: str) -> list[int | float]:
     """The ``P90_has_value`` of the record's nodes in the index at ``url``, as QLever has them."""
     token = settings.qlever_access_token
@@ -552,21 +532,26 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
     """Issue #293 (ADR-0069). Before: ``2**64 - 1`` failed ``qlever index`` ("cannot be
     represented as an integer value inside QLever") and its update was answered 400; ``2**59``
     and ``-2**63`` were stored wrapped (as ``-2**59`` and ``0``). Now each is the nearest
-    double, in a build, a live update, the audit and a blue/green rebuild."""
+    double, in a build, a live update, the audit and a blue/green rebuild. ``uneven`` is held
+    as a double of 60 bits, not the nearest double (review of #296): the audit must know."""
     big, wrapped, low, exact_max = 2**64 - 1, 2**59, -(2**63), 2**59 - 1
+    uneven, held = 12345678901234567890, 12345678901234565120
     _, exported = await publish_new(
-        served, editor, measured("Exported Big", big, wrapped, low, exact_max), "HumanMadeObject"
+        served,
+        editor,
+        measured("Exported Big", big, wrapped, low, exact_max, uneven),
+        "HumanMadeObject",
     )
     await rig.build_blue()
     settings = rig.settings
-    exported_values = [float(low), exact_max, float(wrapped), float(big)]
+    exported_values = [float(low), exact_max, float(wrapped), float(held), float(big)]
     assert await dimension_values(rig.blue_url, settings, exported) == exported_values
     stop = asyncio.Event()
     running = asyncio.ensure_future(worker.run(settings, stop=stop))
     try:
         with app_settings(served, settings, rig, network):
             live_id, live = await publish_new(
-                served, editor, measured("Live Big", big, -(2**59) - 1), "HumanMadeObject"
+                served, editor, measured("Live Big", big, -(2**59) - 1, uneven), "HumanMadeObject"
             )
             await quiescent(conn)
             failed = await conn.fetchval(
@@ -576,6 +561,7 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
             assert failed == 0
             assert await dimension_values(rig.blue_url, settings, live) == [
                 float(-(2**59) - 1),
+                float(held),
                 float(big),
             ]
 
@@ -585,7 +571,7 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
             # An edit deletes the large value it replaces: both sides use the index form.
             await publish_edit(served, network, editor, db_engine, live_id, smaller)
             await quiescent(conn)
-            live_values = [float(-(2**59) - 1), 12]
+            live_values = [float(-(2**59) - 1), 12, float(held)]
             assert await dimension_values(rig.blue_url, settings, live) == live_values
             await exact(rig, db_engine)
             # A blue/green rebuild exports them again (Step 2.18).

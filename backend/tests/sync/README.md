@@ -12,7 +12,7 @@ in `test_batch.py`, tests 81 and 82 in `tests/bootstrap/test_pipeline.py`).
 | `test_events.py` | 1–10 | PostgreSQL |
 | `test_batch.py` | 11–27; 38–53 (§7: the poisoned world, the probe, dead letters in catch-up, `--failed`); 56–62, 71, 72 (§8: the live probe, refusals, the token across the cut or JSON-escaped) | PostgreSQL |
 | `test_replay_property.py` | 28–29; 54 (replaying around dead letters) | nothing (hypothesis, pyoxigraph) |
-| `test_qlever_integration.py` | 30–37; 55 (QLever's own rejection in catch-up, and the probe); 63 (the same on the live path; the probe adds no delta) | PostgreSQL and a real QLever 0.6.0 |
+| `test_qlever_integration.py` | 30–37; 55 (QLever's own rejection in catch-up, and the probe); 63 (the same on the live path; the probe adds no delta); review of #296: the audit reads doubles and large integers as QLever holds and answers them (60 bits, 13 digits) | PostgreSQL and a real QLever 0.6.0 |
 | `test_connection_loss.py` | issue #151: how `run` exits on a database error (§3 item 22, §4); 64–70 (§8.5: the three kinds of database error, exit 4, the unit's restart rules, `--replay-after` and `--failed`); 73–76 (§9: a malformed `LAE_DATABASE_URL` exits 2 for every command, an unreachable one 1; a metrics port that cannot be bound exits 2 and is bound only after the lock); 77–79 (§10: a failed TLS handshake, an `InterfaceError` after the socket opened and no host with the session attributes asked for are `sync_database_unreachable`, exit 1) | PostgreSQL |
 
 **Blue/green rebuilds** (Step 2.18, contract `docs/contracts/2.18-qlever-blue-green.md` §5,

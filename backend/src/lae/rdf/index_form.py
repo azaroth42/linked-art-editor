@@ -17,10 +17,12 @@ read it, and where it works it covers only the values beyond 64 bits, not the wr
 So every line that goes to the index passes through ``index_line`` first: the export that
 builds load (``lae.bootstrap.export``), every update (``lae.sparql.updates``) and the graph files
 of sidecar datasets (``lae.sidecar.build``). It writes such a literal as an ``xsd:decimal`` with
-the same digits. QLever stores every decimal as a double, so the index holds the nearest double
-(``2**64`` for ``2**64 - 1``) and answers it as an ``xsd:double``: a SPARQL query sees a
-number close to the value, never a wrong one, and nothing fails. Every other line is returned
-unchanged, so for all data that QLever can hold the index form is the canonical line.
+the same digits. QLever stores every decimal as a double, and a double in 60 bits too: the
+nearest double with the lowest four bits of its mantissa dropped (``held_double``; ``2**64`` for
+``2**64 - 1``, ``12345678901234565120`` for ``12345678901234567890``, about 15 significant
+digits). It answers it as an ``xsd:decimal``: a SPARQL query sees a number close to the value,
+never a wrong one, and nothing fails. Every other line is returned unchanged, so for all data
+that QLever can hold the index form is the canonical line.
 
 The canonical lines themselves (revisions, diffs, ``EXPANDER_VERSION``) do not change: this is
 the index's spelling only. Both sides of an update are rewritten the same way, so a ``DELETE
@@ -30,7 +32,9 @@ holds for an integer, which the consistency audit compares with (``lae.sync.audi
 
 from __future__ import annotations
 
+import math
 import re
+import struct
 from collections.abc import Iterable
 from typing import Final
 
@@ -72,9 +76,30 @@ def fits_index(value: int) -> bool:
     return QLEVER_INT_MIN <= value <= QLEVER_INT_MAX
 
 
+def held_double(value: float) -> float:
+    """The double QLever 0.6.0 holds for ``value``.
+
+    It keeps 60 of a double's 64 bits (the other four name the datatype) and drops the lowest
+    four of the mantissa, so the value is cut towards zero by up to 15 units in the last place:
+    ``59.4`` is held as ``59.39999999999998``, ``2**64 - 2048`` as ``2**64 - 32768``. This is so
+    for ``xsd:double`` and ``xsd:decimal`` alike, in a build and in an update.
+    """
+    if math.isnan(value) or math.isinf(value):
+        return value
+    (bits,) = struct.unpack("<Q", struct.pack("<d", value))
+    held: float = struct.unpack("<d", struct.pack("<Q", bits >> 4 << 4))[0]
+    return held
+
+
 def index_value(value: int) -> int | float:
-    """The value the index holds for the integer ``value``: itself, or the nearest double."""
-    return value if fits_index(value) else float(value)
+    """The value the index holds for the integer ``value``: itself, or ``held_double`` of the
+    nearest double (infinity for an integer beyond the doubles, which QLever refuses)."""
+    if fits_index(value):
+        return value
+    try:
+        return held_double(float(value))
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
 
 
 def index_line(line: str) -> str:
