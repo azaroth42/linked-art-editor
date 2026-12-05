@@ -32,6 +32,7 @@ from typing import Any, Final
 from uuid import UUID
 
 import pyoxigraph
+import zstandard
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -97,6 +98,8 @@ class AuditSummary:
     skipped_expander: int = 0
     """Records whose expected triples would be the build's expansion under another expander."""
     skipped_unexpandable: int = 0
+    """Records whose expected triples cannot be had: the expansion fails, or the stored lines
+    of the latest revision cannot be read."""
     unsynced: int = 0
     """Size of ``S`` (records left out because their events are not all in the index)."""
     seconds: float = 0.0
@@ -267,7 +270,9 @@ async def audit_index(
                     lines = await _expected_lines(
                         session, row, index.built_through, index.expander_version
                     )
-                except (ValueError, RuntimeError) as error:
+                except (ValueError, RuntimeError, zstandard.ZstdError) as error:
+                    # Also a stored revision that cannot be read: one record must not end
+                    # the audit of the others.
                     logger.warning(
                         "qlever_audit_unexpandable", record_id=str(row.id), error=str(error)[:300]
                     )

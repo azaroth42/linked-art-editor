@@ -78,6 +78,38 @@ async def test_the_audit_reports_a_mismatch_and_skips_unsynced_records(
     assert removed not in set(record_triples(green, damaged_uri))
 
 
+async def test_the_audit_goes_on_after_a_stored_revision_it_cannot_read(world: World) -> None:
+    """Review of #296: one revision whose lines are not zstd (``tests/sync/test_batch.py`` leaves
+    such records in a shared database) raised ``ZstdError`` out of ``audit_index`` and ended the
+    nightly audit for every record. It is counted and logged like a record that cannot be
+    expanded."""
+    unread, _ = await world.publish("Unread Urn")
+    await world.sync()
+    state = await world.rebuild()
+    assert state.phase == RebuildPhase.SWAPPED
+    # Changed after the build, so the audit expects the stored lines of its latest revision.
+    await world.edit(unread, "Unread Urn Two")
+    await world.sync()
+    sessions = async_sessionmaker(world.engine, expire_on_commit=False)
+    clients = IndexClients(world.settings, make=world.make)
+    published = await world.conn.fetchval(
+        "SELECT count(*) FROM records WHERE status = 'active' AND version >= 1"
+    )
+    before = await audit_index(sessions, clients, sample=published + 1)
+    assert str(unread) not in before.records
+    changed = await world.conn.execute(
+        "UPDATE record_revisions SET ntriples_zstd = $2 WHERE record_id = $1 AND version = "
+        "(SELECT version FROM records WHERE id = $1)",
+        unread,
+        b"not zstd at all",
+    )
+    assert changed == "UPDATE 1"
+    summary = await audit_index(sessions, clients, sample=published + 1)
+    assert summary.sampled == before.sampled == published - summary.unsynced, summary.as_json()
+    assert summary.skipped_unexpandable == before.skipped_unexpandable + 1
+    assert summary.matched == before.matched - 1 and summary.records == before.records
+
+
 def test_numeric_literals_compare_by_value() -> None:
     line = f'<http://x.test/a> <{WEIGHT}> "2.5E0"^^<{DOUBLE}> .'
     ((key, _),) = triples_of([line]).items()
