@@ -64,8 +64,10 @@ def concept(number: str, label: str, *, metatype: str | None = None) -> dict[str
     return record
 
 
-def person(number: str, label: str, *, born: str = "1606", died: str = "1669") -> dict[str, Any]:
-    """A ULAN person, Dutch (stated inline with its nationality metatype), with a lifespan."""
+def person(
+    number: str, label: str, *, born: str = "1606", died: str = "1669", nationality: str = DUTCH
+) -> dict[str, Any]:
+    """A ULAN person, Dutch (``nationality``, stated inline with its metatype), with a lifespan."""
     return {
         "@context": CONTEXT,
         "id": f"{ULAN}{number}",
@@ -74,7 +76,7 @@ def person(number: str, label: str, *, born: str = "1606", died: str = "1669") -
         "identified_by": [name(label), name(f"{label} (nl)", DUTCH_LANGUAGE)],
         "classified_as": [
             {
-                "id": DUTCH,
+                "id": nationality,
                 "type": "Type",
                 "_label": "Dutch",
                 "classified_as": [{"id": NATIONALITY, "type": "Type", "_label": "nationality"}],

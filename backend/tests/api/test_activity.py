@@ -159,7 +159,10 @@ async def test_the_stream_after_create_update_merge_delete(
         ("Move", a, b),
         ("Delete", c, None),
     ]
-    move = next(item for item in items(pages) if item["type"] == "Move")
+    # This merge's Move: the stream is the whole database's, other tests' merges included (#281).
+    move = next(
+        item for item in items(pages) if item["type"] == "Move" and item["object"]["id"] == a
+    )
     assert move["object"] == {"id": a, "type": "Person"}
     assert move["target"] == {"id": b, "type": "Person"}
 
