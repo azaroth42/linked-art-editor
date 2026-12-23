@@ -193,6 +193,8 @@ load and at unload, and a busy room retires with `1012` at 5,000 rows. `test_pro
 | `sample_record` (small) | 0.004 / 0.011 ms | 22.4 / 31.0 / 34.5 / 51.2 | 11.9 / 12.4 ms | 115.4 / 150.0 ms |
 | `lux/person-2107305b…` (860 maps) | 0.002 / 0.003 ms | 41.1 / 45.3 / 64.9 / 74.2 | 13.0 / 13.3 ms | 148.0 / **193.5 ms** |
 
+A second run, at load average 4.2 (start) to 8.9 (end): T3 p99 0.003 / 0.004 ms; write p50 19.4 / 35.4 ms; T4 p95 13.6 / 16.0 ms; T5 p50 124.1 / 167.2 ms, p95 179.2 / **228.2 ms** (small / largest).
+
 T3 and T4 hold with a wide margin. **T5 is missed** on the largest record (193.5 ms against
 150 ms), and the small record's p95 sits at the limit. As the contract asks, nothing was changed
 in response: the bound was not raised, verification was not skipped, and compaction was not
