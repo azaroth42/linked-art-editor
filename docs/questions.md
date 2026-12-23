@@ -3321,3 +3321,11 @@ fuzz measures it as `model_differs_after_compaction`). The server stays one line
 reloads, and validate and publish read the server's document. Contract §9 already leaves the
 server/browser agreement on crafted bytes out of scope; this extends it to honest edits made
 after such a compaction, on drafts that received a crafted update.
+
+A second one stops at the contract's own instruction (§3 item 1: "stop and report rather than drop
+it"). Invariant 1's byte equality of `get_update()` does not hold reliably in yrs 0.28: replaying
+the same stored updates into fresh `Doc`s does not always squash adjacent blocks the same way, so
+two replays can encode the same document (equal state vector, delete set and projection) in
+bytes that differ. One mixed acceptance run in 500 failed on it. The assertion is kept as
+written, so the acceptance count for mixed runs is 1 failure in 500, not 0. Measurements and
+options are in contract 1.8c §10.1 item 8.
