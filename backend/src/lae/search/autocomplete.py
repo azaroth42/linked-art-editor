@@ -71,7 +71,7 @@ from lae.auth import CurrentUser, current_user
 from lae.bootstrap.common import QLEVER_INDEX_WATERMARK_TIME
 from lae.bootstrap.export import class_iri
 from lae.db.models import EntityLabel, EntityLabelStatus, Record, RecordStatus, SyncState
-from lae.db.session import get_session
+from lae.db.session import get_session, release_connection
 from lae.labels.langtags import normalize_tag
 from lae.labels.transclude import resolve_label
 from lae.labels.upsert import LOCAL_SOURCE
@@ -92,6 +92,11 @@ MAX_LIMIT: Final = 100
 
 QLEVER_TIMEOUT_S: Final = 10.0
 """Time one QLever query may take before the request fails with ``LAE-SEARCH-003``."""
+
+QLEVER_QUERY_TIMEOUT_S: Final = 9.5
+"""QLever's own limit for the same query (its ``timeout`` parameter): just under
+``QLEVER_TIMEOUT_S``, so that QLever stops the query and answers before the API gives up, and an
+abandoned query does not keep a query thread (issue #306)."""
 
 NOT_AT_START: Final = 1_000_000
 """Added to the rank of a label that does not start with ``q`` (longer than any label)."""
@@ -523,7 +528,13 @@ async def qlever_client(
     2.18), sharing the app's connection pool; ``None`` without QLever. An unreadable
     ``qlever_active`` row answers 503 ``LAE-SEARCH-003``, as an unavailable index."""
     try:
-        return await active_client(session, settings, http_client, timeout=QLEVER_TIMEOUT_S)
+        return await active_client(
+            session,
+            settings,
+            http_client,
+            timeout=QLEVER_TIMEOUT_S,
+            query_timeout=QLEVER_QUERY_TIMEOUT_S,
+        )
     except ActiveIndexError as error:
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE) from error
 
@@ -622,6 +633,7 @@ async def autocomplete(
     )
     try:
         overlay = await _overlay_hits(session, q, prefix, names, limit, indexed=client is not None)
+        await release_connection(session)  # not held while QLever works (issue #303)
     except BaseException:
         search.cancel()
         raise

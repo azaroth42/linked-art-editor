@@ -16,6 +16,10 @@ FIELDS = (
     "qlever_rebuild_ports",
     "qlever_rebuild_host",
     "qlever_rebuild_disk_factor",
+    "qlever_rebuild_export_workers",
+    "db_pool_size",
+    "db_max_overflow",
+    "db_pool_timeout",
     "sync_metrics_host",
     "sync_metrics_port",
     "base_uri",
@@ -104,6 +108,12 @@ def test_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert settings.draft_ttl_days == 5
     assert settings.api_host == "127.0.0.1"
     assert settings.api_port == 8000
+    assert settings.qlever_rebuild_export_workers is None  # half the CPUs, lae.sync.rebuild
+    # Three processes have a pool (api, crdt-ws, scheduler); together they stay below the 97
+    # connections a stock PostgreSQL gives ordinary users (max_connections 100, 3 reserved).
+    assert (settings.db_pool_size, settings.db_max_overflow) == (10, 15)
+    assert 3 * (settings.db_pool_size + settings.db_max_overflow) <= 80
+    assert settings.db_pool_timeout == 10.0
     assert settings.log_level == "info"
     assert settings.crdt_ws_url == "http://crdt-ws:8001"
     assert settings.oidc_issuer is None

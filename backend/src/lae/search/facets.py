@@ -83,7 +83,7 @@ from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, optional_user
 from lae.auth.errors import NOT_AUTHENTICATED
 from lae.db.models import CrdtDraft, QaFinding, QaFindingStatus
-from lae.db.session import get_session
+from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
 from lae.search.autocomplete import (
@@ -872,6 +872,7 @@ async def search_records(
     if client is None:
         checked_filters(filters, settings.context_version)
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE)
+    await release_connection(session)  # not held while QLever works (issue #303)
     try:
         result = await search(
             q,

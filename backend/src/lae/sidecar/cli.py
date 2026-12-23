@@ -130,7 +130,7 @@ async def run_list(settings: Settings) -> dict[str, Any]:
     from lae.db.session import create_engine, create_sessionmaker
     from lae.sidecar.service import list_datasets
 
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     try:
         async with create_sessionmaker(engine)() as session:
             rows = await list_datasets(session)

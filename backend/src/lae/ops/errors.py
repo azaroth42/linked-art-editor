@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from typing import Final
 
+from fastapi import Request, status
+from fastapi.responses import JSONResponse
+
+from lae.api.errors import error_body
+from lae.logging import get_logger
 from lae.settings_store import INVALID_VALUE, UNKNOWN_SETTING, VERSION_CONFLICT
+
+logger = get_logger(__name__)
 
 MAINTENANCE: Final = "LAE-OPS-001"
 """503: read-only maintenance mode is on; publishing and draft writes are refused."""
@@ -46,6 +53,9 @@ BACKUPS_NOT_CONFIGURED: Final = "LAE-OPS-013"
 BACKUP_JOB_NOT_FOUND: Final = "LAE-OPS-014"
 """404: no backup job has this id; param ``id``."""
 
+DATABASE_BUSY: Final = "LAE-OPS-015"
+"""503: no database connection of this process became free within ``LAE_DB_POOL_TIMEOUT``."""
+
 CODES: Final = (
     MAINTENANCE,
     UNKNOWN_SETTING,
@@ -61,4 +71,18 @@ CODES: Final = (
     BACKUP_RUNNING,
     BACKUPS_NOT_CONFIGURED,
     BACKUP_JOB_NOT_FOUND,
+    DATABASE_BUSY,
 )
+
+POOL_RETRY_AFTER_S: Final = 5
+"""``Retry-After`` of a 503 ``LAE-OPS-015``."""
+
+
+async def pool_exhausted_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Exception handler for ``sqlalchemy.exc.TimeoutError``: the connection pool is exhausted."""
+    logger.error("database_pool_exhausted", path=request.url.path, error=str(exc)[:300])
+    return JSONResponse(
+        error_body(DATABASE_BUSY, request.url.path),
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        headers={"Retry-After": str(POOL_RETRY_AFTER_S)},
+    )
