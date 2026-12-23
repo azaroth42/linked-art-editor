@@ -181,6 +181,32 @@ T1 holds in every run. T2 on the small record missed 90 % once (89 %, in the fir
 average 10.9, where the write itself is 19 ms and the check 0.15 ms: noise), and held in the
 three runs after it; the large record kept 55 to 57 %.
 
+**Follow-up (#226, 2026-12-23).** Since #226 (ADR-0070, contract 1.8c) a room is one lineage:
+its document, its shadow and every reload are the replay of the stored state, the rows and the
+accepted updates. There is no compaction in the write path; a verified compaction happens at
+load and at unload, and a busy room retires with `1012` at 5,000 rows. `test_projectability_bench.py`
+(`LAE_BENCH=1`) measures contract 1.8c §5's thresholds. It was run once, at load average 2.6
+(start) to 3.6 (end), after the 3M test of slot 56 had gone idle:
+
+| Record | T3: lineage bookkeeping p50 / p99 (limit p99 0.02 ms) | Write p50 / p95 / p99 / max, ms | T4: `_rebuild_shadow`, 5,000 rows, p50 / p95 (limit 40 ms) | T5: load of 5,000 rows, p50 / p95 (limit 150 ms) |
+| :-- | --: | --: | --: | --: |
+| `sample_record` (small) | 0.004 / 0.011 ms | 22.4 / 31.0 / 34.5 / 51.2 | 11.9 / 12.4 ms | 115.4 / 150.0 ms |
+| `lux/person-2107305b…` (860 maps) | 0.002 / 0.003 ms | 41.1 / 45.3 / 64.9 / 74.2 | 13.0 / 13.3 ms | 148.0 / **193.5 ms** |
+
+T3 and T4 hold with a wide margin. **T5 is missed** on the largest record (193.5 ms against
+150 ms), and the small record's p95 sits at the limit. As the contract asks, nothing was changed
+in response: the bound was not raised, verification was not skipped, and compaction was not
+moved back into the write path. The numbers are reported (PR for #226). A breakdown of 10 such
+loads, taken right after at load average 4 to 5 (p50 per load, ms; small / largest record):
+reading the 5,000 rows 4.7 / 5.1; replaying them 21.8 / 23.0; verifying the candidate
+(`compaction_differs`) 3.4 / 23.0; `store.compact` (replace `state`, delete the rows) 14.6 / 21.8;
+the other replays (candidate and shadow) about 5 / 10; `refusal_reason` of the loaded draft
+0.2 / 11; the whole `_load`, including the transaction's commit, 104 / 153. So roughly half of a
+large record's load is CPU (two projections and the replays), and the rest is the 5,000-row
+delete and its commit. The contract's estimate (§0.1: about 50 ms of CPU, plus the statements)
+did not allow for the statements' share. The p99 write no longer shows the spike of the old
+compaction every 200 updates (the maximum is 1.6 to 1.8 times the p95).
+
 ## 4. Autocomplete latency
 
 `scripts/load/autocomplete_latency.py` sends `GET /api/search/autocomplete?q=…&types=…` to the
