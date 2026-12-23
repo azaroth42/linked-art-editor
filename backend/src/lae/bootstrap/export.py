@@ -407,8 +407,12 @@ async def export_nt(
     inflight: int | None = None,
     report_path: Path | None = None,
     progress_every: int = 100_000,
+    nice: int = 0,
 ) -> dict[str, Any]:
-    """Run the export and return its summary (also written to ``<out>.meta.json``)."""
+    """Run the export and return its summary (also written to ``<out>.meta.json``).
+
+    ``nice`` lowers the CPU priority of the worker processes by that much (``os.nice``).
+    """
     workers = workers or os.cpu_count() or 1
     inflight = inflight or 3 * workers
     report_path = report_path or default_report_path(out)
@@ -421,7 +425,12 @@ async def export_nt(
         with (
             Report(report_path) as report,
             out.open("wb") as handle,
-            ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool,
+            ProcessPoolExecutor(
+                workers,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=os.nice,
+                initargs=(nice,),
+            ) as pool,
         ):
             writer = _Writer(handle, report)
             async with conn.transaction(isolation="repeatable_read", readonly=True):

@@ -54,6 +54,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import os
 import re
 import shutil
 from collections.abc import Callable, Mapping, Sequence
@@ -131,7 +132,11 @@ OUTPUT_TAIL_BYTES: Final = 64 * 1024
 ERROR_BODY_CHARS: Final = 2000
 
 EXPORT_WORKERS: int | None = None
-"""Processes of the export (``None``: one per CPU); tests set 1."""
+"""Processes of the export, instead of the setting (``export_workers``); tests set 1."""
+BUILD_NICE: Final = 10
+"""How much lower the CPU priority of the export workers and of ``qlever index`` is than that of
+the process running the rebuild, so that the live index goes first (issue #309). The server the
+rebuild starts afterwards keeps the normal priority."""
 
 REBUILD_NAME: Final = re.compile(r"r\d{8}T\d{12}Z")
 """Directory name of a rebuild: ``r`` and the UTC time it left ``requested`` (microseconds)."""
@@ -841,6 +846,12 @@ async def _leave_requested(
     return state
 
 
+def export_workers(settings: Settings) -> int:
+    """Worker processes of a rebuild's export: ``LAE_QLEVER_REBUILD_EXPORT_WORKERS``, else half
+    the CPUs (at least 1), so that the live index on the same host keeps the others."""
+    return settings.qlever_rebuild_export_workers or max(1, (os.cpu_count() or 1) // 2)
+
+
 async def _export(
     conn: asyncpg.Connection, settings: Settings, state: RebuildState
 ) -> RebuildState:
@@ -864,7 +875,13 @@ async def _export(
     for suffix in ("", ".meta.json", ".report.jsonl"):  # a partial export of an earlier run
         remove_rebuild_path(Path(f"{out}{suffix}"), settings, protected=protected)
     try:
-        summary = await export_nt(out, settings=settings, workers=EXPORT_WORKERS, progress_every=0)
+        summary = await export_nt(
+            out,
+            settings=settings,
+            workers=EXPORT_WORKERS or export_workers(settings),
+            progress_every=0,
+            nice=BUILD_NICE,
+        )
     except (BootstrapError, OSError) as error:
         raise RebuildError(EXPORT_FAILED, detail=str(error)[:ERROR_BODY_CHARS]) from error
     export = {

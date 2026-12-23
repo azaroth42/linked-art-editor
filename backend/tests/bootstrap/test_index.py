@@ -14,6 +14,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -21,11 +22,13 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from lae.bootstrap import index as index_module
 from lae.bootstrap.export import meta_path
 from lae.bootstrap.index import (
     IndexBuildError,
     build_index,
     port_of,
+    run_qlever_index,
     stop_command,
 )
 from lae.bootstrap.records import prepare
@@ -56,6 +59,21 @@ def test_stop_command_matches_only_this_index_and_port() -> None:
     assert not regex.search(line.replace("-p 7025", "-p 70250"))
     assert not regex.search(line.replace("lae_i25", "lae_i11"))
     assert not regex.search("qlever stop --cmdline-regex " + line)
+
+
+@pytest.mark.parametrize("nice", [0, 5])
+def test_the_index_build_runs_at_the_priority_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nice: int
+) -> None:
+    """Issue #309: a rebuild builds at a lower priority than the server of the live index."""
+    script = tmp_path / "fake_qlever.py"
+    script.write_text("import os\nprint('nice', os.nice(0))\n")
+    monkeypatch.setattr(index_module, "qlever_command", lambda *_: [sys.executable, str(script)])
+    export = tmp_path / "export.nt"
+    export.write_text("")
+    run_qlever_index(export, tmp_path / "index", "lae-test", access_token=None, nice=nice)
+    output = (tmp_path / "index" / index_module.INDEX_OUTPUT).read_text()
+    assert output.split() == ["nice", str(min(os.nice(0) + nice, 19))]
 
 
 def test_port_of() -> None:
