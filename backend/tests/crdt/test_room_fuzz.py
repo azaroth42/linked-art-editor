@@ -19,8 +19,10 @@ A *divergence* (the test fails) is any of: after every write, the shadow, the li
 items; ``lae.crdt.rooms`` invariant 10), the live document is not regular or not
 projectable, an accepted update was not appended to the lineage exactly once (or a refused one
 was), or a model ``Doc`` that applied the base and then every accepted update in order has another
-state vector, or another projection; after every reload or retirement, the room and the replay of
-the stored state and rows are not one lineage, or the projection or state vector changed.
+state vector, or another projection; after every reload or retirement, the documents of the room
+that left memory placed an item, visible or deleted, differently from each other or from the
+replay of its lineage (``tests.crdt.helpers.placement``), the new room and the replay of the
+stored state and rows are not one lineage, or the projection or state vector changed.
 
 Not divergences, but counted:
 
@@ -88,6 +90,7 @@ from tests.crdt.helpers import (
     item_between,
     load_fuzz_fixture,
     map_between,
+    placement,
     projection_or_code,
     root_item,
     section,
@@ -377,8 +380,12 @@ class Run:
 
     async def reopen(self, before: tuple[object, dict[int, int]], what: str) -> None:
         """The room after an unload, a crash or a retirement: one lineage with the rows."""
-        assert self.manager is not None
+        assert self.manager is not None and self.room is not None
         await crash(self.manager)
+        gone = self.room  # out of memory, so its documents can be written to
+        placed = placement(gone.ydoc)
+        assert placement(gone._shadow) == placed, f"{what}: shadow: placement"
+        assert placement(replay(gone._lineage)) == placed, f"{what}: lineage: placement"
         room = await self.open()
         if room.frozen:  # an uncompactable draft at the freeze bound (owner B44 default)
             self.stats["frozen"] += 1

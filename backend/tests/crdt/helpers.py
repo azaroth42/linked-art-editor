@@ -371,6 +371,29 @@ async def assert_one_lineage(
     return merged_differently
 
 
+PROBE_CLIENT = 2**40
+
+
+def placement(doc: Doc[Any]) -> str:
+    """Where ``doc`` put its items, deleted ones included. **Writes to** ``doc``: throw it away.
+
+    Neither ``get_update()`` nor its canonical form says where yrs placed an item among its
+    siblings, and the projection shows it only for what is visible. So insert a mark right after
+    every existing item, each from its own client, and return the content of the root map: the
+    texts then spell the order of all their items, and each key holds what ended up last in it.
+    """
+    ids = [
+        (client, clock)
+        for client, clocks in sorted(decode_state_vector(doc.get_state()).items())
+        for clock in range(clocks)
+    ]
+    for number, origin in enumerate(ids):
+        info = bytes([0x04 | 0x80])  # content "string", has origin
+        mark = info + var_uint(origin[0]) + var_uint(origin[1]) + var_string(f"<{number}>")
+        doc.apply_update(crafted_update(section(PROBE_CLIENT + number, 0, mark)))
+    return json.dumps(record_map(doc).to_py(), sort_keys=True, default=repr)
+
+
 def replica_of(doc: Doc[Any]) -> Doc[Any]:
     """A second replica holding the same state as ``doc``."""
     replica: Doc[Any] = Doc()

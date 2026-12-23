@@ -14,6 +14,7 @@ from lae.crdt.protocol import decode_state_vector
 from lae.crdt.rooms import replay
 from lae.projection import project
 from tests.crdt.canonical import canonical
+from tests.crdt.helpers import placement
 
 FIXTURE = Path(__file__).parent / "fixtures" / "one_lineage_two_encodings.json"
 
@@ -34,12 +35,15 @@ def test_two_encodings_of_one_lineage_differ_in_bytes_and_not_in_canonical_form(
 
     # The recorded encodings are what the lineage replays into, whichever of them (or, with
     # another pycrdt, whatever other grouping) this process produces.
+    placed = placement(replay(lineage))
+    assert placed.count("<") > 50  # the marks show
     for _ in range(20):
         doc = replay(lineage)
         form = canonical(doc.get_update())
         assert form == canonical(one)
         assert form.state_vector() == decode_state_vector(doc.get_state())
         assert project(doc) == project(replay([one])) == project(replay([other]))
+        assert placement(doc) == placed  # merged differently, but nothing is placed differently
 
 
 def test_a_changed_encoding_has_another_canonical_form() -> None:

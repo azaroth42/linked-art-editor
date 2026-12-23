@@ -185,20 +185,24 @@ three runs after it; the large record kept 55 to 57 %.
 its document, its shadow and every reload are the replay of the stored state, the rows and the
 accepted updates. There is no compaction in the write path; a verified compaction happens at
 load and at unload, and a busy room retires with `1012` at 5,000 rows. `test_projectability_bench.py`
-(`LAE_BENCH=1`) measures contract 1.8c §5's thresholds. It was run once, at load average 2.6
+(`LAE_BENCH=1`) measures contract 1.8c §5's thresholds. The first run, at load average 2.6
 (start) to 3.6 (end), after the 3M test of slot 56 had gone idle:
 
-| Record | T3: lineage bookkeeping p50 / p99 (limit p99 0.02 ms) | Write p50 / p95 / p99 / max, ms | T4: `_rebuild_shadow`, 5,000 rows, p50 / p95 (limit 40 ms) | T5: load of 5,000 rows, p50 / p95 (limit 150 ms) |
+| Record | T3: lineage bookkeeping p50 / p99 (limit p99 0.02 ms) | Write p50 / p95 / p99 / max, ms | T4: `_rebuild_shadow`, 5,000 rows, p50 / p95 (limit 40 ms) | T5: load of 5,000 rows, p50 / p95 (limit then 150 ms, now 250 ms) |
 | :-- | --: | --: | --: | --: |
 | `sample_record` (small) | 0.004 / 0.011 ms | 22.4 / 31.0 / 34.5 / 51.2 | 11.9 / 12.4 ms | 115.4 / 150.0 ms |
 | `lux/person-2107305b…` (860 maps) | 0.002 / 0.003 ms | 41.1 / 45.3 / 64.9 / 74.2 | 13.0 / 13.3 ms | 148.0 / **193.5 ms** |
 
 A second run, at load average 4.2 (start) to 8.9 (end): T3 p99 0.003 / 0.004 ms; write p50 19.4 / 35.4 ms; T4 p95 13.6 / 16.0 ms; T5 p50 124.1 / 167.2 ms, p95 179.2 / **228.2 ms** (small / largest).
 
-T3 and T4 hold with a wide margin. **T5 is missed** on the largest record (193.5 ms against
-150 ms), and the small record's p95 sits at the limit. As the contract asks, nothing was changed
-in response: the bound was not raised, verification was not skipped, and compaction was not
-moved back into the write path. The numbers are reported (PR for #226). A breakdown of 10 such
+A third run, at load average 7.3 (start) to 8.6 (end), after the owner's decision below: T3 p99
+0.004 / 0.003 ms; write p50 17.9 / 28.7 ms; T4 p95 13.3 / 16.7 ms; T5 p50 89.2 / 124.6 ms, p95
+121.5 / 184.5 ms.
+
+T3 and T4 hold with a wide margin. T5 missed its first limit of 150 ms on the largest record in
+every run, and on the small record in the second. The owner raised it to 250 ms (2026-12-23:
+"220 ms vs 150 at the edge case of 5000 isn't bad"); it applies to both records, and all three
+runs meet it. The design is unchanged. A breakdown of 10 such
 loads, taken right after at load average 4 to 5 (p50 per load, ms; small / largest record):
 reading the 5,000 rows 4.7 / 5.1; replaying them 21.8 / 23.0; verifying the candidate
 (`compaction_differs`) 3.4 / 23.0; `store.compact` (replace `state`, delete the rows) 14.6 / 21.8;

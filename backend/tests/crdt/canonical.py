@@ -18,12 +18,16 @@ Items without content (garbage-collected or deleted) are kept as maximal runs in
 one, because a crafted length may be huge. A run is extended by the next block only if that block
 says of its items exactly what the split above would, so this is the same comparison.
 
-Why it hides nothing that byte equality showed: from the canonical form the encoding can be
-written again up to boundaries and section order, so two encodings with equal forms hold the same
-items (ids, origins, parents, keys, content) and the same deletions. The decoder is strict:
-unknown content, a gap in the clocks, a client listed twice or trailing bytes raise, so nothing is
-skipped silently. Like the bytes, it does not say where yrs *placed* an item among its siblings;
-that is why the projection is compared beside it.
+Equal forms mean the same items (ids, origins, parents, keys, content) and the same deletions: from
+the form the encoding can be written again up to block boundaries and section order. The decoder
+is strict: unknown content, a gap in the clocks, a client listed twice or trailing bytes raise, so
+nothing is skipped silently.
+
+What neither the form nor the bytes say is where yrs *placed* an item among its siblings. (The
+bytes could hint at it: yrs merges only blocks that are next to each other.) That is compared
+separately: the projection shows it for visible items after every write, and
+``tests.crdt.helpers.placement`` reads it for all items, deleted ones included, where a document
+may be written to.
 """
 
 from __future__ import annotations
