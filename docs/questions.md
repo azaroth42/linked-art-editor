@@ -16,6 +16,15 @@ keyed BLAKE2b of the 16-byte UUID key, key `lae-step-2.20`); `lae_i35` was alrea
 10M gate is still owed. The 3M blue/green rebuild stands in for B40's unrun 1M rebuild check.
 Results: `docs/perf/phase-2-load.md`.
 
+**Answered 2026-12-23** (owner-questions B44, issue #226 items 1 and 2): keep both defaults. A busy
+room retires at 5,000 rows or 16 MiB; a draft whose compaction is refused stays editable and
+reloads read-only at 20,000 rows or 64 MiB until published or discarded.
+
+**Answered 2026-12-23** (issue #226): the owner agrees with the one-lineage fix (Issue #215
+item 9); a Fable review follows the implementation; it is the first Phase 3 prep item, ahead
+of #179. Contract `docs/contracts/1.8c-one-lineage.md`, ADR-0070; its two questions are
+"Issue #226" below (owner-questions B44).
+
 **Answered 2026-12-03** (owner-questions A2, `docs/pattern-ranking.md`):
 - the order stands, with provenance in Wave 3;
 - a single artist is always written as a `part`;
@@ -1618,6 +1627,9 @@ ADR-0047). Each item has a default the contract follows; none blocks the impleme
 
    **Owner decision, 2026-12-03:** merge PR #225 as it is; the gap stays open, tracked by the
    three strict-xfail tests, and is fixed in #226 (the one-lineage design below).
+
+   **Owner decision, 2026-12-23:** fix it as proposed below (#226; contract
+   `docs/contracts/1.8c-one-lineage.md`, ADR-0070), Fable review after the implementation.
 
    *Default (proposed before the decision): PR #225 is not merged as it is. The contract is amended to **one lineage**: the
    room's document, its shadow and every reload are built by the same calls in the same order
@@ -3279,6 +3291,32 @@ holds as a double of 60 bits (about 15 significant digits); validation warns wit
    without refusing the record, and sidecar loads do not run the schema, so bulk data could carry
    one (review of #296). *Default: leave; revisit if typed literals
    are ever allowed.*
+
+## Issue #226
+
+Contract `docs/contracts/1.8c-one-lineage.md` (one lineage for `crdt-ws` rooms; ADR-0070). Owner
+decision 2026-12-23: the fix as proposed in Issue #215 item 9, Fable review after the
+implementation, first Phase 3 prep item. Each item has a default the contract follows; none blocks
+the implementation (owner-questions B44).
+
+1. **How many rows before a busy room retires and reconnects its editors?** Rooms no longer
+   compact while they are live (that was the bug), so a busy room's updates pile up in memory and
+   as rows until the room leaves memory. At a bound the room closes every socket with `1012`, folds
+   the rows into the stored state (after checking the result), and the editors reconnect about a
+   fifth of a second later without losing anything; presence blinks. Three people typing fast
+   reach 5,000 rows in about three minutes, one person in about a quarter of an hour; most drafts
+   never do. A higher bound means fewer blinks but slower refusals and loads (each replays the
+   rows: 8 to 13 ms for 5,000 rows, measured on a heavily loaded machine) and more memory.
+   *Default: 5,000 rows or 16 MiB.*
+2. **What happens to a draft whose compaction is refused?** Only a crafted update (no browser
+   makes one) can make the compacted state differ from the replayed draft; the check then keeps
+   the rows instead and logs `compaction_refused`. Such a draft cannot shrink, so retiring it at
+   the bound of item 1 would only reload the same rows. *Default: it stays editable, is not
+   retired at 5,000 rows, and at 20,000 rows or 64 MiB it reloads read-only ("frozen") until it is
+   published or discarded.* Until then every reload replays all its rows (slower to open, more
+   memory). Alternatives: freeze it as soon as the compaction is refused (simplest and safest, but
+   one crafted update stops honest co-editors at the next reload), or never freeze it (no limit on
+   that draft's rows and memory).
 
 ## Step 2.20
 

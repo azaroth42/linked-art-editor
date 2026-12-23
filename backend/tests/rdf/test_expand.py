@@ -783,6 +783,17 @@ def test_non_finite_number_is_rejected(value: float) -> None:
         expand_to_ntriples(doc, 1)
 
 
+@pytest.mark.parametrize("value", [10**309, -(10**309)])
+def test_an_integer_beyond_the_double_range_is_rejected(value: int) -> None:
+    doc = record()
+    doc["dimension"] = [
+        {"id": RECORD + "/node/0192f0c1-0000-7000-8000-0000000000c1", "type": "Dimension"}
+    ]
+    doc["dimension"][0]["value"] = value
+    with pytest.raises(InvalidLiteralError):
+        expand_to_ntriples(doc, 1)
+
+
 def test_numbers_and_booleans_have_canonical_lexical_forms() -> None:
     node = RECORD + "/node/0192f0c1-0000-7000-8000-0000000000c1"
     doc = {
