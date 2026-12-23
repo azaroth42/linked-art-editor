@@ -92,7 +92,7 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
 
   return (
     <GridDialog title={t("review.title")} busy={busy} onClose={close}>
-      <p className="text-slate-800" data-testid="batch-operation">
+      <p className="text-ink" data-testid="batch-operation">
         {operation.add_missing
           ? t("review.fill", { path: where, value: newLabel, count: batch.records.length })
           : t("review.replace", {
@@ -105,7 +105,7 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
       <p className={HELP}>{t("review.selected", { count: batch.selected })}</p>
       {batch.active_drafts.length > 0 && committed === null && (
         <div>
-          <p className="text-amber-900">
+          <p className="text-warning">
             {t("review.active_drafts", { count: batch.active_drafts.length })}
           </p>
           <ul className="list-inside list-disc text-sm">
@@ -117,7 +117,7 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
       )}
       {committed === null && batch.records.length > 0 && (
         <details>
-          <summary className="min-h-6 cursor-pointer text-slate-900">
+          <summary className="min-h-6 cursor-pointer text-ink">
             {t("review.records", { count: batch.records.length })}
           </summary>
           <ul className="max-h-60 list-inside list-disc overflow-auto text-sm">
@@ -134,12 +134,12 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
       )}
       {committed !== null && (
         <div role="status" className="flex flex-col gap-2">
-          <p className="font-medium text-slate-900" data-testid="batch-written">
+          <p className="font-medium text-ink" data-testid="batch-written">
             {t("review.written", { count: committed.written.length, chunks: committed.chunks })}
           </p>
           {committed.refused.length > 0 && (
             <>
-              <p className="text-amber-900">
+              <p className="text-warning">
                 {t("review.refused", { count: committed.refused.length })}
               </p>
               <ul className="max-h-60 list-inside list-disc overflow-auto text-sm">
@@ -157,12 +157,12 @@ export function BatchReviewDialog({ batch, labels, onClose }: BatchReviewDialogP
       )}
       {reverted !== null && (
         <div role="status" className="flex flex-col gap-2">
-          <p className="font-medium text-slate-900" data-testid="batch-restored">
+          <p className="font-medium text-ink" data-testid="batch-restored">
             {t("review.restored", { count: reverted.restored.length })}
           </p>
           {reverted.left.length > 0 && (
             <>
-              <p className="text-amber-900">{t("review.left", { count: reverted.left.length })}</p>
+              <p className="text-warning">{t("review.left", { count: reverted.left.length })}</p>
               <ul className="max-h-60 list-inside list-disc overflow-auto text-sm">
                 {reverted.left.map((outcome) => (
                   <OutcomeItem

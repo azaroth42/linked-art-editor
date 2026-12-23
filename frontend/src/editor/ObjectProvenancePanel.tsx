@@ -4,7 +4,8 @@ import { Link, useNavigate } from "react-router";
 
 import { type BacklinkItem, type BacklinkPredicate, useBacklinks } from "../api/hooks/curation.ts";
 import { useCreateRecordWith } from "../api/hooks/editing.ts";
-import { SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import { DisclosureIcon } from "../app/DisclosureIcon.tsx";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { provenanceEventFor } from "../widgets/provenance.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
@@ -100,17 +101,18 @@ export function ObjectProvenancePanel({
   return (
     <section
       aria-labelledby={headingId}
-      className="w-full rounded border border-slate-300 p-3"
+      className={`${CARD} w-full`}
       data-testid="object-provenance"
     >
-      <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+      <h2 id={headingId} className={PANEL_HEADING}>
         <button
           type="button"
-          className="inline-flex min-h-6 min-w-6 items-center gap-2 text-start"
+          className="inline-flex min-h-6 min-w-6 items-center gap-2 rounded-control text-start hover:text-accent"
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => onToggle(!expanded)}
         >
+          <DisclosureIcon open={expanded} />
           {t("object_provenance.title")}
         </button>
       </h2>

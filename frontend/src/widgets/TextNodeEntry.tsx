@@ -6,7 +6,7 @@ import { setScalar, type YMap } from "../crdt/paths.ts";
 import { useWidgetEnv, useValue } from "./environment.ts";
 import { LanguageSelect } from "./LanguageSelect.tsx";
 import { NameParts } from "./NameParts.tsx";
-import { ENTRY, FIELD, LABEL, ROW, SELECT, SMALL_BUTTON, TEXTAREA } from "./styles.ts";
+import { ENTRY, FIELD, LABEL, ROW, SELECT, REMOVE_BUTTON, TEXTAREA } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { useBoundText } from "./useBoundText.ts";
 import { TYPE_FIELD } from "./vocab.ts";
@@ -102,7 +102,7 @@ export function TextNodeEntry({
           base={entry}
           {...TYPE_FIELD}
         />
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
       </div>

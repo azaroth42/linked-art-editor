@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { type Notification, useMarkRead, useNotifications } from "../api/hooks/collab.ts";
 import { useUserNames } from "../api/hooks/users.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
-import { SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
+import { HEADER_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
 
 /** The event types the bell has a message for; any other reads as `notifications.event.other`. */
 const KNOWN_EVENTS = new Set([
@@ -77,16 +77,28 @@ export function NotificationBell() {
     <div className="relative">
       <button
         type="button"
-        className={SECONDARY_BUTTON}
+        className={HEADER_BUTTON}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((shown) => !shown)}
         data-testid="notification-bell"
       >
-        {t("notifications.button")}
+        <svg
+          viewBox="0 0 20 20"
+          className="size-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4.5 14.5h11c-1-1.2-1.5-2.4-1.5-4.5V8.500a4 4 0 0 0-8 0V10c0 2.100-.5 3.300-1.500 4.500ZM8.500 17h3" />
+        </svg>
+        <span className="sr-only">{t("notifications.button")}</span>
         {unread > 0 && (
           <span
-            className="ms-2 rounded-full bg-blue-700 px-2 text-sm text-white"
+            className="rounded-full bg-surface px-1.5 text-xs leading-5 font-semibold text-accent"
             data-testid="notification-count"
           >
             <span className="sr-only">{t("notifications.unread", { count: unread })}</span>
@@ -97,12 +109,12 @@ export function NotificationBell() {
       <div
         id={panelId}
         hidden={!open}
-        className="absolute end-0 z-20 mt-2 w-80 rounded border border-slate-300 bg-white p-3 shadow-lg"
+        className="absolute end-0 z-20 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-card border border-line bg-surface p-4 text-ink shadow-popover [--focus-ring:var(--color-focus)]"
       >
-        <h2 className="mb-2 font-semibold text-slate-900">{t("notifications.heading")}</h2>
-        {notifications.isError && <p className="text-red-800">{t("notifications.load_error")}</p>}
+        <h2 className="mb-2 font-semibold text-ink">{t("notifications.heading")}</h2>
+        {notifications.isError && <p className="text-danger">{t("notifications.load_error")}</p>}
         {items.length === 0 && !notifications.isError && (
-          <p className="text-slate-700">{t("notifications.empty")}</p>
+          <p className="text-ink-muted">{t("notifications.empty")}</p>
         )}
         <ul className="flex flex-col gap-2" data-testid="notification-list">
           {items.map((item) => {
@@ -111,15 +123,15 @@ export function NotificationBell() {
             return (
               <li
                 key={item.id}
-                className={`rounded px-2 py-1 ${isUnread ? "bg-blue-50" : ""}`}
+                className={`rounded px-2 py-1 ${isUnread ? "bg-accent-tint" : ""}`}
                 data-event={item.event_type}
                 data-unread={isUnread}
               >
-                <p className="text-slate-900">
+                <p className="text-ink">
                   {isUnread && <span className="sr-only">{t("notifications.new")} </span>}
                   {message(item)}
                 </p>
-                <p className="text-sm text-slate-700">{formatRelative(item.created_at)}</p>
+                <p className="text-sm text-ink-muted">{formatRelative(item.created_at)}</p>
                 <div className="flex flex-wrap gap-2">
                   {link !== null && (
                     <Link

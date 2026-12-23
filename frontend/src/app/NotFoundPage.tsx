@@ -12,7 +12,7 @@ export function NotFoundPage() {
   return (
     <div className="flex flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("not_found.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("not_found.body", { path: pathname })}</p>
+      <p className="max-w-prose text-ink-muted">{t("not_found.body", { path: pathname })}</p>
       <Link to="/" className={STANDALONE_LINK}>
         {t("not_found.home")}
       </Link>

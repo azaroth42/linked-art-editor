@@ -10,7 +10,7 @@ import { SidecarUnload } from "./SidecarUnload.tsx";
 import { type SidecarDataset, useSidecars } from "./useSidecars.ts";
 
 const LOADED_AT: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
-const CELL = "border-b border-slate-200 px-2 py-2 align-top text-start";
+const CELL = "border-b border-line px-2 py-2 align-top text-start";
 
 /** The failure recorded by the last load that did not finish, if any. */
 function lastFailure(dataset: SidecarDataset): { code: string; version: string } | null {
@@ -39,7 +39,7 @@ export function SidecarsPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("sidecars.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("sidecars.intro")}</p>
+      <p className="max-w-prose text-ink-muted">{t("sidecars.intro")}</p>
       {sidecars.isError && <p className={ERROR}>{t("sidecars.list_failed")}</p>}
       {sidecars.isPending && <p className={HELP}>{t("sidecars.list_loading")}</p>}
       {sidecars.data !== undefined && (

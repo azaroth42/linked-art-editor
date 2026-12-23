@@ -73,7 +73,7 @@ export function ExhibitionVenues({ recordUri, title }: ExhibitionVenuesProps) {
 
   return (
     <div role="group" aria-labelledby={headingId} className="flex flex-col items-start gap-2">
-      <p id={headingId} className="font-semibold text-slate-900">
+      <p id={headingId} className="font-semibold text-ink">
         {t("widgets.exhibition.venues")}
       </p>
       <p className={HELP}>{t("widgets.exhibition.venues_help")}</p>

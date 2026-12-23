@@ -82,20 +82,20 @@ export function HistoryPage() {
   return (
     <div className="flex w-full flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("history.title")}</h1>
-      <p className="text-slate-700">{t("history.record_id", { id })}</p>
+      <p className="text-ink-muted">{t("history.record_id", { id })}</p>
       <Link to={editorPath(id)} className={STANDALONE_LINK}>
         {t("history.editor_link")}
       </Link>
       {failure !== null && (
         <p className={ERROR}>{errorMessage(failure) ?? t("history.load_error")}</p>
       )}
-      {revisions.isPending && <p className="text-slate-700">{t("history.loading")}</p>}
+      {revisions.isPending && <p className="text-ink-muted">{t("history.loading")}</p>}
       {revisions.isSuccess && list.length === 0 && (
-        <p className="text-slate-700">{t("history.none")}</p>
+        <p className="text-ink-muted">{t("history.none")}</p>
       )}
       {list.length > 0 && comparison !== null && (
         <>
-          {mayPublish && <p className="text-slate-700">{t("history.revert_help")}</p>}
+          {mayPublish && <p className="text-ink-muted">{t("history.revert_help")}</p>}
           <RevisionTable
             recordId={id}
             revisions={list}
@@ -177,11 +177,11 @@ function RevisionTable({
   return (
     <div className="w-full overflow-x-auto">
       <table className="w-full border-collapse text-start" data-testid="revisions">
-        <caption className="pb-2 text-start text-lg font-semibold text-slate-900">
+        <caption className="pb-2 text-start text-lg font-semibold text-ink">
           {t("history.caption", { count: revisions.length })}
         </caption>
         <thead>
-          <tr className="border-b border-slate-300 text-slate-900">
+          <tr className="border-b border-line text-ink">
             <th scope="col" className="px-2 py-1 text-start">
               {t("history.from")}
             </th>
@@ -211,7 +211,7 @@ function RevisionTable({
             return (
               <tr
                 key={version}
-                className="border-b border-slate-200 align-top text-slate-900"
+                className="border-b border-line align-top text-ink"
                 data-version={version}
               >
                 <td className="px-2 py-1">
@@ -251,7 +251,7 @@ function RevisionTable({
                 <td className="px-2 py-1">{publisher(revision)}</td>
                 <td className="px-2 py-1">
                   {revision.summary === "" ? (
-                    <span className="text-slate-700">{t("history.no_summary")}</span>
+                    <span className="text-ink-muted">{t("history.no_summary")}</span>
                   ) : (
                     revision.summary
                   )}
@@ -308,21 +308,21 @@ function RevisionDiff({ recordId, recordUri, profile, comparison, onSwap }: Revi
   return (
     <section aria-labelledby={headingId} className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+        <h2 id={headingId} className="text-lg font-semibold text-ink">
           {t("history.diff_heading", { from, to })}
         </h2>
         <button type="button" className={SECONDARY_BUTTON} disabled={same} onClick={onSwap}>
           {t("history.swap")}
         </button>
       </div>
-      {same && <p className="text-slate-700">{t("history.choose_two")}</p>}
-      {diff.isFetching && <p className="text-slate-700">{t("history.diff_loading")}</p>}
+      {same && <p className="text-ink-muted">{t("history.choose_two")}</p>}
+      {diff.isFetching && <p className="text-ink-muted">{t("history.diff_loading")}</p>}
       {diff.isError && (
         <p className={ERROR}>{errorMessage(diff.error) ?? t("history.diff_error")}</p>
       )}
       {changes !== undefined && !diff.isFetching && (
         <>
-          <p className="text-slate-700">{t("history.change_count", { count: changes.length })}</p>
+          <p className="text-ink-muted">{t("history.change_count", { count: changes.length })}</p>
           {changes.length > 0 && (
             <ChangeList changes={changes} recordUri={recordUri} profile={profile} />
           )}

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import { DIALOG, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 import { ERROR } from "../widgets/styles.ts";
 
 interface ConfirmDialogProps {
@@ -74,12 +74,12 @@ export function ConfirmDialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      className="m-auto max-w-md rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className={`${DIALOG} max-w-md`}
     >
-      <h2 id={titleId} className="mb-2 text-xl font-semibold text-slate-900">
+      <h2 id={titleId} className={`mb-2 ${SECTION_HEADING}`}>
         {title}
       </h2>
-      <p id={bodyId} className="mb-4 text-slate-700">
+      <p id={bodyId} className="mb-4 text-ink-muted">
         {body}
       </p>
       {children}

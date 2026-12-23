@@ -1,12 +1,119 @@
 @import "tailwindcss";
+@import "@fontsource-variable/source-sans-3/wght.css";
+@import "@fontsource-variable/source-serif-4/wght.css";
+
+/*
+ * The design tokens (docs/design.md, ADR-0072). Components use only these names, through Tailwind
+ * utilities (`bg-paper`, `text-ink-muted`, …), never a raw colour: a second theme is a second set
+ * of values here. Tailwind's stock palette is switched off (`--color-*: initial`), so a utility
+ * such as `bg-slate-50` produces nothing. Every pair in use meets WCAG 2.2 AA; the ratios are in
+ * docs/design.md.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  /* Paper, surfaces and ink: warm neutrals. */
+  --color-paper: #faf7f0;
+  --color-surface: #fffefb;
+  --color-sunken: #f6f1e7;
+  --color-sunken-strong: #e9e2d3;
+  --color-ink: #231f1a;
+  --color-ink-muted: #5a5248;
+  --color-ink-faint: #7b7265; /* disabled controls only */
+  --color-line: #ded6c7; /* decorative rules and card borders */
+  --color-line-strong: #8b8170; /* the border of a control (3:1) */
+
+  /* The accent: actions, links, the current page, selection and focus. */
+  --color-accent: #00356b;
+  --color-accent-hover: #144a85;
+  --color-accent-strong: #00254b;
+  --color-accent-tint: #edf3f9;
+  --color-accent-tint-strong: #d8e5f2;
+  --color-accent-line: #9dbbd9;
+  --color-focus: #286dc0;
+
+  /* Status: always with text or an icon. */
+  --color-success: #24573a;
+  --color-success-tint: #e8f1e6;
+  --color-success-line: #5f8f70;
+  --color-review: #6b2d5c;
+  --color-review-tint: #f5e9f1;
+  --color-review-line: #a16a94;
+  --color-warning: #7a4b00;
+  --color-warning-tint: #fcf0d2;
+  --color-warning-line: #a87514;
+  --color-danger: #96201c;
+  --color-danger-tint: #fbebe7;
+  --color-danger-line: #c0574f;
+
+  --font-sans: "Source Sans 3 Variable", "Source Sans 3", system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", "Iowan Old Style", Georgia, serif;
+
+  --radius-control: 0.25rem;
+  --radius-card: 0.5rem;
+
+  --shadow-card: 0 1px 2px rgb(35 31 26 / 0.05);
+  --shadow-popover: 0 8px 24px rgb(35 31 26 / 0.16), 0 2px 6px rgb(35 31 26 / 0.08);
+  --shadow-dialog: 0 24px 64px rgb(35 31 26 / 0.28), 0 4px 12px rgb(35 31 26 / 0.12);
+}
 
 /*
  * Base styles: only logical properties (conventions §5), and a visible, high-contrast focus
- * indicator on every focusable element (WCAG 2.4.7, 2.4.13).
+ * indicator on every focusable element (WCAG 2.4.7, 2.4.13). `--focus-ring` lets a dark area (the
+ * application header) use a ring that shows on it.
  */
 @layer base {
+  :root {
+    --focus-ring: var(--color-focus);
+    color: var(--color-ink);
+    background: var(--color-paper);
+    accent-color: var(--color-accent);
+  }
+
   :focus-visible {
-    outline: 3px solid var(--color-blue-700);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--color-accent-tint-strong);
+    color: var(--color-ink);
+  }
+
+  /* A drawn chevron instead of each platform's own; at the inline end in both directions. */
+  select:not([multiple], [size]) {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%235a5248' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-size: 0.75rem;
+    background-position: right 0.625rem center;
+  }
+
+  select:not([multiple], [size]):dir(rtl) {
+    background-position: left 0.625rem center;
+  }
+
+  ::file-selector-button {
+    min-block-size: 1.5rem;
+    margin-inline-end: 0.75rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0.01ms !important;
+    }
   }
 }

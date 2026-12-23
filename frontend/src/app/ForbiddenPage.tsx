@@ -11,7 +11,7 @@ export function ForbiddenPage() {
   return (
     <div className="flex flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("forbidden.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("forbidden.body")}</p>
+      <p className="max-w-prose text-ink-muted">{t("forbidden.body")}</p>
       <Link to="/" className={STANDALONE_LINK}>
         {t("not_found.home")}
       </Link>

@@ -3,7 +3,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { BADGE, HELP, SMALL_BUTTON } from "../../widgets/styles.ts";
+import { BADGE, HELP, REMOVE_BUTTON, SMALL_BUTTON } from "../../widgets/styles.ts";
 import type { EditedTerm } from "./editing.ts";
 import { LangMapField } from "./LangMapField.tsx";
 
@@ -89,7 +89,7 @@ export function SortableTermRow({
     <li
       ref={setNodeRef}
       style={style}
-      className={`flex flex-col gap-2 rounded border border-slate-300 bg-white p-2 ${isDragging ? "shadow-lg" : ""}`}
+      className={`flex flex-col gap-2 rounded border border-line bg-surface p-2 ${isDragging ? "shadow-popover" : ""}`}
       data-testid="vocab-term"
       data-uri={term.uri}
     >
@@ -105,7 +105,7 @@ export function SortableTermRow({
           <GripIcon />
         </button>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="font-medium text-slate-900" data-testid="vocab-term-title">
+          <span className="font-medium text-ink" data-testid="vocab-term-title">
             {title}
             {term.deprecated === true && (
               <span className={`${BADGE} ms-2`}>{t("terms.deprecated_badge")}</span>
@@ -114,7 +114,7 @@ export function SortableTermRow({
               <span className={`${BADGE} ms-2`}>{t("terms.default_badge")}</span>
             )}
           </span>
-          <span className="truncate text-xs text-slate-700">{term.uri}</span>
+          <span className="truncate text-xs text-ink-muted">{term.uri}</span>
         </div>
         <button
           ref={up}
@@ -185,7 +185,7 @@ export function SortableTermRow({
         </button>
         <button
           type="button"
-          className={SMALL_BUTTON}
+          className={REMOVE_BUTTON}
           aria-label={t("terms.remove_named", { label: title })}
           onClick={onRemove}
         >

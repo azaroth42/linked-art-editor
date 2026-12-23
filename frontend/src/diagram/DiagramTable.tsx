@@ -29,7 +29,7 @@ export function DiagramTable({ model, onShow }: DiagramTableProps) {
           {t("diagram.table_caption", { count: model.nodes.length })}
         </caption>
         <thead>
-          <tr className="border-b border-slate-300 text-slate-900">
+          <tr className="border-b border-line text-ink">
             <th scope="col" className="px-2 py-1 text-start">
               {t("diagram.column_node")}
             </th>
@@ -51,7 +51,7 @@ export function DiagramTable({ model, onShow }: DiagramTableProps) {
           {model.nodes.map((node) => (
             <tr
               key={node.alias}
-              className="border-b border-slate-200 align-top text-slate-900"
+              className="border-b border-line align-top text-ink"
               data-diagram-row={node.alias}
             >
               <th scope="row" className="px-2 py-1 text-start font-mono font-normal">

@@ -25,16 +25,16 @@ import { SETTINGS_PATH } from "./opsPaths.ts";
 type ComponentStatus = AdminHealth["postgres"]["status"];
 
 const STATUS_CLASS: Record<ComponentStatus, string> = {
-  ok: "border-green-700 bg-green-50 text-green-900",
-  degraded: "border-amber-600 bg-amber-50 text-amber-900",
-  error: "border-red-700 bg-red-50 text-red-900",
-  not_configured: "border-slate-400 bg-slate-50 text-slate-800",
+  ok: "border-success-line bg-success-tint text-success",
+  degraded: "border-warning-line bg-warning-tint text-warning",
+  error: "border-danger-line bg-danger-tint text-danger",
+  not_configured: "border-line-strong bg-sunken text-ink",
 };
 
-const PANEL = "flex flex-col gap-2 rounded border border-slate-300 p-4";
-const PANEL_HEADING = "text-lg font-semibold text-slate-900";
+const PANEL = "flex flex-col gap-2 rounded border border-line p-4";
+const PANEL_HEADING = "text-lg font-semibold text-ink";
 const TABLE = "w-full border-collapse text-start text-sm";
-const CELL = "border-b border-slate-200 px-2 py-1 text-start align-top";
+const CELL = "border-b border-line px-2 py-1 text-start align-top";
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: "short", timeStyle: "short" };
 const CHECKED: Intl.DateTimeFormatOptions = { timeStyle: "medium" };
 const MAINTENANCE_HEADING_ID = "panel-maintenance";
@@ -91,7 +91,7 @@ function QLeverPanel({ qlever }: { qlever: AdminHealth["qlever"] }) {
         <p className={HELP}>{t("health.qlever.delta_unknown")}</p>
       ) : (
         <>
-          <label className="flex flex-col gap-1 text-sm text-slate-900">
+          <label className="flex flex-col gap-1 text-sm text-ink">
             {t("health.qlever.delta", {
               delta: formatNumber(delta),
               threshold: formatNumber(qlever.rebuild_threshold),
@@ -104,7 +104,7 @@ function QLeverPanel({ qlever }: { qlever: AdminHealth["qlever"] }) {
               className="w-full"
             />
           </label>
-          {over && <p className="font-medium text-amber-900">{t("health.qlever.rebuild_due")}</p>}
+          {over && <p className="font-medium text-warning">{t("health.qlever.rebuild_due")}</p>}
         </>
       )}
     </Panel>
@@ -153,7 +153,7 @@ function RebuildPanel() {
         !state.isError && <p className={HELP}>{t("health.rebuild.loading")}</p>
       ) : (
         <>
-          <p className="text-sm text-slate-900" data-testid="active-index">
+          <p className="text-sm text-ink" data-testid="active-index">
             {data.active === null
               ? t("health.rebuild.active_unreadable", { error: data.active_error ?? "" })
               : !data.active.url
@@ -168,7 +168,7 @@ function RebuildPanel() {
               ` ${t("health.rebuild.swapped_at", { time: formatDate(data.active.swapped_at, WHEN) })}`}
           </p>
           {previous !== null && (
-            <p className="text-sm text-slate-900" data-testid="previous-index">
+            <p className="text-sm text-ink" data-testid="previous-index">
               {t("health.rebuild.previous", {
                 generation: previous.generation,
                 url: previous.url,
@@ -186,7 +186,7 @@ function RebuildPanel() {
           {current === null ? (
             <p className={HELP}>{t("health.rebuild.no_rebuild")}</p>
           ) : (
-            <div className="text-sm text-slate-900" data-testid="current-rebuild">
+            <div className="text-sm text-ink" data-testid="current-rebuild">
               <p>
                 {t("health.rebuild.current", {
                   phase: t(`health.rebuild.phase.${current.phase}`),
@@ -197,16 +197,16 @@ function RebuildPanel() {
                   ` ${t("health.rebuild.replayed", { event: current.replayed_through })}`}
               </p>
               {current.error !== null && (
-                <p className="text-red-900">{storedError(current.error)}</p>
+                <p className="text-danger">{storedError(current.error)}</p>
               )}
             </div>
           )}
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-sm text-slate-900">
+            <label className="flex flex-col gap-1 text-sm text-ink">
               {t("health.rebuild.reason")}
               <input
                 type="text"
-                className="rounded border border-slate-400 px-2 py-1"
+                className="rounded border border-line-strong px-2 py-1"
                 value={reason}
                 maxLength={500}
                 onChange={(event) => setReason(event.target.value)}
@@ -247,7 +247,7 @@ function RebuildPanel() {
           {data.recent.length > 0 && (
             <div className="overflow-x-auto">
               <table className={TABLE}>
-                <caption className="text-start text-sm font-medium text-slate-900">
+                <caption className="text-start text-sm font-medium text-ink">
                   {t("health.rebuild.recent")}
                 </caption>
                 <thead>
@@ -359,7 +359,7 @@ function SyncPanel({ sync }: { sync: AdminHealth["sync"] }) {
   return (
     <Panel title={t("health.sync.title")} status={sync.status}>
       {sync.pending !== null && (
-        <p className="text-sm text-slate-900">
+        <p className="text-sm text-ink">
           {t("health.sync.counts", {
             pending: formatNumber(sync.pending),
             failed: formatNumber(sync.failed ?? 0),
@@ -416,7 +416,7 @@ function RoomsPanel({ rooms }: { rooms: AdminHealth["rooms"] }) {
   const { formatNumber } = useFormatters();
   return (
     <Panel title={t("health.rooms.title")} status={rooms.status}>
-      <p className="text-sm text-slate-900">
+      <p className="text-sm text-ink">
         {t("health.rooms.counts", {
           rooms: formatNumber(rooms.rooms.length),
           sockets: formatNumber(rooms.rooms.reduce((sum, room) => sum + room.connections, 0)),
@@ -583,12 +583,12 @@ export function HealthDashboard() {
           </p>
           <section
             aria-labelledby={MAINTENANCE_HEADING_ID}
-            className={`${PANEL} ${data.maintenance.maintenance_mode ? "border-amber-600 bg-amber-50" : ""}`}
+            className={`${PANEL} ${data.maintenance.maintenance_mode ? "border-warning-line bg-warning-tint" : ""}`}
           >
             <h2 id={MAINTENANCE_HEADING_ID} className={PANEL_HEADING}>
               {t("health.maintenance.title")}
             </h2>
-            <p className="text-sm text-slate-900">
+            <p className="text-sm text-ink">
               {data.maintenance.maintenance_mode
                 ? t("health.maintenance.on", {
                     count: data.maintenance.publishes_in_flight,
@@ -603,7 +603,7 @@ export function HealthDashboard() {
           <div className="grid gap-4 md:grid-cols-2">
             <Panel title={t("health.postgres.title")} status={data.postgres.status}>
               {data.postgres.seconds !== null && data.postgres.seconds !== undefined && (
-                <p className="text-sm text-slate-900">
+                <p className="text-sm text-ink">
                   {t("health.seconds", {
                     seconds: formatNumber(data.postgres.seconds, { maximumFractionDigits: 3 }),
                   })}

@@ -117,7 +117,7 @@ export function MergeWorkbench() {
     return (
       <div className="flex flex-col gap-4">
         <h1 className={PAGE_HEADING}>{t("merge.title")}</h1>
-        <p className="text-slate-700">{t("merge.loading")}</p>
+        <p className="text-ink-muted">{t("merge.loading")}</p>
       </div>
     );
   }
@@ -125,7 +125,7 @@ export function MergeWorkbench() {
     return (
       <div className="flex flex-col gap-4">
         <h1 className={PAGE_HEADING}>{t("merge.title")}</h1>
-        <p className="text-red-800">
+        <p className="text-danger">
           {errorMessage(source.error ?? target.error) ?? t("merge.load_error")}
         </p>
       </div>
@@ -136,7 +136,7 @@ export function MergeWorkbench() {
   return (
     <div className="flex w-full flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("merge.title")}</h1>
-      <p className="text-slate-700">{t("merge.intro")}</p>
+      <p className="text-ink-muted">{t("merge.intro")}</p>
       <DualPane
         startLabel={t("merge.source_pane")}
         endLabel={t("merge.target_pane")}
@@ -161,11 +161,11 @@ export function MergeWorkbench() {
         className="w-full table-fixed border-collapse text-start"
         aria-describedby={tableCaption}
       >
-        <caption id={tableCaption} className="mb-2 text-start text-slate-700">
+        <caption id={tableCaption} className="mb-2 text-start text-ink-muted">
           {t("merge.table_caption")}
         </caption>
         <thead>
-          <tr className="border-b border-slate-300">
+          <tr className="border-b border-line">
             <th scope="col" className="w-1/6 p-2 text-start">
               {t("merge.property")}
             </th>
@@ -182,17 +182,17 @@ export function MergeWorkbench() {
         </thead>
         <tbody>
           {keys.map((key) => (
-            <tr key={key} className="border-b border-slate-200 align-top">
+            <tr key={key} className="border-b border-line align-top">
               <th scope="row" className="p-2 text-start font-mono text-sm">
                 {key}
               </th>
               <td className="p-2">
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-slate-800">
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-ink">
                   {preview(sourceData[key])}
                 </pre>
               </td>
               <td className="p-2">
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-slate-800">
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-ink">
                   {preview(targetData[key])}
                 </pre>
               </td>
@@ -244,21 +244,21 @@ export function MergeWorkbench() {
         </button>
       </div>
       {planning.isError && (
-        <p className="text-red-800">{errorMessage(planning.error) ?? t("merge.preview_failed")}</p>
+        <p className="text-danger">{errorMessage(planning.error) ?? t("merge.preview_failed")}</p>
       )}
-      {stale && <p className="text-slate-700">{t("merge.stale")}</p>}
+      {stale && <p className="text-ink-muted">{t("merge.stale")}</p>}
       {plan !== undefined && (
         <section
           aria-labelledby={previewHeading}
           className="flex w-full flex-col gap-2"
           data-testid="merge-preview"
         >
-          <h2 id={previewHeading} className="text-xl font-semibold text-slate-900">
+          <h2 id={previewHeading} className="text-xl font-semibold text-ink">
             {t("merge.preview_heading")}
           </h2>
           {plan.blocking.length > 0 ? (
             <div
-              className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-900"
+              className="rounded border border-danger-line bg-danger-tint px-3 py-2 text-danger"
               data-testid="merge-blocking"
             >
               <p className="font-semibold">{t("merge.blocked")}</p>
@@ -269,17 +269,17 @@ export function MergeWorkbench() {
               </ul>
             </div>
           ) : (
-            <p className="text-slate-700">{t("merge.ready")}</p>
+            <p className="text-ink-muted">{t("merge.ready")}</p>
           )}
-          <p className="text-slate-700">{t("merge.referrers", { count: plan.referrers })}</p>
-          <p className="text-slate-700" data-testid="merge-drafts-note">
+          <p className="text-ink-muted">{t("merge.referrers", { count: plan.referrers })}</p>
+          <p className="text-ink-muted" data-testid="merge-drafts-note">
             {t("merge.drafts_note")}
           </p>
           {(warnings.length > 0 ||
             plan.value_set_warnings.length > 0 ||
             plan.self_references.length > 0) && (
             <div
-              className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-slate-900"
+              className="rounded border border-warning-line bg-warning-tint px-3 py-2 text-ink"
               data-testid="merge-warnings"
             >
               <p className="font-semibold">{t("merge.warnings")}</p>
@@ -301,7 +301,7 @@ export function MergeWorkbench() {
           )}
           <details className="w-full">
             <summary className="min-h-6 cursor-pointer">{t("merge.merged_record")}</summary>
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-slate-800">
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-ink">
               {JSON.stringify(plan.merged, null, 2)}
             </pre>
           </details>
@@ -309,7 +309,7 @@ export function MergeWorkbench() {
       )}
       {done !== undefined && (
         <p
-          className="rounded border border-green-300 bg-green-50 px-3 py-2 text-slate-900"
+          className="rounded border border-success-line bg-success-tint px-3 py-2 text-ink"
           data-testid="merge-done"
         >
           {t("merge.done", { count: done.referrers.length })}{" "}
@@ -354,9 +354,9 @@ function RecordSummary({
   const { t } = useTranslation("editor");
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="text-lg font-semibold text-slate-900">{heading}</h2>
-      <p className="text-slate-900">{label(record, id)}</p>
-      <p className="break-all text-sm text-slate-700">
+      <h2 className="text-lg font-semibold text-ink">{heading}</h2>
+      <p className="text-ink">{label(record, id)}</p>
+      <p className="break-all text-sm text-ink-muted">
         {t("merge.record_meta", { type: String(record.type), uri: String(record.id) })}
       </p>
       <Link to={editorPath(id)} className={STANDALONE_LINK}>

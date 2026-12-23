@@ -7,12 +7,12 @@ import { useFormatters } from "../i18n/useFormatters.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
 
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: "short", timeStyle: "short" };
-const CELL = "border-b border-slate-200 px-2 py-2 align-top text-start";
+const CELL = "border-b border-line px-2 py-2 align-top text-start";
 const STATUS_CLASS: Record<BackupJob["status"], string> = {
-  queued: "border-slate-400 bg-slate-50 text-slate-800",
-  running: "border-blue-700 bg-blue-50 text-blue-900",
-  succeeded: "border-green-700 bg-green-50 text-green-900",
-  failed: "border-red-700 bg-red-50 text-red-900",
+  queued: "border-line-strong bg-sunken text-ink",
+  running: "border-accent bg-accent-tint text-accent",
+  succeeded: "border-success-line bg-success-tint text-success",
+  failed: "border-danger-line bg-danger-tint text-danger",
 };
 
 function text(value: unknown): string | null {
@@ -60,7 +60,7 @@ function Outcome({ job }: { job: BackupJob }) {
         <span className={ERROR}>{t(`backups.error.${error}`, { defaultValue: error })}</span>
       )}
       {job.checksum !== null && (
-        <span className="break-all font-mono text-xs text-slate-700">{job.checksum}</span>
+        <span className="break-all font-mono text-xs text-ink-muted">{job.checksum}</span>
       )}
     </div>
   );
@@ -78,7 +78,7 @@ function JobLog({ id }: { id: string }) {
   }
   return (
     <pre
-      className="whitespace-pre-wrap break-all rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-900"
+      className="whitespace-pre-wrap break-all rounded border border-line bg-sunken p-2 text-xs text-ink"
       data-testid="backup-log"
     >
       {job.data.log ?? t("backups.no_log")}
@@ -100,7 +100,7 @@ export function BackupJobRow({ job }: { job: BackupJob }) {
         <td className={CELL}>
           {t(`backups.kind.${job.kind}`)}
           {type !== null && job.kind !== "verify" && (
-            <span className="block text-slate-700">
+            <span className="block text-ink-muted">
               {t(`backups.type.${type}`, { defaultValue: type })}
             </span>
           )}

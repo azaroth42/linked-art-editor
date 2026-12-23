@@ -61,7 +61,7 @@ export function DefinitionForm({ valueSet }: { valueSet: AdminValueSet }) {
 
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit} aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-slate-900">
+      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
         {t("definition.heading")}
       </h3>
       <LangMapField
@@ -117,7 +117,7 @@ export function DefinitionForm({ valueSet }: { valueSet: AdminValueSet }) {
         </p>
       </div>
       {draft.mode === "rule" && (
-        <fieldset className="flex flex-col gap-3 rounded border border-slate-300 p-3">
+        <fieldset className="flex flex-col gap-3 rounded border border-line p-3">
           <legend className={`${LABEL} px-1`}>{t("rule.heading")}</legend>
           {RULE_LISTS.map((key) => (
             <div key={key} className={FIELD}>

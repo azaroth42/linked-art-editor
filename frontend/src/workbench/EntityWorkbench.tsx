@@ -2,7 +2,7 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 
 import { useTranslation } from "react-i18next";
 
 import { useSearch } from "../api/hooks/search.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, SECONDARY_BUTTON } from "../app/styles.ts";
 import { FIELD, HELP, INPUT, LABEL } from "../widgets/styles.ts";
 import type { WorkbenchEntity } from "./refPayload.ts";
 import { usePinned, useWorkbenchList, useWorkbenchOpen } from "./workbenchStore.ts";
@@ -178,14 +178,14 @@ export function EntityWorkbench({ userId }: { userId: string }) {
           {t(open ? "workbench.hide" : "workbench.show")}
         </button>
       </div>
-      <div
-        id={`${ids}-body`}
-        hidden={!open}
-        className="flex flex-col gap-3 rounded border border-slate-300 bg-slate-50 p-3"
-      >
+      <div id={`${ids}-body`} hidden={!open} className={`${CARD} flex flex-col gap-3`}>
         {open && (
           <>
-            <div role="tablist" aria-label={t("workbench.title")} className="flex gap-1">
+            <div
+              role="tablist"
+              aria-label={t("workbench.title")}
+              className="flex gap-1 border-b border-line"
+            >
               {TABS.map((name, index) => (
                 <button
                   key={name}
@@ -198,10 +198,10 @@ export function EntityWorkbench({ userId }: { userId: string }) {
                   aria-selected={tab === name}
                   aria-controls={panelId}
                   tabIndex={tab === name ? 0 : -1}
-                  className={`min-h-6 rounded-t border-b-2 px-3 py-1 font-medium ${
+                  className={`-mb-px min-h-6 border-b-3 px-3 py-1.5 text-sm font-medium ${
                     tab === name
-                      ? "border-blue-700 text-blue-800"
-                      : "border-transparent text-slate-700 hover:text-slate-900"
+                      ? "border-accent text-accent"
+                      : "border-transparent text-ink-muted hover:text-ink"
                   }`}
                   onClick={() => setTab(name)}
                   onKeyDown={(event) => onTabKeyDown(event, index)}

@@ -7,7 +7,7 @@ import { DigitalObjectFields } from "./DigitalObjectFields.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { IiifPreview } from "./IiifPreview.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { ENTRY, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, REMOVE_BUTTON } from "./styles.ts";
 import { subFieldVocabulary } from "./vocab.ts";
 
 /** The React key of the one digital object of a node, whether or not it exists yet. */
@@ -141,7 +141,7 @@ export function DigitalObjectWidget({ slot, base }: WidgetProps) {
             <div>
               <button
                 type="button"
-                className={SMALL_BUTTON}
+                className={REMOVE_BUTTON}
                 disabled={env.disabled}
                 onClick={() => removeEntry(env.doc, slot.path, key, { base, origin: env.origin })}
               >

@@ -142,7 +142,7 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-slate-900">
+      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
         {valueSet.mode === "rule" ? t("terms.heading_pinned") : t("terms.heading")}
       </h3>
       <p className={HELP}>{t("terms.help")}</p>

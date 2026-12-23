@@ -208,7 +208,7 @@ export default function WktMap({ geometry, label, disabled, onDraw }: WktMapProp
       ) : (
         <div
           ref={container}
-          className="h-72 w-full overflow-hidden rounded border border-slate-300"
+          className="h-72 w-full overflow-hidden rounded border border-line"
           role="group"
           aria-label={t("wkt.map_label", { label })}
           aria-describedby={helpId}

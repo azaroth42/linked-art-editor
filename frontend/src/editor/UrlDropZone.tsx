@@ -2,7 +2,7 @@ import { type DragEvent, useCallback, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useIntrospect } from "../api/hooks/introspect.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { ERROR, FIELD, HELP, INPUT, LABEL, ROW } from "../widgets/styles.ts";
 import { useEditorDrop } from "./dropContext.ts";
@@ -77,23 +77,20 @@ export function UrlDropZone() {
   };
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex w-full flex-col gap-2 rounded border border-slate-300 p-3"
-    >
-      <h2 id={headingId} className="font-semibold text-slate-900">
+    <section aria-labelledby={headingId} className={`${CARD} flex w-full flex-col gap-3`}>
+      <h2 id={headingId} className={PANEL_HEADING}>
         {t("introspect.heading")}
       </h2>
       <div
         data-testid="url-drop-zone"
-        className={`rounded border-2 border-dashed px-3 py-4 text-center ${
-          over ? "border-blue-700 bg-blue-50" : "border-slate-400"
+        className={`rounded-control border-2 border-dashed px-3 py-3 text-sm text-center ${
+          over ? "border-accent bg-accent-tint" : "border-line-strong"
         }`}
         onDragOver={onDragOver}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
       >
-        <p className="text-slate-800">{t("introspect.drop_here")}</p>
+        <p className="text-ink">{t("introspect.drop_here")}</p>
       </div>
       <form
         className={ROW}

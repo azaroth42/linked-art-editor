@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import { addNode, removeEntry, setScalar, type YMap } from "../crdt/paths.ts";
 import { useEntries, useValue, useWidgetEnv } from "./environment.ts";
-import { ENTRY, FIELD, HELP, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, FIELD, HELP, INPUT, LABEL, ROW, REMOVE_BUTTON, SMALL_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { useBoundText } from "./useBoundText.ts";
 import { TYPE_FIELD } from "./vocab.ts";
@@ -120,7 +120,7 @@ function NamePart({ part, name, vocabulary, claimsAll, onRemove }: NamePartProps
         claim={claimsAll ? () => true : null}
         {...TYPE_FIELD}
       />
-      <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+      <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
         {t("widgets.remove", { name })}
       </button>
     </div>

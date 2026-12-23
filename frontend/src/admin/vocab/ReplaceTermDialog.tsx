@@ -62,7 +62,7 @@ export function ReplaceTermDialog({ term, others, onStaged, onClose }: ReplaceTe
       onClose={onClose}
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <p className="text-slate-800">{t("terms.replace_body")}</p>
+        <p className="text-ink">{t("terms.replace_body")}</p>
         <div className={FIELD}>
           <label htmlFor={`${ids}-term`} className={LABEL}>
             {t("terms.replace_with")}

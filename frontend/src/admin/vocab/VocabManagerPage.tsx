@@ -31,7 +31,7 @@ export function VocabManagerPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("page.intro")}</p>
+      <p className="max-w-prose text-ink-muted">{t("page.intro")}</p>
       <ImportExportBar onImported={() => setGeneration((value) => value + 1)} />
       {vocab.isError && <p className={ERROR}>{t("page.bundle_failed")}</p>}
       <div className="flex flex-col gap-6 md:flex-row">

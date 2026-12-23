@@ -42,7 +42,7 @@ export function BindingList({
 
   return (
     <section className="flex flex-col gap-2" aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-slate-900">
+      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
         {t("bindings.heading")}
       </h3>
       {valueSet.bindings.length === 0 ? (

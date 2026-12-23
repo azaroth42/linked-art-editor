@@ -34,15 +34,15 @@ const AGENT = "agent";
 /** Largest `expires_within` (hours) the form offers: the default TTL, five days. */
 const MAX_EXPIRES_WITHIN = 120;
 
-const LABEL = "text-sm font-medium text-slate-900";
-const INPUT = "min-h-6 rounded border border-slate-400 bg-white px-2 py-1 text-slate-900";
+const LABEL = "text-sm font-medium text-ink";
+const INPUT = "min-h-6 rounded border border-line-strong bg-surface px-2 py-1 text-ink";
 
 /** The draft's validation summary in words; `null`: not checked since its last edit. */
 function ValidationCell({ draft }: { draft: DraftSummary }) {
   const { t } = useTranslation("common");
   const summary = draft.validation ?? null;
   if (summary === null) {
-    return <span className="text-slate-700">{t("inbox.validation.unchecked")}</span>;
+    return <span className="text-ink-muted">{t("inbox.validation.unchecked")}</span>;
   }
   return (
     <span data-validation={summary.status}>
@@ -65,12 +65,12 @@ function DraftRow({ draft }: { draft: DraftSummary }) {
     (person) => person.display_name ?? t("common:inbox.someone"),
   );
   return (
-    <tr className="border-t border-slate-200 align-top" data-record={draft.record_id}>
+    <tr className="border-t border-line align-top" data-record={draft.record_id}>
       <th scope="row" className="py-2 pe-3 text-start font-normal">
         <Link to={`/edit/${draft.record_id}`} className={STANDALONE_LINK}>
           {draft.label}
         </Link>
-        <span className="block text-sm text-slate-700">{draft.type}</span>
+        <span className="block text-sm text-ink-muted">{draft.type}</span>
       </th>
       <td className="py-2 pe-3">
         {people.length > 0 ? formatList(people) : t("common:inbox.no_contributors")}
@@ -107,7 +107,7 @@ function DraftRow({ draft }: { draft: DraftSummary }) {
           />
         </div>
         {failure !== null && (
-          <p role="alert" className="mt-1 text-red-800">
+          <p role="alert" className="mt-1 text-danger">
             {failure}
           </p>
         )}
@@ -152,12 +152,12 @@ export function ReviewInbox() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("common:inbox.title")}</h1>
-      <p className="text-slate-700">{t("common:inbox.intro")}</p>
+      <p className="text-ink-muted">{t("common:inbox.intro")}</p>
       <form
         id={formId}
         onSubmit={apply}
         aria-label={t("common:inbox.filters")}
-        className="flex flex-wrap items-end gap-4 rounded border border-slate-300 p-3"
+        className="flex flex-wrap items-end gap-4 rounded border border-line p-3"
       >
         <label className="flex flex-col gap-1">
           <span className={LABEL}>{t("common:inbox.contributor")}</span>
@@ -202,19 +202,19 @@ export function ReviewInbox() {
         </button>
       </form>
       {drafts.isError && (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-danger">
           {errorMessage(drafts.error) ?? t("common:inbox.load_error")}
         </p>
       )}
-      {drafts.isPending && <p className="text-slate-700">{t("common:status.loading")}</p>}
+      {drafts.isPending && <p className="text-ink-muted">{t("common:status.loading")}</p>}
       {drafts.isSuccess && list.length === 0 && (
-        <p className="text-slate-700">{t("common:inbox.empty")}</p>
+        <p className="text-ink-muted">{t("common:inbox.empty")}</p>
       )}
       {list.length > 0 && (
         <table className="w-full text-start" data-testid="inbox-table">
           <caption className="sr-only">{t("common:inbox.caption")}</caption>
           <thead>
-            <tr className="text-start text-sm text-slate-700">
+            <tr className="text-start text-sm text-ink-muted">
               <th scope="col" className="pe-3 text-start">
                 {t("common:inbox.column.record")}
               </th>

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
+import { CARD, PANEL_HEADING } from "../app/styles.ts";
 import { applyJsonEdit, FixedKeyError } from "./applyJson.ts";
 import { projectDraft } from "./derivedLabel.ts";
 import { canonicalJson, isObject, type JsonObject, ProjectionError } from "./rules.ts";
@@ -30,7 +31,7 @@ interface Editing {
 }
 
 const BUTTON =
-  "inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-slate-500 bg-white px-3 py-1 text-sm font-medium text-slate-900 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-line-strong bg-surface px-3 py-1 text-sm font-medium text-ink hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Drawer with the draft's projected JSON-LD (the TypeScript `project()` mirror with the root
@@ -138,16 +139,16 @@ export function RawInspector({
   if (editing !== null) {
     body = (
       <div className="flex flex-col gap-2">
-        <label htmlFor={editorId} className="text-sm font-medium text-slate-900">
+        <label htmlFor={editorId} className="text-sm font-medium text-ink">
           {t("editor:raw_inspector.editor_label")}
         </label>
-        <p id={helpId} className="text-sm text-slate-700">
+        <p id={helpId} className="text-sm text-ink-muted">
           {t("editor:raw_inspector.editor_help")}
         </p>
         <textarea
           id={editorId}
           data-testid="raw-jsonld-editor"
-          className="min-h-96 w-full rounded border border-slate-500 p-2 font-mono text-sm text-slate-900"
+          className="min-h-96 w-full rounded-control border border-line-strong bg-surface p-2 font-mono text-sm text-ink"
           spellCheck={false}
           value={editing.text}
           aria-describedby={editing.error === null ? helpId : `${helpId} ${errorId}`}
@@ -155,7 +156,7 @@ export function RawInspector({
           onChange={(event) => setEditing({ ...editing, text: event.target.value, error: null })}
         />
         {editing.error !== null && (
-          <p id={errorId} className="text-sm text-red-800">
+          <p id={errorId} className="text-sm text-danger">
             {editing.error}
           </p>
         )}
@@ -178,7 +179,7 @@ export function RawInspector({
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
           data-testid="raw-jsonld"
-          className="max-h-96 overflow-auto text-sm whitespace-pre text-slate-900"
+          className="max-h-96 overflow-auto text-sm whitespace-pre text-ink"
         >
           {current.json}
         </pre>
@@ -193,19 +194,15 @@ export function RawInspector({
     );
   } else {
     body = (
-      <p className="text-red-800">
+      <p className="text-danger">
         {t("editor:raw_inspector.error", { message: t(`errors:${current.error}`) })}
       </p>
     );
   }
 
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-title`}
-      className="w-full rounded border border-slate-300 bg-slate-50 p-3"
-    >
-      <h2 id={`${id}-title`} className="mb-2 text-lg font-semibold text-slate-900">
+    <section id={id} aria-labelledby={`${id}-title`} className={`${CARD} w-full`}>
+      <h2 id={`${id}-title`} className={`mb-2 ${PANEL_HEADING}`}>
         {t("editor:raw_inspector.title")}
       </h2>
       {body}

@@ -7,7 +7,7 @@ import { ERROR, HELP } from "../widgets/styles.ts";
 import { BackupJobRow } from "./BackupJobRow.tsx";
 import { BackupRequestForm } from "./BackupRequestForm.tsx";
 
-const CELL = "border-b border-slate-200 px-2 py-2 align-top text-start";
+const CELL = "border-b border-line px-2 py-2 align-top text-start";
 const JOBS_HEADING_ID = "backup-jobs-heading";
 const BACKUP = "backup";
 const VERIFY = "verify";
@@ -28,12 +28,12 @@ export function BackupsPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("backups.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("backups.intro")}</p>
+      <p className="max-w-prose text-ink-muted">{t("backups.intro")}</p>
       {backups.isError && <p className={ERROR}>{t("backups.list_failed")}</p>}
       {backups.isPending && <p className={HELP}>{t("backups.list_loading")}</p>}
       {backups.data !== undefined && !configured && (
         <p
-          className="rounded border border-amber-600 bg-amber-50 p-3 text-amber-900"
+          className="rounded border border-warning-line bg-warning-tint p-3 text-warning"
           data-testid="backups-not-configured"
         >
           {t("backups.not_configured")}
@@ -47,7 +47,7 @@ export function BackupsPage() {
       )}
       {backups.data !== undefined && (
         <section aria-labelledby={JOBS_HEADING_ID} className="flex flex-col gap-2">
-          <h2 id={JOBS_HEADING_ID} className="text-lg font-semibold text-slate-900">
+          <h2 id={JOBS_HEADING_ID} className="text-lg font-semibold text-ink">
             {t("backups.jobs_title")}
           </h2>
           {backups.data.jobs.length === 0 ? (

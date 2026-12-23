@@ -84,7 +84,7 @@ export function FindReplaceDialog({
     <GridDialog title={t("replace.title")} busy={stage.isPending} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <fieldset className="flex flex-col gap-1">
-          <legend className="font-medium text-slate-900">{t("replace.scope")}</legend>
+          <legend className="font-medium text-ink">{t("replace.scope")}</legend>
           <label className="inline-flex min-h-6 items-center gap-2">
             <input
               type="radio"

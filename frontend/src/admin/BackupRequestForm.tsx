@@ -63,11 +63,11 @@ export function BackupRequestForm({
   return (
     <form
       aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded border border-slate-300 p-4"
+      className="flex flex-col gap-3 rounded border border-line p-4"
       onSubmit={submit}
       noValidate
     >
-      <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+      <h2 id={headingId} className="text-lg font-semibold text-ink">
         {t(`backups.${run}.title`)}
       </h2>
       <p id={helpId} className={HELP}>
@@ -126,7 +126,7 @@ export function BackupRequestForm({
         </p>
       )}
       {started !== null && (
-        <p className="text-sm text-green-900" role="status">
+        <p className="text-sm text-success" role="status">
           {t(`backups.${run}.started`)}
         </p>
       )}

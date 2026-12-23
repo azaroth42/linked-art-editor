@@ -45,9 +45,9 @@ export function GridDialog({ title, busy, onClose, children }: GridDialogProps) 
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className="m-auto w-full max-w-2xl rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className="m-auto w-full max-w-2xl rounded-lg p-6 shadow-dialog backdrop:bg-ink/50"
     >
-      <h2 id={titleId} className="mb-3 text-xl font-semibold text-slate-900">
+      <h2 id={titleId} className="mb-3 text-xl font-semibold text-ink">
         {title}
       </h2>
       <div className="flex flex-col gap-3">{children}</div>

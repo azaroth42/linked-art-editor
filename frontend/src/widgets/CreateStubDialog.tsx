@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../api/client.ts";
 import { useCreateStub } from "../api/hooks/editing.ts";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import { DIALOG, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 import { ERROR, FIELD, INPUT, LABEL } from "./styles.ts";
 
 /** A record created by the dialog. */
@@ -76,13 +76,9 @@ export function CreateStubDialog({
 
   const error = create.error;
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      className="m-auto w-full max-w-md rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
-    >
+    <dialog ref={ref} aria-labelledby={titleId} className={`${DIALOG} max-w-md`}>
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
-        <h2 id={titleId} className="text-xl font-semibold text-slate-900">
+        <h2 id={titleId} className={SECTION_HEADING}>
           {t("editor:widgets.create_stub.title", { class: className })}
         </h2>
         <div className={FIELD}>

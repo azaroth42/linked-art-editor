@@ -16,10 +16,10 @@ interface DualPaneProps {
 export function DualPane({ startLabel, endLabel, start, end }: DualPaneProps) {
   return (
     <div className="grid w-full gap-4 md:grid-cols-2" data-testid="dual-pane">
-      <section aria-label={startLabel} className="min-w-0 rounded border border-slate-300 p-4">
+      <section aria-label={startLabel} className="min-w-0 rounded border border-line p-4">
         {start}
       </section>
-      <section aria-label={endLabel} className="min-w-0 rounded border border-slate-300 p-4">
+      <section aria-label={endLabel} className="min-w-0 rounded border border-line p-4">
         {end}
       </section>
     </div>

@@ -56,7 +56,7 @@ export function ImportExportBar({ onImported }: { onImported: () => void }) {
   const summary = importer.data;
 
   return (
-    <div className="flex flex-col gap-2 rounded border border-slate-300 p-3">
+    <div className="flex flex-col gap-2 rounded border border-line p-3">
       <div className="flex flex-wrap items-end gap-3">
         <form className="flex flex-wrap items-end gap-2" onSubmit={onImport}>
           <div className="flex flex-col gap-1">

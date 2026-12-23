@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { type BacklinkItem, useBacklinks } from "../api/hooks/curation.ts";
-import { SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import { DisclosureIcon } from "../app/DisclosureIcon.tsx";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
 import { editorFocusPath, editorPath } from "./links.ts";
@@ -39,22 +40,19 @@ export function BacklinksPanel({ recordId, expanded, onToggle, reloadKey }: Back
 
   const data = backlinks.data;
   return (
-    <section
-      aria-labelledby={headingId}
-      className="w-full rounded border border-slate-300 p-3"
-      data-testid="backlinks"
-    >
-      <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+    <section aria-labelledby={headingId} className={`${CARD} w-full`} data-testid="backlinks">
+      <h2 id={headingId} className={PANEL_HEADING}>
         <button
           type="button"
-          className="inline-flex min-h-6 min-w-6 items-center gap-2 text-start"
+          className="inline-flex min-h-6 min-w-6 items-center gap-2 rounded-control text-start hover:text-accent"
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => onToggle(!expanded)}
         >
+          <DisclosureIcon open={expanded} />
           {t("backlinks.title")}
           {expanded && data !== undefined && (
-            <span className="font-normal text-slate-700">
+            <span className="font-normal text-ink-muted">
               {t("backlinks.count", { count: data.total })}
             </span>
           )}
@@ -80,7 +78,7 @@ export function BacklinksPanel({ recordId, expanded, onToggle, reloadKey }: Back
             {data !== undefined && data.total === 0 && <p>{t("backlinks.none")}</p>}
             {data?.predicates.map((group) => (
               <div key={group.predicate} className="flex flex-col gap-1">
-                <h3 className="font-semibold text-slate-900" title={group.predicate}>
+                <h3 className="font-semibold text-ink" title={group.predicate}>
                   {t("backlinks.predicate", {
                     term: group.term ?? group.predicate,
                     count: group.count,
@@ -119,7 +117,7 @@ function BacklinkEntry({ item }: { item: BacklinkItem }) {
           {label}
         </Link>
       )}
-      {item.type !== null && <span className="text-sm text-slate-700">{item.type}</span>}
+      {item.type !== null && <span className="text-sm text-ink-muted">{item.type}</span>}
       {item.id !== null && item.path !== null && (
         <a
           href={editorFocusPath(item.id, item.path)}

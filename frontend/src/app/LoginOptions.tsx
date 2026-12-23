@@ -22,12 +22,12 @@ export function LoginOptions({ next }: { next: string }) {
   const providers = useLoginProviders();
 
   if (providers.isPending) {
-    return <p className="text-slate-700">{t("status.loading")}</p>;
+    return <p className="text-ink-muted">{t("status.loading")}</p>;
   }
   if (providers.isError) {
     return (
       <>
-        <p className="text-slate-900">{t("error.unavailable")}</p>
+        <p className="text-ink">{t("error.unavailable")}</p>
         <button type="button" className={SECONDARY_BUTTON} onClick={() => void providers.refetch()}>
           {t("action.retry")}
         </button>
@@ -35,11 +35,11 @@ export function LoginOptions({ next }: { next: string }) {
     );
   }
   if (providers.data.length === 0) {
-    return <p className="text-slate-900">{t("login.none")}</p>;
+    return <p className="text-ink">{t("login.none")}</p>;
   }
   return (
     <>
-      <p className="text-slate-700">{t("login.intro")}</p>
+      <p className="text-ink-muted">{t("login.intro")}</p>
       <ul className="flex flex-col items-start gap-3">
         {providers.data.map((provider) => (
           <li key={provider.id}>
