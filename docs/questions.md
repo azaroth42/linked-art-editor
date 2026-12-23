@@ -9,6 +9,13 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-23** (owner-questions A13, Step 2.20): option (c), 3M on the development
+Mac; the LUX JSON Lines dump is no longer on disk, so the 3M records were sampled from the LUX
+merged LMDB store (`lux/instance/data/merged.lmdb`, 44,021,243 records, `meta.store` format 1;
+keyed BLAKE2b of the 16-byte UUID key, key `lae-step-2.20`); `lae_i35` was already gone; the
+10M gate is still owed. The 3M blue/green rebuild stands in for B40's unrun 1M rebuild check.
+Results: `docs/perf/phase-2-load.md`.
+
 **Answered 2026-12-03** (owner-questions A2, `docs/pattern-ranking.md`):
 - the order stands, with provenance in Wave 3;
 - a single artist is always written as a `part`;
@@ -3272,3 +3279,30 @@ holds as a double of 60 bits (about 15 significant digits); validation warns wit
    without refusing the record, and sidecar loads do not run the schema, so bulk data could carry
    one (review of #296). *Default: leave; revisit if typed literals
    are ever allowed.*
+
+## Step 2.20
+
+The performance gate ran at 3M LUX records, not 10M (owner-questions A13, option (c));
+results in `docs/perf/phase-2-load.md`. None of these blocks the PR; the gate stays open.
+
+1. **The 10M gate is still owed.** Issue #56 stays open. Run it after #303–#306 are fixed: at 3M
+   every latency target already fails by one to two orders of magnitude, so a 10M run now would
+   only confirm that.
+2. **Every latency target fails at 3M:** autocomplete p95 14.9 s at 100 clients (#304); faceted
+   search 80 % 503 at 10 clients (#305); publish-to-QLever p95 63.7 s during the benchmark (#303
+   database pool, #306 QLever threads). Each issue lists options; choosing among them changes
+   behaviour or deployment (QLever threads, query timeouts, facet counting), so none is done here.
+   The rebuild target fails too, but not at the swap: two full rebuilds (generation 0 → 1 and
+   1 → 2) lost no publish and switched cleanly; 49 of 3,226 public requests got 503 timeouts,
+   40 of them while the export competed with the live index for the machine (#309). These two
+   rebuilds replace B40's unrun 1M rebuild check.
+3. **One LUX record stops the bulk load** (#302): a 3,080-byte label does not fit the B-tree
+   index on `entity_labels (type, lower(default_label))`. It was removed from the input for this
+   run. The same limit presumably makes a publish of such a record fail.
+4. **The sample was drawn from the LUX LMDB store**, hashing its 16-byte UUID keys (1.22 hashed
+   the dump's `id` strings), so the 3M sample is not a superset of 1.22's 1M sample. Nothing
+   depends on that.
+5. **The api needs `LAE_CRDT_WS_URL` and `LAE_INTERNAL_TOKEN` (shared with `crdt-ws`)** for
+   publishing on a non-default port; without them every publish answers 503 `LAE-CRDT-009` or
+   401 `LAE-CRDT-001`. `docs/spikes/P1-exit-measurements.md` §5 does not list them. Noted in the
+   reproduction section of the new report.
