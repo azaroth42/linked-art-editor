@@ -9,6 +9,10 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-23** (owner-questions B45, QLever sizes): for now the built-in defaults are sized for
+the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
+away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
+
 **Answered 2026-12-23** (owner-questions A13, Step 2.20): option (c), 3M on the development
 Mac; the LUX JSON Lines dump is no longer on disk, so the 3M records were sampled from the LUX
 merged LMDB store (`lux/instance/data/merged.lmdb`, 44,021,243 records, `meta.store` format 1;

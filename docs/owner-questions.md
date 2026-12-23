@@ -298,9 +298,9 @@ left as is. Also: an index built before the fix keeps wrapped values until its n
 audit reports them).
 
 **B45. Server sizes, pools and timeouts** (issues #302, #303, #306, #309; detail: `questions.md`
-"Performance quick fixes", 4 items; ADR-0071). Defaults to confirm: QLever 8 threads, 8 GB memory
-of which 4 GB cache, 10,000 cache entries (for an 8-core, 32 GB server; every value is an
-environment variable); QLever stops a search query at 9.5 s; 10 + 15 database connections per
+"Performance quick fixes", 4 items; ADR-0071). QLever's defaults are sized for the development Mac for now (your decision 2026-12-23: 14 threads,
+32 GB memory of which 16 GB cache; a server sets its own, 8 / 8 GB / 4 GB suggested for 8 cores
+and 32 GB). Still to confirm: QLever stops a search query at 9.5 s; 10 + 15 database connections per
 process; a rebuild's export uses half the CPUs at a lower priority.
 
 ## C. Technical questions waiting on a yes/no
