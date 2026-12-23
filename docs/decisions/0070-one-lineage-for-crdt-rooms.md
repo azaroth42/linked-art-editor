@@ -1,0 +1,32 @@
+# ADR-0070: One lineage for `crdt-ws` rooms: never rebuild a live draft from `get_update()`
+
+**Status:** Accepted · **Date:** 2026-12-23 · **Decided by:** Rob Sanderson (2026-12-23: agrees with the one-lineage fix proposed in issue #226 and `docs/questions.md` "Issue #215" item 9; Fable review after the implementation); details by the contract `docs/contracts/1.8c-one-lineage.md` (Claude Opus 5.5) · **Recorded by:** Claude · **Amends:** ADR-0047 (item 1, the shadow's rebuild; item 4, "rebuilt from it and compacted at once"), ADR-0027 (item 2, compaction), register B5 (compaction every 200 updates) and B20
+
+## Context
+ADR-0047 made `crdt-ws` check every update on a *shadow* copy of the draft and, after the review of PR #225, accept only updates that integrate completely. The room then treated a `Doc` built from `Doc.get_update()` as the same document in three places: the shadow rebuilt after a refusal, the state written by compaction (in place, every 200 updates), and so every reload. The second review of PR #225 found bytes a client with `edit_draft` can craft that integrate completely and still resolve differently when rebuilt from `get_update()`: an item whose left and right origin are the same item, and an update that lists one client twice with the later clocks first. After a compaction and a reload such a draft can be unprojectable (`LAE-PROJ-005`), the state ADR-0047 exists to prevent; after any refusal the rebuilt shadow differs from the live document and the room refuses every later edit from anybody. Measured: a rebuild from `get_update()` differed from the live document in 1,239 of 1,500 crafted runs; replaying the same updates in the same order into a new `Doc` differed in none, byte for byte. The owner merged PR #225 with the gap open (three `xfail(strict=True)` tests) and chose this fix on 2026-12-23.
+
+## Decision
+1. **One lineage.** A room's document, its shadow and every reload are built by `replay`: a new `Doc`, then `crdt_drafts.state`, then the epoch's `crdt_updates` rows by id, then the updates the room accepted since, each by `Doc.apply_update`, in that order. The room keeps these bytes in memory (its *lineage*). Nothing in use is ever built from, or brought up to date by, `Doc.get_update()` or `merge_updates`. A new draft's room is built from the state it stores, not kept from `hydrate`.
+2. **The shadow after a refusal is a replay of the lineage**, not of `get_update()`.
+3. **No compaction in a live room.** Compaction happens when a room is loaded (inside the load's transaction, which holds the draft row) or unloaded (eviction, `close`, shutdown, the row bound), only after checking that a `Doc` replayed from the compacted state has the same state vector, is regular, and projects exactly what the replayed document does. Otherwise nothing is written, the rows are kept and `compaction_refused` is logged. A room loaded from a verified compaction is built from the compacted state. Loads and unload compactions of a record are serialised by the manager's record lock; `store.compact` keeps `last_update_id` and `last_activity_at`, so publish's `draft_unchanged`, discard, the reaper and revert (ADR-0027, B6/B9) are unaffected.
+4. **Rooms retire at a row bound.** A room whose lineage holds 5,000 rows or 16 MiB of updates retires with `1012 room-closed` after the write that reached it, compacting at unload; `y-websocket` reconnects about 200 ms later and its sync step 2 carries every edit the new room lacks, so nothing is lost. A room whose compaction was refused is not retired at that bound; at 20,000 rows or 64 MiB it retires and reloads frozen (read-only, ADR-0047 item 4) until it is published or discarded. No update is refused because of a bound.
+5. **Completeness stays** (ADR-0047 item 4): only updates that integrate completely are accepted. One lineage makes the room equal to its reloads; completeness keeps its document one a browser agrees with.
+6. **No per-update cost.** The write path loses the compaction every 200 updates and gains one `list.append` and two counters: no `Doc` built, no `get_update()`, no extra SQL statement. A refusal costs one replay of the lineage (at most 5,000 rows: 8 to 13 ms measured on a heavily loaded machine), a load or an unload one verification (up to about 35 ms on the largest record, loaded).
+
+## Alternatives considered
+- **Check at every update that a rebuild from `get_update()` projects the same:** roughly doubles the per-update check (1.8b measured 55–57 % of today's rate against a 50 % threshold on the largest record) and still leaves the shadow and the live document on different histories.
+- **Accept the risk** (the sender needs `edit_draft`; discarding the draft is the remedy): the situation #215 was opened to end.
+- **Require one section per client in an update:** closes only the duplicate-client case, not the crafted origins.
+- **Compact in place and swap the live document to the compacted one:** its clients are synced to the document it has; a swap would need a resync of every client for each compaction.
+- **`merge_updates` of the lineage as the compacted state:** another grouping with the same problem, and 136–140 ms for 5,000 rows.
+- **Never compact:** rows and load time grow without bound for every draft.
+- **No row bound:** the lineage, a refusal's replay and a load grow with the session; a long busy session would make each refusal slower.
+
+## Consequences
+- The three `xfail(strict=True)` tests of `tests/crdt/test_crafted_updates.py` pass; the differential fuzz gains crafted-origin and duplicate-client updates and must show 0 divergences (contract 1.8c §6).
+- Busy rooms reconnect their editors every 5,000 rows (about every three minutes for three fast typists); presence blinks, no edit is lost.
+- Each open room holds its stored state and up to 16 MiB of rows in memory, besides its two documents.
+- A draft that received a crafted update may keep its rows uncompacted, open more slowly, and become read-only at 20,000 rows; `compaction_refused` in the logs names it.
+- A browser may still show a crafted item differently from the server; the server's checked replay is what validate and publish use.
+- #179 (batching) must append, store, check and apply the same bytes in the same order and keep compaction out of the write path (contract 1.8c §7).
+- Phase 3's `transact` and `revert` write through `Room.write`, and so through the lineage.
