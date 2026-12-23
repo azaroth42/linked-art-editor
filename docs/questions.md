@@ -3310,3 +3310,14 @@ the implementation (owner-questions B44).
    memory). Alternatives: freeze it as soon as the compaction is refused (simplest and safest, but
    one crafted update stops honest co-editors at the next reload), or never freeze it (no limit on
    that draft's rows and memory).
+
+**Recorded by the implementation (Opus 5.5, 2026-12-23; for the reviewer, not yet an owner
+question).** Details where the contract was wrong or silent are listed in contract 1.8c §10.1.
+One of them reaches beyond the server: after a *verified* compaction of a draft that already
+holds a crafted update, a later update (even an honest one) can show differently in a browser
+that has been connected since before the compaction than on the server, because the compaction
+keeps the state vector and the projection but not yrs's internal structure (§10.1 item 2; the
+fuzz measures it as `model_differs_after_compaction`). The server stays one lineage with its
+reloads, and validate and publish read the server's document. Contract §9 already leaves the
+server/browser agreement on crafted bytes out of scope; this extends it to honest edits made
+after such a compaction, on drafts that received a crafted update.
