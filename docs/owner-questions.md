@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-05). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-23). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -9,15 +9,7 @@ Where a default is already implemented, it stays until you change it.
 
 ## A. Decisions that shape upcoming work
 
-**A13. Step 2.20, the 10M-record performance gate: where and when to run it.** The last Phase 2
-step loads 10M records from the LUX dump (bulk bootstrap, `export-nt`, `build-index`), runs the
-autocomplete and search benchmarks, then a full blue/green rebuild (two indexes on disk at once).
-No staging host is known, so the guide falls back to this Mac. On 2026-12-05 the data volume was
-95% full with 206 GB free; the 1M run (1.22) left `lae_i35` behind, and 10M plus a second index for
-the rebuild may not fit. The load and index build also take hours of full CPU and disk. Options:
-(a) run here after you free disk (e.g. drop `lae_i35`) and pick a time; (b) run on a staging host
-you provide; (c) run at a smaller scale here (e.g. 3M) and record it as a partial gate. Nothing
-starts until you choose. Also confirms whether the 1M rebuild check (B40) should run first.
+No open decisions.
 
 ## B. Implemented defaults to confirm or overturn
 
@@ -271,7 +263,8 @@ decision before the first rebuild on a systemd host (item 17, issue #285):** the
 is a child of `lae-scheduler`, so restarting that unit also stops the active index (search,
 autocomplete and delete checks fail until the next rebuild check, up to ~10 minutes); proposed fix
 is a unit of its own. Also: the guide's 1M-record check was not run (reviewer: not needed for
-merge, run it before enabling rebuilds on a real installation; Step 2.20 repeats it at 10M);
+merge, run it before enabling rebuilds on a real installation; Step 2.20 ran two rebuilds at 3M
+instead, both swaps clean with no lost publish, `docs/perf/phase-2-load.md` §6);
 after a rollback to an index of another expander version, a bulk-loaded record first edited
 while green was active can keep old-form triples (item 18; the nightly audit reports it); the
 contract defaults of A12 (first edit after a rebuild is a full REPLACE, sidecar loads refused
