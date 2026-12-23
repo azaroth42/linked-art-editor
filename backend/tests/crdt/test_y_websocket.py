@@ -23,6 +23,7 @@ from tests.crdt.helpers import (
     crdt_settings,
     create_record,
     eventually,
+    manager_class_with,
     running_server,
     update_count,
 )
@@ -40,6 +41,7 @@ pytestmark = pytest.mark.skipif(
 
 async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEngine) -> None:
     record_id, _ = await create_record(db_engine, draft_epoch=2)
+    retire_id, _ = await create_record(db_engine)  # issue #226: the retire_reconnect check
     editor_id = await create_user(db_engine, "Editor", display_name="JS Editor")
     editor_token, _ = await create_token(db_engine, editor_id, "edit_draft")
     viewer_id = await create_user(db_engine, "Viewer", display_name="JS Viewer")
@@ -47,7 +49,8 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
     python_id = await create_user(db_engine, "Collaborator", display_name="Python Peer")
     python_token, _ = await create_token(db_engine, python_id, "edit_draft")
 
-    async with running_server(crdt_settings(db_url)) as server:
+    retiring = manager_class_with(retire_rows=20)  # the main record stays below 20 rows
+    async with running_server(crdt_settings(db_url), manager_class=retiring) as server:
         assert NODE is not None
         process = await asyncio.create_subprocess_exec(
             NODE,
@@ -66,6 +69,8 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
             str(viewer_id),
             "--label",
             "First name",  # sample_record's stored _label
+            "--retire-record",
+            str(retire_id),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -111,6 +116,7 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
             "refused_terminal",
             "reconnect_early_edit",
             "resync_once",
+            "retire_reconnect",
         }
         assert result["details"]["stale_close"] == {"code": 4409, "reason": "stale-epoch"}
         assert result["details"]["resync_close"] == {"code": 4100, "reason": "resync"}
@@ -134,6 +140,15 @@ async def test_yjs_and_y_websocket_interoperate(db_url: str, db_engine: AsyncEng
         assert "[bad" not in snapshot.jsonld and "[bad" not in python_view
         assert set(snapshot.contributors) == {editor_id, python_id}
         assert await update_count(db_engine, record_id) == 6  # + the two step 2s
+        # Issue #226: the row bound retired the typist's room at least four times, with 1012;
+        # every character is in the draft, in order.
+        typed = "0123456789" * 10
+        retire_closes = result["details"]["retire_closes"]
+        assert len(retire_closes) >= 4 and None not in retire_closes, retire_closes
+        assert {(c["code"], c["reason"]) for c in retire_closes} == {(1012, "room-closed")}
+        retired = await server.manager.snapshot(retire_id)
+        assert retired.jsonld["referred_to_by"][0]["content"] == "A statement" + typed
+        assert result["details"]["retire_text"] == "A statement" + typed
         # The JS client's forged identity was overwritten by the server.
         assert js_presence and js_presence[0]["user_id"] == str(editor_id)
         assert js_presence[0]["display_name"] == "JS Editor" and js_presence[0]["kind"] == "human"

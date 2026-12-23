@@ -45,6 +45,7 @@ from tests.crdt.helpers import (
     draft_row,
     eventually,
     free_port,
+    manager_class_with,
     record_epoch,
     replica_of,
     running_server,
@@ -447,6 +448,46 @@ async def test_server_restart_rehydrates_and_clients_resync(
 
         await eventually(server_has_all, what="server has both edits")
         assert names(client.project()) == expected
+        await client.close()
+
+
+async def test_edits_made_while_a_room_retires_are_not_lost(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract 1.8c §2.5, §6 test 13: the row bound closes with 1012, the client reconnects, and
+    an edit made between the close and the reconnect reaches the server through its step 2."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    retiring = manager_class_with(retire_rows=3)
+    async with running_server(crdt_settings(db_url), manager_class=retiring) as server:
+        client = YClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        for number in range(3):  # three updates, three rows: the third reaches the bound
+            add_name(f"Live {number}")(client.doc)
+        code, reason = await client.wait_closed(15)
+        assert (code, reason) == (1012, "room-closed")
+        assert not await server.manager.is_open(record_id)
+        assert await update_count(db_engine, record_id) == 0  # compacted at unload
+        add_name("Between the close and the reconnect")(client.doc)  # not sent: closed
+        await client.close()
+
+        await client.connect()  # what y-websocket does after 1012
+        await client.wait_synced()
+        expected = [
+            "First name",
+            "Live 0",
+            "Live 1",
+            "Live 2",
+            "Between the close and the reconnect",
+        ]
+
+        async def server_has_all() -> bool:
+            return names((await server.manager.snapshot(record_id)).jsonld) == expected
+
+        await eventually(server_has_all, what="the step 2 carried the offline edit")
+        assert names(client.project()) == expected
+        assert client.close_code is None
         await client.close()
 
 

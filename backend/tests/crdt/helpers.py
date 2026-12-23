@@ -12,6 +12,7 @@ import asyncio
 import base64
 import json
 import socket
+import struct
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -21,6 +22,7 @@ from typing import Any
 from uuid import UUID
 
 import itsdangerous
+import pycrdt
 import uvicorn
 from pycrdt import (
     Doc,
@@ -41,14 +43,15 @@ from lae.crdt import store
 from lae.crdt.protocol import (
     MESSAGE_SYSTEM,
     decode_awareness,
+    decode_state_vector,
     encode_awareness,
     frame_payload,
 )
-from lae.crdt.rooms import InMemoryRoomManager
+from lae.crdt.rooms import InMemoryRoomManager, Room, replay
 from lae.crdt.server import create_crdt_app
 from lae.db.models import CrdtDraft, CrdtUpdate, Record, RecordStatus
 from lae.ids import record_uri
-from lae.projection import project
+from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
 from lae.settings import Settings
 
@@ -225,6 +228,140 @@ def bad_update() -> bytes:
     return doc.get_update()
 
 
+# -- crafted updates (issue #215 item 9, contract 1.8c) ----------------------------------------
+#
+# Bytes a client with ``edit_draft`` can send and no browser produces: they decode and integrate
+# completely, and a ``Doc`` rebuilt from ``Doc.get_update()`` may still resolve them differently.
+
+HOSTILE_CLIENT = 4242
+FLOAT32_THREE = bytes([0x7C, 0x40, 0x40, 0x00, 0x00])  # lib0 "any": float32 3.0
+STRING_OK = bytes([0x77, 0x02]) + b"ok"  # lib0 "any": the string "ok"
+NO_DELETES = b"\x00"
+
+
+def var_uint(value: int) -> bytes:
+    """A lib0 var-uint."""
+    return pycrdt.write_var_uint(value)
+
+
+def var_string(text: str) -> bytes:
+    """A lib0 var-string."""
+    data = text.encode()
+    return var_uint(len(data)) + data
+
+
+def any_float(value: float) -> bytes:
+    """A lib0 "any" float64."""
+    return bytes([0x7B]) + struct.pack(">d", value)
+
+
+def any_string(text: str) -> bytes:
+    """A lib0 "any" string."""
+    return bytes([0x77]) + var_string(text)
+
+
+def section(client: int, clock: int, *structs: bytes) -> bytes:
+    """One client's structs in a Yjs v1 update, the first at ``clock``."""
+    return var_uint(len(structs)) + var_uint(client) + var_uint(clock) + b"".join(structs)
+
+
+def item_between(origin: tuple[int, int], right_origin: tuple[int, int], value: bytes) -> bytes:
+    """An item holding one "any" value, with both origins given (so no parent is encoded)."""
+    info = 0x08 | 0x80 | 0x40  # content "any", has origin, has right origin
+    ids = b"".join(var_uint(part) for part in (*origin, *right_origin))
+    return bytes([info]) + ids + var_uint(1) + value
+
+
+def map_between(origin: tuple[int, int], right_origin: tuple[int, int]) -> bytes:
+    """An item holding a new (empty) ``Map``, with both origins given."""
+    info = 0x07 | 0x80 | 0x40  # content "type", has origin, has right origin
+    ids = b"".join(var_uint(part) for part in (*origin, *right_origin))
+    return bytes([info]) + ids + var_uint(1)  # type ref 1: YMap
+
+
+def root_item(key: str, value: bytes) -> bytes:
+    """An item setting ``key`` of the root map ``record`` to one "any" value, without origins."""
+    info = 0x08 | 0x20  # content "any", has a parent key
+    return bytes([info, 0x01]) + var_string("record") + var_string(key) + var_uint(1) + value
+
+
+def order_between_itself(order_item: tuple[int, int]) -> bytes:
+    """One complete update: a new ``_order`` whose left and right origin are the current one."""
+    return (
+        var_uint(1)
+        + section(HOSTILE_CLIENT, 0, item_between(order_item, order_item, FLOAT32_THREE))
+        + NO_DELETES
+    )
+
+
+def crafted_update(*sections: bytes) -> bytes:
+    """A Yjs v1 update of the given ``section``s, in this order, and no deletes."""
+    return var_uint(len(sections)) + b"".join(sections) + NO_DELETES
+
+
+async def reorder_first_name(manager: Any, record_id: Any, room: Room) -> tuple[int, int]:
+    """Two ordinary edits, accepted: move the first name twice. Returns the id of the item
+    that holds its ``_order`` now (the second one; the first is its left origin)."""
+    replica = replica_of(room.ydoc)
+    _key, entry = ops.list_entries(replica, "identified_by")[0]
+    clock = 0
+    for order in (5.0, 6.0):
+        before = replica.get_state()
+        clock = decode_state_vector(before).get(replica.client_id, 0)
+        entry["_order"] = order
+        await manager.apply_update(record_id, replica.get_update(before), None)
+        assert decode_state_vector(replica.get_state())[replica.client_id] == clock + 1
+    return replica.client_id, clock
+
+
+# -- one lineage (contract 1.8c §3 item 1) ----------------------------------------------------
+
+
+def projection_or_code(doc: Doc[Any]) -> object:
+    """``project(doc)``, or the code of the ``ProjectionError`` it raises."""
+    try:
+        return project(doc)
+    except ProjectionError as exc:
+        return ("unprojectable", exc.code)
+
+
+async def stored_lineage(engine: AsyncEngine, record_id: UUID) -> list[bytes]:
+    """``[crdt_drafts.state, *crdt_updates of its epoch by id]``, as a load reads them."""
+    async with sessions_of(engine)() as session:
+        draft = await store.load_draft(session, record_id)
+        assert draft is not None
+        rows = await store.load_updates(session, record_id, draft.draft_epoch)
+    return [draft.state, *(update for _id, update in rows)]
+
+
+async def assert_one_lineage(
+    room: Room, engine: AsyncEngine | None = None, *, retired: bool = False
+) -> None:
+    """Invariant 1 of contract 1.8c (rooms invariant 10), while the lock is free.
+
+    ``room.ydoc``, ``room._shadow`` and ``replay(room._lineage)`` (and, given ``engine``, the
+    replay of the stored state and rows read now) have equal state vectors, equal projections
+    and byte-equal ``get_update()``. ``retired``: the room has just retired (its last state).
+    """
+    assert not room.lock.locked(), "the room lock is held"
+    assert retired or not room.closed, "the room is closed"
+    assert not room.frozen, "the room is frozen"
+    live = room.ydoc
+    expected = (
+        decode_state_vector(live.get_state()),
+        projection_or_code(live),
+        live.get_update(),
+    )
+    docs = {"shadow": room._shadow, "lineage": replay(room._lineage)}
+    if engine is not None:
+        docs["stored"] = replay(await stored_lineage(engine, room.record_id))
+    for what, doc in docs.items():
+        got = (decode_state_vector(doc.get_state()), projection_or_code(doc), doc.get_update())
+        assert got[0] == expected[0], f"{what}: state vector"
+        assert got[1] == expected[1], f"{what}: projection"
+        assert got[2] == expected[2], f"{what}: get_update bytes"
+
+
 def replica_of(doc: Doc[Any]) -> Doc[Any]:
     """A second replica holding the same state as ``doc``."""
     replica: Doc[Any] = Doc()
@@ -250,6 +387,12 @@ async def crash(manager: InMemoryRoomManager) -> None:
         room.closed = True
         await room.shutdown()
     manager._rooms.clear()
+
+
+async def settle(manager: InMemoryRoomManager) -> None:
+    """Wait until the manager's background tasks are done (a retirement at the row bound)."""
+    while manager._tasks:
+        await asyncio.gather(*list(manager._tasks), return_exceptions=True)
 
 
 async def eventually(
@@ -319,12 +462,25 @@ class RunningServer:
         return f"ws://127.0.0.1:{self.port}/ws/rooms/{record_id}" + (f"?{query}" if query else "")
 
 
+def manager_class_with(**options: Any) -> type[InMemoryRoomManager]:
+    """An ``InMemoryRoomManager`` whose constructor also gets ``options`` (``retire_rows=20``)."""
+
+    class Configured(InMemoryRoomManager):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **{**kwargs, **options})
+
+    return Configured
+
+
 @asynccontextmanager
 async def running_server(
-    settings: Settings, *, port: int | None = None
+    settings: Settings,
+    *,
+    port: int | None = None,
+    manager_class: type[InMemoryRoomManager] = InMemoryRoomManager,
 ) -> AsyncIterator[RunningServer]:
     """Serve ``create_crdt_app(settings)`` for real; stop it (gracefully) on exit."""
-    app = create_crdt_app(settings)
+    app = create_crdt_app(settings, manager_class=manager_class)
     port = port or free_port()
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, lifespan="on")
     server = uvicorn.Server(config)

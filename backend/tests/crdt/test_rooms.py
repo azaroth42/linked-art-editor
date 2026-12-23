@@ -11,9 +11,11 @@ from uuid import UUID
 
 import pycrdt
 import pytest
+import sqlalchemy
 import structlog
 from pycrdt import Doc, Map, Text, YMessageType, create_update_message
 from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from uuid_utils.compat import uuid7
 
@@ -49,21 +51,30 @@ from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
 from tests.auth.conftest import create_user
 from tests.crdt.helpers import (
+    HOSTILE_CLIENT,
+    STRING_OK,
     apply_case,
+    assert_one_lineage,
     bad_update,
     bilingual_record,
     change,
     copy_of,
+    crafted_update,
     crash,
     create_draft_from_state,
     create_record,
     draft_row,
     eventually,
     load_fuzz_fixture,
+    order_between_itself,
     record_epoch,
+    reorder_first_name,
     replica_of,
+    root_item,
     sample_record,
+    section,
     sessions_of,
+    settle,
     update_count,
     update_rows,
 )
@@ -196,12 +207,13 @@ async def test_write_is_persisted_and_the_snapshot_reflects_it(db_engine: AsyncE
 async def test_restart_rehydrates_from_draft_state_and_update_log(db_engine: AsyncEngine) -> None:
     record_id, _ = await create_record(db_engine)
     user_id = await create_user(db_engine, "Editor")
-    first = manager_for(db_engine, compact_every=3)
+    first = manager_for(db_engine, retire_rows=3)
     await first.start()
     room = await first.open(record_id)
     replica = replica_of(room.ydoc)
-    for number in range(5):  # compaction after the third; two stay in crdt_updates
+    for number in range(5):  # the third retires the room (compacted); two stay in crdt_updates
         await first.apply_update(record_id, change(replica, add_name(f"Name {number}")), user_id)
+        await settle(first)
     before = (await first.snapshot(record_id)).jsonld
     assert await update_count(db_engine, record_id) == 2
     await crash(first)  # no clean shutdown: nothing is compacted on the way out
@@ -210,6 +222,7 @@ async def test_restart_rehydrates_from_draft_state_and_update_log(db_engine: Asy
         assert not await second.is_open(record_id)
         snapshot = await second.snapshot(record_id)  # loads the room; never creates a draft
         assert snapshot.jsonld == before == project(replica)
+        assert await update_count(db_engine, record_id) == 0  # compacted at load
         assert snapshot.contributors == [user_id]
         assert (snapshot.draft_epoch, snapshot.base_version) == (0, 1)
         # The rehydrated document is the same Yjs history, so the old replica still merges.
@@ -218,15 +231,16 @@ async def test_restart_rehydrates_from_draft_state_and_update_log(db_engine: Asy
         assert names(project(replica))[-1] == "After restart"
 
 
-async def test_compaction_every_n_updates_replaces_the_rows(db_engine: AsyncEngine) -> None:
+async def test_a_retirement_at_the_row_bound_replaces_the_rows(db_engine: AsyncEngine) -> None:
     record_id, _ = await create_record(db_engine)
-    async with manager_for(db_engine, compact_every=5) as manager:
+    async with manager_for(db_engine, retire_rows=5) as manager:
         room = await manager.open(record_id)
         replica = replica_of(room.ydoc)
         initial = await draft_row(db_engine, record_id)
         assert initial is not None
         for number in range(12):
             await manager.apply_update(record_id, change(replica, add_name(f"N{number}")), None)
+            await settle(manager)
         assert await update_count(db_engine, record_id) == 2  # 12 = 5 + 5 + 2
         row = await draft_row(db_engine, record_id)
         assert row is not None and row.state != initial.state
@@ -245,7 +259,7 @@ async def test_compaction_does_not_count_as_activity(db_engine: AsyncEngine) -> 
         room = await manager.open(record_id)
         await manager.apply_update(record_id, change(replica_of(room.ydoc), add_name("X")), None)
         before = await draft_row(db_engine, record_id)
-        await room.compact()
+        await manager.close(record_id, discard=False)  # the compaction at unload
         after = await draft_row(db_engine, record_id)
         assert before is not None and after is not None
         assert after.last_activity_at == before.last_activity_at
@@ -276,7 +290,7 @@ def offline_then_live(doc: Doc[Any]) -> tuple[Doc[Any], bytes, bytes]:
     return replica, offline, live
 
 
-async def test_a_stored_draft_whose_rows_integrated_late_is_rebuilt_and_compacted(
+async def test_a_stored_draft_whose_rows_integrated_late_is_served_as_replayed_and_compacted(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Invariant 9 (contract §3 item 13): L stored before the step 2 that carried O and L."""
@@ -290,10 +304,12 @@ async def test_a_stored_draft_whose_rows_integrated_late_is_rebuilt_and_compacte
     async with manager_for(db_engine) as second:
         with room_logs(monkeypatch) as logs:
             room = await second.open(record_id)
-        (event,) = events(logs, "draft_rebuilt")
+        (event,) = events(logs, "draft_integrated_late")
         assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
+        assert event["log_level"] == "warning" and not events(logs, "draft_rebuilt")
         assert not events(logs, "draft_frozen") and not room.frozen
-        assert await update_count(db_engine, record_id) == 0  # compacted at once
+        assert not events(logs, "compaction_refused") and room.compactable
+        assert await update_count(db_engine, record_id) == 0  # verified, compacted at load
         assert_in_step(room)
         assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
         await second.apply_update(record_id, change(replica, add_name("After")), None)
@@ -324,6 +340,7 @@ async def test_a_stored_draft_that_does_not_replay_completely_is_frozen(
         room = await second.open(record_id)
     (event,) = events(logs, "draft_frozen")
     assert event["log_level"] == "error" and event["draft_epoch"] == 0
+    assert event["reason"] == "irregular"
     assert room.frozen
     shown = room.snapshot().jsonld  # what yrs shows; publish and validate read this
     good = change(replica_of(room.ydoc), add_name("Good"))
@@ -341,7 +358,6 @@ async def test_a_stored_draft_that_does_not_replay_completely_is_frozen(
     editor.channel.incoming.put_nowait(None)  # type: ignore[attr-defined]
     await asyncio.wait_for(serving, 10)
 
-    await room.compact()
     await second.close(record_id, discard=False)  # compacts on the way out: writes nothing
     assert await update_count(db_engine, record_id) == 1
     await second.stop()
@@ -425,7 +441,7 @@ async def test_a_commit_whose_answer_was_lost_is_not_compacted_away(
     record_id, _ = await create_record(db_engine)
     sessions = sessions_of(db_engine)
     real_append = store.append_update
-    async with manager_for(db_engine, compact_every=2) as manager:
+    async with manager_for(db_engine, retire_rows=2) as manager:
         room = await manager.open(record_id)
 
         async def commits_then_breaks(session: Any, *args: Any) -> int:
@@ -444,9 +460,11 @@ async def test_a_commit_whose_answer_was_lost_is_not_compacted_away(
 
         reopened = await manager.open(record_id)
         assert names(project(reopened.ydoc)) == ["First name", "Committed"]
+        assert await update_count(db_engine, record_id) == 0  # verified, compacted at load
         await manager.apply_update(
             record_id, change(replica_of(reopened.ydoc), add_name("Next")), None
-        )  # the second update of this draft: compaction
+        )
+        await manager.close(record_id, discard=False)  # the compaction at unload
         assert await update_count(db_engine, record_id) == 0
     async with manager_for(db_engine) as restarted:
         assert names((await restarted.snapshot(record_id)).jsonld) == [
@@ -756,7 +774,7 @@ async def test_close_after_a_publish_does_not_bump_the_epoch_again(db_engine: As
 async def test_a_room_whose_draft_was_published_writes_nothing(db_engine: AsyncEngine) -> None:
     """Invariant 3: the publish's best-effort ``close`` never arrived."""
     record_id, _ = await create_record(db_engine)
-    async with manager_for(db_engine, compact_every=1) as manager:
+    async with manager_for(db_engine, retire_rows=1) as manager:
         stale = await manager.open(record_id)
         replica = replica_of(stale.ydoc)
         peer = connection()
@@ -1217,7 +1235,7 @@ async def test_a_refused_update_is_neither_persisted_nor_applied_nor_broadcast(
         )
         assert room.ydoc.get_state() == state_before
         assert project(room.ydoc) == projection_before
-        assert (room.last_update_id, room.uncompacted) == (0, 0)
+        assert (room.last_update_id, room.rows, room._lineage) == (0, 0, [row_before.state])
         assert room.contributors == set() and room.last_activity == activity_before
         assert not room.closed and await manager.get(record_id) is room
         (event,) = events(logs, "update_refused")
@@ -1248,14 +1266,17 @@ async def test_the_shadow_stays_in_step_with_the_document(
     base: bytes = fixture["base"]
     not_applicable = next(c for c in fixture["cases"] if c["expect"] == "not-applicable")
     record_id = await create_draft_from_state(db_engine, base)
-    first = manager_for(db_engine, compact_every=2)
+    first = manager_for(db_engine, retire_rows=2)
     await first.start()
     room = await first.open(record_id)
     assert_in_step(room)
     replica = replica_of(room.ydoc)
 
     async def accept(update: bytes) -> None:
+        nonlocal room
         await first.apply_update(record_id, update, None)
+        await settle(first)  # a retirement at the row bound
+        room = await first.open(record_id)
         assert_in_step(room)
 
     async def refuse(update: bytes, reason: str) -> None:
@@ -1281,14 +1302,17 @@ async def test_the_shadow_stays_in_step_with_the_document(
     with monkeypatch.context() as patched:
         patched.setattr(projectable, "draft_jsonld", explode)
         await refuse(change(replica_of(room.ydoc), add_name("Unlucky")), "projection-failed")
-    await accept(insert_x)  # compacts (the second update)
+    retired = room
+    await accept(insert_x)  # the second row: the room retires and compacts
+    assert retired.closed and room is not retired and room.rows == 0
+    assert await update_count(db_engine, record_id) == 0
     await accept(insert_y)  # complete now
     assert project(room.ydoc)["referred_to_by"][0]["content"].startswith("XY")
-    await accept(change(replica, add_name("Two")))  # compacts
-    assert room.uncompacted == 0
+    await accept(change(replica, add_name("Two")))  # retires and compacts
+    assert await update_count(db_engine, record_id) == 0
     await crash(first)
 
-    async with manager_for(db_engine, compact_every=2) as second:
+    async with manager_for(db_engine, retire_rows=2) as second:
         room = await second.open(record_id)
         assert_in_step(room)
         await refuse_with(second, record_id, bad_update(), "LAE-PROJ-005")
@@ -1368,8 +1392,7 @@ async def test_an_update_that_depends_on_a_missing_one_is_not_stored(
     await crash(first)
 
     async with manager_for(db_engine) as second:
-        room = await second.open(record_id)
-        await room.compact()
+        room = await second.open(record_id)  # verified, compacted at load
         assert await update_count(db_engine, record_id) == 0
         assert room.snapshot().jsonld == with_d
         assert_in_step(room)
@@ -1426,7 +1449,7 @@ async def test_an_incomplete_update_before_the_step_2_is_dropped_and_the_step_2_
         assert await update_count(db_engine, record_id) == 1
         assert names(room.snapshot().jsonld) == ["First name", "Live Offline"]
         incoming.put_nowait(create_update_message(change(replica, add_name("Later"))))
-        await eventually(lambda: room.uncompacted == 2, what="the later edit")
+        await eventually(lambda: room.rows == 2, what="the later edit")
         assert client.close_code is None
         assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
         assert_in_step(room)
@@ -1653,7 +1676,7 @@ async def test_a_reload_after_compaction_shows_what_the_checks_approved(
     approved = room.snapshot().jsonld
     assert approved == with_derived_label(project(replica), "en")
     assert_in_step(room)
-    await room.compact()
+    await first.close(record_id, discard=False)  # the compaction at unload
     await crash(first)
 
     async with manager_for(db_engine) as second:
@@ -1703,3 +1726,478 @@ async def test_the_shadow_rebuilt_after_a_refusal_is_the_live_document(
         everything = replica.get_update(room.ydoc.get_state())
         await refuse_with(manager, record_id, everything, "LAE-PROJ-005")
         assert_in_step(room)
+
+
+# -- contract 1.8c (issue #226): one lineage ----------------------------------------------------
+
+
+class HeldRoom(Room):
+    """A room whose compaction at unload waits between its verification and its transaction."""
+
+    held: asyncio.Event
+    proceed: asyncio.Event
+
+    async def _compaction_verified(self) -> None:
+        type(self).held.set()
+        await type(self).proceed.wait()
+
+
+def held_room_class() -> type[HeldRoom]:
+    """A fresh ``HeldRoom`` subclass with its own events."""
+
+    class Held(HeldRoom):
+        held = asyncio.Event()
+        proceed = asyncio.Event()
+
+    return Held
+
+
+def test_compaction_differs_names_what_differs() -> None:
+    """Contract 1.8c §2.3: each outcome, first match wins; it never raises."""
+    honest = copy_of(load_fuzz_fixture()["base"])
+    ops.add_node(honest, "identified_by", {"type": "Name", "content": "Second"})
+    assert rooms.compaction_differs(honest, honest.get_update()) is None
+
+    larger = replica_of(honest)  # another client set: the state vectors differ
+    record_map(larger)["dimension"] = "more"
+    assert rooms.compaction_differs(honest, larger.get_update()) == "state"
+
+    typed: Doc[Any] = Doc()
+    text = typed.get("t", type=Text)
+    parts: list[bytes] = []
+    typed.observe(lambda event: parts.append(event.update))
+    text += "a"
+    text += "b"
+    assert rooms.compaction_differs(honest, parts[1]) == "irregular"  # "b" waits for "a"
+
+    unprojectable = replica_of(honest)
+    unprojectable.apply_update(bad_update())
+    assert rooms.compaction_differs(unprojectable, unprojectable.get_update()) == "unprojectable"
+
+    assert rooms.compaction_differs(honest, b"not an update") == "error"
+
+
+async def test_a_new_draft_is_built_from_its_stored_state(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §2.2: never the ``Doc`` that ``hydrate`` returned."""
+    hydrated: list[Doc[Any]] = []
+    real_hydrate = rooms.hydrate
+
+    def recording(data: dict[str, Any], uri: str) -> Doc[Any]:
+        doc = real_hydrate(data, uri)
+        hydrated.append(doc)
+        return doc
+
+    monkeypatch.setattr(rooms, "hydrate", recording)
+    record_id, _ = await create_record(db_engine)
+    reverted_id, reverted_uri = await create_record(db_engine)
+    broken_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and len(hydrated) == 1
+        assert room.ydoc is not hydrated[0]
+        assert room._lineage == [row.state] and (room.rows, room.row_bytes) == (0, 0)
+        assert room.compactable and project(room.ydoc) == project(hydrated[0])
+        await assert_one_lineage(room, db_engine)
+
+        content = sample_record(reverted_uri)  # the revert path (Step 1.14)
+        content["identified_by"][0]["content"] = "Reverted name"
+        reverted = await manager.open(reverted_id, content=content)
+        row = await draft_row(db_engine, reverted_id)
+        assert row is not None and reverted.ydoc is not hydrated[-1]
+        assert reverted._lineage == [row.state]
+        assert project(reverted.ydoc) == project(hydrated[-1])
+        assert names(reverted.snapshot().jsonld) == ["Reverted name"]
+        await assert_one_lineage(reverted, db_engine)
+
+        real_replay = rooms.replay
+        calls = 0
+
+        def skewed(parts: Any) -> Doc[Any]:
+            nonlocal calls
+            calls += 1
+            doc = real_replay(parts)
+            if calls == 1:
+                record_map(doc)["dimension"] = "not what hydrate made"
+            return doc
+
+        monkeypatch.setattr(rooms, "replay", skewed)
+        with room_logs(monkeypatch) as logs, pytest.raises(RoomFailedError):
+            await manager.open(broken_id)
+        (event,) = events(logs, "hydration_not_replayable")
+        assert event["log_level"] == "error" and event["record_id"] == str(broken_id)
+        assert await draft_row(db_engine, broken_id) is None
+        assert not await manager.is_open(broken_id)
+
+
+async def test_the_document_the_shadow_and_the_rows_are_one_lineage(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §3 item 1 after every step: accepted, refused, incomplete and crafted
+    updates, a retirement, a crash and a reload."""
+    fixture = load_fuzz_fixture()
+    not_applicable = next(c for c in fixture["cases"] if c["expect"] == "not-applicable")
+    record_id = await create_draft_from_state(db_engine, fixture["base"])
+    first = manager_for(db_engine, retire_rows=6)
+    await first.start()
+    manager = first
+    room = await first.open(record_id)
+    await assert_one_lineage(room, db_engine)
+    replica = replica_of(room.ydoc)
+
+    async def step() -> None:
+        nonlocal room
+        await settle(manager)
+        room = await manager.open(record_id)
+        await assert_one_lineage(room, db_engine)
+
+    async def accept(update: bytes) -> None:
+        await manager.apply_update(record_id, update, None)
+        await step()
+
+    async def refuse(update: bytes, reason: str) -> None:
+        await refuse_with(manager, record_id, update, reason)
+        await step()
+
+    key = ""
+
+    def add(doc: Doc[Any]) -> None:
+        nonlocal key
+        key = add_name("One")(doc)
+
+    await accept(change(replica, add))
+    statement = ops.get_path(replica, "referred_to_by.content")[0]
+    assert isinstance(statement, Text)
+    await accept(change(replica, lambda d: statement.insert(0, "X")))
+    await accept(
+        change(replica, lambda d: ops.get_entry(d, "identified_by", key).update({"_order": -3.5}))
+    )
+    await accept(change(replica, lambda d: ops.remove_entry(d, "identified_by", key)))
+    await refuse(bad_update(), "LAE-PROJ-005")
+    await refuse(change(replica_of(room.ydoc), nest(MAX_DOCUMENT_DEPTH)), "too-deep")
+    await refuse(not_applicable["update"], "not-applicable")
+
+    def explode(doc: Doc[Any], language: str) -> dict[str, Any]:
+        raise TypeError("unexpected")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(projectable, "draft_jsonld", explode)
+        await refuse(change(replica_of(room.ydoc), add_name("Unlucky")), "projection-failed")
+    _offline_replica, _offline, live = offline_then_live(room.ydoc)
+    with pytest.raises(IncompleteUpdateError):
+        await manager.apply_update(record_id, live, None)
+    await step()
+
+    retired = room
+    await accept(change(replica, add_name("Five")))
+    await accept(change(replica, add_name("Six")))  # the sixth row: retired, compacted
+    assert retired.closed and room is not retired and room.rows == 0
+    assert await update_count(db_engine, record_id) == 0
+
+    order_item = await reorder_first_name(manager, record_id, room)
+    await step()
+    await accept(order_between_itself(order_item))
+    twice = crafted_update(
+        section(HOSTILE_CLIENT + 1, 1, root_item("dimension", STRING_OK)),
+        section(HOSTILE_CLIENT + 1, 0, root_item("dimension", STRING_OK)),
+    )
+    await accept(twice)
+    await refuse(bad_update(), "LAE-PROJ-005")  # the shadow is replayed after a crafted row
+    harmless: Doc[Any] = Doc()
+    record_map(harmless)["note_marker"] = "after"
+    await accept(harmless.get_update())
+    approved = room.snapshot().jsonld
+
+    await crash(first)
+    second = manager_for(db_engine)
+    await second.start()
+    manager = second
+    room = await second.open(record_id)  # compaction refused at load: crafted rows
+    assert not room.compactable and room.snapshot().jsonld == approved
+    await assert_one_lineage(room, db_engine)
+    await refuse(bad_update(), "LAE-PROJ-005")
+    # Not a replica of ``get_update()``: for this draft that is the other document (#215 item 9).
+    later: Doc[Any] = Doc()
+    record_map(later)["note_marker"] = "after the reload"
+    await accept(later.get_update())
+    await second.stop()
+
+
+def statement_inserts(room: Room, count: int, *, size: int = 1) -> list[bytes]:
+    """``count`` updates, each inserting ``size`` characters at the start of the statement."""
+    replica = replica_of(room.ydoc)
+    statement = ops.get_path(replica, "referred_to_by.content")[0]
+    assert isinstance(statement, Text)
+    return [change(replica, lambda d: statement.insert(0, "x" * size)) for _ in range(count)]
+
+
+class Counting:
+    """Wraps a function and counts its calls."""
+
+    def __init__(self, function: Any) -> None:
+        self.function = function
+        self.calls = 0
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        return self.function(*args, **kwargs)
+
+
+async def test_no_compaction_happens_while_a_room_is_live(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    compactions = Counting(store.compact)
+    monkeypatch.setattr(store, "compact", compactions)
+    async with manager_for(db_engine, retire_rows=10_000) as manager:
+        room = await manager.open(record_id)
+        initial = await draft_row(db_engine, record_id)
+        assert initial is not None
+        for update in statement_inserts(room, 1000):
+            await room.write(update, None)
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and row.state == initial.state
+        assert await update_count(db_engine, record_id) == 1000
+        assert compactions.calls == 0 and room.rows == 1000 and not room.retiring
+        expected = room.ydoc.get_update()
+        await manager.close(record_id, discard=False)
+        assert compactions.calls == 1
+        assert await update_count(db_engine, record_id) == 0
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and row.state == expected
+
+
+async def test_a_load_compacts_only_what_it_has_verified_and_in_its_own_transaction(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    real_compact = store.compact
+    locked: list[bool] = []
+
+    async def compact_while_the_draft_is_locked(
+        session: AsyncSession, *args: Any, **kw: Any
+    ) -> bool:
+        # The load's transaction holds the draft row FOR UPDATE: another one cannot take it.
+        async with AsyncSession(db_engine) as other, other.begin():
+            try:
+                await other.execute(
+                    text("SELECT 1 FROM crdt_drafts WHERE record_id = :id FOR UPDATE NOWAIT"),
+                    {"id": record_id},
+                )
+            except DBAPIError:
+                locked.append(True)
+            else:
+                locked.append(False)
+        return await real_compact(session, *args, **kw)
+
+    async def write_then_crash(*contents: str) -> dict[str, Any]:
+        manager = manager_for(db_engine)
+        await manager.start()
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        for content in contents:
+            await room.write(change(replica, add_name(content)), None)
+        snapshot = room.snapshot().jsonld
+        await crash(manager)
+        return snapshot
+
+    before = await write_then_crash("A", "B", "C")
+    stored = await draft_row(db_engine, record_id)
+    assert stored is not None and await update_count(db_engine, record_id) == 3
+    monkeypatch.setattr(store, "compact", compact_while_the_draft_is_locked)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        assert locked == [True]
+        assert await update_count(db_engine, record_id) == 0
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and row.state != stored.state
+        assert row.last_update_id == stored.last_update_id  # the draft's version is kept
+        assert room._lineage == [row.state] and room.rows == 0 and room.compactable
+        assert room.snapshot().jsonld == before
+        await assert_one_lineage(room, db_engine)
+        await crash(manager)
+
+    before = await write_then_crash("D", "E")
+    stored = await draft_row(db_engine, record_id)
+    rows = await update_rows(db_engine, record_id)
+    failures = 0
+
+    async def fails_once(session: AsyncSession, *args: Any, **kw: Any) -> bool:
+        nonlocal failures
+        if failures == 0:
+            failures += 1
+            raise OSError("connection lost")
+        return await real_compact(session, *args, **kw)
+
+    monkeypatch.setattr(store, "compact", fails_once)
+    async with manager_for(db_engine) as manager:
+        with room_logs(monkeypatch) as logs, pytest.raises(RoomFailedError):
+            await manager.open(record_id)
+        assert events(logs, "compaction_failed")
+        assert not await manager.is_open(record_id) and record_id not in manager._rooms
+        after = await draft_row(db_engine, record_id)
+        assert stored is not None and after is not None and after.state == stored.state
+        assert await update_rows(db_engine, record_id) == rows
+        room = await manager.open(record_id)  # the next open succeeds
+        assert await update_count(db_engine, record_id) == 0
+        assert room.snapshot().jsonld == before
+        await crash(manager)
+
+    before = await write_then_crash("F")
+    stored = await draft_row(db_engine, record_id)
+    rows = await update_rows(db_engine, record_id)
+    monkeypatch.setattr(store, "compact", real_compact)
+    monkeypatch.setattr(rooms, "compaction_differs", lambda replayed, candidate: "projection")
+    async with manager_for(db_engine) as manager:
+        with room_logs(monkeypatch) as logs:
+            room = await manager.open(record_id)
+        (event,) = events(logs, "compaction_refused")
+        assert (event["differs"], event["when"], event["rows"]) == ("projection", "load", 1)
+        assert not room.compactable and room.rows == 1 and not room.frozen
+        assert await update_rows(db_engine, record_id) == rows
+        after = await draft_row(db_engine, record_id)
+        assert stored is not None and after is not None and after.state == stored.state
+        assert room._lineage == [stored.state, *rows]
+        assert room.snapshot().jsonld == before
+        await assert_one_lineage(room, db_engine)
+
+
+async def test_an_accepted_write_costs_no_more_than_before(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §5, deterministic part: the statements of ``append_update``, no replay,
+    no compaction, no ``Doc`` built, no ``get_update()``; the lineage grows by the bytes."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        updates = statement_inserts(room, 300)
+        statements: list[str] = []
+
+        def listener(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+            statements.append(statement)
+
+        replays = Counting(rooms.replay)
+        compactions = Counting(store.compact)
+        docs = Counting(rooms.Doc)
+        get_updates = Counting(pycrdt.Doc.get_update)
+        monkeypatch.setattr(rooms, "replay", replays)
+        monkeypatch.setattr(store, "compact", compactions)
+        monkeypatch.setattr(rooms, "Doc", docs)
+        monkeypatch.setattr(pycrdt.Doc, "get_update", get_updates)
+        sqlalchemy.event.listen(db_engine.sync_engine, "before_cursor_execute", listener)
+        try:
+            per_write = []
+            for update in updates:
+                before = len(statements)
+                await room.write(update, None)
+                per_write.append(len(statements) - before)
+        finally:
+            sqlalchemy.event.remove(db_engine.sync_engine, "before_cursor_execute", listener)
+            monkeypatch.undo()
+        assert per_write[0] >= 2 and set(per_write) == {per_write[0]}
+        assert (replays.calls, compactions.calls, docs.calls, get_updates.calls) == (0, 0, 0, 0)
+        assert room._lineage[1:] == updates
+        assert (room.rows, room.row_bytes) == (300, sum(len(update) for update in updates))
+        await assert_one_lineage(room, db_engine)
+
+
+async def test_a_room_at_the_row_bound_retires_with_1012_and_compacts(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    held = held_room_class()
+    manager = manager_for(db_engine, retire_rows=5)
+    manager.room_class = held
+    async with manager:
+        room = await manager.open(record_id)
+        sockets = [connection(), connection()]
+        serving = [asyncio.create_task(manager.serve(room, s)) for s in sockets]
+        await eventually(lambda: len(room.connections) == 2)
+        replica = replica_of(room.ydoc)
+        with room_logs(monkeypatch) as logs:
+            for number in range(4):
+                await manager.apply_update(record_id, change(replica, add_name(f"N{number}")), None)
+                assert not room.retiring
+            fifth = await room.write(change(replica, add_name("N4")), None)  # returns normally
+            assert fifth == room.last_update_id and room.retiring and not room.closed
+            await held.held.wait()  # verified, not yet written
+            uncompacted = await draft_row(db_engine, record_id)
+            candidate = room.ydoc.get_update()
+            late = change(replica, add_name("Late"))
+            writing = asyncio.create_task(manager.apply_update(record_id, late, None))
+            await asyncio.sleep(0)
+            assert not writing.done()
+            held.proceed.set()
+            await writing
+            await asyncio.gather(*serving)
+            await settle(manager)
+        for socket in sockets:
+            assert (socket.close_code, socket.close_reason) == (CLOSE_ROOM_CLOSED, "room-closed")
+        (event,) = events(logs, "room_retiring")
+        assert event["log_level"] == "info" and event["compactable"] is True
+        assert (event["rows"], event["record_id"]) == (5, str(record_id))
+        assert room.closed and await manager.get(record_id) is not room
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and uncompacted is not None and row.state == candidate
+        assert row.last_activity_at > uncompacted.last_activity_at  # the late write, not ...
+        assert await update_rows(db_engine, record_id) == [late]  # ... the compaction
+        current = await manager.get(record_id)
+        assert current is not None and names(current.snapshot().jsonld)[-1] == "Late"
+        await assert_one_lineage(current, db_engine)
+
+    # A bound in bytes; and the compaction leaves the draft's version and activity alone.
+    record_id, _ = await create_record(db_engine)
+    held = held_room_class()
+    manager = manager_for(db_engine, retire_bytes=1_000)
+    manager.room_class = held
+    async with manager:
+        room = await manager.open(record_id)
+        (big,) = statement_inserts(room, 1, size=2_000)
+        assert len(big) > 2_000
+        await room.write(big, None)
+        assert room.retiring and room.rows == 1
+        await held.held.wait()
+        uncompacted = await draft_row(db_engine, record_id)
+        held.proceed.set()
+        await settle(manager)
+        assert room.closed
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and uncompacted is not None
+        assert await update_count(db_engine, record_id) == 0 and row.state != uncompacted.state
+        assert (row.last_update_id, row.last_activity_at) == (
+            uncompacted.last_update_id,
+            uncompacted.last_activity_at,
+        )
+
+
+async def test_an_open_during_a_retirement_waits_and_loads_the_compacted_lineage(
+    db_engine: AsyncEngine,
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    held = held_room_class()
+    manager = manager_for(db_engine)
+    manager.room_class = held
+    async with manager:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        for content in ("A", "B"):
+            await room.write(change(replica, add_name(content)), None)
+        closing = asyncio.create_task(manager.close(record_id, discard=False))
+        await held.held.wait()  # between the verification and the commit
+        opening = asyncio.create_task(manager.open(record_id))
+        await asyncio.sleep(0)
+        assert not opening.done()
+        lock, users = manager._locks[record_id]
+        assert lock.locked() and users == 2  # the open waits for the record lock
+        assert await update_count(db_engine, record_id) == 2
+        held.proceed.set()
+        await closing
+        reopened = await opening
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and reopened is not room
+        assert reopened._lineage == [row.state] and reopened.rows == 0
+        assert await update_count(db_engine, record_id) == 0
+        assert names(reopened.snapshot().jsonld) == ["First name", "A", "B"]
+        await assert_one_lineage(reopened, db_engine)

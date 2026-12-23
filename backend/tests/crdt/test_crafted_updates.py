@@ -17,87 +17,58 @@ live one. With the entry key ``_order`` the other document is unprojectable: the
 exists to prevent. Each update below is one a client with ``edit_draft`` can send as bytes; no
 browser produces it. Recorded in ``docs/questions.md``, Issue #215 item 9.
 
-The tests are ``xfail(strict=True)``: they fail as the room is, and must be turned into plain
-tests by the change that closes the finding.
+These tests were ``xfail(strict=True)`` until issue #226 closed the finding (contract
+``docs/contracts/1.8c-one-lineage.md``, ADR-0070): the room's document, its shadow and every
+reload are now replays of one lineage (``lae.crdt.rooms`` invariant 10), never rebuilt from
+``get_update()``, and a compaction (only at load and unload) is written only if a replay of it is
+the same document. The only edit to tests 1 and 3 is the compaction call: a live room no longer
+compacts, so ``room.compact()`` became the unload compaction, ``close(discard=False)``. The
+builders of the crafted updates live in ``tests/crdt/helpers.py``; the fuzz uses them too.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-import pycrdt
 import pytest
 from pycrdt import Doc
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt import projectable
-from lae.crdt.protocol import decode_state_vector, is_integrated
-from lae.crdt.rooms import Room
-from lae.projection import ops
+from lae.crdt.protocol import is_integrated
+from lae.crdt.rooms import CLOSE_ROOM_CLOSED, FrozenDraftError
 from lae.projection.project import record_map
-from tests.crdt.helpers import bad_update, crash, create_record, replica_of, update_count
-from tests.crdt.test_rooms import assert_in_step, manager_for, refuse_with
-
-HOSTILE_CLIENT = 4242
-FLOAT32_THREE = bytes([0x7C, 0x40, 0x40, 0x00, 0x00])  # lib0 "any": float32 3.0
-STRING_OK = bytes([0x77, 0x02]) + b"ok"  # lib0 "any": the string "ok"
-NO_DELETES = b"\x00"
-
-FINDING = "docs/questions.md, Issue #215 item 9: a rebuild is not the live document"
-
-
-def var_uint(value: int) -> bytes:
-    return pycrdt.write_var_uint(value)
-
-
-def var_string(text: str) -> bytes:
-    data = text.encode()
-    return var_uint(len(data)) + data
-
-
-def section(client: int, clock: int, *structs: bytes) -> bytes:
-    """One client's structs in a Yjs v1 update, the first at ``clock``."""
-    return var_uint(len(structs)) + var_uint(client) + var_uint(clock) + b"".join(structs)
-
-
-def item_between(origin: tuple[int, int], right_origin: tuple[int, int], value: bytes) -> bytes:
-    """An item holding one "any" value, with both origins given (so no parent is encoded)."""
-    info = 0x08 | 0x80 | 0x40  # content "any", has origin, has right origin
-    ids = b"".join(var_uint(part) for part in (*origin, *right_origin))
-    return bytes([info]) + ids + var_uint(1) + value
+from tests.crdt.helpers import (
+    HOSTILE_CLIENT,
+    NO_DELETES,
+    STRING_OK,
+    assert_one_lineage,
+    bad_update,
+    crash,
+    create_record,
+    draft_row,
+    eventually,
+    order_between_itself,
+    reorder_first_name,
+    replica_of,
+    root_item,
+    section,
+    settle,
+    update_count,
+    update_rows,
+    var_uint,
+)
+from tests.crdt.test_rooms import (
+    assert_in_step,
+    connection,
+    events,
+    manager_for,
+    refuse_with,
+    room_logs,
+)
 
 
-def root_item(key: str, value: bytes) -> bytes:
-    """An item setting ``key`` of the root map ``record`` to one "any" value, without origins."""
-    info = 0x08 | 0x20  # content "any", has a parent key
-    return bytes([info, 0x01]) + var_string("record") + var_string(key) + var_uint(1) + value
-
-
-async def reorder_first_name(manager: Any, record_id: Any, room: Room) -> tuple[int, int]:
-    """Two ordinary edits, accepted: move the first name twice. Returns the id of the item
-    that holds its ``_order`` now (the second one; the first is its left origin)."""
-    replica = replica_of(room.ydoc)
-    _key, entry = ops.list_entries(replica, "identified_by")[0]
-    clock = 0
-    for order in (5.0, 6.0):
-        before = replica.get_state()
-        clock = decode_state_vector(before).get(replica.client_id, 0)
-        entry["_order"] = order
-        await manager.apply_update(record_id, replica.get_update(before), None)
-        assert decode_state_vector(replica.get_state())[replica.client_id] == clock + 1
-    return replica.client_id, clock
-
-
-def order_between_itself(order_item: tuple[int, int]) -> bytes:
-    """One complete update: a new ``_order`` whose left and right origin are the current one."""
-    return (
-        var_uint(1)
-        + section(HOSTILE_CLIENT, 0, item_between(order_item, order_item, FLOAT32_THREE))
-        + NO_DELETES
-    )
-
-
-@pytest.mark.xfail(strict=True, reason=FINDING)
 async def test_a_crafted_item_does_not_change_the_draft_at_the_next_reload(
     db_engine: AsyncEngine,
 ) -> None:
@@ -111,7 +82,7 @@ async def test_a_crafted_item_does_not_change_the_draft_at_the_next_reload(
     await first.apply_update(record_id, crafted, None)  # complete and projectable: accepted
     assert await update_count(db_engine, record_id) == 3
     approved = room.snapshot().jsonld
-    await room.compact()
+    await first.close(record_id, discard=False)
     await crash(first)
 
     async with manager_for(db_engine) as second:
@@ -121,7 +92,6 @@ async def test_a_crafted_item_does_not_change_the_draft_at_the_next_reload(
         assert reloaded.snapshot().jsonld == approved
 
 
-@pytest.mark.xfail(strict=True, reason=FINDING)
 async def test_a_crafted_item_does_not_make_the_room_refuse_every_later_edit(
     db_engine: AsyncEngine,
 ) -> None:
@@ -145,7 +115,6 @@ async def test_a_crafted_item_does_not_make_the_room_refuse_every_later_edit(
         assert_in_step(room)
 
 
-@pytest.mark.xfail(strict=True, reason=FINDING)
 async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the_next_reload(
     db_engine: AsyncEngine,
 ) -> None:
@@ -168,10 +137,115 @@ async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the
     await first.apply_update(record_id, twice, None)
     approved = room.snapshot().jsonld
     assert approved["dimension"] == "ok"
-    await room.compact()
+    await first.close(record_id, discard=False)
     await crash(first)
 
     async with manager_for(db_engine) as second:
         reloaded = await second.open(record_id)
         # As the room is: the reloaded draft has no ``dimension`` at all.
         assert reloaded.snapshot().jsonld == approved
+
+
+# -- contract 1.8c §6 tests 4 and 5: a compaction that would change the draft is refused --------
+
+
+async def test_the_compaction_of_a_crafted_draft_is_refused_and_its_rows_kept(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
+    await first.start()
+    room = await first.open(record_id)
+    crafted = order_between_itself(await reorder_first_name(first, record_id, room))
+    await first.apply_update(record_id, crafted, None)
+    approved = room.snapshot().jsonld
+    before = await draft_row(db_engine, record_id)
+    rows = await update_rows(db_engine, record_id)
+    assert before is not None and len(rows) == 3
+
+    with room_logs(monkeypatch) as logs:
+        await first.close(record_id, discard=False)  # the compaction at unload: refused
+    (refused,) = events(logs, "compaction_refused")
+    assert refused["log_level"] == "error"
+    assert (refused["differs"], refused["when"], refused["rows"]) == ("projection", "unload", 3)
+    assert (refused["record_id"], refused["draft_epoch"]) == (str(record_id), 0)
+    assert await update_rows(db_engine, record_id) == rows
+    after = await draft_row(db_engine, record_id)
+    assert after is not None and after.state == before.state
+    await first.stop()
+
+    async with manager_for(db_engine) as second:
+        with room_logs(monkeypatch) as logs:
+            reloaded = await second.open(record_id)
+        (refused,) = events(logs, "compaction_refused")
+        assert (refused["differs"], refused["when"], refused["rows"]) == ("projection", "load", 3)
+        assert not reloaded.compactable and not reloaded.frozen
+        assert reloaded.rows == 3
+        assert await update_rows(db_engine, record_id) == rows
+        assert reloaded.snapshot().jsonld == approved
+        await assert_one_lineage(reloaded, db_engine)
+
+
+async def test_an_uncompactable_room_is_not_retired_before_the_freeze_bound(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, _ = await create_record(db_engine)
+    with room_logs(monkeypatch) as logs:
+        async with manager_for(db_engine, retire_rows=3, freeze_rows=8) as manager:
+            room = await manager.open(record_id)
+            assert room.compactable  # a new draft
+            crafted = order_between_itself(await reorder_first_name(manager, record_id, room))
+            await manager.apply_update(record_id, crafted, None)  # the third row: retires
+            await settle(manager)
+            assert room.closed
+            assert [e["when"] for e in events(logs, "compaction_refused")] == ["unload"]
+            assert await update_count(db_engine, record_id) == 3
+
+            room = await manager.open(record_id)  # refused at load too: not compactable
+            assert [e["when"] for e in events(logs, "compaction_refused")] == ["unload", "load"]
+            assert not room.compactable and not room.frozen and room.rows == 3
+            approved = room.snapshot().jsonld
+            retiring = len(events(logs, "room_retiring"))
+            socket = connection()
+            serving = asyncio.create_task(manager.serve(room, socket))
+            await eventually(lambda: socket in room.connections)
+
+            for number in range(4, 8):  # harmless: a root key needs no dependency
+                harmless: Doc[Any] = Doc()
+                record_map(harmless)["dimension"] = f"plain {number}"
+                await manager.apply_update(record_id, harmless.get_update(), None)
+                await settle(manager)
+                assert room.rows == number and not room.closed
+                assert await manager.get(record_id) is room
+            assert len(events(logs, "room_retiring")) == retiring
+            await assert_one_lineage(room, db_engine)
+            approved = room.snapshot().jsonld
+
+            eighth: Doc[Any] = Doc()
+            record_map(eighth)["dimension"] = "plain 8"
+            await manager.apply_update(record_id, eighth.get_update(), None)  # 8 rows
+            approved = room.snapshot().jsonld
+            await asyncio.wait_for(serving, 10)
+            await settle(manager)
+            assert (socket.close_code, socket.close_reason) == (CLOSE_ROOM_CLOSED, "room-closed")
+            (event,) = events(logs, "room_retiring")[retiring:]
+            assert event["compactable"] is False and event["rows"] == 8
+            rows = await update_rows(db_engine, record_id)
+            assert len(rows) == 8  # nothing compacted
+
+            frozen = await manager.open(record_id)
+            assert frozen.frozen
+            (event,) = [e for e in events(logs, "draft_frozen") if e["reason"] == "uncompactable"]
+            assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
+            assert frozen.snapshot().jsonld == approved
+            late: Doc[Any] = Doc()
+            record_map(late)["dimension"] = "too late"
+            with pytest.raises(FrozenDraftError):
+                await manager.apply_update(record_id, late.get_update(), None)
+            assert await update_rows(db_engine, record_id) == rows
+
+            await manager.close(record_id, discard=True)
+            assert await draft_row(db_engine, record_id) is None
+            fresh = await manager.open(record_id)  # a new epoch, hydrated
+            assert not fresh.frozen and fresh.compactable and fresh.draft_epoch == 1
+            assert fresh._lineage == [(await draft_row(db_engine, record_id)).state]  # type: ignore[union-attr]

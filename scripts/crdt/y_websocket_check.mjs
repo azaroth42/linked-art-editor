@@ -29,6 +29,12 @@
 //   resync_once       a synced provider whose edit is withheld from the socket and whose next
 //                     edit is sent is closed once with 4100 `resync`, reconnects, syncs, and is
 //                     not closed again within 2 s
+//   retire_reconnect  (with --retire-record, a record whose server retires rooms at a small row
+//                     bound, issue #226) a provider types 100 characters one by one, without
+//                     waiting for the server, across several retirements: it is closed with
+//                     1012 `room-closed` at least four times, reconnects each time, is never
+//                     closed with another code, and ends synced holding all 100 characters in
+//                     order
 
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -50,6 +56,9 @@ const { values: args } = parseArgs({
     "viewer-token": { type: "string" },
     "viewer-id": { type: "string" },
     label: { type: "string" },
+    "retire-record": { type: "string" },
+    "retire-epoch": { type: "string", default: "0" },
+    "type-interval": { type: "string", default: "80" },
     timeout: { type: "string", default: "10000" },
   },
 });
@@ -67,9 +76,9 @@ async function until(what, predicate, timeout = TIMEOUT) {
   return false;
 }
 
-function open(token, epoch) {
+function open(token, epoch, record = args.record) {
   const doc = new Y.Doc();
-  const provider = new WebsocketProvider(args.url, args.record, doc, {
+  const provider = new WebsocketProvider(args.url, record, doc, {
     params: { token, epoch: String(epoch) },
     disableBc: true,
   });
@@ -209,8 +218,46 @@ await sleep(2000);
 checks.refused_terminal =
   refusedClosedEvents === 1 && refusedConnecting === refusedAttempts && !refused.provider.wsconnected;
 
+// --- a room that retires at its row bound (issue #226): 1012, reconnect, nothing lost ----------
+const opened = [editor, viewer, stale, early, resync, refused];
+if (args["retire-record"]) {
+  const typist = open(args.token, args["retire-epoch"], args["retire-record"]);
+  opened.push(typist);
+  const typistCloses = [];
+  typist.provider.on("connection-close", (event) =>
+    typistCloses.push(event && { code: event.code, reason: event.reason }),
+  );
+  await until("typist synced", () => typist.provider.synced);
+  const key = [...typist.record.keys()].find((k) => k.startsWith('["referred_to_by"'));
+  const text = key ? typist.record.get(key).get("content") : null;
+  const typed = "0123456789".repeat(10);
+  if (text instanceof Y.Text) {
+    const start = text.toString();
+    for (const character of typed) {
+      text.insert(text.length, character); // sent at once if connected; else by the step 2
+      await sleep(Number(args["type-interval"]));
+    }
+    await until(
+      "typist synced at the end",
+      () => typist.provider.synced && typist.provider.wsconnected,
+    );
+    await sleep(500);
+    details.retire_closes = [...typistCloses]; // before destroy() adds its own close
+    details.retire_text = text.toString();
+    checks.retire_reconnect =
+      typistCloses.length >= 4 &&
+      typistCloses.every((c) => c?.code === 1012 && c?.reason === "room-closed") &&
+      typist.provider.wsconnected &&
+      typist.provider.synced &&
+      text.toString() === start + typed;
+  } else {
+    failures.push("no Y.Text statement in the retire record");
+    checks.retire_reconnect = false;
+  }
+}
+
 details.editor_states = states(editor.provider);
-for (const { provider, doc } of [editor, viewer, stale, early, resync, refused]) {
+for (const { provider, doc } of opened) {
   provider.destroy();
   doc.destroy();
 }

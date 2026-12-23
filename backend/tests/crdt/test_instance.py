@@ -21,6 +21,7 @@ from tests.crdt.helpers import (
     eventually,
     replica_of,
     sessions_of,
+    settle,
     update_count,
 )
 
@@ -55,12 +56,14 @@ async def test_why_two_managers_on_one_database_lose_an_edit(db_engine: AsyncEng
     """What the lock prevents. Two managers hold the same draft; A compacts; B's edit is gone."""
     record_id, _ = await create_record(db_engine)
     sessions = sessions_of(db_engine)
-    a = InMemoryRoomManager(sessions, compact_every=2)
-    b = InMemoryRoomManager(sessions, compact_every=1000)
+    a = InMemoryRoomManager(sessions, retire_rows=2)
+    b = InMemoryRoomManager(sessions, retire_rows=1000)
     room_a, room_b = await a.open(record_id), await b.open(record_id)
     await room_b.write(change(replica_of(room_b.ydoc), add_name("From B")), None)
     await room_a.write(change(replica_of(room_a.ydoc), add_name("From A 1")), None)
-    await room_a.write(change(replica_of(room_a.ydoc), add_name("From A 2")), None)  # compacts
+    await room_a.write(change(replica_of(room_a.ydoc), add_name("From A 2")), None)  # retires
+    await settle(a)  # A's room compacts at unload
+    assert room_a.closed
     assert await update_count(db_engine, record_id) == 0  # B's row was deleted with A's
     await a.stop()
     await b.abandon()
