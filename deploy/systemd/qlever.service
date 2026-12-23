@@ -4,8 +4,8 @@
 # `lae bootstrap build-index` (Phase 1). Assumes the layout in deploy/README.md ("Production
 # with systemd"); adjust the paths, user, and the `qlever` path (`command -v qlever`).
 #
-# /etc/lae/lae.env supplies QLEVER_PORT and LAE_QLEVER_ACCESS_TOKEN, which the Qleverfile
-# reads. qlever-server listens on all interfaces (QLever has no bind option), so close the port
+# /etc/lae/lae.env supplies QLEVER_PORT, LAE_QLEVER_ACCESS_TOKEN and the server's sizes
+# (QLEVER_NUM_THREADS, ...; deploy/README.md, "Sizing QLever"), which the Qleverfile reads. qlever-server listens on all interfaces (QLever has no bind option), so close the port
 # to everything but the lae hosts with a host firewall (conventions §9); public SPARQL goes
 # through the api's read-only /sparql proxy. The server log is lae.server-log.txt in
 # WorkingDirectory. Note that qlever-server receives the access token as a command-line

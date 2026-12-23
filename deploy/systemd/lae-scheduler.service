@@ -1,6 +1,7 @@
 # Template unit for the `scheduler` process (`lae scheduler`): periodic jobs.
 # Run exactly one instance. Assumes the layout in deploy/README.md ("Production with systemd");
-# adjust the paths and user to your installation before installing.
+# adjust the paths and user to your installation before installing. /etc/lae/lae.env also holds
+# the QLEVER_* sizes: a rebuild starts the new index from here, with the values of qlever.service.
 
 [Unit]
 Description=Laertes: scheduler (periodic jobs)
@@ -17,6 +18,8 @@ EnvironmentFile=/etc/lae/lae.env
 ExecStart=/opt/lae/backend/.venv/bin/lae scheduler
 Restart=on-failure
 RestartSec=5
+# The indexes a rebuild builds and starts are children of this unit: the limit of qlever.service.
+LimitNOFILE=1048576
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full

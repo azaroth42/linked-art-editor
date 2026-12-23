@@ -31,7 +31,7 @@ on every line of an HTTP request; `LAE_LOG_LEVEL` sets the level (default `info`
 
 | Path | Purpose |
 | :-- | :-- |
-| `Qleverfile` | qlever-control configuration: index `lae`, `TEXT_INDEX = from_literals`, `ADD_HAS_WORD_TRIPLES = true`, `PERSIST_UPDATES = true`, `ENABLE_METRICS = true` (Prometheus `/metrics`, token required), `SYSTEM = native`, laptop-sized memory. Reads `QLEVER_PORT`, `QLEVER_INPUT_FILES`, `LAE_QLEVER_ACCESS_TOKEN`. |
+| `Qleverfile` | qlever-control configuration: index `lae`, `TEXT_INDEX = from_literals`, `ADD_HAS_WORD_TRIPLES = true`, `PERSIST_UPDATES = true`, `ENABLE_METRICS = true` (Prometheus `/metrics`, token required), `SYSTEM = native`. Reads `QLEVER_PORT`, `QLEVER_INPUT_FILES`, `LAE_QLEVER_ACCESS_TOKEN` and the sizes in "Sizing QLever". |
 | `postgres/init.sql` | Creates the `vector`, `pg_trgm`, and `btree_gin` extensions (idempotent). |
 | `Procfile` | Process list for `make run` (honcho). |
 | `systemd/` | Unit templates: `lae-api`, `lae-crdt-ws`, `lae-sync-worker`, `lae-scheduler`, `qlever`; `lae-backups.conf`, the drop-in that lets `lae-api` and `lae-scheduler` run pgBackRest through `sudo`. |
@@ -131,6 +131,29 @@ command line:
 | `PG_BIN` | Postgres.app's `bin` if installed | directory of `psql`, `createdb`, `pg_isready` |
 | `QLEVER` | `qlever` | qlever-control executable |
 
+`make up` also takes the sizes of the next section, but does not read `.env`. When you keep them
+there for `make run`, start QLever with the same values: `set -a; . ./.env; set +a; make up`.
+
+### Sizing QLever
+
+`deploy/Qleverfile` reads the server's sizes from the environment (ADR-0071). The defaults are for
+a server of 8 cores and 32 GB that also runs PostgreSQL and the `lae` processes.
+
+| Variable | Default | Small laptop | Meaning |
+| :-- | :-- | :-- | :-- |
+| `QLEVER_NUM_THREADS` | `8` | `4` | queries answered at the same time; about one per core |
+| `QLEVER_MEMORY_FOR_QUERIES` | `8G` | `4G` | the most memory the server may use for queries and the cache together (a limit, not a reservation); a query that needs more fails |
+| `QLEVER_CACHE_MAX_SIZE` | `4G` | `2G` | the part of it the result cache may fill |
+| `QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY` | `1G` | `1G` | the largest single result kept |
+| `QLEVER_CACHE_MAX_NUM_ENTRIES` | `10000` | `10000` | results kept; one search uses several |
+
+During a blue/green rebuild, and until the previous index is stopped, two servers run at once, and
+the index build needs about 5 GB: plan for twice `QLEVER_MEMORY_FOR_QUERIES`. For comparison, LUX
+runs 20 threads, 80G, 70G and 10000 entries on its own large host. Changes apply when QLever is
+restarted. The index a rebuild starts reads the environment of the process that runs the rebuild,
+so set the variables where both see them: `/etc/lae/lae.env` in production, and the shell in which
+you run `lae qlever rebuild` by hand.
+
 Several stacks can share one machine, for example a second one on its own database and port:
 
 ```sh
@@ -220,6 +243,20 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    LAE_QLEVER_UPDATE_URL=http://localhost:7010
    QLEVER_PORT=7010
    LAE_QLEVER_ACCESS_TOKEN=<output of: openssl rand -hex 32>
+   # QLever's sizes ("Sizing QLever" above); used by qlever.service and by every rebuild.
+   # QLEVER_NUM_THREADS=8
+   # QLEVER_MEMORY_FOR_QUERIES=8G
+   # QLEVER_CACHE_MAX_SIZE=4G
+   # QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY=1G
+   # QLEVER_CACHE_MAX_NUM_ENTRIES=10000
+   # Database connections of one process: kept open, opened beyond that under load, and the
+   # seconds a request waits for one before 503 LAE-OPS-015. api, crdt-ws and scheduler have a
+   # pool each: 3 x (10 + 15) = 75, plus about 5 of the sync worker, rebuilds and the CLI, under
+   # PostgreSQL's max_connections (100 by default, 3 of them reserved). Raise max_connections
+   # before you raise these or run more api processes.
+   # LAE_DB_POOL_SIZE=10
+   # LAE_DB_MAX_OVERFLOW=15
+   # LAE_DB_POOL_TIMEOUT=10
    # Optional: the sync worker's Prometheus GET /metrics (outbox_pending, outbox_failed,
    # sync_lag_seconds, ...) on 127.0.0.1:<port>; unset means no listener. Alert on
    # outbox_failed > 0 (see "Dead letters in the sync queue" below).
@@ -355,6 +392,8 @@ next to the running one and switches to it in one transaction (Step 2.18, ADR-00
 | `LAE_QLEVER_REBUILD_PORTS` | two ports, e.g. `7011,7012`; a new index takes the one the active index does not use. Choose two ports other than `LAE_QLEVER_URL`'s (a port something else holds fails the rebuild with `LAE-QLEVER-003`). |
 | `LAE_QLEVER_REBUILD_HOST` | host part of the new index's URL (default `localhost`); new indexes run on the scheduler's host |
 | `LAE_QLEVER_REBUILD_DISK_FACTOR` | a rebuild starts only with this many times the current index's size free (default 2) |
+| `LAE_QLEVER_REBUILD_EXPORT_WORKERS` | worker processes of a rebuild's export (default half the CPUs, at least 1). Fewer leave more of the host to the live index and make the export longer. `lae bootstrap export-nt` keeps its own `--workers` (default one per CPU) |
+| `QLEVER_NUM_THREADS`, `QLEVER_MEMORY_FOR_QUERIES`, ... | the sizes of the new server ("Sizing QLever"): the same values as for `qlever.service` |
 | `LAE_QLEVER_ACCESS_TOKEN` | as today; every index a rebuild starts uses it |
 
 Without the first two (or without `qlever` and `qlever-index` on the scheduler's `PATH`) rebuilds
@@ -377,6 +416,15 @@ nothing the live system reads changes, and a failure leaves the current index li
 the new one. Sidecar loads and unloads are refused (409 `LAE-SIDECAR-015`) while a rebuild runs.
 After the swap the sync worker, autocomplete, backlinks, delete protection and `/sparql` use the
 new index within a second.
+
+**Load on the host.** The export workers and `qlever index` run at a CPU priority 10 `nice` levels
+below the process that runs the rebuild; the server that is started afterwards does not. This works
+the same on macOS and Linux (`os.nice`, `nice -n 10`) and needs no privilege, but it lowers neither
+disk use nor PostgreSQL's own work for the export. On Linux, when `sysctl
+kernel.sched_autogroup_enabled` is `1` (usual on Debian and Ubuntu), a nice value counts only
+against processes of the same session, so it does not put a rebuild behind `qlever.service`; set
+`kernel.sched_autogroup_enabled = 0` in `/etc/sysctl.d/` on the host if you want that (not yet tried
+on a Linux host). The number of export workers helps either way.
 
 **Status.** `lae qlever status` (or `--json`) and the dashboard's QLever panel show the active
 and previous index (generation, URL, port, name, `built_through`), the current or last rebuild
