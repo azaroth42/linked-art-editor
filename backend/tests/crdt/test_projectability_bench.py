@@ -23,7 +23,8 @@ Issue #226 (contract 1.8c §5) adds, on the same two records:
 - T4, a refusal at the row bound: ``Room._rebuild_shadow`` (the replay of the state and 5,000
   one-character rows) p95 <= 40 ms on the largest LUX record;
 - T5, a load at the row bound: ``open`` of a draft with 5,000 one-character rows (read, replay,
-  verify, compact, commit, build the room) p95 <= 150 ms on the largest LUX record.
+  verify, compact, commit, build the room) p95 <= 250 ms on both
+  records (owner decision 2026-12-23; first set at 150 ms on the largest).
 
 Report the machine's load average (``uptime``) next to every figure.
 """
@@ -164,7 +165,7 @@ async def test_the_check_meets_its_cost_threshold(db_engine: AsyncEngine, which:
 
 LINEAGE_P99_MS = 0.02  # T3, both records
 REBUILD_P95_MS = {"largest-lux": 40.0}  # T4
-LOAD_P95_MS = {"largest-lux": 150.0}  # T5
+LOAD_P95_MS = 250.0  # T5, both records
 BOUND_ROWS = 5_000
 REPEATS = 20
 
@@ -280,6 +281,4 @@ async def test_a_refusal_and_a_load_at_the_row_bound(
     if which in REBUILD_P95_MS:
         limit = REBUILD_P95_MS[which]
         assert rebuild_p95 <= limit, f"T4: _rebuild_shadow p95 {rebuild_p95:.1f} ms > {limit}"
-    if which in LOAD_P95_MS:
-        limit = LOAD_P95_MS[which]
-        assert load_p95 <= limit, f"T5: load p95 {load_p95:.1f} ms > {limit} ms"
+    assert load_p95 <= LOAD_P95_MS, f"T5: load p95 {load_p95:.1f} ms > {LOAD_P95_MS} ms"

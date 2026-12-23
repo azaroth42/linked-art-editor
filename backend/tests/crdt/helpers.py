@@ -54,6 +54,7 @@ from lae.ids import record_uri
 from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
 from lae.settings import Settings
+from tests.crdt.canonical import canonical
 
 INTERNAL_TOKEN = "test-internal-token"
 SESSION_SECRET = "test-session-secret"
@@ -336,30 +337,38 @@ async def stored_lineage(engine: AsyncEngine, record_id: UUID) -> list[bytes]:
 
 async def assert_one_lineage(
     room: Room, engine: AsyncEngine | None = None, *, retired: bool = False
-) -> None:
+) -> int:
     """Invariant 1 of contract 1.8c (rooms invariant 10), while the lock is free.
 
     ``room.ydoc``, ``room._shadow`` and ``replay(room._lineage)`` (and, given ``engine``, the
     replay of the stored state and rows read now) have equal state vectors, equal projections
-    and byte-equal ``get_update()``. ``retired``: the room has just retired (its last state).
+    and the same items and deletions: ``get_update()`` equal in the form of
+    ``tests.crdt.canonical``, which ignores only how yrs merged adjacent blocks. ``retired``:
+    the room has just retired (its last state). Returns how many of the replays were equal in
+    that form but not in their bytes.
     """
     assert not room.lock.locked(), "the room lock is held"
     assert retired or not room.closed, "the room is closed"
     assert not room.frozen, "the room is frozen"
     live = room.ydoc
-    expected = (
-        decode_state_vector(live.get_state()),
-        projection_or_code(live),
-        live.get_update(),
-    )
+    state_vector = decode_state_vector(live.get_state())
+    projection = projection_or_code(live)
+    update = live.get_update()
+    form = canonical(update)
+    assert form.state_vector() == state_vector, "the canonical form misses items"
+    merged_differently = 0
     docs = {"shadow": room._shadow, "lineage": replay(room._lineage)}
     if engine is not None:
         docs["stored"] = replay(await stored_lineage(engine, room.record_id))
     for what, doc in docs.items():
-        got = (decode_state_vector(doc.get_state()), projection_or_code(doc), doc.get_update())
-        assert got[0] == expected[0], f"{what}: state vector"
-        assert got[1] == expected[1], f"{what}: projection"
-        assert got[2] == expected[2], f"{what}: get_update bytes"
+        assert decode_state_vector(doc.get_state()) == state_vector, f"{what}: state vector"
+        assert projection_or_code(doc) == projection, f"{what}: projection"
+        if (other := doc.get_update()) != update:  # equal bytes have equal forms
+            other_form = canonical(other)
+            assert other_form.deletes == form.deletes, f"{what}: delete set"
+            assert other_form.items == form.items, f"{what}: items"
+            merged_differently += 1
+    return merged_differently
 
 
 def replica_of(doc: Doc[Any]) -> Doc[Any]:

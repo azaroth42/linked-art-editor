@@ -15,8 +15,8 @@ reloads at random, and retires at its row bound (``retire_rows`` drawn per run, 
 four times that); a retirement is handled as a reconnect.
 
 A *divergence* (the test fails) is any of: after every write, the shadow, the live document and
-``replay(room._lineage)`` are not one lineage (equal state vectors, projections and
-``get_update()`` bytes; ``lae.crdt.rooms`` invariant 10), the live document is not regular or not
+``replay(room._lineage)`` are not one lineage (equal state vectors, projections, delete sets and
+items; ``lae.crdt.rooms`` invariant 10), the live document is not regular or not
 projectable, an accepted update was not appended to the lineage exactly once (or a refused one
 was), or a model ``Doc`` that applied the base and then every accepted update in order has another
 state vector, or another projection; after every reload or retirement, the room and the replay of
@@ -24,6 +24,8 @@ the stored state and rows are not one lineage, or the projection or state vector
 
 Not divergences, but counted:
 
+- ``merged_differently``: a replay with the same items and deletions whose ``get_update()`` bytes
+  differ, because yrs merged other adjacent blocks (``tests/crdt/canonical.py``).
 - ``rebuild_differs``: a write after which ``replay([live.get_update()])`` projects differently
   from the live document. That is the gap one lineage survives; the count shows the harness
   reaches it.
@@ -351,7 +353,7 @@ class Run:
         assert room is not None and (retired or not room.closed), when
         live = room.ydoc
         shown = projection_or_code(live)
-        await assert_one_lineage(room, retired=retired)
+        self.count_merged(await assert_one_lineage(room, retired=retired))
         # Without the completeness check the document is irregular by construction.
         assert ACCEPT_INCOMPLETE or is_integrated(live, live.get_update()), f"{when}: not regular"
         assert refusal_reason(live, "en") is None, f"{when}: unprojectable"
@@ -369,6 +371,10 @@ class Run:
         if projection_or_code(replay([live.get_update()])) != shown:
             self.stats["rebuild_differs"] += 1  # the gap: not a divergence
 
+    def count_merged(self, count: int) -> None:
+        if count:
+            self.stats["merged_differently"] += count
+
     async def reopen(self, before: tuple[object, dict[int, int]], what: str) -> None:
         """The room after an unload, a crash or a retirement: one lineage with the rows."""
         assert self.manager is not None
@@ -383,7 +389,7 @@ class Run:
         if not room.compactable:
             self.stats["uncompactable_loads"] += 1
         assert self.shown() == before, what
-        await assert_one_lineage(room, self.engine)
+        self.count_merged(await assert_one_lineage(room, self.engine))
         await self.check(what)
 
     async def unload(self) -> None:

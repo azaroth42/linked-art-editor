@@ -50,6 +50,7 @@ from lae.labels.derive import with_derived_label
 from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
 from tests.auth.conftest import create_user
+from tests.crdt.canonical import canonical
 from tests.crdt.helpers import (
     HOSTILE_CLIENT,
     STRING_OK,
@@ -1332,7 +1333,7 @@ async def test_an_update_that_fails_to_apply_is_refused_before_it_is_persisted(
 
     def changes_a_copy(update: bytes) -> bool:
         doc, applied = apply_case(base, update)
-        return not applied and doc.get_update() != copy_of(base).get_update()
+        return not applied and canonical(doc.get_update()) != canonical(copy_of(base).get_update())
 
     case = next(
         c
