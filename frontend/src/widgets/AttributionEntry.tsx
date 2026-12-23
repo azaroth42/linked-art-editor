@@ -10,7 +10,7 @@ import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useValue, useWidgetEnv } from "./environment.ts";
 import { ASSIGNABLE_CLASSES } from "./events.ts";
 import { AGENT_CLASSES, CREATOR_DESCRIPTION } from "./production.ts";
-import { ENTRY, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, REMOVE_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { TextNodeList } from "./TextNodeList.tsx";
 
@@ -119,7 +119,7 @@ export function AttributionEntry({
       <EdtfWidget slot={date} base={entry} />
       <TextNodeList slot={statement} base={entry} defaultType={CREATOR_DESCRIPTION} />
       <div>
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
       </div>

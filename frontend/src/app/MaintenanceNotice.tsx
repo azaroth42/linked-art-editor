@@ -22,10 +22,10 @@ export function MaintenanceNotice({ status }: { status: MaintenanceStatus | null
     <div role="status" aria-live="polite" className="contents">
       {shown && (
         <div
-          className="border-b border-amber-500 bg-amber-50 text-slate-900"
+          className="border-b border-warning-line bg-warning-tint text-ink"
           data-testid="maintenance-notice"
         >
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
+          <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
             <p className="flex-1">
               {mode && <strong className="font-semibold">{t("maintenance.on")} </strong>}
               {text}

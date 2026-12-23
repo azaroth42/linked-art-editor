@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import { DIALOG, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 import { HELP } from "../widgets/styles.ts";
 import { type IntrospectResult, type IntrospectTarget, targetsOf } from "./introspection.ts";
 
@@ -59,15 +59,15 @@ export function DropDisambiguation({ result, onChoose, onCancel }: DropDisambigu
       aria-labelledby={titleId}
       aria-describedby={bodyId}
       data-testid="drop-disambiguation"
-      className="m-auto max-w-lg rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className={`${DIALOG} max-w-lg`}
     >
-      <h2 id={titleId} className="mb-2 text-xl font-semibold text-slate-900">
+      <h2 id={titleId} className={`mb-2 ${SECTION_HEADING}`}>
         {result.title === null || result.title === ""
           ? t("introspect.choose_title")
           : t("introspect.choose_title_named", { title: result.title })}
       </h2>
       <div id={bodyId} className="mb-4 flex flex-col gap-1">
-        <p className="text-slate-900">{t(`introspect.kind.${result.kind}`)}</p>
+        <p className="text-ink">{t(`introspect.kind.${result.kind}`)}</p>
         <p className={`${HELP} break-all`}>{result.url}</p>
       </div>
       <div className="flex flex-col items-stretch gap-2">

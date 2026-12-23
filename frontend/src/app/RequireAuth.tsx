@@ -24,11 +24,11 @@ export function RequireAuth({ children }: { children: ReactNode }) {
         <Navigate to={loginPageUrl(location.pathname + location.search + location.hash)} replace />
       );
     case "loading":
-      return <p className="text-slate-700">{t("status.loading")}</p>;
+      return <p className="text-ink-muted">{t("status.loading")}</p>;
     case "error":
       return (
         <div className="flex flex-col items-start gap-3">
-          <p className="text-slate-900">{t("error.unavailable")}</p>
+          <p className="text-ink">{t("error.unavailable")}</p>
           <button type="button" className={SECONDARY_BUTTON} onClick={retry}>
             {t("action.retry")}
           </button>

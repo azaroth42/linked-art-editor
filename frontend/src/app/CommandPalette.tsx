@@ -14,7 +14,7 @@ import { SEARCH_PATH, textSearchPath } from "../search/searchParams.ts";
 import { ERROR, HELP, INPUT, LABEL } from "../widgets/styles.ts";
 import { localized } from "../widgets/vocab.ts";
 import type { Permission } from "./permissions.ts";
-import { SECONDARY_BUTTON } from "./styles.ts";
+import { HEADER_BUTTON, SECTION_HEADING } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
 import { useErrorMessage } from "./useErrorMessage.ts";
 
@@ -352,16 +352,28 @@ export function CommandPalette() {
     <>
       <button
         type="button"
-        className={SECONDARY_BUTTON}
+        className={HEADER_BUTTON}
         aria-keyshortcuts="Control+K Meta+K"
         onClick={() => setOpen(true)}
       >
+        <svg
+          viewBox="0 0 20 20"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="8.5" cy="8.5" r="5" />
+          <path d="m12.500 12.500 4 4" />
+        </svg>
         {t("palette.open")}
       </button>
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
-        className="m-auto mt-24 w-full max-w-xl rounded-lg border border-slate-400 bg-white p-0 shadow-xl backdrop:bg-slate-900/40"
+        className="m-auto mt-24 w-full max-w-xl rounded-card bg-surface p-0 text-ink shadow-dialog [--focus-ring:var(--color-focus)] backdrop:bg-ink/50"
         onCancel={onCancel}
         onClose={() => {
           // The close event is queued: one from an earlier close can arrive after the palette
@@ -372,8 +384,8 @@ export function CommandPalette() {
         }}
       >
         {open && (
-          <div className="flex flex-col gap-2 p-4">
-            <h2 id={titleId} className="text-lg font-semibold text-slate-900">
+          <div className="flex flex-col gap-2 p-5">
+            <h2 id={titleId} className={SECTION_HEADING}>
               {titleMode && pending !== null
                 ? t("palette.title_heading", { template: localized(pending.label, i18n.language) })
                 : mode === "new"
@@ -426,10 +438,7 @@ export function CommandPalette() {
             >
               {groups.map(({ group, items }) => (
                 <ul key={group} role="group" aria-label={t(`palette.groups.${group}`)}>
-                  <li
-                    aria-hidden="true"
-                    className="px-2 text-xs font-semibold tracking-wide text-slate-700 uppercase"
-                  >
+                  <li aria-hidden="true" className="px-2 py-1 text-xs font-semibold text-ink-muted">
                     {t(`palette.groups.${group}`)}
                   </li>
                   {items.map(({ option, index }) => (
@@ -442,7 +451,7 @@ export function CommandPalette() {
                       role="option"
                       aria-selected={index === current}
                       aria-disabled={option.unavailable === true ? true : undefined}
-                      className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 rounded px-2 py-1 text-slate-900 aria-disabled:cursor-not-allowed aria-disabled:text-slate-600 aria-selected:bg-blue-100"
+                      className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 rounded-control px-2 py-1.5 text-ink hover:bg-accent-tint aria-disabled:cursor-not-allowed aria-disabled:text-ink-muted aria-selected:bg-accent-tint-strong"
                       // Keep the focus in the input.
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
@@ -454,7 +463,7 @@ export function CommandPalette() {
                     >
                       <span>{option.label}</span>
                       {option.detail !== undefined && (
-                        <span className="text-sm text-slate-700">{option.detail}</span>
+                        <span className="text-sm text-ink-muted">{option.detail}</span>
                       )}
                       {option.unavailable === true && (
                         <span className="text-sm">{t("palette.unavailable")}</span>

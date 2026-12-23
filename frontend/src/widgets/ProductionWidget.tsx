@@ -26,7 +26,7 @@ import {
   rolePath,
 } from "./production.ts";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { ENTRY, ROW, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, ROW, REMOVE_BUTTON, SMALL_BUTTON } from "./styles.ts";
 import { TextNodeList } from "./TextNodeList.tsx";
 import { boundVocabularyIds, findVocabulary } from "./vocab.ts";
 
@@ -159,7 +159,7 @@ export function ProductionWidget({ slot, base }: WidgetProps) {
                 </button>
                 <button
                   type="button"
-                  className={SMALL_BUTTON}
+                  className={REMOVE_BUTTON}
                   disabled={env.disabled}
                   onClick={() => removeContributor(env.doc, path, index, options)}
                 >

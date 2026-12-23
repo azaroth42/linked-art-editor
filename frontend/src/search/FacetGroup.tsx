@@ -49,7 +49,7 @@ export function FacetGroup({ facet, isSelected, onToggle }: FacetGroupProps) {
       className="flex min-w-0 flex-col gap-1"
       aria-describedby={facet.page_only ? noteId : undefined}
     >
-      <legend className="mb-1 font-semibold text-slate-900">
+      <legend className="mb-1 font-semibold text-ink">
         {t(`search:facets.${facet.name}`, { defaultValue: facet.name })}
       </legend>
       {facet.page_only && (
@@ -58,7 +58,7 @@ export function FacetGroup({ facet, isSelected, onToggle }: FacetGroupProps) {
         </p>
       )}
       {shown.map((value) => (
-        <label key={value.value} className="flex min-h-6 items-start gap-2 text-sm text-slate-900">
+        <label key={value.value} className="flex min-h-6 items-start gap-2 text-sm text-ink">
           <input
             type="checkbox"
             className="mt-1 size-4 shrink-0"

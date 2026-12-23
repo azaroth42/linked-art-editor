@@ -2,9 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MAX_MENTIONS, type MentionUser, useMentionCandidates } from "../api/hooks/collab.ts";
-import { SMALL_BUTTON } from "../widgets/styles.ts";
-
-const INPUT = "min-h-6 w-full rounded border border-slate-400 bg-white px-2 py-1 text-slate-900";
+import { INPUT, SMALL_BUTTON } from "../widgets/styles.ts";
 
 interface MentionPickerProps {
   /** The people mentioned so far. */
@@ -29,7 +27,7 @@ export function MentionPicker({ value, onChange, disabled = false }: MentionPick
   const offered = (candidates.data ?? []).filter((person) => !chosen.has(person.id));
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={inputId} className="text-sm font-medium text-slate-900">
+      <label htmlFor={inputId} className="text-sm font-medium text-ink">
         {t("comments.mention_search")}
       </label>
       <input
@@ -43,7 +41,7 @@ export function MentionPicker({ value, onChange, disabled = false }: MentionPick
       />
       <div id={resultsId} aria-live="polite">
         {query.trim() !== "" && candidates.isSuccess && offered.length === 0 && (
-          <p className="text-sm text-slate-700">{t("comments.mention_none")}</p>
+          <p className="text-sm text-ink-muted">{t("comments.mention_none")}</p>
         )}
         {offered.length > 0 && (
           <ul className="flex flex-wrap gap-2">
@@ -67,7 +65,7 @@ export function MentionPicker({ value, onChange, disabled = false }: MentionPick
       </div>
       {value.length > 0 && (
         <div>
-          <p className="text-sm text-slate-700">{t("comments.mentioned")}</p>
+          <p className="text-sm text-ink-muted">{t("comments.mentioned")}</p>
           <ul className="flex flex-wrap gap-2" data-testid="mentioned">
             {value.map((person) => (
               <li key={person.id} className="inline-flex items-center gap-1">

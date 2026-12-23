@@ -18,7 +18,7 @@ import {
 } from "./edits.ts";
 import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { FIELD, HELP, INPUT, LABEL, SMALL_BUTTON } from "./styles.ts";
+import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION, REMOVE_BUTTON } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
 import { referenceLabel } from "./vocab.ts";
 
@@ -227,15 +227,15 @@ export function EntityRefAutocomplete({
             const name = referenceLabel(reference, env.bundle, env.refLabels, language);
             return (
               <li key={key ?? reference.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-slate-900">{name}</span>
+                <span className="text-ink">{name}</span>
                 {reference.type !== null && (
-                  <span className="text-sm text-slate-700">
+                  <span className="text-sm text-ink-muted">
                     {t("widgets.entity_ref.class", { class: className(reference.type) })}
                   </span>
                 )}
                 <button
                   type="button"
-                  className={SMALL_BUTTON}
+                  className={REMOVE_BUTTON}
                   disabled={env.disabled}
                   onClick={() => remove(key)}
                 >
@@ -281,7 +281,7 @@ export function EntityRefAutocomplete({
           role="listbox"
           aria-label={t("widgets.entity_ref.options", { label })}
           hidden={!expanded}
-          className="absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-auto rounded border border-slate-400 bg-white shadow-lg"
+          className={LISTBOX}
         >
           {options.map((option, index) => (
             // The input owns the keyboard (arrows, Enter, Escape through aria-activedescendant).
@@ -293,7 +293,7 @@ export function EntityRefAutocomplete({
               id={optionId(index)}
               role="option"
               aria-selected={index === active}
-              className="min-h-6 cursor-pointer px-3 py-1 text-slate-900 aria-selected:bg-blue-100"
+              className={OPTION}
               // Keep the focus in the input so the list does not close before the click.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(option)}
@@ -301,7 +301,7 @@ export function EntityRefAutocomplete({
               {option.kind === "result" ? (
                 <span className="flex flex-col">
                   <span>{option.result.label}</span>
-                  <span className="text-sm text-slate-700">
+                  <span className="text-sm text-ink-muted">
                     {withSource(
                       option.result.context === null
                         ? className(option.result.type)

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PRIMARY_BUTTON } from "../app/styles.ts";
+import { DIALOG, PRIMARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 
 /**
  * Blocking dialog `editor.stale_epoch` (close code 4409): the draft was published, discarded or
@@ -44,12 +44,12 @@ export function StaleEpochDialog({ onReload }: { onReload: () => void }) {
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      className="m-auto max-w-md rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className={`${DIALOG} max-w-md`}
     >
-      <h2 id={titleId} className="mb-2 text-xl font-semibold text-slate-900">
+      <h2 id={titleId} className={`mb-2 ${SECTION_HEADING}`}>
         {t("stale_epoch.title")}
       </h2>
-      <p id={bodyId} className="mb-4 text-slate-700">
+      <p id={bodyId} className="mb-4 text-ink-muted">
         {t("stale_epoch.body")}
       </p>
       <button type="button" className={PRIMARY_BUTTON} onClick={onReload}>

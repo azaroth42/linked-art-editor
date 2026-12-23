@@ -41,7 +41,7 @@ const GRATICULE = "graticule";
 const STYLE: StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: "background", type: "background", paint: { "background-color": "#eef2f6" } }],
+  layers: [{ id: "background", type: "background", paint: { "background-color": "#f6f1e7" } }],
 };
 
 function graticule(): GeoJSON.FeatureCollection {
@@ -128,7 +128,7 @@ export default function WktMap({ geometry, label, disabled, onDraw }: WktMapProp
         id: GRATICULE,
         type: "line",
         source: GRATICULE,
-        paint: { "line-color": "#94a3b8", "line-width": 0.5 },
+        paint: { "line-color": "#b9ae9b", "line-width": 0.5 },
       });
       created.addSource(SHAPE, { type: "geojson", data: shapeData(null) });
       created.addLayer({
@@ -136,21 +136,21 @@ export default function WktMap({ geometry, label, disabled, onDraw }: WktMapProp
         type: "fill",
         source: SHAPE,
         filter: ["==", "$type", "Polygon"],
-        paint: { "fill-color": "#1d4ed8", "fill-opacity": 0.2 },
+        paint: { "fill-color": "#00356b", "fill-opacity": 0.2 },
       });
       created.addLayer({
         id: `${SHAPE}-line`,
         type: "line",
         source: SHAPE,
         filter: ["==", "$type", "Polygon"],
-        paint: { "line-color": "#1d4ed8", "line-width": 2 },
+        paint: { "line-color": "#00356b", "line-width": 2 },
       });
       created.addLayer({
         id: `${SHAPE}-point`,
         type: "circle",
         source: SHAPE,
         filter: ["==", "$type", "Point"],
-        paint: { "circle-color": "#1d4ed8", "circle-radius": 6 },
+        paint: { "circle-color": "#00356b", "circle-radius": 6 },
       });
       const terra = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map: created }),
@@ -208,7 +208,7 @@ export default function WktMap({ geometry, label, disabled, onDraw }: WktMapProp
       ) : (
         <div
           ref={container}
-          className="h-72 w-full overflow-hidden rounded border border-slate-300"
+          className="h-72 w-full overflow-hidden rounded-control border border-line-strong"
           role="group"
           aria-label={t("wkt.map_label", { label })}
           aria-describedby={helpId}

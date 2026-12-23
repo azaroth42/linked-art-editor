@@ -23,7 +23,15 @@ import {
   useStageImport,
 } from "../api/hooks/batches.ts";
 import { type ProfileSlot, useProfile, useProfileClasses } from "../api/hooks/editing.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  CARD,
+  PAGE_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+  STANDALONE_LINK,
+  TABLE_CARD,
+} from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { eventParts } from "../editor/eventParts.ts";
@@ -63,8 +71,6 @@ const COLUMNS = ["seq", "source", "kind", "findings", "decision"] as const;
 
 const DECISIONS: readonly DecisionRequest["decision"][] = ["skip", "create", "link"];
 
-const TABLE_CELL = "border-b border-slate-200 px-2 py-1 align-top";
-
 function formatOf(name: string): ImportFormat {
   return /\.csv(\.gz)?$/i.test(name) ? "csv" : "jsonld";
 }
@@ -85,7 +91,7 @@ export function StagingWizard() {
   return (
     <div className="flex w-full flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("import.title")}</h1>
-      <p className="text-slate-700">{t("import.intro")}</p>
+      <p className="text-ink-muted">{t("import.intro")}</p>
       {batchId === null ? (
         <UploadStep onStaged={(view) => setParams({ batch: view.id })} />
       ) : (
@@ -139,8 +145,11 @@ function UploadStep({ onStaged }: { onStaged: (view: BatchView) => void }) {
     (format === "jsonld" || (inspected !== null && recordClass !== ""));
 
   return (
-    <section aria-labelledby={`${fileId}-heading`} className="flex w-full flex-col gap-3">
-      <h2 id={`${fileId}-heading`} className="text-lg font-semibold text-slate-900">
+    <section
+      aria-labelledby={`${fileId}-heading`}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 id={`${fileId}-heading`} className={SECTION_HEADING}>
         {t("import.upload_heading")}
       </h2>
       <div className={FIELD}>
@@ -239,8 +248,11 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
   const sortedClasses = [...(classes.data ?? [])].sort();
 
   return (
-    <section aria-labelledby={headingId} className="flex w-full flex-col gap-3">
-      <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 id={headingId} className={SECTION_HEADING}>
         {t("import.mapping_heading")}
       </h2>
       <div className={FIELD}>
@@ -276,12 +288,12 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
         </div>
       )}
       <div className="w-full overflow-auto">
-        <table className="text-sm">
-          <caption className="text-start text-slate-700">{t("import.preview_caption")}</caption>
+        <table className={TABLE_CARD}>
+          <caption className="text-start text-ink-muted">{t("import.preview_caption")}</caption>
           <thead>
             <tr>
               {inspected.headers.map((header) => (
-                <th key={header} scope="col" className={`${TABLE_CELL} text-start`}>
+                <th key={header} scope="col">
                   {header}
                 </th>
               ))}
@@ -291,9 +303,7 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
             {inspected.rows.map((row, index) => (
               <tr key={index}>
                 {row.map((cell, column) => (
-                  <td key={column} className={TABLE_CELL}>
-                    {cell}
-                  </td>
+                  <td key={column}>{cell}</td>
                 ))}
               </tr>
             ))}
@@ -357,7 +367,7 @@ function BatchStep({ batchId }: { batchId: string }) {
   const [result, setResult] = useState<CommitResult | null>(null);
 
   if (view.isPending) {
-    return <p className="text-slate-700">{t("import.loading")}</p>;
+    return <p className="text-ink-muted">{t("import.loading")}</p>;
   }
   if (view.data === undefined) {
     return <p className={ERROR}>{errorMessage(view.error) ?? t("import.load_error")}</p>;
@@ -376,7 +386,7 @@ function BatchStep({ batchId }: { batchId: string }) {
 function Counts({ title, entries }: { title: string; entries: [string, number][] }) {
   return (
     <div>
-      <h3 className="font-medium text-slate-900">{title}</h3>
+      <h3 className="font-medium text-ink">{title}</h3>
       <ul className="list-inside list-disc text-sm" aria-label={title}>
         {entries.map(([name, count]) => (
           <li key={name}>
@@ -463,13 +473,13 @@ function ReviewStep({
 
   return (
     <section aria-label={t("import.review_heading")} className="flex w-full flex-col gap-4">
-      <h2 className="text-lg font-semibold text-slate-900">{t("import.review_heading")}</h2>
-      <p className="text-slate-800" data-testid="import-batch-id">
+      <h2 className={SECTION_HEADING}>{t("import.review_heading")}</h2>
+      <p className="text-ink" data-testid="import-batch-id">
         {t("import.batch_id", { id: batch.id })}
       </p>
       {summary && (
         <div className="flex flex-wrap gap-8" data-testid="import-summary">
-          <p className="text-slate-900">{t("import.items", { count: summary.items })}</p>
+          <p className="text-ink">{t("import.items", { count: summary.items })}</p>
           <Counts
             title={t("import.by_severity_heading")}
             entries={SEVERITIES.filter((name) => (summary.by_severity[name] ?? 0) > 0).map(
@@ -480,7 +490,7 @@ function ReviewStep({
             title={t("import.by_code_heading")}
             entries={Object.entries(summary.by_code).sort(([a], [b]) => a.localeCompare(b))}
           />
-          <p className="text-slate-900">{t("import.duplicates", { count: summary.duplicates })}</p>
+          <p className="text-ink">{t("import.duplicates", { count: summary.duplicates })}</p>
         </div>
       )}
       <a className={STANDALONE_LINK} href={`/api/batches/${batch.id}/diagnostics.csv`} download>
@@ -544,7 +554,7 @@ function ReviewStep({
         )}
         <button
           type="button"
-          className={PRIMARY_BUTTON}
+          className={`${PRIMARY_BUTTON} self-start`}
           disabled={busy || digest === ""}
           onClick={submit}
         >
@@ -650,12 +660,12 @@ function ItemsTable({ items, total, offset, busy, onDecide, onPage }: ItemsTable
   return (
     <div className="flex w-full flex-col gap-2">
       <div className="w-full overflow-auto">
-        <table className="w-full text-sm">
-          <caption className="text-start text-slate-700">{t("import.rows_caption")}</caption>
+        <table className={TABLE_CARD}>
+          <caption className="text-start text-ink-muted">{t("import.rows_caption")}</caption>
           <thead>
             <tr>
               {COLUMNS.map((name) => (
-                <th key={name} scope="col" className={`${TABLE_CELL} text-start`}>
+                <th key={name} scope="col">
                   {t(`import.col_${name}`)}
                 </th>
               ))}
@@ -703,7 +713,7 @@ function Finding({ code, params, path }: { code: string; params: object; path?: 
   return (
     <li data-testid="import-finding" data-code={code}>
       <code>{code}</code> {t(code, { ...params })}
-      {path ? <span className="text-slate-600"> ({path})</span> : null}
+      {path ? <span className="text-ink-muted"> ({path})</span> : null}
     </li>
   );
 }
@@ -720,10 +730,10 @@ function ItemRow({
   const { t } = useTranslation("editor");
   return (
     <tr data-testid="import-item" data-seq={item.seq}>
-      <td className={TABLE_CELL}>{item.seq + 1}</td>
-      <td className={`${TABLE_CELL} break-all`}>{item.source}</td>
-      <td className={TABLE_CELL}>{t(`import.kind_${item.kind}`)}</td>
-      <td className={TABLE_CELL}>
+      <td>{item.seq + 1}</td>
+      <td className="break-all">{item.source}</td>
+      <td>{t(`import.kind_${item.kind}`)}</td>
+      <td>
         {item.diagnostics.length === 0 ? (
           t("import.no_findings")
         ) : (
@@ -739,7 +749,7 @@ function ItemRow({
           </ul>
         )}
       </td>
-      <td className={TABLE_CELL}>
+      <td>
         {item.kind === "create" && item.candidates.length > 0 ? (
           <DecisionControl item={item} busy={busy} onDecide={onDecide} />
         ) : (
@@ -830,12 +840,12 @@ function DoneStep({ batch, result }: { batch: BatchView; result: CommitResult | 
   if (reverted !== null) {
     body = (
       <div role="status" className="flex flex-col gap-2">
-        <p className="font-medium text-slate-900" data-testid="import-restored">
+        <p className="font-medium text-ink" data-testid="import-restored">
           {t("import.reverted", { count: reverted.restored.length })}
         </p>
         {reverted.left.length > 0 && (
           <>
-            <p className="text-amber-900">{t("import.left", { count: reverted.left.length })}</p>
+            <p className="text-warning">{t("import.left", { count: reverted.left.length })}</p>
             <ul className="list-inside list-disc text-sm">
               {reverted.left.map((outcome, index) => (
                 <Finding
@@ -852,22 +862,25 @@ function DoneStep({ batch, result }: { batch: BatchView; result: CommitResult | 
   }
 
   return (
-    <section aria-label={t("import.committed_heading")} className="flex w-full flex-col gap-3">
-      <h2 className="text-lg font-semibold text-slate-900">{t("import.committed_heading")}</h2>
-      <p className="text-slate-800" data-testid="import-batch-id">
+    <section
+      aria-label={t("import.committed_heading")}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 className={SECTION_HEADING}>{t("import.committed_heading")}</h2>
+      <p className="text-ink" data-testid="import-batch-id">
         {t("import.batch_id", { id: batch.id })}
       </p>
       <div role="status" className="flex flex-col gap-1">
-        <p className="font-medium text-slate-900" data-testid="import-written">
+        <p className="font-medium text-ink" data-testid="import-written">
           {t("import.written", { count: writtenCount })}
         </p>
         {result !== null && result.refused.length > 0 && (
-          <p className="text-amber-900" data-testid="import-not-written">
+          <p className="text-warning" data-testid="import-not-written">
             {t("import.not_written", { count: result.refused.length })}
           </p>
         )}
         {status === "reverted" && reverted === null && (
-          <p className="text-slate-800">{t("import.status_reverted")}</p>
+          <p className="text-ink">{t("import.status_reverted")}</p>
         )}
       </div>
       {firstWritten !== undefined && (

@@ -64,7 +64,7 @@ export function BatchPublishDialog({ rows, onClose }: BatchPublishDialogProps) {
       busy={running}
       onClose={() => onClose(published)}
     >
-      <p className="text-slate-800">{t("publish.body")}</p>
+      <p className="text-ink">{t("publish.body")}</p>
       {outcomes === null && (
         <>
           <div className={FIELD}>

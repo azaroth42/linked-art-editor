@@ -6,7 +6,7 @@ import { setScalar, type YMap } from "../crdt/paths.ts";
 import { useDropZone, zoneClass } from "../editor/dropContext.ts";
 import { AssignerField } from "./AssignerField.tsx";
 import { useValue, useWidgetEnv } from "./environment.ts";
-import { ENTRY, FIELD, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, FIELD, INPUT, LABEL, ROW, REMOVE_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { useBoundText } from "./useBoundText.ts";
 import { TYPE_FIELD } from "./vocab.ts";
@@ -85,7 +85,7 @@ export function IdentifierEntry({
           base={entry}
           {...TYPE_FIELD}
         />
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
       </div>

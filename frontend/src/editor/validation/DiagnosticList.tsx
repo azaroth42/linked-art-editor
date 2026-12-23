@@ -50,9 +50,9 @@ export function useDiagnosticMessage(): (diagnostic: Diagnostic) => string {
 }
 
 const SEVERITY_STYLE: Record<Diagnostic["severity"], string> = {
-  violation: "border-red-700 bg-red-50",
-  warning: "border-amber-600 bg-amber-50",
-  info: "border-slate-400 bg-slate-50",
+  violation: "border-danger-line bg-danger-tint",
+  warning: "border-warning-line bg-warning-tint",
+  info: "border-line-strong bg-sunken",
 };
 
 interface DiagnosticListProps {
@@ -92,18 +92,18 @@ function DiagnosticItem({
   const messageId = useId();
   return (
     <li
-      className={`flex flex-col gap-1 rounded border-s-4 px-3 py-2 ${SEVERITY_STYLE[diagnostic.severity]}`}
+      className={`flex flex-col gap-1 rounded-control border border-s-4 px-3 py-2 ${SEVERITY_STYLE[diagnostic.severity]}`}
       data-severity={diagnostic.severity}
       data-code={diagnostic.code}
     >
-      <span id={messageId} className="text-slate-900">
+      <span id={messageId} className="text-ink">
         {t("validation.item", {
           severity: t(`validation.severity.${diagnostic.severity}`),
           message: message(diagnostic),
         })}
       </span>
       {recordId !== null && (
-        <span className="text-sm text-slate-700">
+        <span className="text-sm text-ink-muted">
           {t("validation.other_record", { id: recordId })}
         </span>
       )}
@@ -119,7 +119,7 @@ function DiagnosticItem({
           </button>
         </div>
       ) : (
-        <span className="text-sm text-slate-700">
+        <span className="text-sm text-ink-muted">
           {diagnostic.path === ""
             ? t("validation.whole_record")
             : t("validation.location", { path: diagnostic.path })}

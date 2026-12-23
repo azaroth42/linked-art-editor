@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
-import { PAGE_HEADING } from "../../app/styles.ts";
+import { EMPTY, PAGE_HEADING } from "../../app/styles.ts";
 import { useDocumentTitle } from "../../app/useDocumentTitle.ts";
 import { useVocabBundle } from "../../vocab/useVocabBundle.ts";
-import { ERROR, HELP } from "../../widgets/styles.ts";
+import { ERROR } from "../../widgets/styles.ts";
 import { BindingNav } from "./BindingNav.tsx";
 import { ImportExportBar } from "./ImportExportBar.tsx";
 import { ValueSetPane } from "./ValueSetPane.tsx";
@@ -31,7 +31,7 @@ export function VocabManagerPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("page.intro")}</p>
+      <p className="max-w-prose text-ink-muted">{t("page.intro")}</p>
       <ImportExportBar onImported={() => setGeneration((value) => value + 1)} />
       {vocab.isError && <p className={ERROR}>{t("page.bundle_failed")}</p>}
       <div className="flex flex-col gap-6 md:flex-row">
@@ -40,7 +40,7 @@ export function VocabManagerPage() {
         </div>
         <div className="min-w-0 flex-1">
           {selected === null ? (
-            <p className={HELP}>{t("page.choose")}</p>
+            <p className={EMPTY}>{t("page.choose")}</p>
           ) : (
             <ValueSetPane
               key={`${selected} ${String(generation)}`}

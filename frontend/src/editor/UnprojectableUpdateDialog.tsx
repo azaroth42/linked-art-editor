@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PRIMARY_BUTTON } from "../app/styles.ts";
+import { DIALOG, PRIMARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 
 /** How long Reload waits for the local copy to be deleted (another tab can hold it open). */
 export const DISCARD_WAIT_MS = 3000;
@@ -80,12 +80,12 @@ export function UnprojectableUpdateDialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      className="m-auto max-w-md rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className={`${DIALOG} max-w-md`}
     >
-      <h2 id={titleId} className="mb-2 text-xl font-semibold text-slate-900">
+      <h2 id={titleId} className={`mb-2 ${SECTION_HEADING}`}>
         {t("unprojectable_update.title")}
       </h2>
-      <p id={bodyId} className="mb-4 text-slate-700">
+      <p id={bodyId} className="mb-4 text-ink-muted">
         {t("unprojectable_update.body")}
       </p>
       <button type="button" className={PRIMARY_BUTTON} disabled={reloading} onClick={reload}>

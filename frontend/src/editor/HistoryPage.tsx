@@ -11,7 +11,15 @@ import {
   useRevisions,
 } from "../api/hooks/revisions.ts";
 import { useUserNames } from "../api/hooks/users.ts";
-import { PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  EMPTY,
+  PAGE_HEADING,
+  RECORD_ADDRESS,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+  STANDALONE_LINK,
+  TABLE_CARD,
+} from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
@@ -82,20 +90,18 @@ export function HistoryPage() {
   return (
     <div className="flex w-full flex-col items-start gap-4">
       <h1 className={PAGE_HEADING}>{t("history.title")}</h1>
-      <p className="text-slate-700">{t("history.record_id", { id })}</p>
+      <p className={RECORD_ADDRESS}>{t("history.record_id", { id })}</p>
       <Link to={editorPath(id)} className={STANDALONE_LINK}>
         {t("history.editor_link")}
       </Link>
       {failure !== null && (
         <p className={ERROR}>{errorMessage(failure) ?? t("history.load_error")}</p>
       )}
-      {revisions.isPending && <p className="text-slate-700">{t("history.loading")}</p>}
-      {revisions.isSuccess && list.length === 0 && (
-        <p className="text-slate-700">{t("history.none")}</p>
-      )}
+      {revisions.isPending && <p className="text-ink-muted">{t("history.loading")}</p>}
+      {revisions.isSuccess && list.length === 0 && <p className={EMPTY}>{t("history.none")}</p>}
       {list.length > 0 && comparison !== null && (
         <>
-          {mayPublish && <p className="text-slate-700">{t("history.revert_help")}</p>}
+          {mayPublish && <p className="text-ink-muted">{t("history.revert_help")}</p>}
           <RevisionTable
             recordId={id}
             revisions={list}
@@ -176,45 +182,27 @@ function RevisionTable({
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full border-collapse text-start" data-testid="revisions">
-        <caption className="pb-2 text-start text-lg font-semibold text-slate-900">
+      <table className={TABLE_CARD} data-testid="revisions">
+        <caption className={`pb-2 text-start ${SECTION_HEADING}`}>
           {t("history.caption", { count: revisions.length })}
         </caption>
         <thead>
-          <tr className="border-b border-slate-300 text-slate-900">
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.from")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.to")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.version")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.published")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.by")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.summary")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("history.actions")}
-            </th>
+          <tr>
+            <th scope="col">{t("history.from")}</th>
+            <th scope="col">{t("history.to")}</th>
+            <th scope="col">{t("history.version")}</th>
+            <th scope="col">{t("history.published")}</th>
+            <th scope="col">{t("history.by")}</th>
+            <th scope="col">{t("history.summary")}</th>
+            <th scope="col">{t("history.actions")}</th>
           </tr>
         </thead>
         <tbody>
           {[...revisions].reverse().map((revision) => {
             const { version } = revision;
             return (
-              <tr
-                key={version}
-                className="border-b border-slate-200 align-top text-slate-900"
-                data-version={version}
-              >
-                <td className="px-2 py-1">
+              <tr key={version} data-version={version}>
+                <td>
                   <label className="inline-flex min-h-6 min-w-6 items-center justify-center">
                     <input
                       type="radio"
@@ -226,7 +214,7 @@ function RevisionTable({
                     />
                   </label>
                 </td>
-                <td className="px-2 py-1">
+                <td>
                   <label className="inline-flex min-h-6 min-w-6 items-center justify-center">
                     <input
                       type="radio"
@@ -238,25 +226,25 @@ function RevisionTable({
                     />
                   </label>
                 </td>
-                <th scope="row" className="px-2 py-1 text-start font-normal">
+                <th scope="row">
                   {version === current
                     ? t("history.version_current", { version })
                     : t("history.version_number", { version })}
                 </th>
-                <td className="px-2 py-1">
+                <td>
                   <time dateTime={revision.created_at}>
                     {formatDate(revision.created_at, PUBLISHED_AT)}
                   </time>
                 </td>
-                <td className="px-2 py-1">{publisher(revision)}</td>
-                <td className="px-2 py-1">
+                <td>{publisher(revision)}</td>
+                <td>
                   {revision.summary === "" ? (
-                    <span className="text-slate-700">{t("history.no_summary")}</span>
+                    <span className="text-ink-muted">{t("history.no_summary")}</span>
                   ) : (
                     revision.summary
                   )}
                 </td>
-                <td className="px-2 py-1">
+                <td>
                   <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={publicRecordPath(recordId, version)}
@@ -308,21 +296,21 @@ function RevisionDiff({ recordId, recordUri, profile, comparison, onSwap }: Revi
   return (
     <section aria-labelledby={headingId} className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+        <h2 id={headingId} className={SECTION_HEADING}>
           {t("history.diff_heading", { from, to })}
         </h2>
         <button type="button" className={SECONDARY_BUTTON} disabled={same} onClick={onSwap}>
           {t("history.swap")}
         </button>
       </div>
-      {same && <p className="text-slate-700">{t("history.choose_two")}</p>}
-      {diff.isFetching && <p className="text-slate-700">{t("history.diff_loading")}</p>}
+      {same && <p className="text-ink-muted">{t("history.choose_two")}</p>}
+      {diff.isFetching && <p className="text-ink-muted">{t("history.diff_loading")}</p>}
       {diff.isError && (
         <p className={ERROR}>{errorMessage(diff.error) ?? t("history.diff_error")}</p>
       )}
       {changes !== undefined && !diff.isFetching && (
         <>
-          <p className="text-slate-700">{t("history.change_count", { count: changes.length })}</p>
+          <p className="text-ink-muted">{t("history.change_count", { count: changes.length })}</p>
           {changes.length > 0 && (
             <ChangeList changes={changes} recordUri={recordUri} profile={profile} />
           )}

@@ -15,26 +15,34 @@ import {
   useRunDaemon,
   useSkipDeadLetter,
 } from "../../api/hooks/ops.ts";
-import { PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../../app/styles.ts";
+import {
+  BADGE_DANGER,
+  BADGE_NEUTRAL,
+  BADGE_SUCCESS,
+  BADGE_WARNING,
+  CARD,
+  PAGE_HEADING,
+  PANEL_HEADING,
+  SECONDARY_BUTTON,
+  STANDALONE_LINK,
+  TABLE,
+} from "../../app/styles.ts";
 import { useDocumentTitle } from "../../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { useFormatters } from "../../i18n/useFormatters.ts";
-import { ERROR, HELP } from "../../widgets/styles.ts";
+import { ERROR, HELP, INPUT } from "../../widgets/styles.ts";
 import { SETTINGS_PATH } from "./opsPaths.ts";
 
 type ComponentStatus = AdminHealth["postgres"]["status"];
 
 const STATUS_CLASS: Record<ComponentStatus, string> = {
-  ok: "border-green-700 bg-green-50 text-green-900",
-  degraded: "border-amber-600 bg-amber-50 text-amber-900",
-  error: "border-red-700 bg-red-50 text-red-900",
-  not_configured: "border-slate-400 bg-slate-50 text-slate-800",
+  ok: BADGE_SUCCESS,
+  degraded: BADGE_WARNING,
+  error: BADGE_DANGER,
+  not_configured: BADGE_NEUTRAL,
 };
 
-const PANEL = "flex flex-col gap-2 rounded border border-slate-300 p-4";
-const PANEL_HEADING = "text-lg font-semibold text-slate-900";
-const TABLE = "w-full border-collapse text-start text-sm";
-const CELL = "border-b border-slate-200 px-2 py-1 text-start align-top";
+const PANEL = `${CARD} flex flex-col gap-2`;
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: "short", timeStyle: "short" };
 const CHECKED: Intl.DateTimeFormatOptions = { timeStyle: "medium" };
 const MAINTENANCE_HEADING_ID = "panel-maintenance";
@@ -48,10 +56,7 @@ const TERMINAL_PHASES: ReadonlySet<RebuildState["phase"]> = new Set([
 function StatusBadge({ status }: { status: ComponentStatus }) {
   const { t } = useTranslation("admin");
   return (
-    <span
-      className={`inline-flex w-fit items-center rounded border px-2 py-0.5 text-sm font-medium ${STATUS_CLASS[status]}`}
-      data-testid="status"
-    >
+    <span className={STATUS_CLASS[status]} data-testid="status">
       {t(`health.status.${status}`)}
     </span>
   );
@@ -91,7 +96,7 @@ function QLeverPanel({ qlever }: { qlever: AdminHealth["qlever"] }) {
         <p className={HELP}>{t("health.qlever.delta_unknown")}</p>
       ) : (
         <>
-          <label className="flex flex-col gap-1 text-sm text-slate-900">
+          <label className="flex flex-col gap-1 text-sm text-ink">
             {t("health.qlever.delta", {
               delta: formatNumber(delta),
               threshold: formatNumber(qlever.rebuild_threshold),
@@ -104,7 +109,7 @@ function QLeverPanel({ qlever }: { qlever: AdminHealth["qlever"] }) {
               className="w-full"
             />
           </label>
-          {over && <p className="font-medium text-amber-900">{t("health.qlever.rebuild_due")}</p>}
+          {over && <p className="font-medium text-warning">{t("health.qlever.rebuild_due")}</p>}
         </>
       )}
     </Panel>
@@ -153,7 +158,7 @@ function RebuildPanel() {
         !state.isError && <p className={HELP}>{t("health.rebuild.loading")}</p>
       ) : (
         <>
-          <p className="text-sm text-slate-900" data-testid="active-index">
+          <p className="text-sm text-ink" data-testid="active-index">
             {data.active === null
               ? t("health.rebuild.active_unreadable", { error: data.active_error ?? "" })
               : !data.active.url
@@ -168,7 +173,7 @@ function RebuildPanel() {
               ` ${t("health.rebuild.swapped_at", { time: formatDate(data.active.swapped_at, WHEN) })}`}
           </p>
           {previous !== null && (
-            <p className="text-sm text-slate-900" data-testid="previous-index">
+            <p className="text-sm text-ink" data-testid="previous-index">
               {t("health.rebuild.previous", {
                 generation: previous.generation,
                 url: previous.url,
@@ -186,7 +191,7 @@ function RebuildPanel() {
           {current === null ? (
             <p className={HELP}>{t("health.rebuild.no_rebuild")}</p>
           ) : (
-            <div className="text-sm text-slate-900" data-testid="current-rebuild">
+            <div className="text-sm text-ink" data-testid="current-rebuild">
               <p>
                 {t("health.rebuild.current", {
                   phase: t(`health.rebuild.phase.${current.phase}`),
@@ -197,16 +202,16 @@ function RebuildPanel() {
                   ` ${t("health.rebuild.replayed", { event: current.replayed_through })}`}
               </p>
               {current.error !== null && (
-                <p className="text-red-900">{storedError(current.error)}</p>
+                <p className="text-danger">{storedError(current.error)}</p>
               )}
             </div>
           )}
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-sm text-slate-900">
+            <label className="flex flex-col gap-1 text-sm text-ink">
               {t("health.rebuild.reason")}
               <input
                 type="text"
-                className="rounded border border-slate-400 px-2 py-1"
+                className={INPUT}
                 value={reason}
                 maxLength={500}
                 onChange={(event) => setReason(event.target.value)}
@@ -247,23 +252,15 @@ function RebuildPanel() {
           {data.recent.length > 0 && (
             <div className="overflow-x-auto">
               <table className={TABLE}>
-                <caption className="text-start text-sm font-medium text-slate-900">
+                <caption className="text-start text-sm font-medium text-ink">
                   {t("health.rebuild.recent")}
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col" className={CELL}>
-                      {t("health.rebuild.col.finished")}
-                    </th>
-                    <th scope="col" className={CELL}>
-                      {t("health.rebuild.col.phase")}
-                    </th>
-                    <th scope="col" className={CELL}>
-                      {t("health.rebuild.col.trigger")}
-                    </th>
-                    <th scope="col" className={CELL}>
-                      {t("health.rebuild.col.error")}
-                    </th>
+                    <th scope="col">{t("health.rebuild.col.finished")}</th>
+                    <th scope="col">{t("health.rebuild.col.phase")}</th>
+                    <th scope="col">{t("health.rebuild.col.trigger")}</th>
+                    <th scope="col">{t("health.rebuild.col.error")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -273,14 +270,10 @@ function RebuildPanel() {
                     const trigger = typeof rebuild.trigger === "string" ? rebuild.trigger : "";
                     return (
                       <tr key={`${entry.at}-${String(rebuild.id)}`}>
-                        <td className={CELL}>{formatDate(entry.at, WHEN)}</td>
-                        <td className={CELL}>
-                          {phase && t(`health.rebuild.phase.${phase}`, phase)}
-                        </td>
-                        <td className={CELL}>
-                          {trigger && t(`health.rebuild.trigger.${trigger}`, trigger)}
-                        </td>
-                        <td className={`${CELL} break-all`}>
+                        <td>{formatDate(entry.at, WHEN)}</td>
+                        <td>{phase && t(`health.rebuild.phase.${phase}`, phase)}</td>
+                        <td>{trigger && t(`health.rebuild.trigger.${trigger}`, trigger)}</td>
+                        <td className="break-all">
                           {storedError(rebuild.error as { [key: string]: unknown } | null)}
                         </td>
                       </tr>
@@ -305,26 +298,26 @@ function DeadLetterRow({ event }: { event: FailedEvent }) {
   const failure = retry.error ?? skip.error;
   return (
     <tr>
-      <td className={CELL}>{event.id}</td>
-      <td className={CELL}>
+      <td>{event.id}</td>
+      <td>
         <Link to={`/edit/${event.record_id}`} className={STANDALONE_LINK}>
           {event.record_id}
         </Link>
       </td>
-      <td className={CELL}>
+      <td>
         {event.kind}
         {event.catch_up && ` (${t("health.sync.catch_up")})`}
       </td>
-      <td className={CELL}>{formatDate(event.created_at, WHEN)}</td>
-      <td className={`${CELL} break-all`}>{event.last_error ?? ""}</td>
-      <td className={CELL}>
+      <td>{formatDate(event.created_at, WHEN)}</td>
+      <td className="break-all">{event.last_error ?? ""}</td>
+      <td>
         {!event.latest
           ? t("health.sync.healed")
           : event.skipped
             ? t("health.sync.skipped")
             : t("health.sync.open")}
       </td>
-      <td className={CELL}>
+      <td>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -359,7 +352,7 @@ function SyncPanel({ sync }: { sync: AdminHealth["sync"] }) {
   return (
     <Panel title={t("health.sync.title")} status={sync.status}>
       {sync.pending !== null && (
-        <p className="text-sm text-slate-900">
+        <p className="text-sm text-ink">
           {t("health.sync.counts", {
             pending: formatNumber(sync.pending),
             failed: formatNumber(sync.failed ?? 0),
@@ -376,27 +369,13 @@ function SyncPanel({ sync }: { sync: AdminHealth["sync"] }) {
             <caption className="sr-only">{t("health.sync.dead_letters")}</caption>
             <thead>
               <tr>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.id")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.record")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.kind")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.created")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.error")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.state")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.sync.col.actions")}
-                </th>
+                <th scope="col">{t("health.sync.col.id")}</th>
+                <th scope="col">{t("health.sync.col.record")}</th>
+                <th scope="col">{t("health.sync.col.kind")}</th>
+                <th scope="col">{t("health.sync.col.created")}</th>
+                <th scope="col">{t("health.sync.col.error")}</th>
+                <th scope="col">{t("health.sync.col.state")}</th>
+                <th scope="col">{t("health.sync.col.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -416,7 +395,7 @@ function RoomsPanel({ rooms }: { rooms: AdminHealth["rooms"] }) {
   const { formatNumber } = useFormatters();
   return (
     <Panel title={t("health.rooms.title")} status={rooms.status}>
-      <p className="text-sm text-slate-900">
+      <p className="text-sm text-ink">
         {t("health.rooms.counts", {
           rooms: formatNumber(rooms.rooms.length),
           sockets: formatNumber(rooms.rooms.reduce((sum, room) => sum + room.connections, 0)),
@@ -429,29 +408,21 @@ function RoomsPanel({ rooms }: { rooms: AdminHealth["rooms"] }) {
             <caption className="sr-only">{t("health.rooms.title")}</caption>
             <thead>
               <tr>
-                <th scope="col" className={CELL}>
-                  {t("health.rooms.col.record")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.rooms.col.connections")}
-                </th>
-                <th scope="col" className={CELL}>
-                  {t("health.rooms.col.idle")}
-                </th>
+                <th scope="col">{t("health.rooms.col.record")}</th>
+                <th scope="col">{t("health.rooms.col.connections")}</th>
+                <th scope="col">{t("health.rooms.col.idle")}</th>
               </tr>
             </thead>
             <tbody>
               {rooms.rooms.map((room) => (
                 <tr key={room.record_id}>
-                  <td className={CELL}>
+                  <td>
                     <Link to={`/edit/${room.record_id}`} className={STANDALONE_LINK}>
                       {room.record_id}
                     </Link>
                   </td>
-                  <td className={CELL}>{formatNumber(room.connections)}</td>
-                  <td className={CELL}>
-                    {formatNumber(room.idle_seconds, { maximumFractionDigits: 0 })}
-                  </td>
+                  <td>{formatNumber(room.connections)}</td>
+                  <td>{formatNumber(room.idle_seconds, { maximumFractionDigits: 0 })}</td>
                 </tr>
               ))}
             </tbody>
@@ -472,19 +443,17 @@ function DaemonRow({ daemon }: { daemon: Daemon }) {
     value === null ? t("health.daemons.never") : formatDate(value, WHEN);
   return (
     <tr>
-      <th scope="row" className={CELL}>
-        {daemon.name}
-      </th>
-      <td className={CELL}>{when(daemon.last_run)}</td>
-      <td className={CELL}>
+      <th scope="row">{daemon.name}</th>
+      <td>{when(daemon.last_run)}</td>
+      <td>
         {daemon.last_status === null
           ? ""
           : t(`health.daemons.status.${daemon.last_status}`, daemon.last_status)}
         {daemon.duration !== null &&
           ` (${t("health.daemons.seconds", { seconds: formatNumber(daemon.duration, { maximumFractionDigits: 1 }) })})`}
       </td>
-      <td className={CELL}>{when(daemon.next_run)}</td>
-      <td className={CELL}>
+      <td>{when(daemon.next_run)}</td>
+      <td>
         <button
           type="button"
           className={SECONDARY_BUTTON}
@@ -521,21 +490,11 @@ function DaemonsPanel({ daemons }: { daemons: Daemon[] }) {
           <caption className="sr-only">{t("health.daemons.title")}</caption>
           <thead>
             <tr>
-              <th scope="col" className={CELL}>
-                {t("health.daemons.col.name")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("health.daemons.col.last_run")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("health.daemons.col.status")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("health.daemons.col.next_run")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("health.daemons.col.actions")}
-              </th>
+              <th scope="col">{t("health.daemons.col.name")}</th>
+              <th scope="col">{t("health.daemons.col.last_run")}</th>
+              <th scope="col">{t("health.daemons.col.status")}</th>
+              <th scope="col">{t("health.daemons.col.next_run")}</th>
+              <th scope="col">{t("health.daemons.col.actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -583,12 +542,12 @@ export function HealthDashboard() {
           </p>
           <section
             aria-labelledby={MAINTENANCE_HEADING_ID}
-            className={`${PANEL} ${data.maintenance.maintenance_mode ? "border-amber-600 bg-amber-50" : ""}`}
+            className={`${PANEL} ${data.maintenance.maintenance_mode ? "border-warning-line bg-warning-tint" : ""}`}
           >
             <h2 id={MAINTENANCE_HEADING_ID} className={PANEL_HEADING}>
               {t("health.maintenance.title")}
             </h2>
-            <p className="text-sm text-slate-900">
+            <p className="text-sm text-ink">
               {data.maintenance.maintenance_mode
                 ? t("health.maintenance.on", {
                     count: data.maintenance.publishes_in_flight,
@@ -603,7 +562,7 @@ export function HealthDashboard() {
           <div className="grid gap-4 md:grid-cols-2">
             <Panel title={t("health.postgres.title")} status={data.postgres.status}>
               {data.postgres.seconds !== null && data.postgres.seconds !== undefined && (
-                <p className="text-sm text-slate-900">
+                <p className="text-sm text-ink">
                   {t("health.seconds", {
                     seconds: formatNumber(data.postgres.seconds, { maximumFractionDigits: 3 }),
                   })}

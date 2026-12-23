@@ -10,7 +10,7 @@ import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { ProductionWidget } from "./ProductionWidget.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { ENTRY, HELP, LABEL, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, HELP, LABEL, REMOVE_BUTTON } from "./styles.ts";
 import { isEmbedded, isWork, memberSlots, TYPICAL_MEMBER_CLASS } from "./typicalMember.ts";
 
 /**
@@ -78,7 +78,7 @@ function TypicalMember({ slot, entry, index, name, recordUri, onRemove }: Typica
   );
   const remove = (
     <div>
-      <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+      <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
         {t("widgets.remove", { name })}
       </button>
     </div>

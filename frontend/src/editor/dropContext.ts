@@ -125,7 +125,7 @@ export function zoneClass(dragging: boolean, valid: boolean, isOver: boolean): s
   if (!valid) {
     return "opacity-50";
   }
-  return `rounded outline-2 outline-offset-4 outline-blue-700 ${
-    isOver ? "bg-blue-50 outline-solid" : "outline-dashed"
+  return `rounded outline-2 outline-offset-4 outline-focus ${
+    isOver ? "bg-accent-tint outline-solid" : "outline-dashed"
   }`;
 }

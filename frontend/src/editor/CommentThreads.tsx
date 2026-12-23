@@ -12,13 +12,11 @@ import {
   useThreads,
 } from "../api/hooks/collab.ts";
 import { useUserNames } from "../api/hooks/users.ts";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, PANEL_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { MentionPicker } from "./MentionPicker.tsx";
-
-const TEXTAREA =
-  "min-h-20 w-full rounded border border-slate-400 bg-white px-2 py-1 text-slate-900";
+import { TEXTAREA } from "../widgets/styles.ts";
 
 /** Where a new thread goes: the record (`anchorIri` = its URI) or one of its nodes. */
 export interface PendingAnchor {
@@ -76,7 +74,7 @@ function CommentForm({
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-sm font-medium text-slate-900">
+      <label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
       </label>
       <textarea
@@ -90,7 +88,7 @@ function CommentForm({
       />
       <MentionPicker value={mentions} onChange={setMentions} disabled={pending} />
       {error !== null && (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-danger">
           {error}
         </p>
       )}
@@ -143,9 +141,9 @@ function Thread({ thread, recordId, recordUri, names, canComment }: ThreadProps)
       aria-labelledby={headingId}
       data-thread-anchor={thread.anchor_iri}
       data-thread-status={thread.status}
-      className="flex flex-col gap-2 rounded border border-slate-300 p-3"
+      className="flex flex-col gap-2 rounded-control border border-line bg-sunken p-3"
     >
-      <h3 id={headingId} className="font-semibold text-slate-900">
+      <h3 id={headingId} className="font-semibold text-ink">
         {thread.anchor_iri === recordUri
           ? t("editor:comments.on_record")
           : t("editor:comments.on_node")}
@@ -165,16 +163,16 @@ function Thread({ thread, recordId, recordUri, names, canComment }: ThreadProps)
       )}
       <ol className="flex flex-col gap-2">
         {thread.comments.map((comment) => (
-          <li key={comment.id} className="rounded bg-slate-50 px-2 py-1">
-            <p className="text-sm text-slate-700">
+          <li key={comment.id} className="rounded bg-sunken px-2 py-1">
+            <p className="text-sm text-ink-muted">
               {t("editor:comments.byline", {
                 author: person(comment.author_id),
                 when: formatRelative(comment.created_at),
               })}
             </p>
-            <p className="whitespace-pre-wrap text-slate-900">{comment.body}</p>
+            <p className="whitespace-pre-wrap text-ink">{comment.body}</p>
             {comment.mentions.length > 0 && (
-              <p className="text-sm text-slate-700">
+              <p className="text-sm text-ink-muted">
                 {comment.mentions.map((id) => `@${person(id)}`).join(" ")}
               </p>
             )}
@@ -182,12 +180,12 @@ function Thread({ thread, recordId, recordUri, names, canComment }: ThreadProps)
         ))}
       </ol>
       {!open && (
-        <p className="text-sm text-slate-700">
+        <p className="text-sm text-ink-muted">
           {t("editor:comments.resolved_by", { name: person(thread.resolved_by) })}
         </p>
       )}
       {failure !== null && (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-danger">
           {errorMessage(failure) ?? t("editor:comments.failed")}
         </p>
       )}
@@ -262,8 +260,12 @@ export function CommentThreads({
   }, [loaded, location.hash]);
 
   return (
-    <section aria-labelledby={headingId} className="flex w-full flex-col gap-3" data-comments>
-      <h2 id={headingId} className="text-xl font-semibold text-slate-900">
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} flex w-full flex-col gap-3`}
+      data-comments
+    >
+      <h2 id={headingId} className={PANEL_HEADING}>
         {t("editor:comments.heading")}
       </h2>
       {canComment && pending === null && (
@@ -280,7 +282,10 @@ export function CommentThreads({
         </div>
       )}
       {canComment && pending !== null && (
-        <div className="rounded border border-blue-300 p-3" data-testid="new-thread">
+        <div
+          className="rounded-control border border-accent-line bg-accent-tint p-3"
+          data-testid="new-thread"
+        >
           <CommentForm
             label={t("editor:comments.new_on", { name: pending.name })}
             submitLabel={t("editor:comments.start")}
@@ -301,11 +306,11 @@ export function CommentThreads({
         </div>
       )}
       {threads.isError && (
-        <p className="text-red-800">
+        <p className="text-danger">
           {errorMessage(threads.error) ?? t("editor:comments.load_error")}
         </p>
       )}
-      {loaded && list.length === 0 && <p className="text-slate-700">{t("editor:comments.none")}</p>}
+      {loaded && list.length === 0 && <p className="text-ink-muted">{t("editor:comments.none")}</p>}
       {list.map((thread) => (
         <Thread
           key={thread.id}
