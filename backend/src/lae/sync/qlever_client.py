@@ -18,6 +18,12 @@ does not shed load either; callers bound their own concurrency.
   (``<iri>``, ``"lexical"@lang``, ``"lexical"^^<datatype>``; ``parse_term`` reads one), for
   the consistency audit, which compares RDF terms (Step 2.18).
 
+``query_timeout`` (seconds) is sent with every query as QLever's ``timeout`` parameter: QLever then
+cancels the query itself at that time (429) instead of working on after the caller has given up
+(issue #306). It needs no access token unless it is above the server's ``default-query-timeout``
+(``TIMEOUT`` in ``deploy/Qleverfile``), which QLever refuses (403); the query is then sent once
+more without it, so that the server's own, shorter limit applies. Updates never carry it.
+
 Both raise :class:`QLeverError` when QLever cannot be reached, times out (30 s by default), or
 answers with a non-2xx status; the exception carries the status and the response body.
 
@@ -131,11 +137,13 @@ class QLeverClient:
         *,
         http_client: httpx.AsyncClient | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
+        query_timeout: float | None = None,
     ) -> None:
         self.base_url = base_url
         self.update_url = update_url or base_url
         self.access_token = access_token
         self.timeout = timeout
+        self.query_timeout = query_timeout
         self._owns_client = http_client is None
         self._client = http_client or internal_client(timeout=timeout)
 
@@ -181,9 +189,18 @@ class QLeverClient:
         return [dict(zip(names, row, strict=True)) for row in body.get("res", [])]
 
     async def _results(self, sparql: str) -> dict[str, Any]:
-        response = await self._post(
-            self.base_url, {"query": sparql}, {"Accept": QLEVER_RESULTS_JSON}
-        )
+        headers = {"Accept": QLEVER_RESULTS_JSON}
+        data = {"query": sparql}
+        if self.query_timeout is None:
+            response = await self._post(self.base_url, data, headers)
+        else:
+            limit = f"{round(self.query_timeout * 1000)}ms"
+            try:
+                response = await self._post(self.base_url, {**data, "timeout": limit}, headers)
+            except QLeverError as error:
+                if error.status != httpx.codes.FORBIDDEN:
+                    raise
+                response = await self._post(self.base_url, data, headers)
         try:
             body = response.json()
         except ValueError as error:

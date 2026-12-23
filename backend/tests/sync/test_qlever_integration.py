@@ -174,6 +174,30 @@ async def start_qlever(db_url: str, tmp_path: Path) -> AsyncIterator[Start]:
             )
 
 
+async def test_qlever_cancels_a_query_at_its_own_timeout(start_qlever: Start) -> None:
+    """Issue #306: the query ends in QLever at ``query_timeout``, without an access token, and an
+    update sent by the same client is not limited by it. Measured with QLever 0.7.0."""
+    server = await start_qlever()
+    numbers = " ".join(str(n) for n in range(250))
+    slow = (
+        f"SELECT (COUNT(*) AS ?n) WHERE {{ VALUES ?a {{ {numbers} }} VALUES ?b {{ {numbers} }} "
+        f"VALUES ?c {{ {numbers} }} "
+        'FILTER(REGEX(CONCAT(STR(?a), STR(?b), STR(?c)), "(1|2)*3.*x$")) }'
+    )
+    async with QLeverClient(server.url, query_timeout=1.0) as client:
+        started = time.monotonic()
+        with pytest.raises(QLeverError) as raised:
+            await client.query(slow)
+        assert raised.value.status == 429, raised.value
+        assert 0.9 < time.monotonic() - started < 2.0
+    # Above the server's own limit (60 s): refused without a token, so sent again without it.
+    async with QLeverClient(server.url, query_timeout=90.0) as client:
+        assert await client.query("SELECT (1 AS ?one) WHERE {}") == [{"one": 1}]
+    async with QLeverClient(server.url, server.url, server.token, query_timeout=0.001) as client:
+        await client.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")
+    assert await server.count("<urn:s> ?p ?o") == 1
+
+
 # -- 30-31: the running loop and an edit --------------------------------------------------------
 
 
