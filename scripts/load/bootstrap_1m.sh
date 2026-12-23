@@ -20,6 +20,8 @@
 #   WORK                     scratch directory (default /tmp/lae-bootstrap-1m); needs ~40 GB
 #   COUNT                    records to load (default 1000000)
 #   LUX_DUMP                 directory of *.jsonl.gz (default /Users/rs2668/Development/lux/dataset/jsonl)
+#   LUX_LMDB                 LUX merged.lmdb store directory; when set, sampled with
+#                            scripts/load/sample_lux_lmdb.py instead of the JSON Lines dump (Step 2.20)
 #   SOURCE                   auto (default), lux or generator
 #   AAT_CSV                  linkedart-parser aat_dataset.csv (default ../linkedart-parser/data/aat_dataset.csv)
 #   INDEX_NAME, QLEVER_PORT  QLever index name and port (default lae, 7010)
@@ -58,7 +60,16 @@ stage() {
 
 # 1. Input.
 INPUT=""
-if [[ "$SOURCE" != generator ]]; then
+if [[ "$SOURCE" != generator && -n "${LUX_LMDB:-}" ]]; then
+  INPUT="$WORK/lux-${COUNT}.jsonl"
+  if stage sample "${LAE[@]}" python "$REPO/scripts/load/sample_lux_lmdb.py" \
+    --store "$LUX_LMDB" --count "$COUNT" --out "$INPUT"; then
+    USED=lux-lmdb
+  else
+    echo "   the LUX LMDB store cannot be sampled" >&2
+    exit 1
+  fi
+elif [[ "$SOURCE" != generator ]]; then
   if [[ -d "$LUX_DUMP" ]] && compgen -G "$LUX_DUMP/*.jsonl.gz" >/dev/null; then
     INPUT="$WORK/lux-${COUNT}.jsonl"
     if stage sample "${LAE[@]}" python "$REPO/scripts/load/sample_lux.py" \
@@ -148,6 +159,9 @@ source = (
     f"a deterministic sample of the local LUX dump ({get('sample', 'dump_records'):,} records in "
     f"{get('sample', 'files')} files; bottom-{int(count):,} by keyed BLAKE2b of the id)"
     if used == "lux"
+    else f"a deterministic sample of the LUX LMDB store ({get('sample', 'store_records'):,} records; "
+    f"bottom-{int(count):,} by keyed BLAKE2b of the 16-byte UUID key)"
+    if used == "lux-lmdb"
     else "the S6 generator (scripts/spikes/s6_bootstrap/generate.py, seed 20261122)"
 )
 rows = [
