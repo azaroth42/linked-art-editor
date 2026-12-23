@@ -35,7 +35,7 @@ from lae.api.errors import ApiError
 from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, current_user
 from lae.db.models import EntityLabel, SidecarDataset
-from lae.db.session import get_session
+from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_label
 from lae.logging import bind_log_context, get_logger
 from lae.search.autocomplete import (
@@ -184,6 +184,7 @@ async def gazetteer(
     if not available or not q or client is None:
         return GazetteerAnswer(available=available, results=[])
     uris = await candidates(session, q, sources, limit * CANDIDATES)
+    await release_connection(session)  # not held while QLever works (issue #303)
     try:
         wkt, rows = await _geometries(client, uris)
     except QLeverError as error:

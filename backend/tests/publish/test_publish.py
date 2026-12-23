@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -138,6 +139,19 @@ async def test_first_publish_writes_record_revision_label_and_outbox_and_clears_
 
     shown = await served.client.get(f"/api/records/{record_id}", headers=editor.headers)
     assert shown.status_code == 200 and shown.json()["_label"] == "Ada Lovelace"
+
+
+async def test_a_label_longer_than_an_index_entry_is_published(
+    served: Served, network: Network, db_engine: AsyncEngine
+) -> None:
+    """Issue #302: a B-tree entry holds at most 2,704 bytes; labels may be longer."""
+    editor = await caller(db_engine)
+    name = secrets.token_hex(1600)  # 3,200 characters that do not compress
+    record_id, _ = await new_draft(served, editor, "Person", person(name))
+    response = await publish(served, editor, record_id)
+    assert response.status_code == 200, response.text
+    label = (await stored(db_engine, record_id)).label
+    assert label is not None and label.default_label == name
 
 
 async def test_second_publish_adds_a_version_whose_triples_differ_by_the_edit(

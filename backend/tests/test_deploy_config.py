@@ -1,9 +1,12 @@
 """Consistency checks for the native deployment files under ``deploy/``."""
 
 import configparser
+import os
 import re
+import subprocess
 from pathlib import Path
 
+from lae.bootstrap.index import QLEVERFILE
 from lae.cli import COMMANDS
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
@@ -48,6 +51,37 @@ def test_qleverfile_fixed_settings() -> None:
     assert qleverfile.get("runtime", "system") == "native"
     assert "QLEVER_PORT:-7010" in qleverfile.get("server", "port")
     assert "LAE_QLEVER_ACCESS_TOKEN" in qleverfile.get("server", "access_token")
+
+
+# option: (variable, default)
+QLEVER_SIZES = {
+    "num_threads": ("QLEVER_NUM_THREADS", "8"),
+    "memory_for_queries": ("QLEVER_MEMORY_FOR_QUERIES", "8G"),
+    "cache_max_size": ("QLEVER_CACHE_MAX_SIZE", "4G"),
+    "cache_max_size_single_entry": ("QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY", "1G"),
+    "cache_max_num_entries": ("QLEVER_CACHE_MAX_NUM_ENTRIES", "10000"),
+}
+
+
+def test_qlever_sizes_come_from_the_environment() -> None:
+    """Evaluated by the shell, as qlever-control does with ``$$(...)`` values."""
+    qleverfile = configparser.RawConfigParser()
+    qleverfile.read(DEPLOY / "Qleverfile")
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("QLEVER_")}
+    for option, (variable, default) in QLEVER_SIZES.items():
+        command = "echo " + qleverfile.get("server", option).replace("$$", "$")
+        for env, expected in ((clean, default), ({**clean, variable: "3"}, "3")):
+            result = subprocess.run(command, shell=True, env=env, capture_output=True, text=True)
+            assert result.stdout.strip() == expected, option
+
+
+def test_a_rebuild_uses_the_same_qleverfile_and_open_file_limit() -> None:
+    """The index a rebuild starts gets the sizes and the limits of ``qlever.service``."""
+    assert QLEVERFILE == DEPLOY / "Qleverfile"
+    for unit in ("qlever.service", "lae-scheduler.service"):
+        text = (DEPLOY / "systemd" / unit).read_text()
+        assert "EnvironmentFile=/etc/lae/lae.env" in text, unit
+        assert "LimitNOFILE=1048576" in text, unit
 
 
 def test_postgres_init_creates_required_extensions() -> None:

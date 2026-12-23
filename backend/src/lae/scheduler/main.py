@@ -218,7 +218,7 @@ async def main(settings: Settings, *, jobs: Sequence[Job] | None = None) -> int:
         print(f"lae scheduler: refusing to start: {problem}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
     to_run = registered_jobs(settings) if jobs is None else list(jobs)
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     loop = asyncio.get_running_loop()
     stopping = asyncio.Event()
 

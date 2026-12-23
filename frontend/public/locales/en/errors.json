@@ -220,6 +220,7 @@
   "LAE-OPS-012": "A backup or a restore check is already running. Wait for it to finish, then try again.",
   "LAE-OPS-013": "Backups are not configured on this server (LAE_BACKUP_STANZA is not set).",
   "LAE-OPS-014": "This backup job does not exist.",
+  "LAE-OPS-015": "The server is busy and could not reach its database in time. Please try again in a moment.",
   "LAE-SPARQL-001": "This endpoint answers queries only; updates are refused.",
   "LAE-SPARQL-002": "This is not a valid SPARQL query.",
   "LAE-SPARQL-003": "Send exactly one query.",

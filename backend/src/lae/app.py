@@ -32,6 +32,7 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, Request, Response, status
 from fastapi.exception_handlers import http_exception_handler
 from pydantic import BaseModel, SecretStr
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -45,6 +46,7 @@ from lae.logging import RequestContextMiddleware, get_logger
 from lae.net.egress import EgressPolicy
 from lae.net.internal import internal_client
 from lae.ops import health
+from lae.ops.errors import pool_exhausted_handler
 from lae.ops.health import ComponentStatus, check_active_qlever, check_postgres, check_sync
 from lae.ops.maintenance import OPS_STATE, SETTINGS_STORE_STATE, OpsState
 from lae.ops.metrics import METRICS_PATH, ApiMetrics, RequestDurationMiddleware, authorize
@@ -214,7 +216,7 @@ def create_app(
         await asyncio.to_thread(warm_up_reader)
         await asyncio.to_thread(warm_up_profiles)
         await asyncio.to_thread(warm_up_templates)
-        engine = create_engine(settings.database_url)
+        engine = create_engine(settings)
         # QLever and crdt-ws only (operator-configured, ADR-0054); never a user-supplied URL.
         http_client = internal_client(timeout=HTTP_TIMEOUT_SECONDS, transport=http_transport)
         sessions = create_sessionmaker(engine)
@@ -255,6 +257,7 @@ def create_app(
     setattr(app.state, METRICS_STATE, metrics)
     app.add_middleware(RequestDurationMiddleware, metrics=metrics)
     app.add_exception_handler(ApiError, api_error_handler)
+    app.add_exception_handler(PoolTimeoutError, pool_exhausted_handler)
     app.add_exception_handler(StarletteHTTPException, not_found_handler)
     app.include_router(health_router)
     app.add_api_route(METRICS_PATH, serve_metrics, methods=["GET"], include_in_schema=False)

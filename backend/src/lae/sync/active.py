@@ -183,6 +183,7 @@ def client_for(
     *,
     http_client: httpx.AsyncClient | None = None,
     timeout: float = DEFAULT_TIMEOUT_S,
+    query_timeout: float | None = None,
 ) -> QLeverClient:
     """A client of ``index`` with the installation's access token."""
     return QLeverClient(
@@ -191,6 +192,7 @@ def client_for(
         access_token(settings),
         http_client=http_client,
         timeout=timeout,
+        query_timeout=query_timeout,
     )
 
 
@@ -200,6 +202,7 @@ async def active_client(
     http_client: httpx.AsyncClient,
     *,
     timeout: float = DEFAULT_TIMEOUT_S,  # noqa: ASYNC109  (the client's timeout)
+    query_timeout: float | None = None,
 ) -> QLeverClient | None:
     """A client of the active index, or ``None`` without any QLever.
 
@@ -213,7 +216,9 @@ async def active_client(
         raise
     if not index.configured:
         return None
-    return client_for(index, settings, http_client=http_client, timeout=timeout)
+    return client_for(
+        index, settings, http_client=http_client, timeout=timeout, query_timeout=query_timeout
+    )
 
 
 ClientMaker = Callable[[ActiveIndex], QLeverClient]

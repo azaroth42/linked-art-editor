@@ -236,6 +236,7 @@ def run_qlever_index(
     access_token: str | None,
     should_stop: Callable[[], bool] = lambda: False,
     poll_s: float = 0.5,
+    nice: int = 0,
 ) -> dict[str, Any]:
     """``qlever index`` of the export ``nt`` into the fresh directory ``index_dir``.
 
@@ -244,14 +245,18 @@ def run_qlever_index(
     it answers true the command (and the ``qlever-index`` it started, in its own session) is
     terminated through its own process handle and ``IndexStopped`` is raised. Returns the build
     summary; raises ``IndexBuildError`` (with the last 20 lines of the output) on failure.
+    ``nice`` runs the build at a CPU priority lower by that much (the POSIX ``nice`` command).
     """
     env = _environment(nt, access_token)
     _prepare_directory(index_dir, nt)
     output_path = index_dir / INDEX_OUTPUT
+    command = qlever_command("index", "--name", name)
+    if nice:
+        command = ["nice", "-n", str(nice), *command]
     started = time.perf_counter()
     with output_path.open("wb") as output:
         process = subprocess.Popen(
-            qlever_command("index", "--name", name),
+            command,
             cwd=index_dir,
             env=env,
             stdout=output,

@@ -1,7 +1,7 @@
 # Qleverfile for the Laertes, use with https://github.com/qlever-dev/qlever-control
 #
-# Structure follows lux/qlever-middletier/files/Qleverfile; memory and threads are sized for a
-# developer laptop. QLever runs natively (SYSTEM = native): `make up` / `make down` in
+# Structure follows lux/qlever-middletier/files/Qleverfile; threads and memory are sized for a
+# small server (8 cores, 32 GB; ADR-0071) and can be set per installation. QLever runs natively (SYSTEM = native): `make up` / `make down` in
 # development, deploy/systemd/qlever.service in production (see deploy/README.md).
 #
 # qlever-control works in the current directory, which holds the index files, so the index
@@ -12,6 +12,14 @@
 #   QLEVER_PORT              server port                      (default 7010)
 #   QLEVER_INPUT_FILES       N-Quads/N-Triples input, plain or .gz (default *.nt)
 #   LAE_QLEVER_ACCESS_TOKEN  token required for SPARQL Update (default: none, so read-only)
+#   QLEVER_NUM_THREADS                  queries answered at the same time  (default 8)
+#   QLEVER_MEMORY_FOR_QUERIES           memory limit, the cache included   (default 8G)
+#   QLEVER_CACHE_MAX_SIZE               memory of the result cache         (default 4G)
+#   QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY  largest result kept in the cache   (default 1G)
+#   QLEVER_CACHE_MAX_NUM_ENTRIES        results kept in the cache          (default 10000)
+# On a small laptop: QLEVER_NUM_THREADS=4 QLEVER_MEMORY_FOR_QUERIES=4G QLEVER_CACHE_MAX_SIZE=2G.
+# `lae qlever rebuild` and the scheduler start the index they build with this file and their own
+# environment: give them the values of the server you start yourself (deploy/README.md).
 # Any value can also be overridden per call on the command line, e.g. `qlever start --port 7003`.
 #
 # qlever-server listens on all interfaces (0.0.0.0 is hard-coded in QLever's Server.cpp; there
@@ -55,10 +63,13 @@ ADD_HAS_WORD_TRIPLES = true
 HOST_NAME          = localhost
 PORT               = $$(printf '%s' "$${QLEVER_PORT:-7010}")
 ACCESS_TOKEN       = $$(printf '%s' "$${LAE_QLEVER_ACCESS_TOKEN:-}")
-MEMORY_FOR_QUERIES = 4G
-CACHE_MAX_SIZE     = 2G
-CACHE_MAX_SIZE_SINGLE_ENTRY = 1G
-NUM_THREADS        = 4
+MEMORY_FOR_QUERIES = $$(printf '%s' "$${QLEVER_MEMORY_FOR_QUERIES:-8G}")
+CACHE_MAX_SIZE     = $$(printf '%s' "$${QLEVER_CACHE_MAX_SIZE:-4G}")
+CACHE_MAX_SIZE_SINGLE_ENTRY = $$(printf '%s' "$${QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY:-1G}")
+# qlever-control's own default is 200 entries, which one user's searches fill: every search asks
+# several queries (page, total, one per facet) and each keeps its intermediate results too.
+CACHE_MAX_NUM_ENTRIES = $$(printf '%s' "$${QLEVER_CACHE_MAX_NUM_ENTRIES:-10000}")
+NUM_THREADS        = $$(printf '%s' "$${QLEVER_NUM_THREADS:-8}")
 TIMEOUT            = 60s
 PERSIST_UPDATES    = true
 # Prometheus /metrics on the server port (access token required): `qlever_delta_triples` is the

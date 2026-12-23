@@ -32,6 +32,23 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://localhost:5432/lae"
     """SQLAlchemy async URL of the system-of-record database."""
 
+    db_pool_size: Annotated[int, Field(ge=1)] = 10
+    """Database connections one process keeps open (``LAE_DB_POOL_SIZE``; ADR-0071).
+
+    ``api``, ``crdt-ws`` and ``scheduler`` each have such a pool, so together they may open
+    ``3 * (db_pool_size + db_max_overflow)`` connections (75 by default) besides the few the sync
+    worker, rebuilds and the CLI open themselves; keep that below Postgres's ``max_connections``
+    (100 by default) when you raise either value or run several ``api`` processes.
+    """
+
+    db_max_overflow: Annotated[int, Field(ge=0)] = 15
+    """Connections a process may open beyond ``db_pool_size`` under load (``LAE_DB_MAX_OVERFLOW``);
+    they are closed when they are returned."""
+
+    db_pool_timeout: Annotated[float, Field(gt=0)] = 10.0
+    """Seconds a request waits for a free connection before it is answered 503 ``LAE-OPS-015``
+    (``LAE_DB_POOL_TIMEOUT``)."""
+
     qlever_url: str | None = None
     """QLever SPARQL query endpoint, e.g. ``http://localhost:7010``; unset means no QLever."""
 
@@ -60,6 +77,13 @@ class Settings(BaseSettings):
 
     qlever_rebuild_disk_factor: Annotated[float, Field(gt=0)] = 2.0
     """A rebuild starts only with this many times the active managed index's size free."""
+
+    qlever_rebuild_export_workers: Annotated[int, Field(ge=1)] | None = None
+    """Worker processes of a rebuild's export (``LAE_QLEVER_REBUILD_EXPORT_WORKERS``).
+
+    Unset: half the CPUs, at least 1, because the live index usually runs on the same host.
+    ``lae bootstrap export-nt`` is not affected (``--workers``, default one per CPU).
+    """
 
     sync_metrics_host: str = "127.0.0.1"
     """Interface the sync worker's ``GET /metrics`` listener binds to (Step 1.11)."""

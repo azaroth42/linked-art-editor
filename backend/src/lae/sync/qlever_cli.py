@@ -214,7 +214,7 @@ async def _audit(settings: Settings, sample: int) -> int:
     from lae.db.session import create_engine, create_sessionmaker
     from lae.sync.audit import audit_index
 
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     try:
         summary = await audit_index(
             create_sessionmaker(engine), IndexClients(settings), sample=sample

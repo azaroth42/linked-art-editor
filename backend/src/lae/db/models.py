@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     BigInteger,
@@ -236,6 +236,11 @@ class RecordAlias(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=NOW)
 
 
+LABEL_PREFIX_LENGTH: Final = 256
+"""Characters of the lower-cased ``default_label`` in ``ix_entity_labels_type_label_prefix`` (at
+most 1,024 bytes of UTF-8). A query uses the index only with this same number written out."""
+
+
 class EntityLabel(Base):
     """Label lookup row for a local record or a sidecar entity (spec §3.1, §3.2)."""
 
@@ -246,8 +251,13 @@ class EntityLabel(Base):
         # Migration 0010: Value Set membership and metatype lookups (lae.vocab).
         Index("ix_entity_labels_vocab_ids", "vocab_ids", postgresql_using="gin"),
         Index("ix_entity_labels_metatype_uris", "metatype_uris", postgresql_using="gin"),
-        # Migration 0015: the import's exact-label duplicate check (lae.batch.duplicates).
-        Index("ix_entity_labels_type_lower_label", "type", text("lower(default_label)")),
+        # Migration 0019: the import's exact-label duplicate check (lae.batch.duplicates). Only a
+        # prefix: a B-tree entry holds at most 2,704 bytes, and labels can be longer (issue #302).
+        Index(
+            "ix_entity_labels_type_label_prefix",
+            "type",
+            text(f'"left"(lower(default_label), {LABEL_PREFIX_LENGTH})'),
+        ),
         # Migration 0014: the overlay's ILIKE over sidecar rows loaded after the index (ADR-0057).
         Index(
             "ix_entity_labels_default_label_trgm",
