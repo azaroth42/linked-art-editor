@@ -304,13 +304,6 @@ range would still fail a build; none can come from JSON numbers, but bulk loads 
 left as is. Also: an index built before the fix keeps wrapped values until its next rebuild (the
 audit reports them).
 
-**B44. One lineage for `crdt-ws` rooms, issue #226** (detail: `questions.md` "Issue #226", 2 items;
-contract 1.8c, ADR-0070; defaults to be implemented unless you say otherwise). Rooms stop
-compacting while live. Item 1: a busy room retires at **5,000 rows or 16 MiB**: its editors
-reconnect about 0.2 s later, nothing is lost, presence blinks (about every three minutes for three
-fast typists). Item 2: a draft whose compaction is refused (only after a crafted update) stays
-editable and reloads **read-only at 20,000 rows or 64 MiB** until published or discarded.
-
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

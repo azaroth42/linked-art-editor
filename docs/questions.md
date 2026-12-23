@@ -9,6 +9,10 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-23** (owner-questions B44, issue #226 items 1 and 2): keep both defaults. A busy
+room retires at 5,000 rows or 16 MiB; a draft whose compaction is refused stays editable and
+reloads read-only at 20,000 rows or 64 MiB until published or discarded.
+
 **Answered 2026-12-23** (issue #226): the owner agrees with the one-lineage fix (Issue #215
 item 9); a Fable review follows the implementation; it is the first Phase 3 prep item, ahead
 of #179. Contract `docs/contracts/1.8c-one-lineage.md`, ADR-0070; its two questions are
