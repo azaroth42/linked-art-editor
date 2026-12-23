@@ -85,3 +85,5 @@ In a form, a slot inside a slot has a rule at its start edge; inside an entry th
 8. Do not animate colour when a state changes (a button becoming enabled): the text is unreadable part of the way, and axe catches it. Hover needs no transition either.
 
 Two places keep their own colours: the diagram, whose colours are part of the Markdown people copy out of it (`diagram/toMermaid.ts`), and the map, which takes literal values (`widgets/WktMap.tsx`, the palette written out).
+
+Before and after pairs from issue #314 are in `docs/images/look-and-feel/`.
