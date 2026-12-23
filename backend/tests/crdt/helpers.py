@@ -372,6 +372,7 @@ async def assert_one_lineage(
 
 
 PROBE_CLIENT = 2**40
+PROBE_ENDS = 100
 
 
 def placement(doc: Doc[Any]) -> str:
@@ -381,12 +382,16 @@ def placement(doc: Doc[Any]) -> str:
     siblings, and the projection shows it only for what is visible. So insert a mark right after
     every existing item, each from its own client, and return the content of the root map: the
     texts then spell the order of all their items, and each key holds what ended up last in it.
+    Of a long run of items without content only ``PROBE_ENDS`` at each end get a mark: a few
+    crafted bytes can declare billions of them.
     """
-    ids = [
-        (client, clock)
-        for client, clocks in sorted(decode_state_vector(doc.get_state()).items())
-        for clock in range(clocks)
-    ]
+    ids: list[tuple[int, int]] = []
+    for client, items in sorted(canonical(doc.get_update()).items.items()):
+        for clock, kind, *_rest, content in items:
+            length = content if kind in ("gc", "deleted") else 1
+            ends = min(length, PROBE_ENDS)
+            ids += [(client, clock + n) for n in range(ends)]
+            ids += [(client, clock + n) for n in range(max(ends, length - PROBE_ENDS), length)]
     for number, origin in enumerate(ids):
         info = bytes([0x04 | 0x80])  # content "string", has origin
         mark = info + var_uint(origin[0]) + var_uint(origin[1]) + var_string(f"<{number}>")

@@ -14,7 +14,7 @@ from lae.crdt.protocol import decode_state_vector
 from lae.crdt.rooms import replay
 from lae.projection import project
 from tests.crdt.canonical import canonical
-from tests.crdt.helpers import placement
+from tests.crdt.helpers import crafted_update, placement, section, var_uint
 
 FIXTURE = Path(__file__).parent / "fixtures" / "one_lineage_two_encodings.json"
 
@@ -83,6 +83,16 @@ def test_the_canonical_form_reads_every_kind_of_content_yrs_writes() -> None:
     assert form.state_vector() == decode_state_vector(doc.get_state())
     kinds = {item[1] for items in form.items.values() for item in items}
     assert kinds >= {"any", "string", "type", "format", "embed", "doc", "deleted"}
+
+
+def test_a_huge_run_without_content_costs_nothing() -> None:
+    """A mutated or crafted update can declare billions of garbage-collected items in 11 bytes."""
+    lineage, _one, _other = load_fixture()
+    huge = crafted_update(section(7, 0, b"\x00" + var_uint(2**31)))
+    doc, other = replay([*lineage, huge]), replay([*lineage, huge])
+    form = canonical(doc.get_update())
+    assert len(form.items[7]) == 1 and form.state_vector()[7] == 2**31
+    assert placement(doc) == placement(other)
 
 
 @pytest.mark.parametrize("update", [b"", b"\x01", b"\x00\x00\x00", b"\x01\x01\x05\x00\x1f"])
