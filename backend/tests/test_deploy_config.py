@@ -55,10 +55,10 @@ def test_qleverfile_fixed_settings() -> None:
 
 # option: (variable, default)
 QLEVER_SIZES = {
-    "num_threads": ("QLEVER_NUM_THREADS", "8"),
-    "memory_for_queries": ("QLEVER_MEMORY_FOR_QUERIES", "8G"),
-    "cache_max_size": ("QLEVER_CACHE_MAX_SIZE", "4G"),
-    "cache_max_size_single_entry": ("QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY", "1G"),
+    "num_threads": ("QLEVER_NUM_THREADS", "14"),
+    "memory_for_queries": ("QLEVER_MEMORY_FOR_QUERIES", "32G"),
+    "cache_max_size": ("QLEVER_CACHE_MAX_SIZE", "16G"),
+    "cache_max_size_single_entry": ("QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY", "4G"),
     "cache_max_num_entries": ("QLEVER_CACHE_MAX_NUM_ENTRIES", "10000"),
 }
 

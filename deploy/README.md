@@ -136,16 +136,21 @@ there for `make run`, start QLever with the same values: `set -a; . ./.env; set 
 
 ### Sizing QLever
 
-`deploy/Qleverfile` reads the server's sizes from the environment (ADR-0071). The defaults are for
-a server of 8 cores and 32 GB that also runs PostgreSQL and the `lae` processes.
+`deploy/Qleverfile` reads the server's sizes from the environment (ADR-0071). The table gives the
+built-in defaults and the values for a server of 8 cores and 32 GB that also runs PostgreSQL and
+the `lae` processes.
 
-| Variable | Default | Small laptop | Meaning |
-| :-- | :-- | :-- | :-- |
-| `QLEVER_NUM_THREADS` | `8` | `4` | queries answered at the same time; about one per core |
-| `QLEVER_MEMORY_FOR_QUERIES` | `8G` | `4G` | the most memory the server may use for queries and the cache together (a limit, not a reservation); a query that needs more fails |
-| `QLEVER_CACHE_MAX_SIZE` | `4G` | `2G` | the part of it the result cache may fill |
-| `QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY` | `1G` | `1G` | the largest single result kept |
-| `QLEVER_CACHE_MAX_NUM_ENTRIES` | `10000` | `10000` | results kept; one search uses several |
+| Variable | Default (development Mac) | 8-core, 32 GB server | Small laptop | Meaning |
+| :-- | :-- | :-- | :-- | :-- |
+| `QLEVER_NUM_THREADS` | `14` | `8` | `4` | queries answered at the same time; about one per core |
+| `QLEVER_MEMORY_FOR_QUERIES` | `32G` | `8G` | `4G` | the most memory the server may use for queries and the cache together (a limit, not a reservation); a query that needs more fails |
+| `QLEVER_CACHE_MAX_SIZE` | `16G` | `4G` | `2G` | the part of it the result cache may fill |
+| `QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY` | `4G` | `1G` | `1G` | the largest single result kept |
+| `QLEVER_CACHE_MAX_NUM_ENTRIES` | `10000` | `10000` | `10000` | results kept; one search uses several |
+
+**The defaults are sized for the development Mac (18 cores, 128 GB), not for a server** (owner
+decision 2026-12-23: nothing runs in production yet). On a production host set the values
+explicitly; the 8-core column is the starting point ADR-0071 worked out.
 
 During a blue/green rebuild, and until the previous index is stopped, two servers run at once, and
 the index build needs about 5 GB: plan for twice `QLEVER_MEMORY_FOR_QUERIES`. For comparison, LUX
@@ -244,10 +249,11 @@ The unit templates in `systemd/` assume this layout; adjust paths and the user i
    QLEVER_PORT=7010
    LAE_QLEVER_ACCESS_TOKEN=<output of: openssl rand -hex 32>
    # QLever's sizes ("Sizing QLever" above); used by qlever.service and by every rebuild.
-   # QLEVER_NUM_THREADS=8
-   # QLEVER_MEMORY_FOR_QUERIES=8G
-   # QLEVER_CACHE_MAX_SIZE=4G
-   # QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY=1G
+   # Set these on a server: the built-in defaults are for the 128 GB development Mac.
+   QLEVER_NUM_THREADS=8
+   QLEVER_MEMORY_FOR_QUERIES=8G
+   QLEVER_CACHE_MAX_SIZE=4G
+   QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY=1G
    # QLEVER_CACHE_MAX_NUM_ENTRIES=10000
    # Database connections of one process: kept open, opened beyond that under load, and the
    # seconds a request waits for one before 503 LAE-OPS-015. api, crdt-ws and scheduler have a
