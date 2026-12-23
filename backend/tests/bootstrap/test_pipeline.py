@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import secrets
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -507,6 +508,32 @@ async def test_the_update_skips_a_row_that_got_a_draft_after_it_was_selected(
     assert after[corpus(YCBA_OBJECT)["id"]]["etag"] == drafted["etag"]
     assert after[corpus(YUAG_OBJECT)["id"]]["etag"] == "new"
     await fetch(bootstrap_settings, "TRUNCATE crdt_drafts")
+
+
+async def test_a_label_longer_than_an_index_entry_does_not_stop_the_load(
+    bootstrap_settings: Settings, tmp_path: Path
+) -> None:
+    """Issue #302: one 3,080-byte title aborted a load of 3M records."""
+    title = secrets.token_hex(1600)  # 3,200 characters that do not compress
+    source = write_jsonl(
+        tmp_path / "long.jsonl",
+        [
+            {
+                "@context": "https://linked.art/ns/v1/linked-art.json",
+                "id": f"https://example.org/text/{n}",
+                "type": "LinguisticObject",
+                "_label": name,
+                "identified_by": [{"type": "Name", "content": name}],
+            }
+            for n, name in enumerate([title, "A short title"])
+        ],
+    )
+    summary = await load(
+        source, settings=bootstrap_settings, report_path=tmp_path / "report.jsonl", workers=1
+    )
+    assert summary["records_written"] == 2
+    rows = await fetch(bootstrap_settings, "SELECT default_label FROM entity_labels")
+    assert {row["default_label"] for row in rows} == {title, "A short title"}
 
 
 async def test_only_one_load_runs_at_a_time(bootstrap_settings: Settings, tmp_path: Path) -> None:
