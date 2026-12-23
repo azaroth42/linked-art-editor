@@ -13,7 +13,7 @@ import { Link, useSearchParams } from "react-router";
 import { type BatchView, useSelection } from "../api/hooks/batches.ts";
 import { useProfile, useProfileClasses } from "../api/hooks/editing.ts";
 import { fetchEditorRecord } from "../api/hooks/records.ts";
-import { PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import { EMPTY, PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK, TABLE } from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
@@ -417,9 +417,7 @@ export function GridView() {
           profileClasses={profileClasses.data ?? null}
           selectCell={
             selectCell === undefined ? null : (
-              <td className="border-b border-line p-2 align-top">
-                {renderCell(selectCell.column.columnDef.cell, selectCell.getContext())}
-              </td>
+              <td>{renderCell(selectCell.column.columnDef.cell, selectCell.getContext())}</td>
             )
           }
           onClose={() =>
@@ -436,19 +434,11 @@ export function GridView() {
       <tr key={row.id} data-testid="grid-row" data-record={row.id}>
         {cells.map((cell) =>
           cell.column.id === "record" ? (
-            <th
-              key={cell.id}
-              scope="row"
-              className="border-b border-line p-2 text-start align-top font-normal"
-            >
+            <th key={cell.id} scope="row">
               {renderCell(cell.column.columnDef.cell, cell.getContext())}
             </th>
           ) : (
-            <td
-              key={cell.id}
-              className="border-b border-line p-2 align-top"
-              data-column={cell.column.id}
-            >
+            <td key={cell.id} data-column={cell.column.id}>
               {renderCell(cell.column.columnDef.cell, cell.getContext())}
             </td>
           ),
@@ -522,20 +512,16 @@ export function GridView() {
             <p className={ERROR}>{errorMessage(profile.error) ?? t("profile_error")}</p>
           )}
           {ids.length === 0 ? (
-            <p className="text-ink">{t("empty")}</p>
+            <p className={EMPTY}>{t("empty")}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-collapse text-sm" data-testid="grid">
+            <div className="max-h-[80vh] overflow-auto rounded-card border border-line bg-surface shadow-card">
+              <table className={TABLE} data-testid="grid">
                 <caption className="sr-only">{t("caption", { page: current + 1, pages })}</caption>
                 <thead>
                   {table.getHeaderGroups().map((group) => (
                     <tr key={group.id}>
                       {group.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          scope="col"
-                          className="border-b-2 border-line-strong p-2 text-start align-bottom font-semibold text-ink"
-                        >
+                        <th key={header.id} scope="col">
                           {renderCell(header.column.columnDef.header, header.getContext())}
                         </th>
                       ))}

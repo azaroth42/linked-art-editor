@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import type { SearchHit } from "../api/hooks/search.ts";
-import { BADGE_DRAFT, BADGE_NEUTRAL, BADGE_REVIEW } from "../app/styles.ts";
+import { BADGE_DRAFT, BADGE_NEUTRAL, BADGE_REVIEW, RECORD_ADDRESS } from "../app/styles.ts";
 import { editorPath } from "../editor/links.ts";
 
 /**
@@ -18,10 +18,7 @@ export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
       data-testid="search-results"
     >
       {hits.map((hit) => (
-        <li
-          key={hit.uri}
-          className="flex flex-col gap-0.5 px-4 py-3 hover:bg-accent-tint"
-        >
+        <li key={hit.uri} className="flex flex-col gap-0.5 px-4 py-3 hover:bg-accent-tint">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {hit.id === null ? (
               <span className="font-serif text-lg leading-snug font-medium text-ink">
@@ -35,7 +32,7 @@ export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
                 {hit.label}
               </Link>
             )}
-            <span className="text-sm text-ink-muted">
+            <span className={BADGE_NEUTRAL}>
               {t(`editor:classes.${hit.type}`, { defaultValue: hit.type })}
             </span>
             {hit.has_draft === true && (
@@ -46,7 +43,9 @@ export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
             )}
             {hit.id === null && <span className={BADGE_NEUTRAL}>{t("search:badge.gone")}</span>}
           </div>
-          <span className="text-xs break-all text-ink-muted">{hit.uri}</span>
+          <span className={RECORD_ADDRESS} title={hit.uri}>
+            {hit.uri}
+          </span>
         </li>
       ))}
     </ol>

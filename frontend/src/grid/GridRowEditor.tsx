@@ -44,7 +44,7 @@ function OpenCells({ columns, ...options }: OpenCellsProps) {
       {columns.map(({ slot }) => {
         const Widget = widgetFor(slot.widget);
         return (
-          <td key={slot.id} className="min-w-64 border-b border-line p-2 align-top">
+          <td key={slot.id} className="min-w-64">
             <div data-slot={slot.id}>
               <Widget slot={slot} base={null} />
             </div>
@@ -98,7 +98,7 @@ export function GridRowEditor({
   return (
     <tr className="bg-accent-tint" data-testid="grid-row" data-record={recordId} data-open="true">
       {selectCell}
-      <th scope="row" className="border-b border-line p-2 text-start align-top font-normal">
+      <th scope="row">
         <div className="flex flex-col items-start gap-1">
           <span className="font-medium text-ink">{title}</span>
           <span className={record.isError || ended ? ERROR : HELP} role="status">
@@ -126,7 +126,7 @@ export function GridRowEditor({
           profileClasses={profileClasses}
         />
       ) : (
-        <td colSpan={columns.length} className="border-b border-line p-2 text-ink-muted">
+        <td colSpan={columns.length} className="text-ink-muted">
           {t("row.connecting")}
         </td>
       )}

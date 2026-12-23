@@ -287,7 +287,7 @@ export function IIIFViewer({ manifestId, imageService, name, onAddFragment }: II
       {failed && <p className={ERROR}>{t("iiif.failed")}</p>}
       {!loaded && !failed && <p className={HELP}>{t("iiif.loading")}</p>}
       {loaded && (
-        <div className="overflow-hidden rounded border border-line">
+        <div className="overflow-hidden rounded-control border border-line-strong">
           <canvas-panel
             ref={panel}
             height={VIEWER_HEIGHT}

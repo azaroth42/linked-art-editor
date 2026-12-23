@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CARD } from "./styles.ts";
 
 interface DualPaneProps {
   /** Accessible name of the start pane (a `<section>` region). */
@@ -16,10 +17,10 @@ interface DualPaneProps {
 export function DualPane({ startLabel, endLabel, start, end }: DualPaneProps) {
   return (
     <div className="grid w-full gap-4 md:grid-cols-2" data-testid="dual-pane">
-      <section aria-label={startLabel} className="min-w-0 rounded border border-line p-4">
+      <section aria-label={startLabel} className={`${CARD} min-w-0`}>
         {start}
       </section>
-      <section aria-label={endLabel} className="min-w-0 rounded border border-line p-4">
+      <section aria-label={endLabel} className={`${CARD} min-w-0`}>
         {end}
       </section>
     </div>

@@ -8,7 +8,7 @@ import {
   useSystemSettings,
   useWriteSetting,
 } from "../../api/hooks/ops.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, STANDALONE_LINK } from "../../app/styles.ts";
+import { CARD, PAGE_HEADING, PRIMARY_BUTTON, STANDALONE_LINK } from "../../app/styles.ts";
 import { useDocumentTitle } from "../../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { useFormatters } from "../../i18n/useFormatters.ts";
@@ -169,7 +169,7 @@ function SettingForm({ setting, outcome, onOutcome }: SettingFormProps) {
   return (
     <form
       onSubmit={onSubmit}
-      className="flex flex-col gap-2 rounded border border-line p-4"
+      className={`${CARD} flex max-w-4xl flex-col gap-2`}
       aria-label={label}
       data-testid={`setting-${setting.key}`}
     >

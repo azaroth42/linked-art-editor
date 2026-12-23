@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
+import { CARD } from "../../app/styles.ts";
 import { useLanguage } from "../../widgets/environment.ts";
 import { localized } from "../../widgets/vocab.ts";
 import type { VocabBundle } from "../../vocab/useVocabBundle.ts";
@@ -11,7 +12,7 @@ import { bindingsByClass, unboundValueSets } from "./editing.ts";
 const CURRENT = "page";
 
 const ITEM =
-  "flex min-h-6 flex-col rounded px-2 py-1 text-ink hover:bg-sunken aria-[current=page]:bg-accent-tint-strong aria-[current=page]:font-semibold";
+  "flex min-h-6 flex-col rounded-control border-s-3 border-transparent px-2 py-1 text-ink hover:bg-accent-tint aria-[current=page]:border-accent aria-[current=page]:bg-accent-tint-strong aria-[current=page]:font-semibold";
 
 /** `?set=<id>`: the link that selects a Value Set. */
 export function setLink(id: string): string {
@@ -38,7 +39,7 @@ export function BindingNav({
   const unbound = unboundValueSets(bundle);
 
   return (
-    <nav aria-label={t("nav.label")} className="flex flex-col gap-4">
+    <nav aria-label={t("nav.label")} className={`${CARD} flex flex-col gap-4`}>
       {bindingsByClass(bundle).map(([cls, bindings], group) => (
         <div key={cls} className="flex flex-col gap-1">
           <h2 id={`${ids}-${String(group)}`} className="text-sm font-semibold text-ink-muted">
@@ -53,7 +54,9 @@ export function BindingNav({
                   aria-current={binding.vocabulary_id === selected ? CURRENT : undefined}
                 >
                   <span>{labelOf(binding.vocabulary_id)}</span>
-                  <span className="text-xs text-ink-muted">{binding.property_path}</span>
+                  <span className="font-mono text-xs break-all text-ink-muted">
+                    {binding.property_path}
+                  </span>
                 </Link>
               </li>
             ))}

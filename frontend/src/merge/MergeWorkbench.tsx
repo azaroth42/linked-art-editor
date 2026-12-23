@@ -12,7 +12,18 @@ import {
 } from "../api/hooks/merge.ts";
 import { fetchEditorRecord } from "../api/hooks/records.ts";
 import { DualPane } from "../app/DualPane.tsx";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  MESSAGE_ERROR,
+  MESSAGE_SUCCESS,
+  MESSAGE_WARNING,
+  PAGE_HEADING,
+  PANEL_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+  STANDALONE_LINK,
+  TABLE_CARD,
+} from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
@@ -157,46 +168,39 @@ export function MergeWorkbench() {
           />
         }
       />
-      <table
-        className="w-full table-fixed border-collapse text-start"
-        aria-describedby={tableCaption}
-      >
+      <table className={`${TABLE_CARD} table-fixed`} aria-describedby={tableCaption}>
         <caption id={tableCaption} className="mb-2 text-start text-ink-muted">
           {t("merge.table_caption")}
         </caption>
         <thead>
-          <tr className="border-b border-line">
-            <th scope="col" className="w-1/6 p-2 text-start">
+          <tr>
+            <th scope="col" className="w-1/6">
               {t("merge.property")}
             </th>
-            <th scope="col" className="p-2 text-start">
-              {t("merge.source_value")}
-            </th>
-            <th scope="col" className="p-2 text-start">
-              {t("merge.target_value")}
-            </th>
-            <th scope="col" className="w-1/5 p-2 text-start">
+            <th scope="col">{t("merge.source_value")}</th>
+            <th scope="col">{t("merge.target_value")}</th>
+            <th scope="col" className="w-1/5">
               {t("merge.keep")}
             </th>
           </tr>
         </thead>
         <tbody>
           {keys.map((key) => (
-            <tr key={key} className="border-b border-line align-top">
-              <th scope="row" className="p-2 text-start font-mono text-sm">
+            <tr key={key}>
+              <th scope="row" className="font-mono">
                 {key}
               </th>
-              <td className="p-2">
+              <td>
                 <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-ink">
                   {preview(sourceData[key])}
                 </pre>
               </td>
-              <td className="p-2">
+              <td>
                 <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs text-ink">
                   {preview(targetData[key])}
                 </pre>
               </td>
-              <td className="p-2">
+              <td>
                 <fieldset>
                   <legend className="sr-only">{t("merge.choice_legend", { property: key })}</legend>
                   {CHOICES.map((choice) => {
@@ -253,14 +257,11 @@ export function MergeWorkbench() {
           className="flex w-full flex-col gap-2"
           data-testid="merge-preview"
         >
-          <h2 id={previewHeading} className="text-xl font-semibold text-ink">
+          <h2 id={previewHeading} className={SECTION_HEADING}>
             {t("merge.preview_heading")}
           </h2>
           {plan.blocking.length > 0 ? (
-            <div
-              className="rounded border border-danger-line bg-danger-tint px-3 py-2 text-danger"
-              data-testid="merge-blocking"
-            >
+            <div className={MESSAGE_ERROR} data-testid="merge-blocking">
               <p className="font-semibold">{t("merge.blocked")}</p>
               <ul className="list-disc ps-6">
                 {plan.blocking.map((problem) => (
@@ -278,10 +279,7 @@ export function MergeWorkbench() {
           {(warnings.length > 0 ||
             plan.value_set_warnings.length > 0 ||
             plan.self_references.length > 0) && (
-            <div
-              className="rounded border border-warning-line bg-warning-tint px-3 py-2 text-ink"
-              data-testid="merge-warnings"
-            >
+            <div className={MESSAGE_WARNING} data-testid="merge-warnings">
               <p className="font-semibold">{t("merge.warnings")}</p>
               <ul className="list-disc ps-6">
                 {warnings.map((item) => (
@@ -308,10 +306,7 @@ export function MergeWorkbench() {
         </section>
       )}
       {done !== undefined && (
-        <p
-          className="rounded border border-success-line bg-success-tint px-3 py-2 text-ink"
-          data-testid="merge-done"
-        >
+        <p className={MESSAGE_SUCCESS} data-testid="merge-done">
           {t("merge.done", { count: done.referrers.length })}{" "}
           <Link to={editorPath(targetId)} className={STANDALONE_LINK}>
             {t("merge.open_target")}
@@ -354,9 +349,9 @@ function RecordSummary({
   const { t } = useTranslation("editor");
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="text-lg font-semibold text-ink">{heading}</h2>
-      <p className="text-ink">{label(record, id)}</p>
-      <p className="break-all text-sm text-ink-muted">
+      <h2 className={PANEL_HEADING}>{heading}</h2>
+      <p className="font-serif text-lg leading-snug text-ink">{label(record, id)}</p>
+      <p className="text-sm break-all text-ink-muted">
         {t("merge.record_meta", { type: String(record.type), uri: String(record.id) })}
       </p>
       <Link to={editorPath(id)} className={STANDALONE_LINK}>

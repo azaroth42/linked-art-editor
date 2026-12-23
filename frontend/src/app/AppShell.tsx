@@ -20,6 +20,24 @@ import { useSystemChannel } from "./useSystemChannel.ts";
 const MAIN_CONTENT_ID = "main-content";
 
 /**
+ * "Signed in as <name> (<roles>)" on two lines: the name, then the roles, smaller. The text is one
+ * translated message, so the line breaks at the space before the roles, whatever the language puts
+ * around them; `::first-line` sets the first line apart without splitting the text.
+ */
+function SignedIn({ text, roles }: { text: string; roles: string }) {
+  const at = roles === "" ? -1 : text.lastIndexOf(" ", text.lastIndexOf(roles));
+  return (
+    <p
+      className="max-w-72 min-w-0 flex-1 overflow-hidden text-end text-xs leading-4 font-light text-ellipsis whitespace-pre text-white/85 first-line:text-sm first-line:font-medium first-line:text-white"
+      title={text}
+      data-testid="current-user"
+    >
+      {at < 0 ? text : `${text.slice(0, at)}\n${text.slice(at + 1)}`}
+    </p>
+  );
+}
+
+/**
  * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
  * signed-in user also gets the navigation (Search, the Review Inbox for Editors and the
  * Vocabulary Manager and the Sidecar Dataset Manager for those who may use them), the command
@@ -40,6 +58,7 @@ export function AppShell() {
   const { formatList } = useFormatters();
   const { status, user, logout, loggingOut } = useAuth();
   const location = useLocation();
+  const roles = formatList(user?.roles ?? []);
   const maintenance = useSystemChannel({ enabled: status === "authenticated" && user !== null });
 
   return (
@@ -51,7 +70,7 @@ export function AppShell() {
         {t("app.skip_to_main")}
       </a>
       <header className="bg-accent text-white [--focus-ring:var(--color-white)]">
-        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2 sm:px-6">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 sm:px-6">
           <Link
             to="/"
             className="inline-flex min-h-8 items-center font-serif text-2xl font-semibold tracking-tight text-white"
@@ -59,7 +78,10 @@ export function AppShell() {
             {t("app.title")}
           </Link>
           {status === "authenticated" && user !== null && (
-            <nav aria-label={t("nav.label")} className="flex flex-wrap items-center gap-1">
+            <nav
+              aria-label={t("nav.label")}
+              className="flex items-center gap-1 max-lg:w-full max-lg:overflow-x-auto lg:flex-wrap"
+            >
               <NavLink to={SEARCH_PATH} className={NAV_ITEM}>
                 {t("nav.search")}
               </NavLink>
@@ -96,23 +118,18 @@ export function AppShell() {
               </RequirePermission>
             </nav>
           )}
-          <div className="ms-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="ms-auto flex min-w-0 items-center gap-x-3 max-lg:w-full">
             {status === "authenticated" && user !== null && (
               <>
                 <CommandPalette />
                 <NotificationBell />
-                <p
-                  className="max-w-52 text-xs leading-tight break-words text-white"
-                  data-testid="current-user"
-                >
-                  {t("auth.signed_in_as", {
-                    name: user.display_name,
-                    roles: formatList(user.roles),
-                  })}
-                </p>
+                <SignedIn
+                  text={t("auth.signed_in_as", { name: user.display_name, roles })}
+                  roles={roles}
+                />
                 <button
                   type="button"
-                  className={HEADER_BUTTON}
+                  className={`${HEADER_BUTTON} shrink-0`}
                   onClick={() => void logout()}
                   disabled={loggingOut}
                 >

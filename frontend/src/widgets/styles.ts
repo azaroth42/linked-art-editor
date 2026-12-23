@@ -7,10 +7,11 @@
 /**
  * A slot: a fieldset whose legend is the slot label. The section's card holds it, so it has no
  * box of its own; a slot inside another (an identifier's "Assigned by") is set off by a rule at
- * its start edge.
+ * its start edge. Inside an entry the entry's own box does that, so deeper slots get no rule and no
+ * indent, and a nested entry changes ground instead: the levels do not become a staircase.
  */
 export const SLOT =
-  "flex w-full min-w-0 flex-col gap-2 in-[fieldset]:border-s-2 in-[fieldset]:border-line in-[fieldset]:ps-3 [fieldset+&]:mt-4";
+  "flex w-full min-w-0 flex-col gap-2 in-[fieldset]:border-s-2 in-[fieldset]:border-line in-[fieldset]:ps-3 [.entry_&]:border-s-0 [.entry_&]:ps-0 [fieldset+&]:mt-4";
 
 /** The legend of a slot. */
 export const SLOT_LEGEND = "mb-1 font-semibold text-ink";
@@ -37,7 +38,8 @@ export const TEXTAREA = `min-h-16 w-full px-2.5 py-1.5 ${CONTROL}`;
 export const SELECT = `min-h-6 max-w-full py-1.5 ps-2.5 pe-8 ${CONTROL}`;
 
 /** One entry of a multi-valued slot. */
-export const ENTRY = "flex flex-col gap-3 rounded-control border border-line bg-sunken p-3";
+export const ENTRY =
+  "entry flex flex-col gap-3 rounded-control border border-line bg-sunken p-3 [.entry_&]:bg-surface";
 
 /** A row of controls that wraps. */
 export const ROW = "flex flex-wrap items-end gap-3";
@@ -47,7 +49,7 @@ export const FIELD = "flex flex-col gap-1";
 
 /** A small secondary button (add). */
 export const SMALL_BUTTON =
-  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line-strong bg-surface px-2.5 py-1 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint hover:text-accent active:bg-accent-tint-strong disabled:cursor-not-allowed disabled:border-line disabled:bg-sunken disabled:text-ink-faint";
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line-strong bg-surface px-2.5 py-1 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint hover:text-accent active:bg-accent-tint-strong disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-faint";
 
 /** Removing one entry or value: quiet, because a long record has one beside everything. */
 export const REMOVE_BUTTON =

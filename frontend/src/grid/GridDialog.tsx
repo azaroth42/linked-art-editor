@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { DIALOG, SECTION_HEADING } from "../app/styles.ts";
 
 interface GridDialogProps {
   title: string;
@@ -42,12 +43,8 @@ export function GridDialog({ title, busy, onClose, children }: GridDialogProps) 
   }, [onClose]);
 
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      className="m-auto w-full max-w-2xl rounded-lg p-6 shadow-dialog backdrop:bg-ink/50"
-    >
-      <h2 id={titleId} className="mb-3 text-xl font-semibold text-ink">
+    <dialog ref={ref} aria-labelledby={titleId} className={`${DIALOG} max-w-2xl`}>
+      <h2 id={titleId} className={`mb-3 ${SECTION_HEADING}`}>
         {title}
       </h2>
       <div className="flex flex-col gap-3">{children}</div>

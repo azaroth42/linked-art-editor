@@ -89,7 +89,7 @@ export function SortableTermRow({
     <li
       ref={setNodeRef}
       style={style}
-      className={`flex flex-col gap-2 rounded border border-line bg-surface p-2 ${isDragging ? "shadow-popover" : ""}`}
+      className={`flex flex-col gap-2 rounded-control border border-line bg-paper p-3 ${isDragging ? "shadow-popover" : ""}`}
       data-testid="vocab-term"
       data-uri={term.uri}
     >

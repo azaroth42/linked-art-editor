@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
-import { PAGE_HEADING } from "../../app/styles.ts";
+import { EMPTY, PAGE_HEADING } from "../../app/styles.ts";
 import { useDocumentTitle } from "../../app/useDocumentTitle.ts";
 import { useVocabBundle } from "../../vocab/useVocabBundle.ts";
-import { ERROR, HELP } from "../../widgets/styles.ts";
+import { ERROR } from "../../widgets/styles.ts";
 import { BindingNav } from "./BindingNav.tsx";
 import { ImportExportBar } from "./ImportExportBar.tsx";
 import { ValueSetPane } from "./ValueSetPane.tsx";
@@ -40,7 +40,7 @@ export function VocabManagerPage() {
         </div>
         <div className="min-w-0 flex-1">
           {selected === null ? (
-            <p className={HELP}>{t("page.choose")}</p>
+            <p className={EMPTY}>{t("page.choose")}</p>
           ) : (
             <ValueSetPane
               key={`${selected} ${String(generation)}`}

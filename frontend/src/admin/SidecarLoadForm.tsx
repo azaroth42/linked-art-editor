@@ -38,7 +38,7 @@ export function SidecarLoadForm({
 
   return (
     <form
-      className="flex flex-col gap-2 rounded border border-line p-2"
+      className="flex flex-col gap-2 rounded-control border border-line bg-sunken p-3"
       onSubmit={submit}
       aria-label={t("sidecars.load_form", {
         dataset: t(`sidecars.dataset.${dataset.id}`, { defaultValue: dataset.id }),

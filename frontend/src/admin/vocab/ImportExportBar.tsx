@@ -2,7 +2,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client.ts";
-import { SECONDARY_BUTTON } from "../../app/styles.ts";
+import { CARD, SECONDARY_BUTTON } from "../../app/styles.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { ERROR, HELP, LABEL } from "../../widgets/styles.ts";
 import { ProblemList } from "./ProblemList.tsx";
@@ -56,7 +56,7 @@ export function ImportExportBar({ onImported }: { onImported: () => void }) {
   const summary = importer.data;
 
   return (
-    <div className="flex flex-col gap-2 rounded border border-line p-3">
+    <div className={`${CARD} flex flex-col gap-2`}>
       <div className="flex flex-wrap items-end gap-3">
         <form className="flex flex-wrap items-end gap-2" onSubmit={onImport}>
           <div className="flex flex-col gap-1">

@@ -336,7 +336,7 @@ export function RecordDiagram({
                   tabIndex={0}
                   role="region"
                   aria-label={t("diagram.frame")}
-                  className="max-h-[70vh] w-full overflow-auto rounded border border-line bg-surface"
+                  className="max-h-[70vh] w-full overflow-auto rounded-control border border-line bg-surface"
                   data-testid="diagram-frame"
                 />
               </>

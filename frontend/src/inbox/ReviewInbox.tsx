@@ -11,11 +11,24 @@ import {
   useInvalidateDrafts,
   type ValidationFilter,
 } from "../api/hooks/collab.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  BADGE_DANGER,
+  BADGE_NEUTRAL,
+  BADGE_SUCCESS,
+  BADGE_WARNING,
+  CARD,
+  EMPTY,
+  PAGE_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  STANDALONE_LINK,
+  TABLE_CARD,
+} from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { DiscardButton } from "../editor/DiscardButton.tsx";
 import { useFormatters } from "../i18n/useFormatters.ts";
+import { INPUT, LABEL, SELECT } from "../widgets/styles.ts";
 
 const VALIDATION_FILTERS: readonly ValidationFilter[] = [
   "ok",
@@ -34,18 +47,23 @@ const AGENT = "agent";
 /** Largest `expires_within` (hours) the form offers: the default TTL, five days. */
 const MAX_EXPIRES_WITHIN = 120;
 
-const LABEL = "text-sm font-medium text-ink";
-const INPUT = "min-h-6 rounded border border-line-strong bg-surface px-2 py-1 text-ink";
+/** The tone of each validation result; the text says it too. */
+const VALIDATION_BADGE: Record<NonNullable<DraftSummary["validation"]>["status"], string> = {
+  ok: BADGE_SUCCESS,
+  warnings: BADGE_WARNING,
+  violations: BADGE_DANGER,
+  blocked: BADGE_DANGER,
+};
 
 /** The draft's validation summary in words; `null`: not checked since its last edit. */
 function ValidationCell({ draft }: { draft: DraftSummary }) {
   const { t } = useTranslation("common");
   const summary = draft.validation ?? null;
   if (summary === null) {
-    return <span className="text-ink-muted">{t("inbox.validation.unchecked")}</span>;
+    return <span className={BADGE_NEUTRAL}>{t("inbox.validation.unchecked")}</span>;
   }
   return (
-    <span data-validation={summary.status}>
+    <span className={VALIDATION_BADGE[summary.status]} data-validation={summary.status}>
       {t(`inbox.validation.${summary.status}`, {
         violations: summary.violations,
         warnings: summary.warnings,
@@ -65,21 +83,19 @@ function DraftRow({ draft }: { draft: DraftSummary }) {
     (person) => person.display_name ?? t("common:inbox.someone"),
   );
   return (
-    <tr className="border-t border-line align-top" data-record={draft.record_id}>
-      <th scope="row" className="py-2 pe-3 text-start font-normal">
+    <tr data-record={draft.record_id}>
+      <th scope="row">
         <Link to={`/edit/${draft.record_id}`} className={STANDALONE_LINK}>
           {draft.label}
         </Link>
-        <span className="block text-sm text-ink-muted">{draft.type}</span>
+        <span className="block font-normal text-ink-muted">{draft.type}</span>
       </th>
-      <td className="py-2 pe-3">
-        {people.length > 0 ? formatList(people) : t("common:inbox.no_contributors")}
-      </td>
-      <td className="py-2 pe-3">
+      <td>{people.length > 0 ? formatList(people) : t("common:inbox.no_contributors")}</td>
+      <td>
         <ValidationCell draft={draft} />
       </td>
-      <td className="py-2 pe-3">{formatDate(draft.expires_at, EXPIRY_FORMAT)}</td>
-      <td className="py-2">
+      <td>{formatDate(draft.expires_at, EXPIRY_FORMAT)}</td>
+      <td>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -157,12 +173,12 @@ export function ReviewInbox() {
         id={formId}
         onSubmit={apply}
         aria-label={t("common:inbox.filters")}
-        className="flex flex-wrap items-end gap-4 rounded border border-line p-3"
+        className={`${CARD} flex flex-wrap items-end gap-x-6 gap-y-4`}
       >
         <label className="flex flex-col gap-1">
           <span className={LABEL}>{t("common:inbox.contributor")}</span>
           <select
-            className={INPUT}
+            className={SELECT}
             value={contributor}
             onChange={(event) => setContributor(event.target.value)}
           >
@@ -192,7 +208,7 @@ export function ReviewInbox() {
             type="number"
             min={1}
             max={MAX_EXPIRES_WITHIN}
-            className={INPUT}
+            className={`${INPUT} max-w-28`}
             value={hours}
             onChange={(event) => setHours(event.target.value)}
           />
@@ -207,29 +223,17 @@ export function ReviewInbox() {
         </p>
       )}
       {drafts.isPending && <p className="text-ink-muted">{t("common:status.loading")}</p>}
-      {drafts.isSuccess && list.length === 0 && (
-        <p className="text-ink-muted">{t("common:inbox.empty")}</p>
-      )}
+      {drafts.isSuccess && list.length === 0 && <p className={EMPTY}>{t("common:inbox.empty")}</p>}
       {list.length > 0 && (
-        <table className="w-full text-start" data-testid="inbox-table">
+        <table className={TABLE_CARD} data-testid="inbox-table">
           <caption className="sr-only">{t("common:inbox.caption")}</caption>
           <thead>
-            <tr className="text-start text-sm text-ink-muted">
-              <th scope="col" className="pe-3 text-start">
-                {t("common:inbox.column.record")}
-              </th>
-              <th scope="col" className="pe-3 text-start">
-                {t("common:inbox.column.contributors")}
-              </th>
-              <th scope="col" className="pe-3 text-start">
-                {t("common:inbox.column.validation")}
-              </th>
-              <th scope="col" className="pe-3 text-start">
-                {t("common:inbox.column.expires")}
-              </th>
-              <th scope="col" className="text-start">
-                {t("common:inbox.column.actions")}
-              </th>
+            <tr className="text-ink-muted">
+              <th scope="col">{t("common:inbox.column.record")}</th>
+              <th scope="col">{t("common:inbox.column.contributors")}</th>
+              <th scope="col">{t("common:inbox.column.validation")}</th>
+              <th scope="col">{t("common:inbox.column.expires")}</th>
+              <th scope="col">{t("common:inbox.column.actions")}</th>
             </tr>
           </thead>
           <tbody>

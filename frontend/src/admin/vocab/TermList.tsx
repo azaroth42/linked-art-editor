@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client.ts";
 import type { BatchView } from "../../api/hooks/batches.ts";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../../app/styles.ts";
+import { CARD, PANEL_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../../app/styles.ts";
 import { useAuth } from "../../app/useAuth.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { BatchReviewDialog } from "../../grid/BatchReviewDialog.tsx";
@@ -141,8 +141,8 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
   };
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
+    <section className={`${CARD} flex flex-col gap-3`} aria-labelledby={`${ids}-heading`}>
+      <h3 id={`${ids}-heading`} className={PANEL_HEADING}>
         {valueSet.mode === "rule" ? t("terms.heading_pinned") : t("terms.heading")}
       </h3>
       <p className={HELP}>{t("terms.help")}</p>

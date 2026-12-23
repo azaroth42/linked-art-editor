@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
-import { CARD, PANEL_HEADING } from "../app/styles.ts";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
 import { applyJsonEdit, FixedKeyError } from "./applyJson.ts";
 import { projectDraft } from "./derivedLabel.ts";
 import { canonicalJson, isObject, type JsonObject, ProjectionError } from "./rules.ts";
@@ -29,9 +29,6 @@ interface Editing {
   text: string;
   error: string | null;
 }
-
-const BUTTON =
-  "inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-line-strong bg-surface px-3 py-1 text-sm font-medium text-ink hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Drawer with the draft's projected JSON-LD (the TypeScript `project()` mirror with the root
@@ -161,10 +158,10 @@ export function RawInspector({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={BUTTON} onClick={apply}>
+          <button type="button" className={SECONDARY_BUTTON} onClick={apply}>
             {t("editor:raw_inspector.apply")}
           </button>
-          <button type="button" className={BUTTON} onClick={() => setEditing(null)}>
+          <button type="button" className={SECONDARY_BUTTON} onClick={() => setEditing(null)}>
             {t("editor:raw_inspector.cancel")}
           </button>
         </div>
@@ -185,7 +182,11 @@ export function RawInspector({
         </pre>
         {origin !== null && (
           <div className="mt-2">
-            <button type="button" className={BUTTON} onClick={() => startEditing(current.json)}>
+            <button
+              type="button"
+              className={SECONDARY_BUTTON}
+              onClick={() => startEditing(current.json)}
+            >
               {t("editor:raw_inspector.edit")}
             </button>
           </div>

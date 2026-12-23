@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PAGE_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
+import { PAGE_HEADING, SECONDARY_BUTTON, TABLE_CARD } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
@@ -10,7 +10,6 @@ import { SidecarUnload } from "./SidecarUnload.tsx";
 import { type SidecarDataset, useSidecars } from "./useSidecars.ts";
 
 const LOADED_AT: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
-const CELL = "border-b border-line px-2 py-2 align-top text-start";
 
 /** The failure recorded by the last load that did not finish, if any. */
 function lastFailure(dataset: SidecarDataset): { code: string; version: string } | null {
@@ -43,28 +42,16 @@ export function SidecarsPage() {
       {sidecars.isError && <p className={ERROR}>{t("sidecars.list_failed")}</p>}
       {sidecars.isPending && <p className={HELP}>{t("sidecars.list_loading")}</p>}
       {sidecars.data !== undefined && (
-        <table className="w-full border-collapse text-sm" data-testid="sidecar-table">
+        <table className={TABLE_CARD} data-testid="sidecar-table">
           <caption className="sr-only">{t("sidecars.caption")}</caption>
           <thead>
             <tr>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.dataset")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.version")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.count")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.loaded_at")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.status")}
-              </th>
-              <th scope="col" className={CELL}>
-                {t("sidecars.column.actions")}
-              </th>
+              <th scope="col">{t("sidecars.column.dataset")}</th>
+              <th scope="col">{t("sidecars.column.version")}</th>
+              <th scope="col">{t("sidecars.column.count")}</th>
+              <th scope="col">{t("sidecars.column.loaded_at")}</th>
+              <th scope="col">{t("sidecars.column.status")}</th>
+              <th scope="col">{t("sidecars.column.actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -72,17 +59,17 @@ export function SidecarsPage() {
               const failure = lastFailure(dataset);
               return (
                 <tr key={dataset.id} data-testid={`sidecar-${dataset.id}`}>
-                  <th scope="row" className={CELL}>
+                  <th scope="row">
                     {t(`sidecars.dataset.${dataset.id}`, { defaultValue: dataset.id })}
                   </th>
-                  <td className={CELL}>{dataset.version ?? t("sidecars.none")}</td>
-                  <td className={CELL}>{formatNumber(dataset.entity_count)}</td>
-                  <td className={CELL}>
+                  <td>{dataset.version ?? t("sidecars.none")}</td>
+                  <td>{formatNumber(dataset.entity_count)}</td>
+                  <td>
                     {dataset.loaded_at === null
                       ? t("sidecars.none")
                       : formatDate(dataset.loaded_at, LOADED_AT)}
                   </td>
-                  <td className={CELL}>
+                  <td>
                     <span data-testid={`sidecar-status-${dataset.id}`}>
                       {t(`sidecars.status.${dataset.status}`)}
                     </span>
@@ -95,7 +82,7 @@ export function SidecarsPage() {
                       </p>
                     )}
                   </td>
-                  <td className={CELL}>
+                  <td>
                     <div className="flex flex-col items-start gap-2">
                       <button
                         type="button"

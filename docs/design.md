@@ -1,0 +1,87 @@
+# Look and feel
+
+How the web UI looks, where that is written down, and how to add a screen that matches. The decisions and their reasons are in ADR-0072.
+
+**Character:** calm, bookish, precise; a well-made catalogue, not a dashboard. A Yale Blue band over warm paper; serif for what is read, sans for what is operated; one accent colour; quiet borders; no decoration that carries no meaning.
+
+## Where it is
+
+| What | File |
+| :-- | :-- |
+| Tokens (colours, fonts, radii, shadows), focus ring, selects | `frontend/src/index.css` |
+| Shared classes: buttons, headings, cards, tables, badges, messages, dialogs, header, toolbar | `frontend/src/app/styles.ts` |
+| Shared classes: form controls, slots, chips, pills, option lists | `frontend/src/widgets/styles.ts` |
+| Contrast of every pair, and no stock Tailwind colour in the source | `frontend/src/app/palette.test.ts` |
+| Public Reader (its own small stylesheet, the same values written out) | `backend/src/lae/reader/templates/record.html` |
+
+Tailwind's stock palette is switched off: `bg-slate-50` produces nothing, and the palette test fails on it. A second theme (dark mode) would be a second set of token values.
+
+## Colours
+
+| Token | Value | Use |
+| :-- | :-- | :-- |
+| `paper` | `#faf7f0` | the page |
+| `surface` | `#fffefb` | cards, controls, dialogs |
+| `sunken`, `sunken-strong` | `#f6f1e7`, `#e9e2d3` | entries inside a card, table headers |
+| `ink`, `ink-muted`, `ink-subtle` | `#231f1a`, `#5a5248`, `#6b6256` | text, help text, record addresses |
+| `ink-faint` | `#8a8173` | disabled controls only (3.8:1; WCAG exempts them) |
+| `line`, `line-strong` | `#ded6c7`, `#8b8170` | decorative rules, borders of controls |
+| `accent` | `#00356b` | **Yale Blue**, see below |
+| `accent-hover`, `accent-strong` | `#144a85`, `#00254b` | hover, pressed |
+| `accent-tint`, `accent-tint-strong`, `accent-line` | `#edf3f9`, `#d8e5f2`, `#9dbbd9` | hovered row and toolbar, selected, link underline and chip border |
+| `focus` | `#286dc0` | the focus ring (white on the header, through `--focus-ring`) |
+| `success`, `review`, `warning`, `danger` | `#24573a`, `#6b2d5c`, `#7a4b00`, `#96201c` | status text; each has a `-tint` (background) and a `-line` (border) |
+
+**Where Yale Blue is used:** the header band, primary buttons, links, the current navigation item (blue text on a paper pill), selected tabs and pills, checked boxes. It is a choice of colour, not branding: no logo, wordmark or name goes with it.
+
+**Status** is always said in words; the colour only helps. Published and healthy are green, QA findings plum, warnings ochre, errors oxblood. A draft is neutral with a dashed border. None of them is blue, which means "you can act on this".
+
+### Contrast (WCAG 2.2 AA)
+
+Text needs 4.5:1:
+
+| Text on | paper | surface | sunken | accent-tint | accent-tint-strong |
+| :-- | --: | --: | --: | --: | --: |
+| ink | 15.3 | 16.2 | 14.5 | 14.7 | 12.8 |
+| ink-muted | 7.2 | 7.6 | 6.8 | 6.9 | 6.0 |
+| ink-subtle | 5.6 | 5.9 | 5.3 | 5.4 | 4.7 |
+| accent | 11.4 | 12.1 | 10.8 | 10.9 | 9.5 |
+| accent-hover | 8.4 | 8.9 | 7.9 | 8.0 | 7.0 |
+
+White on `accent` 12.2, on `accent-hover` 8.9, on `accent-strong` 15.4; the roles in the header (white at 85 %) 9.2.
+
+| Status | text on its tint | on surface | on paper | border on its tint | border on surface |
+| :-- | --: | --: | --: | --: | --: |
+| success | 7.3 | 8.3 | 7.9 | 3.2 | 3.7 |
+| review | 8.3 | 9.7 | 9.1 | 3.6 | 4.2 |
+| warning | 6.5 | 7.3 | 6.9 | 3.6 | 4.0 |
+| danger | 7.2 | 8.3 | 7.8 | 3.8 | 4.4 |
+
+Borders of controls and the focus ring need 3:1: `line-strong` 3.6 on paper, 3.8 on surface, 3.4 on sunken; `focus` 4.9, 5.2, 4.6, and 4.1 on `accent-tint-strong`; the header buttons' border 4.2.
+
+## Type
+
+Source Serif 4 for page, section and dialog headings and for record titles in lists; Source Sans 3 for everything else. Both are self-hosted (`@fontsource-variable/*`, OFL-1.1). A browser fetches only the alphabets a page uses: 80 kB for Latin, 102 kB more when Latin Extended letters (macrons, carons) appear; Greek, Cyrillic and Vietnamese likewise. Other scripts use the reader's system fonts.
+
+Page heading 30 px (24 on narrow screens), section 20, panel 16 semibold, text and fields 16, labels, help, tables and buttons 14, badges and addresses 12. Figures in tables are tabular.
+
+## Records and their titles
+
+A record is headed by its label in the serif: the `<h1>` of the editor and of the Public Reader, with the class as a chip and, in the editor, "Editing" above it and the id below in `RECORD_ADDRESS`. The label follows one rule everywhere (search results, references, the grid, the reader, the editor): the name in the reader's language, else the installation's default label. The browser's copy of the rule is `frontend/src/crdt/displayLabel.ts`; `editor/RecordHeading.tsx` applies it to the live draft. A record without a label is "Untitled record", muted and italic. Long titles are cut after three lines (four on narrow screens), with the whole title in `title`.
+
+In the editor, the bar with the connection state and the record's actions (`TOOLBAR`) stays at the top of the window on wide screens. Focused fields are kept clear of it by `scroll-padding` in `index.css`.
+
+In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
+
+## Adding a screen
+
+1. Start with `PAGE_HEADING`, then `CARD`s. Inside a card use `SECTION_HEADING` (a part of the form or page) or `PANEL_HEADING` (a tool or side panel).
+2. Controls: `INPUT`, `SELECT`, `TEXTAREA` under a `LABEL`, with `HELP` and `ERROR`. Mark an invalid field with `aria-invalid`; the style follows.
+3. One `PRIMARY_BUTTON` per task; the rest `SECONDARY_BUTTON`, or `SMALL_BUTTON` inside a form. `REMOVE_BUTTON` takes away one entry; `DESTRUCTIVE_BUTTON` destroys a record. A disabled button is an empty outline.
+4. Tables: `TABLE_CARD` on the `<table>`, or `TABLE` inside a card. Cells need no classes.
+5. States: `EMPTY` where the list would be; `MESSAGE_*` for a message in the page; `BADGE_*` for a status. A record's address or id is `RECORD_ADDRESS`.
+6. Dialogs: `DIALOG` plus a `max-w-*`. Lists under a combobox: `LISTBOX` and `OPTION`.
+7. If a pattern is missing, add it to the shared lists rather than to the screen. Use only tokens and logical utilities (conventions §5).
+8. Do not animate colour when a state changes (a button becoming enabled): the text is unreadable part of the way, and axe catches it. Hover needs no transition either.
+
+Two places keep their own colours: the diagram, whose colours are part of the Markdown people copy out of it (`diagram/toMermaid.ts`), and the map, which takes literal values (`widgets/WktMap.tsx`, the palette written out).

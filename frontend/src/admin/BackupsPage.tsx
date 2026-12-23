@@ -1,13 +1,12 @@
 import { useTranslation } from "react-i18next";
 
 import { useBackups } from "../api/hooks/backups.ts";
-import { PAGE_HEADING } from "../app/styles.ts";
+import { MESSAGE_WARNING, PAGE_HEADING, SECTION_HEADING, TABLE_CARD } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
 import { BackupJobRow } from "./BackupJobRow.tsx";
 import { BackupRequestForm } from "./BackupRequestForm.tsx";
 
-const CELL = "border-b border-line px-2 py-2 align-top text-start";
 const JOBS_HEADING_ID = "backup-jobs-heading";
 const BACKUP = "backup";
 const VERIFY = "verify";
@@ -32,10 +31,7 @@ export function BackupsPage() {
       {backups.isError && <p className={ERROR}>{t("backups.list_failed")}</p>}
       {backups.isPending && <p className={HELP}>{t("backups.list_loading")}</p>}
       {backups.data !== undefined && !configured && (
-        <p
-          className="rounded border border-warning-line bg-warning-tint p-3 text-warning"
-          data-testid="backups-not-configured"
-        >
+        <p className={MESSAGE_WARNING} data-testid="backups-not-configured">
           {t("backups.not_configured")}
         </p>
       )}
@@ -47,37 +43,23 @@ export function BackupsPage() {
       )}
       {backups.data !== undefined && (
         <section aria-labelledby={JOBS_HEADING_ID} className="flex flex-col gap-2">
-          <h2 id={JOBS_HEADING_ID} className="text-lg font-semibold text-ink">
+          <h2 id={JOBS_HEADING_ID} className={SECTION_HEADING}>
             {t("backups.jobs_title")}
           </h2>
           {backups.data.jobs.length === 0 ? (
             <p className={HELP}>{t("backups.no_jobs")}</p>
           ) : (
-            <table className="w-full border-collapse text-sm" data-testid="backup-jobs">
+            <table className={TABLE_CARD} data-testid="backup-jobs">
               <caption className="sr-only">{t("backups.caption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.requested")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.kind")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.status")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.finished")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.result")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.reason")}
-                  </th>
-                  <th scope="col" className={CELL}>
-                    {t("backups.column.log")}
-                  </th>
+                  <th scope="col">{t("backups.column.requested")}</th>
+                  <th scope="col">{t("backups.column.kind")}</th>
+                  <th scope="col">{t("backups.column.status")}</th>
+                  <th scope="col">{t("backups.column.finished")}</th>
+                  <th scope="col">{t("backups.column.result")}</th>
+                  <th scope="col">{t("backups.column.reason")}</th>
+                  <th scope="col">{t("backups.column.log")}</th>
                 </tr>
               </thead>
               <tbody>

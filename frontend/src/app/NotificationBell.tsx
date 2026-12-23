@@ -78,6 +78,7 @@ export function NotificationBell() {
       <button
         type="button"
         className={HEADER_BUTTON}
+        title={t("notifications.button")}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((shown) => !shown)}

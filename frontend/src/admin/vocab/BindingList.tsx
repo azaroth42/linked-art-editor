@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import { CARD, PANEL_HEADING } from "../../app/styles.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import type { VocabBundle } from "../../vocab/useVocabBundle.ts";
 import { ERROR, HELP, LABEL, SELECT } from "../../widgets/styles.ts";
@@ -41,8 +42,8 @@ export function BindingList({
   };
 
   return (
-    <section className="flex flex-col gap-2" aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
+    <section className={`${CARD} flex flex-col gap-2`} aria-labelledby={`${ids}-heading`}>
+      <h3 id={`${ids}-heading`} className={PANEL_HEADING}>
         {t("bindings.heading")}
       </h3>
       {valueSet.bindings.length === 0 ? (

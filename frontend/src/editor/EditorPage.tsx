@@ -9,17 +9,15 @@ import type { DiscardResult, PublishResult } from "../api/hooks/publishing.ts";
 import { useEditorRecord } from "../api/hooks/records.ts";
 import { useRevisions } from "../api/hooks/revisions.ts";
 import {
-  CARD,
   MESSAGE_ERROR,
   MESSAGE_INFO,
   MESSAGE_WARNING,
-  PAGE_HEADING,
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
   STANDALONE_LINK,
+  TOOLBAR,
 } from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
-import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { RawInspector } from "../crdt/RawInspector.tsx";
@@ -48,6 +46,7 @@ import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./link
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
+import { RecordHeading } from "./RecordHeading.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
@@ -104,7 +103,6 @@ export function EditorPage() {
   const location = useLocation();
   const errorMessage = useErrorMessage();
   const { user, can } = useAuth();
-  useDocumentTitle(t("page.title"));
   const record = useEditorRecord(id);
   /** Deleted by this page, or found deleted (410): no draft is opened. */
   const [deletedHere, setDeletedHere] = useState(false);
@@ -272,10 +270,12 @@ export function EditorPage() {
     >
       <div className="flex w-full flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex max-w-5xl min-w-0 flex-1 flex-col items-start gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
-            <p className="text-sm text-ink-muted">{t("page.record_id", { id })}</p>
-          </div>
+          <RecordHeading
+            id={id}
+            jsonld={deleted ? null : (jsonld ?? null)}
+            doc={!deleted && live.synced ? doc : null}
+            labelLanguage={labelLanguage}
+          />
           {!deleted && user !== null && (
             <div className="flex flex-wrap items-start gap-2">
               <WatchButton id={id} />
@@ -314,25 +314,27 @@ export function EditorPage() {
           )}
           {!deleted && live.session !== null && doc !== null && labelLanguage !== null && (
             <>
-              <div className={`${CARD} flex w-full flex-col items-start gap-2`}>
-                <p className="text-sm text-ink-muted" data-testid="connection-status">
-                  <span
-                    aria-hidden="true"
-                    className={`me-2 inline-block size-2 rounded-full ${
-                      live.connected && live.closeCode === null
-                        ? "bg-success"
-                        : "border-2 border-warning-line"
-                    }`}
-                  />
-                  {ending ? t("publish.reloading") : status}
-                </p>
-                {live.readOnly && <p className="text-ink-muted">{t("read_only")}</p>}
-                {live.editsPaused && (
-                  <p role="status" className={MESSAGE_WARNING} data-testid="edits-paused">
-                    {t("maintenance.edits_paused")}
+              <div className={TOOLBAR} data-sticky-toolbar>
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm text-ink-muted" data-testid="connection-status">
+                    <span
+                      aria-hidden="true"
+                      className={`me-2 inline-block size-2 rounded-full ${
+                        live.connected && live.closeCode === null
+                          ? "bg-success"
+                          : "border-2 border-warning-line"
+                      }`}
+                    />
+                    {ending ? t("publish.reloading") : status}
                   </p>
-                )}
-                <PresenceList peers={live.peers} />
+                  {live.readOnly && <p className="text-ink-muted">{t("read_only")}</p>}
+                  {live.editsPaused && (
+                    <p role="status" className={MESSAGE_WARNING} data-testid="edits-paused">
+                      {t("maintenance.edits_paused")}
+                    </p>
+                  )}
+                  <PresenceList peers={live.peers} />
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"

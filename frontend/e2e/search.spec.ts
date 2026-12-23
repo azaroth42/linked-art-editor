@@ -139,7 +139,8 @@ test("search a known label, filter by class, open the record; axe passes", async
 
   await results.getByRole("link", { name: "Red-figure kylix" }).click();
   await expect(page).toHaveURL(`/edit/${KYLIX_ID}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Edit record" })).toBeVisible();
+  // The editor is headed by the label the result had.
+  await expect(page.getByRole("heading", { level: 1, name: "Red-figure kylix" })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL("/search?q=kylix&class=HumanMadeObject");
   await expect(filters.getByRole("checkbox", { name: "Object (3)" })).toBeChecked();

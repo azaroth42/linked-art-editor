@@ -1,6 +1,9 @@
 {
   "page": {
     "title": "Edit record",
+    "title_of": "Edit: {label}",
+    "editing": "Editing",
+    "untitled": "Untitled record",
     "record_id": "Record {id}",
     "history_link": "Revision history",
     "load_error": "This record cannot be opened right now."

@@ -23,7 +23,15 @@ import {
   useStageImport,
 } from "../api/hooks/batches.ts";
 import { type ProfileSlot, useProfile, useProfileClasses } from "../api/hooks/editing.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  CARD,
+  PAGE_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+  STANDALONE_LINK,
+  TABLE_CARD,
+} from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { eventParts } from "../editor/eventParts.ts";
@@ -62,8 +70,6 @@ const FORMATS: readonly ImportFormat[] = ["jsonld", "csv"];
 const COLUMNS = ["seq", "source", "kind", "findings", "decision"] as const;
 
 const DECISIONS: readonly DecisionRequest["decision"][] = ["skip", "create", "link"];
-
-const TABLE_CELL = "border-b border-line px-2 py-1 align-top";
 
 function formatOf(name: string): ImportFormat {
   return /\.csv(\.gz)?$/i.test(name) ? "csv" : "jsonld";
@@ -139,8 +145,11 @@ function UploadStep({ onStaged }: { onStaged: (view: BatchView) => void }) {
     (format === "jsonld" || (inspected !== null && recordClass !== ""));
 
   return (
-    <section aria-labelledby={`${fileId}-heading`} className="flex w-full flex-col gap-3">
-      <h2 id={`${fileId}-heading`} className="text-lg font-semibold text-ink">
+    <section
+      aria-labelledby={`${fileId}-heading`}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 id={`${fileId}-heading`} className={SECTION_HEADING}>
         {t("import.upload_heading")}
       </h2>
       <div className={FIELD}>
@@ -239,8 +248,11 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
   const sortedClasses = [...(classes.data ?? [])].sort();
 
   return (
-    <section aria-labelledby={headingId} className="flex w-full flex-col gap-3">
-      <h2 id={headingId} className="text-lg font-semibold text-ink">
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 id={headingId} className={SECTION_HEADING}>
         {t("import.mapping_heading")}
       </h2>
       <div className={FIELD}>
@@ -276,12 +288,12 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
         </div>
       )}
       <div className="w-full overflow-auto">
-        <table className="text-sm">
+        <table className={TABLE_CARD}>
           <caption className="text-start text-ink-muted">{t("import.preview_caption")}</caption>
           <thead>
             <tr>
               {inspected.headers.map((header) => (
-                <th key={header} scope="col" className={`${TABLE_CELL} text-start`}>
+                <th key={header} scope="col">
                   {header}
                 </th>
               ))}
@@ -291,9 +303,7 @@ function MappingStep({ inspected, recordClass, columns, onClass, onColumn }: Map
             {inspected.rows.map((row, index) => (
               <tr key={index}>
                 {row.map((cell, column) => (
-                  <td key={column} className={TABLE_CELL}>
-                    {cell}
-                  </td>
+                  <td key={column}>{cell}</td>
                 ))}
               </tr>
             ))}
@@ -463,7 +473,7 @@ function ReviewStep({
 
   return (
     <section aria-label={t("import.review_heading")} className="flex w-full flex-col gap-4">
-      <h2 className="text-lg font-semibold text-ink">{t("import.review_heading")}</h2>
+      <h2 className={SECTION_HEADING}>{t("import.review_heading")}</h2>
       <p className="text-ink" data-testid="import-batch-id">
         {t("import.batch_id", { id: batch.id })}
       </p>
@@ -544,7 +554,7 @@ function ReviewStep({
         )}
         <button
           type="button"
-          className={PRIMARY_BUTTON}
+          className={`${PRIMARY_BUTTON} self-start`}
           disabled={busy || digest === ""}
           onClick={submit}
         >
@@ -650,12 +660,12 @@ function ItemsTable({ items, total, offset, busy, onDecide, onPage }: ItemsTable
   return (
     <div className="flex w-full flex-col gap-2">
       <div className="w-full overflow-auto">
-        <table className="w-full text-sm">
+        <table className={TABLE_CARD}>
           <caption className="text-start text-ink-muted">{t("import.rows_caption")}</caption>
           <thead>
             <tr>
               {COLUMNS.map((name) => (
-                <th key={name} scope="col" className={`${TABLE_CELL} text-start`}>
+                <th key={name} scope="col">
                   {t(`import.col_${name}`)}
                 </th>
               ))}
@@ -720,10 +730,10 @@ function ItemRow({
   const { t } = useTranslation("editor");
   return (
     <tr data-testid="import-item" data-seq={item.seq}>
-      <td className={TABLE_CELL}>{item.seq + 1}</td>
-      <td className={`${TABLE_CELL} break-all`}>{item.source}</td>
-      <td className={TABLE_CELL}>{t(`import.kind_${item.kind}`)}</td>
-      <td className={TABLE_CELL}>
+      <td>{item.seq + 1}</td>
+      <td className="break-all">{item.source}</td>
+      <td>{t(`import.kind_${item.kind}`)}</td>
+      <td>
         {item.diagnostics.length === 0 ? (
           t("import.no_findings")
         ) : (
@@ -739,7 +749,7 @@ function ItemRow({
           </ul>
         )}
       </td>
-      <td className={TABLE_CELL}>
+      <td>
         {item.kind === "create" && item.candidates.length > 0 ? (
           <DecisionControl item={item} busy={busy} onDecide={onDecide} />
         ) : (
@@ -852,8 +862,11 @@ function DoneStep({ batch, result }: { batch: BatchView; result: CommitResult | 
   }
 
   return (
-    <section aria-label={t("import.committed_heading")} className="flex w-full flex-col gap-3">
-      <h2 className="text-lg font-semibold text-ink">{t("import.committed_heading")}</h2>
+    <section
+      aria-label={t("import.committed_heading")}
+      className={`${CARD} flex w-full max-w-5xl flex-col items-start gap-4`}
+    >
+      <h2 className={SECTION_HEADING}>{t("import.committed_heading")}</h2>
       <p className="text-ink" data-testid="import-batch-id">
         {t("import.batch_id", { id: batch.id })}
       </p>

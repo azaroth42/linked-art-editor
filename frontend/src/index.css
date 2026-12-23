@@ -20,7 +20,8 @@
   --color-sunken-strong: #e9e2d3;
   --color-ink: #231f1a;
   --color-ink-muted: #5a5248;
-  --color-ink-faint: #7b7265; /* disabled controls only */
+  --color-ink-subtle: #6b6256; /* record addresses and other small print */
+  --color-ink-faint: #8a8173; /* disabled controls only: below AA on purpose */
   --color-line: #ded6c7; /* decorative rules and card borders */
   --color-line-strong: #8b8170; /* the border of a control (3:1) */
 
@@ -69,6 +70,16 @@
     color: var(--color-ink);
     background: var(--color-paper);
     accent-color: var(--color-accent);
+  }
+
+  /*
+   * The editor's toolbar sticks to the top of the window on wide screens: what gets the focus or
+   * is jumped to is scrolled clear of it (WCAG 2.4.11).
+   */
+  @media (min-width: 64rem) {
+    :root:has([data-sticky-toolbar]) {
+      scroll-padding-block-start: 7rem;
+    }
   }
 
   :focus-visible {

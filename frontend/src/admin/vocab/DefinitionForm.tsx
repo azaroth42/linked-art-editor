@@ -2,7 +2,7 @@ import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../../api/client.ts";
-import { PRIMARY_BUTTON } from "../../app/styles.ts";
+import { CARD, PANEL_HEADING, PRIMARY_BUTTON } from "../../app/styles.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { ERROR, FIELD, HELP, LABEL, SELECT, TEXTAREA } from "../../widgets/styles.ts";
 import {
@@ -60,8 +60,12 @@ export function DefinitionForm({ valueSet }: { valueSet: AdminValueSet }) {
   const error = save.error;
 
   return (
-    <form className="flex flex-col gap-4" onSubmit={onSubmit} aria-labelledby={`${ids}-heading`}>
-      <h3 id={`${ids}-heading`} className="text-lg font-semibold text-ink">
+    <form
+      className={`${CARD} flex flex-col gap-4`}
+      onSubmit={onSubmit}
+      aria-labelledby={`${ids}-heading`}
+    >
+      <h3 id={`${ids}-heading`} className={PANEL_HEADING}>
         {t("definition.heading")}
       </h3>
       <LangMapField
@@ -117,7 +121,7 @@ export function DefinitionForm({ valueSet }: { valueSet: AdminValueSet }) {
         </p>
       </div>
       {draft.mode === "rule" && (
-        <fieldset className="flex flex-col gap-3 rounded border border-line p-3">
+        <fieldset className="flex flex-col gap-3 rounded-control border border-line bg-sunken p-3">
           <legend className={`${LABEL} px-1`}>{t("rule.heading")}</legend>
           {RULE_LISTS.map((key) => (
             <div key={key} className={FIELD}>

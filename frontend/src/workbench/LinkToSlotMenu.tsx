@@ -99,7 +99,7 @@ export function LinkToSlotMenu({ payload }: { payload: RefPayload }) {
           id={menuId}
           role="menu"
           aria-label={t("workbench.menu", { name: payload._label })}
-          className="absolute end-0 top-full z-20 mt-1 flex min-w-64 flex-col rounded border border-line-strong bg-surface py-1 shadow-popover"
+          className="absolute end-0 top-full z-20 mt-1 flex min-w-64 flex-col rounded-control border border-line-strong bg-surface py-1 shadow-popover"
           onKeyDown={onMenuKeyDown}
           onBlur={(event) => {
             const next = event.relatedTarget;
