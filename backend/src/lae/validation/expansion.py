@@ -20,9 +20,10 @@ developers.
 The exception does not say where in the document the term is, so the path is the record root
 (``""``) unless the cause is one this module can find again in the JSON-LD: a root ``id`` that
 is not the record URI (``/id``), a root ``id`` that is not a writable IRI (``/id``; the record
-URI is never percent-encoded), and a literal that is not valid Unicode or not a finite number
-(its own pointer). Other malformed IRIs and date-times never get this far in ``validate``: the
-JSON Schema ``format`` checks report them first, with their paths.
+URI is never percent-encoded), and a literal that is not valid Unicode, a non-finite number,
+or an integer beyond the double range (its own pointer). Other malformed IRIs and date-times
+never get this far in ``validate``: the JSON Schema ``format`` checks report them first, with
+their paths.
 
 One code is not a failure. Expansion percent-encodes the characters an IRI may not contain (a
 space in a Wikimedia Commons file name) instead of refusing the record (ADR-0028), so the IRI in
@@ -83,11 +84,20 @@ RDF_CODES: Final = (*(code for _, code in _CODE_BY_ERROR), RDF_IRI_REPAIRED, RDF
 
 
 def _unwritable_literal(value: Any, path: str) -> str | None:
-    """Return the pointer of the first literal RDF cannot hold (bad Unicode, non-finite number)."""
+    """Return the pointer of the first literal RDF cannot hold.
+
+    That is a string that is not valid Unicode, a non-finite float, or an integer beyond the
+    double range (pyld raises ``OverflowError`` when it converts one to a number).
+    """
     if isinstance(value, str):
         try:
             value.encode("utf-8")
         except UnicodeEncodeError:
+            return path
+    elif isinstance(value, int) and not isinstance(value, bool):
+        try:
+            float(value)
+        except OverflowError:
             return path
     elif isinstance(value, float):
         if not math.isfinite(value):

@@ -252,6 +252,15 @@ def test_schema_valid_records_that_cannot_be_expanded_are_violations_not_excepti
         ("LAE-RDF-004", "violation", "/dimension/0/value")
     ]
 
+    # An integer beyond the double range is the same kind of unwritable number, and is found
+    # again in the document like a non-finite float (issue #298). It also gets the
+    # LAE-RDF-007 warning, since the index cannot hold it either.
+    huge_integer = base("HumanMadeObject", ["/dimension/0/value", 10**309])
+    assert found(validate_document(huge_integer).items) == [
+        ("LAE-RDF-004", "violation", "/dimension/0/value"),
+        ("LAE-RDF-007", "warning", "/dimension/0/value"),
+    ]
+
     assert found(validate_document(base(), "not an iri").items) == [
         ("LAE-RDF-003", "violation", "")
     ]
