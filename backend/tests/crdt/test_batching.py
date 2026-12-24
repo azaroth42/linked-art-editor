@@ -89,6 +89,13 @@ from tests.crdt.test_rooms import (
 GATE_SECONDS = 10.0
 
 
+@pytest.fixture(autouse=True)
+def checks_take_no_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Freeze the clock that times the checks: what a batch holds must not depend on how fast the
+    machine is (``BATCH_CHECK_SECONDS``). The test of that limit sets a clock of its own."""
+    monkeypatch.setattr(rooms, "_clock", lambda: 0.0)
+
+
 class Gate:
     """Where a test holds the writer: ``reached`` when it arrives, ``proceed`` lets it go on.
 

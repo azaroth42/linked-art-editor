@@ -18,6 +18,7 @@ import sys
 
 import uvicorn
 
+from lae.crdt import rooms
 from lae.crdt.rooms import InMemoryRoomManager, Room
 from lae.crdt.server import create_crdt_app
 from lae.settings import Settings
@@ -44,5 +45,7 @@ class DyingManager(InMemoryRoomManager):
 
 
 if __name__ == "__main__":
+    if HOLD:  # one batch, however slow the machine checks its updates
+        rooms._clock = lambda: 0.0
     app = create_crdt_app(Settings(), manager_class=DyingManager)
     uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_config=None)
