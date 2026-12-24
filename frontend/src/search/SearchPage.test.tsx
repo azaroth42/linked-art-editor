@@ -255,7 +255,9 @@ describe("SearchPage", () => {
     expect(facets.getAttribute("aria-busy")).toBe("true");
     expect(within(facets).getByText("Counting…")).toBeDefined();
     // What is ticked can be unticked already, and the page's own facet is there.
-    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", { name: "Human-Made Object" });
+    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", {
+      name: "Human-Made Object",
+    });
     expect(ticked.checked).toBe(true);
     within(facets).getByRole("checkbox", { name: "Has a draft (1)" });
     answer(Response.json(counts()));
