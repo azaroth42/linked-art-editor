@@ -80,14 +80,17 @@ export interface DraftReview {
 }
 
 /**
- * Server validation and the semantic diff of the live draft, fetched while `enabled`. Every
+ * Server validation and the semantic diff of the live draft, fetched while `enabled`, once
+ * `whenSaved` has resolved: the server's draft then has this editor's own last edits, which would
+ * otherwise be missing from the check and make the publish fail as "changed" (issue #326). Every
  * fetch gives a new `data` object (no structural sharing), so a dialog can tell one check from
  * the next even when their answers are equal.
  */
-export function useDraftReview(id: string, enabled: boolean) {
+export function useDraftReview(id: string, enabled: boolean, whenSaved: () => Promise<void>) {
   return useQuery({
     queryKey: ["records", id, "draft", "review"],
     queryFn: async (): Promise<DraftReview> => {
+      await whenSaved();
       const [validation, diff] = await Promise.all([validateDraft(id), fetchDraftDiff(id)]);
       return {
         diagnostics: validation.items,

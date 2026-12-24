@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-23). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-24). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -296,6 +296,16 @@ and publish accept today). Item 2: non-digit typed integer literals and decimals
 range would still fail a build; none can come from JSON numbers, but bulk loads could carry one;
 left as is. Also: an index built before the fix keeps wrapped values until its next rebuild (the
 audit reports them).
+
+**B50. Batched writes in a room** (issue #179, detail: `questions.md` "Issue #179"; contract 1.8d,
+ADR-0075; not built yet). Rooms will take 500 small updates a second without falling behind (today
+about 170). Two defaults:
+1. On large records the readability check of every single update stays the limit, about 125 updates
+   a second on the largest record and an idle machine. Checking once per batch would lift that, but
+   other editors could see a broken draft for a moment if a client sends a broken update and then
+   its repair. Default: keep checking every update.
+2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
+   10 seconds; with people typing, every few minutes. Default: leave it.
 
 ## C. Technical questions waiting on a yes/no
 

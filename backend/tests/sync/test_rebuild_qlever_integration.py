@@ -39,7 +39,7 @@ import asyncpg
 import httpx
 import pytest
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from lae.app import get_app_settings
 from lae.bootstrap.common import QLEVER_INDEX_WATERMARK
@@ -48,6 +48,9 @@ from lae.bootstrap.index import build_index, stop_command
 from lae.ops.health import qlever_delta_triples
 from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS, SEARCH_VERSION, search_triples
 from lae.settings import Settings
+from lae.sidecar.datasets import version_graph
+from lae.sidecar.ingest import ingest
+from lae.sidecar.service import get_dataset
 from lae.sparql import DEFAULT_GRAPH
 from lae.sync import rebuild, worker
 from lae.sync.active import ACTIVE_KEY, IndexClients, client_for, legacy_index, read_active
@@ -58,6 +61,8 @@ from lae.sync.rebuild import RebuildPhase, request_rebuild, run_rebuild, stop_pr
 from lae.sync.search_graph import read_search_version
 from lae.sync.worker import process_batch, resolve_target
 from tests.publish.conftest import Caller
+from tests.sidecar.conftest import clean_sidecars, write_jsonl  # noqa: F401  (fixture)
+from tests.sidecar.conftest import person as ulan_person
 from tests.sync.conftest import (
     Network,
     Served,
@@ -663,3 +668,50 @@ async def test_integers_qlever_cannot_hold_never_fail_a_build_an_update_or_the_a
     finally:
         stop.set()
         assert await asyncio.wait_for(running, timeout=30) == 0
+
+
+@pytest.mark.usefixtures("clean_sidecars")
+async def test_a_no_graph_sidecar_load_leaves_a_managed_index_alone(
+    rig: Rig, served: Served, editor: Caller, conn: asyncpg.Connection, db_engine: AsyncEngine
+) -> None:
+    """Issue #311: with a managed index and no ``LAE_QLEVER_URL``, a default load writes to the
+    index, a ``no_graph`` load does not, and the next rebuild has the new version only."""
+    await publish_new(served, editor, person("Sidecar Neighbour"))
+    await rig.build_blue()
+    await request_rebuild(conn, trigger="manual", actor=None, reason="managed")
+    first = await run_rebuild(rig.settings, rig.control)
+    assert first.phase == RebuildPhase.SWAPPED, first.error
+    later = rebuild.utcnow() + timedelta(days=1)
+    assert await stop_previous(conn, rig.control, now=later) is not None
+    rig.stop_blue()
+
+    settings = rig.settings.model_copy(
+        update={"qlever_url": None, "qlever_update_url": None, "sidecar_dir": rig.base / "sidecars"}
+    )
+
+    async def held(version: str) -> int:
+        client = client_for(await read_active(conn, settings), settings)
+        try:
+            graph = version_graph("ulan", version)
+            query = f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }}"
+            return int((await client.query(query))[0]["n"])
+        finally:
+            await client.aclose()
+
+    async def in_index() -> bool | None:
+        async with AsyncSession(db_engine) as session:
+            return (await get_dataset(session, "ulan")).in_index
+
+    one = write_jsonl(rig.base / "v1.jsonl", ulan_person("1", "One"))
+    two = write_jsonl(rig.base / "v2.jsonl", ulan_person("1", "One"), ulan_person("2", "Two"))
+    v1 = await ingest("ulan", one, "v1", settings=settings, active_index=True)
+    assert await held("v1") == v1["triples"] and await in_index() is True
+    v2 = await ingest("ulan", two, "v2", settings=settings, active_index=True, no_graph=True)
+    assert (await held("v1"), await held("v2")) == (v1["triples"], 0)
+    assert await in_index() is False
+
+    await request_rebuild(conn, trigger="manual", actor=None, reason="issue 311")
+    second = await run_rebuild(rig.settings, rig.control)
+    assert second.phase == RebuildPhase.SWAPPED, second.error
+    assert (await held("v1"), await held("v2")) == (0, v2["triples"])
+    assert await in_index() is True

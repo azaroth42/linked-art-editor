@@ -4246,6 +4246,8 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
+            /** In Index */
+            in_index: boolean | null;
         };
         /**
          * SkipResult

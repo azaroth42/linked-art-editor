@@ -27,6 +27,7 @@
       "unloaded": "Not loaded"
     },
     "none": "—",
+    "not_in_index": "Not in the search index yet. The next index rebuild adds it.",
     "last_failure": "Loading version {version} failed ({code}).",
     "load_version": "Load a version",
     "load_form": "Load a version of {dataset}",

@@ -4,12 +4,16 @@ Every action reads ``LAE_DATABASE_URL`` (and ``LAE_QLEVER_URL``, ``LAE_QLEVER_UP
 ``LAE_QLEVER_ACCESS_TOKEN``, ``LAE_SIDECAR_DIR`` where they matter) and prints a JSON summary on
 stdout; problems go to stderr with exit code 1.
 
-``load <id> <path> --version V [--prune] [--workers N]``
-    ``lae.sidecar.ingest.ingest``: the cascade, into QLever too when ``LAE_QLEVER_URL`` is set.
+``load <id> <path> --version V [--prune] [--workers N] [--no-graph]``
+    ``lae.sidecar.ingest.ingest``: the cascade, into the active QLever index too: the one in
+    ``sync_state.qlever_active`` after a blue/green rebuild, else ``LAE_QLEVER_URL``'s if set.
+    ``--no-graph`` sends QLever nothing, for full vocabularies: the dataset is in the index after
+    the next rebuild.
 ``unload <id>``
     ``lae.sidecar.service.unload``.
 ``list``
-    The ``sidecar_datasets`` rows.
+    The ``sidecar_datasets`` rows; ``in_index`` is false for a version that waits for the next
+    index rebuild.
 ``getty <aat|ulan|tgn> (--ids N ... | --ids-file F) --out F.jsonl [--limit N] [--refresh]``
     Fetch Getty records one at a time (cached under ``<sidecar_dir>/<vocab>/raw/``, at most one
     request a second, at most ``--limit`` requests; ``lae.sidecar.sources.getty``).
@@ -59,6 +63,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--prune", action="store_true", help="delete this dataset's rows the new version lacks"
     )
     load.add_argument("--workers", type=int, default=1, help="build processes (default 1)")
+    load.add_argument(
+        "--no-graph",
+        action="store_true",
+        help="load into PostgreSQL only and send QLever nothing; the dataset is in the index "
+        "after the next index rebuild (lae qlever rebuild). For full vocabularies. Unsetting "
+        "LAE_QLEVER_URL does not do this once a rebuild has run",
+    )
     unload = sub.add_parser("unload", help=SUBCOMMANDS["unload"], description=SUBCOMMANDS["unload"])
     unload.add_argument("dataset_id", choices=SIDECAR_DATASET_IDS)
     sub.add_parser("list", help=SUBCOMMANDS["list"], description=SUBCOMMANDS["list"])
@@ -107,7 +118,16 @@ async def run_load(settings: Settings, args: argparse.Namespace) -> dict[str, An
         active_index=True,
         workers=max(args.workers, 1),
         prune=args.prune,
+        no_graph=args.no_graph,
     )
+    if not manifest["graph_built"]:
+        print(
+            f"lae sidecar: version {args.version} of {args.dataset_id} is NOT in the QLever index. "
+            f"The next index rebuild reads it from {manifest['nquads']}: keep that file, run "
+            "lae qlever rebuild, then lae vocab refresh-membership. Nothing requests the rebuild "
+            "by itself; lae sidecar list shows in_index.",
+            file=sys.stderr,
+        )
     left = manifest["autocomplete"]["pending"]
     if left or left is None:
         count = "an unknown number of" if left is None else left
