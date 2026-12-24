@@ -15,7 +15,9 @@ Step 1.19b): run by the administrator after changing the setting and restarting 
 other transactions (run it again); ``import <format> <path> --stage --user <who>`` stages a
 batch import (``lae.batch.cli``, Step 2.15) and prints its summary; ``backup run|verify|list``
 takes a pgBackRest backup or checks the newest one in a scratch cluster (``lae.backup.cli``,
-Step 2.19); ``export loud --out <dir>`` writes the preservation export (``lae.export.cli``); ``api``
+Step 2.19); ``export loud --out <dir>`` writes the preservation export (``lae.export.cli``);
+``autocomplete build|status|audit|repair`` maintains the names tables of autocomplete
+(``lae.autocomplete.cli``, issue #304); ``api``
 configures JSON logging and runs uvicorn on ``lae.app.create_app``, and refuses to start (exit
 ``EXIT_CONFIG_ERROR``) when the authentication settings are unsafe, e.g. ``LAE_DEV_USER`` with
 ``LAE_ENV=production`` (``lae.auth.setup.AuthConfigError``).
@@ -42,6 +44,7 @@ import uvicorn
 
 from lae.app import create_app
 from lae.auth.setup import AuthConfigError
+from lae.autocomplete import cli as autocomplete_cli
 from lae.backup import cli as backup_cli
 from lae.batch import cli as import_cli
 from lae.bootstrap import cli as bootstrap_cli
@@ -65,6 +68,7 @@ COMMANDS: dict[str, str] = {
     "relabel": "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE.",
     "import": "Stage a batch import of JSON-LD or CSV records.",
     "sidecar": "Load, unload and list sidecar authority datasets (AAT, ULAN, TGN, ...).",
+    "autocomplete": "Build, inspect, audit and repair the names tables of autocomplete.",
     "qlever": "Blue/green QLever rebuilds: rebuild, status, rollback, abandon, audit.",
     "backup": "Take a pgBackRest backup, verify the newest one, or list backup jobs.",
     "export": "Export the published records (loud: JSON-LD Lines and N-Triples).",
@@ -140,6 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
             vocab_cli.add_arguments(subparser)
         elif name == "sidecar":
             sidecar_cli.add_arguments(subparser)
+        elif name == "autocomplete":
+            autocomplete_cli.add_arguments(subparser)
         elif name == "qlever":
             qlever_cli.add_arguments(subparser)
         elif name == "sync-worker":
@@ -186,6 +192,14 @@ def run_qlever(args: argparse.Namespace) -> int:
     settings = get_settings()
     configure_logging(settings.log_level)
     return qlever_cli.run(args, settings)
+
+
+def run_autocomplete(args: argparse.Namespace) -> int:
+    """``lae autocomplete <action>``: the names tables of autocomplete (issue #304).
+
+    Logs go to stderr: stdout carries only the summary."""
+    configure_logging(get_settings().log_level, stream=sys.stderr)
+    return autocomplete_cli.run(args)
 
 
 def run_sidecar(args: argparse.Namespace) -> int:
@@ -309,6 +323,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "relabel": run_relabel,
     "import": run_import,
     "sidecar": run_sidecar,
+    "autocomplete": run_autocomplete,
     "qlever": run_qlever,
     "backup": run_backup,
     "export": run_export,

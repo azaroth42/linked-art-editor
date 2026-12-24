@@ -17,6 +17,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Column,
     DateTime,
     Enum,
     ForeignKey,
@@ -25,13 +26,15 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    SmallInteger,
+    Table,
     Text,
     UniqueConstraint,
     Uuid,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from uuid_utils.compat import uuid7
 
@@ -246,7 +249,7 @@ class EntityLabel(Base):
 
     __tablename__ = "entity_labels"
     __table_args__ = (
-        # Migration 0005: the autocomplete overlay reads the rows changed since the index was built.
+        # Migration 0005: the `lae autocomplete repair --since` reads the rows changed since a time.
         Index("ix_entity_labels_updated_at", "updated_at"),
         # Migration 0010: Value Set membership and metatype lookups (lae.vocab).
         Index("ix_entity_labels_vocab_ids", "vocab_ids", postgresql_using="gin"),
@@ -258,7 +261,7 @@ class EntityLabel(Base):
             "type",
             text(f'"left"(lower(default_label), {LABEL_PREFIX_LENGTH})'),
         ),
-        # Migration 0014: the overlay's ILIKE over sidecar rows loaded after the index (ADR-0057).
+        # Migration 0014: the gazetteer's ILIKE over sidecar places (lae.search.gazetteer).
         Index(
             "ix_entity_labels_default_label_trgm",
             "default_label",
@@ -279,12 +282,81 @@ class EntityLabel(Base):
         _pg_enum(EntityLabelStatus, "entity_labels_status"),
         server_default=EntityLabelStatus.PUBLISHED.value,
     )
-    # Not in the Step 0.5 column list: the Step 1.13 freshness fallback filters on it.
+    # Not in the Step 0.5 column list: `lae autocomplete repair --since` filters on it.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=NOW, onupdate=NOW
     )
     # Migration 0010: how often QLever's default graph points at the entity (lae.vocab.usage).
     usage_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class AutocompleteEntity(Base):
+    """What an entity can be found by in autocomplete (migration ``0020``; contract 2.20c §2.1).
+
+    Written by ``lae.autocomplete`` only. The rows of ``autocomplete_names`` and
+    ``autocomplete_words`` are a function of ``names`` and ``class_code`` once ``pending`` is false.
+    """
+
+    __tablename__ = "autocomplete_entities"
+    __table_args__ = (
+        CheckConstraint("class >= 0", name="class"),
+        Index("ix_autocomplete_entities_pending", "eid", postgresql_where=text("pending")),
+    )
+
+    eid: Mapped[int] = mapped_column(Integer, Identity(always=False), primary_key=True)
+    uri: Mapped[str] = mapped_column(
+        Text, ForeignKey("entity_labels.uri", ondelete="CASCADE"), unique=True
+    )
+    class_code: Mapped[int] = mapped_column("class", SmallInteger)
+    names: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    born: Mapped[str | None] = mapped_column(Text)
+    died: Mapped[str | None] = mapped_column(Text)
+    parents: Mapped[dict[str, str | None] | None] = mapped_column(JSONB)
+    pending: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+def _entity_column() -> Column[int]:
+    return Column(
+        "eid",
+        Integer,
+        ForeignKey("autocomplete_entities.eid", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+
+# No primary key (contract 2.20c §2.1), so these are not ORM classes.
+AUTOCOMPLETE_NAMES: Final = Table(
+    "autocomplete_names",
+    Base.metadata,
+    _entity_column(),
+    Column("class", SmallInteger, nullable=False),
+    Column("len", SmallInteger, nullable=False),
+    Column("key", Text(collation="C"), nullable=False),
+    Column("lexemes", TSVECTOR, nullable=False),
+    Index("ix_autocomplete_names_eid", "eid"),
+    Index("ix_autocomplete_names_start", "class", "key", "len", "eid"),
+    Index(
+        "ix_autocomplete_names_lexemes",
+        "lexemes",
+        postgresql_using="gin",
+        postgresql_with={"fastupdate": "off"},
+    ),
+)
+"""One row for each distinct folded name of an entity (migration ``0020``)."""
+
+AUTOCOMPLETE_WORDS: Final = Table(
+    "autocomplete_words",
+    Base.metadata,
+    _entity_column(),
+    Column("rank", Integer, nullable=False),
+    Column("class", SmallInteger, nullable=False),
+    Column("word", Text(collation="C"), nullable=False),
+    Index("ix_autocomplete_words_eid", "eid"),
+    Index("ix_autocomplete_words_word", "class", "word", "rank", "eid"),
+    Index("ix_autocomplete_words_l2", "class", text('"left"(word, 2)'), "rank", "eid"),
+    Index("ix_autocomplete_words_l3", "class", text('"left"(word, 3)'), "rank", "eid"),
+)
+"""One row for each entity and distinct folded word of its names (migration ``0020``)."""
 
 
 class QaFinding(Base):

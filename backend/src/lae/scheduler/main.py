@@ -34,6 +34,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Final
 
+from lae.autocomplete import jobs as autocomplete_jobs
 from lae.collab import summary
 from lae.crdt.server import EXIT_CONFIG_ERROR, TOKEN_REQUIRED_ENVS
 from lae.db.session import create_engine, create_sessionmaker
@@ -74,6 +75,9 @@ def registered_jobs(settings: Settings) -> list[Job]:
       index, restart a dead managed one, the delta-triples trigger, run the rebuild;
       ``lae.sync.rebuild_jobs``, Step 2.18).
     - ``qlever_audit``, daily: the QLever consistency audit (``lae.sync.audit``, Step 2.18).
+    - ``autocomplete_index``, every 10 minutes: indexes the names a sidecar load left pending;
+      ``autocomplete_audit``, daily: fills what is missing and audits a sample
+      (``lae.autocomplete.jobs``, issue #304).
     - ``backup_incremental`` (daily), ``backup_full`` and ``backup_verify`` (weekly), only when
       ``LAE_BACKUP_STANZA`` is set (``lae.backup.jobs``, Step 2.19).
     """
@@ -97,6 +101,16 @@ def registered_jobs(settings: Settings) -> list[Job]:
             rebuild_jobs.AUDIT_JOB_NAME,
             rebuild_jobs.qlever_audit,
             DailyAt(rebuild_jobs.AUDIT_TIME),
+        ),
+        Job(
+            autocomplete_jobs.INDEX_JOB_NAME,
+            autocomplete_jobs.index_job,
+            Every(autocomplete_jobs.INDEX_INTERVAL),
+        ),
+        Job(
+            autocomplete_jobs.AUDIT_JOB_NAME,
+            autocomplete_jobs.audit_job,
+            DailyAt(autocomplete_jobs.AUDIT_TIME),
         ),
         *backup_jobs(settings),
     ]

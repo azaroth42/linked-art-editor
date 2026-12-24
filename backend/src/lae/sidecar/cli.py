@@ -108,6 +108,16 @@ async def run_load(settings: Settings, args: argparse.Namespace) -> dict[str, An
         workers=max(args.workers, 1),
         prune=args.prune,
     )
+    left = manifest["autocomplete"]["pending"]
+    if left or left is None:
+        count = "an unknown number of" if left is None else left
+        print(
+            f"lae sidecar: the names of {count} entities are not in autocomplete yet. The "
+            "scheduler adds them in the background (about 260 to 1,300 a second), or run "
+            "lae autocomplete build --rebuild-indexes: minutes, but suggestions answer 503 "
+            "meanwhile.",
+            file=sys.stderr,
+        )
     return {"action": "load", "dataset_id": args.dataset_id, **manifest}
 
 

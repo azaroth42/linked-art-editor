@@ -1,141 +1,145 @@
-"""Entity autocomplete: ``GET /api/search/autocomplete`` (Phase 1 Step 1.13; spec §6.1).
+"""Entity autocomplete: ``GET /api/search/autocomplete`` (Phase 1 Step 1.13; issue #304, ADR-0073).
 
-``?q=&types=Person,Group&limit=20&locale=`` answers ``[{id, type, label, context, source}]``, the
-published entities (local records and sidecar entities such as AAT terms) whose name starts with
-what was typed, best first. Any signed-in user may call it (``current_user``).
+``?q=&types=Person,Group&limit=20&locale=`` answers ``[{id, type, label, context, source,
+record_id}]``: the published entities (local records and sidecar entities such as AAT terms) one of
+whose names has, for every typed word, a word that starts with it, best first. Any signed-in user
+may call it (``current_user``).
 
-**Two sources, one ranking.** Spike S1 (``docs/spikes/S1-qlever.md``) found that QLever's text
-index is built once, so prefix search never sees a literal inserted by SPARQL Update. Every
-request therefore asks both:
+**PostgreSQL only.** The names tables (``lae.autocomplete``) are written with each publish, so a
+record is found by all its names as soon as it is published, whatever QLever does. Contract
+``docs/contracts/2.20c-postgres-autocomplete.md`` §2.6.
 
-1. QLever, with the form S1 measured: ``?text ql:contains-entity ?lit ; ql:contains-word "w1* w2*"``
-   (``TEXT_INDEX = from_literals`` makes every literal a text record that contains itself), joined
-   to the entities whose ``rdfs:label`` is ``?lit`` or that are ``identified_by`` a ``Name`` with
-   that ``content``, restricted to the requested classes (``rdf:type``). Internal node IRIs are
-   filtered out: an embedded ``Person`` without an id of its own is a node, not an entity.
-2. The **overlay**: ``entity_labels`` rows updated after ``sync_state.qlever_index_watermark_time``
-   (the snapshot the live index was built from, written by ``lae bootstrap build-index``) whose
-   ``default_label`` starts with ``q``, or has a word that does. Those are the entities published
-   since the index was built. Without a recorded time the whole table is searched (nothing is known
-   to be indexed), and so it is when no QLever is configured.
+**A request**, in order:
 
-Both rank a match the same way, so their results merge into one list: a label that starts with
-``q`` (case-insensitively) comes before one that only has a word starting with it, and shorter
-labels come first (``rank_key``); ties go by URI. A URI found by both is listed once. The best
-``limit`` of that list are then ordered for display (``display_order``): still those starting with
-``q`` first, but within each group the entities records use most (``entity_labels.usage_count``,
-Phase 2 Step 2.1) come first, then shorter labels.
+1. *Gate.* ``AUTOCOMPLETE_SLOTS`` requests of a process run at a time, the others wait in the
+   order they came. The connection pool does not serve in that order, and a request that waits
+   here holds no connection.
+2. *User, validation* (``LAE-SEARCH-001``, ``-002``) and *state*: while the tables are being built,
+   or are folded by other rules, the answer is 503 ``LAE-SEARCH-005``.
+3. *Search* (``search_entities``), within ``STATEMENT_TIMEOUT_MS`` a statement. The typed text is
+   folded as the names were (``lae.autocomplete.fold``). One word is looked up in
+   ``autocomplete_words``, whose indexes are in rank order. Several are looked up as the start of a
+   name and, if that does not fill the list, as words of a name in any order; of these, a word of
+   one or two letters is only checked, not looked up, because too many names have one.
+4. *Labels*: the label for the caller's locale chain (``Accept-Language``, with ``locale`` put
+   first), the dataset, the active record's id, and ``context``: birth and death years of a
+   ``Person`` (``1606–1669``, ``1606–``, ``–1669``), the label of the parent of a ``Place``
+   (``part_of``) or a concept (``broader``, ``part_of``).
 
-**Labels and context.** Each result's ``label`` is chosen for the caller's locale chain
-(``Accept-Language``, with ``locale`` put first) from its ``entity_labels`` row with
-``lae.labels.transclude.resolve_label``, exactly as ``hydrate_labels`` does for references, and
-``source`` is the row's dataset (``local``, ``aat``, ...); an entity QLever knows but that has no
-row keeps the literal that matched and counts as ``local``. A second QLever query fetches
-disambiguation ``context`` for the results only: birth and death years for a ``Person``
-(``1606–1669``, ``1606–``, ``–1669``) and the label of the parent for a ``Place`` (``part_of``,
-``crm:P89_falls_within``) or a concept (``broader``, ``skos:broader``), resolved like ``label``.
-
-**Escaping.** Words of ``q`` reach QLever only as runs of letters and digits (QLever splits text at
-everything else) inside ``string_literal``; the ranking prefix goes through ``string_literal`` as
-typed. ``q`` shorter than 2 characters, after trimming, is refused (``LAE-SEARCH-001``).
-
-QLever results are not cached (Phase 1 guide, Common Mistakes). If QLever is configured but fails,
-the answer is 503 ``LAE-SEARCH-003`` rather than the overlay alone, which would hide entities that
-exist and invite duplicates.
+**Order.** The best ``limit`` entities are those with a name that starts with the typed text, then
+those with the shorter (folded) name, then the older entity. They are shown with the most used
+(``entity_labels.usage_count``) first within the first two groups (``display_order``).
 """
 
 from __future__ import annotations
 
 import asyncio
-import re
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from functools import cache
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-import httpx
-from fastapi import APIRouter, Depends, Query, status
+import asyncpg
+import orjson
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import Text, any_, bindparam, func, or_, select
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.deps import locale_chain
 from lae.api.errors import ApiError
 from lae.api.records import RECORD_TYPES
-from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, current_user
-from lae.bootstrap.common import QLEVER_INDEX_WATERMARK_TIME
-from lae.bootstrap.export import class_iri
-from lae.db.models import EntityLabel, EntityLabelStatus, Record, RecordStatus, SyncState
-from lae.db.session import get_session, release_connection
-from lae.labels.langtags import normalize_tag
+from lae.autocomplete.facts import CLASS_CODES, NOT_AT_START, life_dates
+from lae.autocomplete.fold import MAX_KEY_CHARS, fold_words, name_key
+from lae.autocomplete.store import STATE_KEY, driver_connection, index_state
+from lae.db.models import SyncState
+from lae.db.session import get_session
 from lae.labels.transclude import resolve_label
-from lae.labels.upsert import LOCAL_SOURCE
 from lae.logging import bind_log_context, get_logger
-from lae.settings import Settings
-from lae.sparql.terms import iri, string_literal
-from lae.sync.active import ActiveIndexError, active_client
-from lae.sync.qlever_client import QLeverClient, QLeverError
-
-MIN_QUERY_LENGTH: Final = 2
-"""Shortest ``q`` accepted, after trimming (Step 1.13)."""
-
-MAX_QUERY_LENGTH: Final = 200
-"""Longest ``q`` accepted; nobody types more into an autocomplete field."""
+from lae.search.common import (
+    MAX_QUERY_LENGTH,
+    MIN_QUERY_LENGTH,
+    QUERY_LENGTH,
+    UNKNOWN_TYPE,
+    LabelRow,
+    normalize_query,
+    parent_label,
+    with_locale,
+)
 
 DEFAULT_LIMIT: Final = 20
 MAX_LIMIT: Final = 100
 
-QLEVER_TIMEOUT_S: Final = 10.0
-"""Time one QLever query may take before the request fails with ``LAE-SEARCH-003``."""
+AUTOCOMPLETE_SLOTS: Final = 8
+"""Requests of one process that run at the same time."""
+GATE_TIMEOUT_S: Final = 5.0
+"""Longest wait for a slot."""
+STATE_TTL_S: Final = 5.0
+"""Seconds for which a process believes the state it read."""
+STATEMENT_TIMEOUT_MS: Final = 2_000
 
-QLEVER_QUERY_TIMEOUT_S: Final = 9.5
-"""QLever's own limit for the same query (its ``timeout`` parameter): just under
-``QLEVER_TIMEOUT_S``, so that QLever stops the query and answers before the API gives up, and an
-abandoned query does not keep a query thread (issue #306)."""
+MIN_FETCH: Final = 60
+"""Rows read for each class, at least; three times the limit when that is more."""
+WIDE_FETCH: Final = 1_000
+"""Rows read when the first ones were the many names of a few entities."""
+MIN_LOOKUP: Final = 3
+"""Of several words, a shorter one is checked against the name but not looked up."""
 
-NOT_AT_START: Final = 1_000_000
-"""Added to the rank of a label that does not start with ``q`` (longer than any label)."""
+NOT_READY: Final = "LAE-SEARCH-005"
+"""503: the names tables are being built, or are folded by other rules (``Retry-After``)."""
+TOO_SLOW: Final = "LAE-SEARCH-006"
+"""503: a statement or the wait for a slot took too long (``Retry-After``)."""
+AUTOCOMPLETE_CODES: Final = (NOT_READY, TOO_SLOW)
+"""The codes only this endpoint emits; also ``LAE-SEARCH-001`` and ``-002``."""
 
-QUERY_LENGTH: Final = "LAE-SEARCH-001"
-"""422: ``q`` is shorter than ``min_length`` or longer than ``max_length`` (params)."""
+NOT_READY_RETRY_S: Final = 30
+TOO_SLOW_RETRY_S: Final = 2
 
-UNKNOWN_TYPE: Final = "LAE-SEARCH-002"
-"""422: ``types`` names a class that is not a record class; params ``type``, ``allowed``."""
+_TOP: Final = "\U0010ffff"
+"""Sorts after every character of a folded word (``COLLATE "C"``)."""
 
-INDEX_UNAVAILABLE: Final = "LAE-SEARCH-003"
-"""503: the search index (QLever) did not answer."""
-
-SEARCH_CODES: Final = (QUERY_LENGTH, UNKNOWN_TYPE, INDEX_UNAVAILABLE)
-"""Every code this router emits (English text in ``frontend/public/locales/en/errors.json``)."""
-
-PERSON: Final = "Person"
-PLACE: Final = "Place"
-CONCEPT_TYPES: Final = frozenset({"Type", "Language", "Material", "Currency", "MeasurementUnit"})
-"""Classes whose ``part_of`` is ``skos:broader`` in the pinned context."""
-
-PREFIXES: Final = (
-    "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
-    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
-    "PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>\n"
-    "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n"
-    "PREFIX ql: <http://qlever.cs.uni-freiburg.de/builtin-functions/>\n"
+_SEARCH: Final = """
+SELECT h.eid, min(h.rank) AS best, (sum(count(*)) OVER ())::bigint AS read
+FROM unnest(CAST($1 AS smallint[])) AS c(class) CROSS JOIN LATERAL ({inner}) h
+GROUP BY h.eid ORDER BY best, h.eid LIMIT $2
+"""
+_BY_WORD: Final = (
+    "SELECT w.eid, w.rank FROM autocomplete_words w WHERE w.class = c.class AND {match} "
+    "ORDER BY w.rank, w.eid LIMIT $3"
 )
+WHOLE_WORD: Final = _SEARCH.format(inner=_BY_WORD.format(match="w.word = $4"))
+TWO_LETTERS: Final = _SEARCH.format(inner=_BY_WORD.format(match="left(w.word, 2) = $4"))
+THREE_LETTERS: Final = _SEARCH.format(inner=_BY_WORD.format(match="left(w.word, 3) = $4"))
+WORD_START: Final = _SEARCH.format(inner=_BY_WORD.format(match="w.word >= $4 AND w.word < $5"))
+NAME_START: Final = _SEARCH.format(
+    inner="SELECT n.eid, n.len::integer AS rank FROM autocomplete_names n "
+    "WHERE n.class = c.class AND n.key >= $4 AND n.key < $5 ORDER BY n.len, n.eid LIMIT $3"
+)
+NAME_WORDS: Final = _SEARCH.format(
+    inner=f"SELECT n.eid, {NOT_AT_START} + n.len AS rank FROM autocomplete_names n "
+    "WHERE n.lexemes @@ CAST($4::text || ' & ''~' || c.class || '''' AS tsquery) "
+    "AND (' ' || n.key) LIKE ALL (CAST($5 AS text[])) ORDER BY n.len, n.eid LIMIT $3"
+)
+"""The statements of ``search_entities``: classes, limit, rows for each class, then the text."""
 
-NODE_IRI_PATTERN: Final = "/node/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-"""Ends every internal and derived node IRI (``<record_uri>/node/<uuid>``, ``lae.ids``)."""
-
-_WORD: Final = re.compile(r"[^\W_]+")
-"""A run of letters and digits: what QLever's text index treats as one word."""
-
-_YEAR: Final = re.compile(r"\s*(-?)0*(\d+)-")
-"""The (astronomical) year of an ``xsd:dateTime`` lexical form, without leading zeros."""
-
-_LIKE_SPECIAL: Final = re.compile(r"([\\%_])")
+LABELS: Final = """
+SELECT a.eid, a.uri, a.born, a.died, a.parents::text AS parents, e.type, e.labels::text AS labels,
+       e.default_label, e.source, e.usage_count, r.id AS record_id
+FROM autocomplete_entities a
+JOIN entity_labels e ON e.uri = a.uri AND e.status = 'published'
+LEFT JOIN records r ON r.uri = a.uri AND r.status = 'active'
+WHERE a.eid = ANY(CAST($1 AS integer[]))
+"""
+PARENTS: Final = """
+SELECT uri, type, labels::text AS labels, default_label, source, usage_count
+FROM entity_labels WHERE uri = ANY(CAST($1 AS text[]))
+"""
+_LIMITS: Final = text(
+    f"SELECT set_config('statement_timeout', '{STATEMENT_TIMEOUT_MS}', true), "
+    "set_config('jit', 'off', true)"
+)
 
 logger = get_logger(__name__)
 
@@ -167,160 +171,114 @@ class AutocompleteResult(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class Hit:
-    """A matching entity before labels and context are resolved."""
+    """A matching entity, as ``display_order`` sorts it."""
 
     uri: str
     type: str
     rank: int
-    label: str
-    """The label that matched; used only if the entity has no ``entity_labels`` row."""
 
 
-# --- query text ---------------------------------------------------------------------------------
+# --- the gate and the state ---------------------------------------------------------------------
 
 
-def normalize_query(q: str) -> str:
-    """``q`` trimmed, with runs of whitespace made single spaces."""
-    return " ".join(q.split())
+class _Process:
+    """What the endpoint keeps for one application: its slots, and the state last read."""
+
+    def __init__(self) -> None:
+        self.slots = asyncio.Semaphore(AUTOCOMPLETE_SLOTS)  # wakes waiters in arrival order
+        self.ready = False
+        self.read_at: float | None = None
 
 
-def query_words(q: str) -> list[str]:
-    """The words of ``q`` as QLever's text index splits them, lower case."""
-    return _WORD.findall(q.lower())
+def _process(app: FastAPI) -> _Process:
+    kept = getattr(app.state, "autocomplete", None)
+    if not isinstance(kept, _Process):
+        kept = app.state.autocomplete = _Process()
+    return kept
 
 
-def rank_key(label: str, prefix: str) -> int:
-    """Rank of a matching label: shorter is better, and starting with ``prefix`` beats all else.
-
-    ``prefix`` is the normalized query in lower case. QLever computes the same number in SPARQL
-    (``build_search_query``), so the two sources sort together.
-    """
-    return (0 if label.lower().startswith(prefix) else NOT_AT_START) + len(label)
-
-
-def like_escape(text: str) -> str:
-    """Escape ``%``, ``_`` and the escape character itself for ``LIKE ... ESCAPE '\\'``."""
-    return _LIKE_SPECIAL.sub(r"\\\1", text)
-
-
-@cache
-def class_iris(context_version: int) -> dict[str, str]:
-    """Class IRI of every record class (``RECORD_TYPES``) in the pinned context."""
-    found: dict[str, str] = {}
-    for type_name in sorted(RECORD_TYPES):
-        klass = class_iri(type_name, context_version)
-        if klass is not None:
-            found[type_name] = klass
-    return found
-
-
-MAX_CLASS_BRANCHES: Final = 3
-"""Up to this many classes, each gets its own ``rdf:type`` pattern (``class_patterns``)."""
-
-
-def class_patterns(classes: Iterable[str]) -> tuple[str, str]:
-    """``(pattern, filter)`` restricting ``?entity`` to ``classes`` and binding ``?class``.
-
-    For a few classes (what the editor asks for: ``Person,Group``, ``Place``, ``Type``) the
-    pattern is one ``UNION`` branch per class, ``{ ?entity rdf:type <class> . BIND(...) }``, and
-    there is no filter: QLever then reads only the ``rdf:type`` triples of those classes. For
-    more, it is ``?entity rdf:type ?class`` with ``FILTER(?class IN (...))``, because one scan of
-    all ``rdf:type`` triples is cheaper than a dozen. Both give the same rows.
-    """
-    ordered = sorted(classes)
-    if not ordered:
-        raise ValueError("the query has no classes")
-    if len(ordered) <= MAX_CLASS_BRANCHES:
-        branches = [f"{{ ?entity rdf:type {iri(k)} . BIND({iri(k)} AS ?class) }}" for k in ordered]
-        return " UNION ".join(branches), ""
-    allowed = ", ".join(iri(klass) for klass in ordered)
-    return "?entity rdf:type ?class .", f"  FILTER(?class IN ({allowed}))\n"
-
-
-def build_search_query(
-    words: Sequence[str], prefix: str, classes: Iterable[str], limit: int
-) -> str:
-    """The QLever prefix search: the best ``limit`` entities of ``classes`` matching every word.
-
-    Each word is searched as a prefix. The text scan is repeated inside both branches of the
-    ``UNION`` so that QLever joins its few rows to the label and type triples instead of reading
-    those predicates whole (measured on QLever 0.6.0).
-
-    For up to ``MAX_CLASS_BRANCHES`` classes, each class has its own ``rdf:type`` pattern
-    (``class_patterns``) instead of ``?entity rdf:type ?class`` with ``FILTER(?class IN (...))``:
-    QLever then scans only the subjects of those classes instead of every ``rdf:type`` triple,
-    which halved the median time at 1M records with the same rows (Step 1.22,
-    ``docs/spikes/P1-exit-measurements.md``).
-    """
-    if not words:
-        raise ValueError("the query has no words")
-    typed, class_filter = class_patterns(classes)
-    text = string_literal(" ".join(f"{word}*" for word in words))
-    return (
-        PREFIXES
-        + "SELECT ?entity (SAMPLE(?class) AS ?type) (MIN(?key) AS ?rank) (SAMPLE(?lit) AS ?label)"
-        + " WHERE {\n"
-        + "  {\n"
-        + f"    ?text ql:contains-entity ?lit ; ql:contains-word {text} .\n"
-        + "    ?entity rdfs:label ?lit .\n"
-        + f"    {typed}\n"
-        + "  } UNION {\n"
-        + f"    ?text ql:contains-entity ?lit ; ql:contains-word {text} .\n"
-        + "    ?name crm:P190_has_symbolic_content ?lit .\n"
-        + "    ?name rdf:type crm:E33_E41_Linguistic_Appellation .\n"
-        + "    ?entity crm:P1_is_identified_by ?name .\n"
-        + f"    {typed}\n"
-        + "  }\n"
-        + class_filter
-        + f"  FILTER(!REGEX(STR(?entity), {string_literal(NODE_IRI_PATTERN)}))\n"
-        + f"  BIND(IF(STRSTARTS(LCASE(STR(?lit)), {string_literal(prefix)}), 0, {NOT_AT_START})"
-        + " + STRLEN(STR(?lit)) AS ?key)\n"
-        + "}\n"
-        + "GROUP BY ?entity\n"
-        + "ORDER BY ?rank ?entity\n"
-        + f"LIMIT {int(limit)}"
+def _too_slow() -> ApiError:
+    return ApiError(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        TOO_SLOW,
+        headers={"Retry-After": str(TOO_SLOW_RETRY_S)},
     )
 
 
-def _values(uris: Iterable[str]) -> str:
-    return " ".join(iri(uri) for uri in sorted(set(uris)))
+async def autocomplete_slot(request: Request) -> AsyncIterator[None]:
+    """FastAPI dependency: one of the process's slots, for the rest of the request. The first of
+    the endpoint, so that a request waiting for it holds no database connection."""
+    slots = _process(request.app).slots
+    try:
+        async with asyncio.timeout(GATE_TIMEOUT_S):
+            await slots.acquire()
+    except TimeoutError:
+        logger.warning("autocomplete_gate_timeout")
+        raise _too_slow() from None
+    try:
+        yield
+    finally:
+        slots.release()
 
 
-def build_context_query(
-    persons: Iterable[str], places: Iterable[str], concepts: Iterable[str]
-) -> str | None:
-    """The disambiguation query for the given entities; ``None`` if there is nothing to ask.
-
-    Rows carry ``?entity`` and, where they exist, ``?birth`` / ``?death`` (``xsd:dateTime``) for
-    persons, and ``?parent`` with its ``rdfs:label`` ``?parentLabel`` for places and concepts.
-    """
-    blocks = []
-    if persons := _values(persons):
-        blocks.append(
-            f"{{ VALUES ?entity {{ {persons} }}\n"
-            "    OPTIONAL { ?entity crm:P98i_was_born/crm:P4_has_time-span/"
-            "crm:P82a_begin_of_the_begin ?birth }\n"
-            "    OPTIONAL { ?entity crm:P100i_died_in/crm:P4_has_time-span/"
-            "crm:P82b_end_of_the_end ?death } }"
+async def _require_ready(app: FastAPI, session: AsyncSession) -> None:
+    """503 ``LAE-SEARCH-005`` unless the names tables are ready for this code's folding."""
+    process, now = _process(app), time.monotonic()
+    if process.read_at is None or now - process.read_at >= STATE_TTL_S:
+        value = await session.scalar(select(SyncState.value).where(SyncState.key == STATE_KEY))
+        process.ready, process.read_at = index_state(value).ready, now
+    if not process.ready:
+        raise ApiError(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            NOT_READY,
+            headers={"Retry-After": str(NOT_READY_RETRY_S)},
         )
-    for uris, predicate in ((places, "crm:P89_falls_within"), (concepts, "skos:broader")):
-        if values := _values(uris):
-            blocks.append(
-                f"{{ VALUES ?entity {{ {values} }}\n"
-                f"    OPTIONAL {{ ?entity {predicate} ?parent"
-                " OPTIONAL { ?parent rdfs:label ?parentLabel } } }"
-            )
-    if not blocks:
-        return None
-    return (
-        PREFIXES
-        + "SELECT ?entity ?birth ?death ?parent ?parentLabel WHERE {\n  "
-        + "\n  UNION\n  ".join(blocks)
-        + "\n}"
-    )
 
 
-# --- merging and context ------------------------------------------------------------------------
+# --- the search ---------------------------------------------------------------------------------
+
+
+async def _ranks(
+    conn: asyncpg.Connection, statement: str, classes: Sequence[int], limit: int, *args: Any
+) -> dict[int, int]:
+    """Entity → best rank, of the best ``limit``. Asks again for more rows when the rows read were
+    the many names of too few entities."""
+    fetch = max(3 * limit, MIN_FETCH)
+    rows = await conn.fetch(statement, classes, limit, fetch, *args)
+    if rows and len(rows) < limit and rows[0]["read"] >= fetch:
+        rows = await conn.fetch(statement, classes, limit, WIDE_FETCH, *args)
+    return {row["eid"]: row["best"] for row in rows}
+
+
+async def search_entities(
+    conn: asyncpg.Connection, words: Sequence[str], classes: Sequence[int], limit: int
+) -> list[tuple[int, int]]:
+    """``(eid, rank)`` of the best ``limit`` entities of ``classes`` (``CLASS_CODES``) with a name
+    in which every one of the folded ``words`` starts a word; best first."""
+    # Folding leaves nothing that is special in a tsquery or a LIKE pattern.
+    assert all(word.isprintable() and not set(word) & set("'\\%_&|!:*~ ") for word in words)
+    if not words:
+        return []
+    if len(words) == 1:
+        [word] = words
+        if len(word) == 1:
+            found = await _ranks(conn, WHOLE_WORD, classes, limit, word)
+        elif len(word) == 2:
+            found = await _ranks(conn, TWO_LETTERS, classes, limit, word)
+        elif len(word) == 3:
+            found = await _ranks(conn, THREE_LETTERS, classes, limit, word)
+        else:
+            found = await _ranks(conn, WORD_START, classes, limit, word, word + _TOP)
+    else:
+        key = name_key(words)[:MAX_KEY_CHARS]
+        found = await _ranks(conn, NAME_START, classes, limit, key, key + _TOP)
+        long = [word for word in words if len(word) >= MIN_LOOKUP]
+        if len(found) < limit and long:
+            terms = " & ".join(f"'{word}':*" for word in long)
+            short = [f"% {word}%" for word in words if len(word) < MIN_LOOKUP]
+            by_words = await _ranks(conn, NAME_WORDS, classes, limit, terms, short)
+            found = by_words | found  # the rank of the first step stands
+    return sorted(found.items(), key=lambda hit: (hit[1], hit[0]))[:limit]
 
 
 def display_order(hits: Iterable[Hit], usage: Mapping[str, int]) -> list[Hit]:
@@ -331,168 +289,55 @@ def display_order(hits: Iterable[Hit], usage: Mapping[str, int]) -> list[Hit]:
     )
 
 
-def merge_hits(indexed: Iterable[Hit], overlay: Iterable[Hit], limit: int) -> list[Hit]:
-    """Both sources in one ranking, each URI once (its best rank; QLever's on a tie), ``limit``."""
-    best: dict[str, Hit] = {}
-    for hit in (*indexed, *overlay):
-        kept = best.get(hit.uri)
-        if kept is None or hit.rank < kept.rank:
-            best[hit.uri] = hit
-    return sorted(best.values(), key=lambda hit: (hit.rank, hit.uri))[:limit]
+# --- the answer ---------------------------------------------------------------------------------
 
 
-def year_of(value: Any) -> str | None:
-    """The year of an ``xsd:dateTime`` lexical form (``-43`` for 44 BCE), else ``None``."""
-    if not isinstance(value, str):
-        return None
-    match = _YEAR.match(value)
-    if match is None:
-        return None
-    sign, digits = match.groups()
-    return f"-{digits}" if sign and digits != "0" else digits
-
-
-def life_dates(births: Iterable[Any], deaths: Iterable[Any]) -> str | None:
-    """``birth–death`` from the earliest birth and the latest death year; ``None`` if neither."""
-    birth_years = [year for value in births if (year := year_of(value)) is not None]
-    death_years = [year for value in deaths if (year := year_of(value)) is not None]
-    birth = min(birth_years, key=int) if birth_years else ""
-    death = max(death_years, key=int) if death_years else ""
-    return f"{birth}–{death}" if birth or death else None
-
-
-@dataclass(slots=True)
-class _Context:
-    births: set[str]
-    deaths: set[str]
-    parents: dict[str, str | None]
-    """Parent URI → its ``rdfs:label`` in QLever (``None`` if it has none)."""
-
-
-def collect_context(rows: Iterable[Mapping[str, Any]]) -> dict[str, _Context]:
-    """Group the rows of the context query by entity."""
-    found: dict[str, _Context] = {}
-    for row in rows:
-        entity = row.get("entity")
-        if not isinstance(entity, str):
-            continue
-        context = found.setdefault(entity, _Context(set(), set(), {}))
-        if isinstance(row.get("birth"), str):
-            context.births.add(row["birth"])
-        if isinstance(row.get("death"), str):
-            context.deaths.add(row["death"])
-        parent = row.get("parent")
-        if isinstance(parent, str):
-            label = row.get("parentLabel")
-            if context.parents.get(parent) is None:
-                context.parents[parent] = label if isinstance(label, str) else None
-    return found
-
-
-# --- database -----------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class LabelRow:
-    """The ``entity_labels`` columns autocomplete reads."""
-
-    uri: str
-    type: str
-    labels: dict[str, str]
-    default_label: str
-    source: str
-    usage_count: int
-
-
-async def watermark_time(session: AsyncSession) -> datetime | None:
-    """``sync_state.qlever_index_watermark_time``, or ``None`` if it is not recorded."""
-    value = await session.scalar(
-        select(SyncState.value).where(SyncState.key == QLEVER_INDEX_WATERMARK_TIME)
+def _label_row(row: asyncpg.Record) -> LabelRow:
+    return LabelRow(
+        row["uri"],
+        row["type"],
+        orjson.loads(row["labels"]),
+        row["default_label"],
+        row["source"],
+        row["usage_count"],
     )
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        logger.warning("watermark_time_unreadable", value=value)
-        return None
 
 
-async def overlay_rows(
-    session: AsyncSession,
-    q: str,
-    types: Sequence[str],
-    limit: int,
-    *,
-    since: datetime | None,
-) -> list[LabelRow]:
-    """Published ``entity_labels`` rows updated after ``since`` whose ``default_label`` matches.
-
-    A label matches when it starts with ``q`` or has a word (after a space) that does, ignoring
-    case. Rows come in ``rank_key`` order, so the first ``limit`` are the best.
-    """
-    pattern = like_escape(q)
-    label = EntityLabel.default_label
-    statement = (
-        select(
-            EntityLabel.uri,
-            EntityLabel.type,
-            EntityLabel.labels,
-            EntityLabel.default_label,
-            EntityLabel.source,
-            EntityLabel.usage_count,
-        )
-        .where(
-            EntityLabel.status == EntityLabelStatus.PUBLISHED,
-            EntityLabel.type == any_(bindparam("types", list(types), type_=ARRAY(Text))),
-            or_(label.ilike(f"{pattern}%", escape="\\"), label.ilike(f"% {pattern}%", escape="\\")),
-        )
-        .order_by(
-            func.lower(label).like(f"{like_escape(q.lower())}%", escape="\\").desc(),
-            func.length(label),
-            EntityLabel.uri.collate("C"),
-        )
-        .limit(limit)
+async def _results(
+    conn: asyncpg.Connection, found: Sequence[tuple[int, int]], chain: Sequence[str]
+) -> list[AutocompleteResult]:
+    """The entities ``found``, in display order, with label, context, source and record id."""
+    if not found:
+        return []
+    ranks = dict(found)
+    rows = {row["uri"]: row for row in await conn.fetch(LABELS, list(ranks))}
+    parents: dict[str, dict[str, str | None]] = {
+        uri: orjson.loads(row["parents"]) for uri, row in rows.items() if row["parents"]
+    }
+    wanted = {parent for of_one in parents.values() for parent in of_one}
+    parent_rows = await conn.fetch(PARENTS, sorted(wanted)) if wanted else []
+    parent_labels = {row["uri"]: _label_row(row) for row in parent_rows}
+    hits = display_order(
+        (Hit(uri, row["type"], ranks[row["eid"]]) for uri, row in rows.items()),
+        {uri: row["usage_count"] for uri, row in rows.items()},
     )
-    if since is not None:
-        statement = statement.where(EntityLabel.updated_at > since)
-    rows = await session.execute(statement)
-    return [LabelRow(*row) for row in rows]
-
-
-async def active_record_ids(session: AsyncSession, uris: Iterable[str]) -> dict[str, UUID]:
-    """``records.id`` of each of ``uris`` that is an active record (one query)."""
-    wanted = sorted(set(uris))
-    if not wanted:
-        return {}
-    rows = await session.execute(
-        select(Record.uri, Record.id).where(
-            Record.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))),
-            Record.status == RecordStatus.ACTIVE,
+    results = []
+    for hit in hits:
+        row = rows[hit.uri]
+        context = life_dates(row["born"], row["died"])
+        if hit.uri in parents:
+            context = parent_label(parents[hit.uri], parent_labels, chain)
+        results.append(
+            AutocompleteResult(
+                id=hit.uri,
+                type=hit.type,
+                label=resolve_label(orjson.loads(row["labels"]), row["default_label"], chain),
+                context=context,
+                source=row["source"],
+                record_id=row["record_id"],
+            )
         )
-    )
-    return {uri: record_id for uri, record_id in rows}
-
-
-async def label_rows(session: AsyncSession, uris: Iterable[str]) -> dict[str, LabelRow]:
-    """The ``entity_labels`` rows of ``uris`` (one query), by URI."""
-    wanted = sorted(set(uris))
-    if not wanted:
-        return {}
-    rows = await session.execute(
-        select(
-            EntityLabel.uri,
-            EntityLabel.type,
-            EntityLabel.labels,
-            EntityLabel.default_label,
-            EntityLabel.source,
-            EntityLabel.usage_count,
-        ).where(EntityLabel.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))))
-    )
-    return {row.uri: LabelRow(*row) for row in rows}
-
-
-# --- the endpoint -------------------------------------------------------------------------------
+    return results
 
 
 def requested_types(types: str | None) -> list[str]:
@@ -513,96 +358,18 @@ def requested_types(types: str | None) -> list[str]:
     return names
 
 
-def with_locale(chain: Sequence[str], locale: str | None) -> list[str]:
-    """``chain`` with ``locale`` (a BCP 47 tag) moved to the front; a malformed one is ignored."""
-    tag = normalize_tag(locale) if locale else None
-    if tag is None:
-        return list(chain)
-    return [tag, *(item for item in chain if item != tag)]
-
-
-async def qlever_client(
-    session: AsyncSession, settings: Settings, http_client: httpx.AsyncClient
-) -> QLeverClient | None:
-    """A client of the active index (``sync_state.qlever_active``, read for this request; Step
-    2.18), sharing the app's connection pool; ``None`` without QLever. An unreadable
-    ``qlever_active`` row answers 503 ``LAE-SEARCH-003``, as an unavailable index."""
-    try:
-        return await active_client(
-            session,
-            settings,
-            http_client,
-            timeout=QLEVER_TIMEOUT_S,
-            query_timeout=QLEVER_QUERY_TIMEOUT_S,
-        )
-    except ActiveIndexError as error:
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE) from error
-
-
-async def _indexed_hits(
-    client: QLeverClient | None,
-    words: Sequence[str],
-    prefix: str,
-    types: Sequence[str],
-    limit: int,
-    context_version: int,
-) -> list[Hit]:
-    if client is None or not words:
-        return []
-    by_type = class_iris(context_version)
-    names = {by_type[name]: name for name in types if name in by_type}
-    if not names:
-        return []
-    rows = await client.query(build_search_query(words, prefix, names, limit))
-    hits = []
-    for row in rows:
-        uri, klass, rank, label = row["entity"], row["type"], row["rank"], row["label"]
-        if isinstance(uri, str) and klass in names and isinstance(rank, int):
-            hits.append(Hit(uri, names[klass], rank, label if isinstance(label, str) else uri))
-    return hits
-
-
-async def _overlay_hits(
-    session: AsyncSession,
-    q: str,
-    prefix: str,
-    types: Sequence[str],
-    limit: int,
-    *,
-    indexed: bool,
-) -> list[Hit]:
-    since = await watermark_time(session) if indexed else None
-    rows = await overlay_rows(session, q, types, limit, since=since)
-    return [
-        Hit(row.uri, row.type, rank_key(row.default_label, prefix), row.default_label)
-        for row in rows
-    ]
-
-
-def _parent_label(
-    parents: Mapping[str, str | None], rows: Mapping[str, LabelRow], chain: Sequence[str]
-) -> str | None:
-    labels = []
-    for parent, fallback in parents.items():
-        row = rows.get(parent)
-        label = resolve_label(row.labels, row.default_label, chain) if row else fallback
-        if label:
-            labels.append(label)
-    return min(labels) if labels else None
-
-
 @router.get(
     "/autocomplete",
+    dependencies=[Depends(autocomplete_slot)],  # solved before the endpoint's own
     responses={
         status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "LAE-SEARCH-001, LAE-SEARCH-002"},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "LAE-SEARCH-003"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "LAE-SEARCH-005, LAE-SEARCH-006"},
     },
 )
 async def autocomplete(
+    request: Request,
     user: Annotated[CurrentUser, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_app_settings)],
-    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     chain: Annotated[list[str], Depends(locale_chain)],
     q: Annotated[str, Query(description="What was typed; at least 2 characters.")] = "",
     types: Annotated[
@@ -613,7 +380,7 @@ async def autocomplete(
         str | None, Query(description="BCP 47 tag tried before Accept-Language.")
     ] = None,
 ) -> list[AutocompleteResult]:
-    """Published entities whose name starts with ``q``, best first (see the module docstring)."""
+    """Published entities with a name that matches ``q``, best first (see the module docstring)."""
     started = time.perf_counter()
     bind_log_context(user_id=user.id)
     q = normalize_query(q)
@@ -625,64 +392,21 @@ async def autocomplete(
         )
     names = requested_types(types)
     chain = with_locale(chain, locale)
-    prefix = q.lower()
-    client = await qlever_client(session, settings, http_client)
-    # QLever and Postgres are asked at the same time; the session runs one statement at a time.
-    search = asyncio.ensure_future(
-        _indexed_hits(client, query_words(q), prefix, names, limit, settings.context_version)
-    )
+    await _require_ready(request.app, session)
+    words = fold_words(q)
+    # Opens the transaction the limits hold for; the statements below run in it.
+    await session.execute(_LIMITS)
+    conn = await driver_connection(session)
     try:
-        overlay = await _overlay_hits(session, q, prefix, names, limit, indexed=client is not None)
-        await release_connection(session)  # not held while QLever works (issue #303)
-    except BaseException:
-        search.cancel()
-        raise
-    try:
-        indexed = await search
-        hits = merge_hits(indexed, overlay, limit)
-        context_query = build_context_query(
-            (hit.uri for hit in hits if hit.type == PERSON),
-            (hit.uri for hit in hits if hit.type == PLACE),
-            (hit.uri for hit in hits if hit.type in CONCEPT_TYPES),
-        )
-        context_rows = (
-            await client.query(context_query) if client is not None and context_query else []
-        )
-    except QLeverError as error:
-        logger.warning("autocomplete_index_unavailable", error=str(error)[:500])
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE) from error
-    contexts = collect_context(context_rows)
-    parents = {parent for context in contexts.values() for parent in context.parents}
-    rows = await label_rows(session, [*(hit.uri for hit in hits), *parents])
-    hits = display_order(hits, {uri: row.usage_count for uri, row in rows.items()})
-    record_ids = await active_record_ids(session, (hit.uri for hit in hits))
-
-    results = []
-    for hit in hits:
-        row = rows.get(hit.uri)
-        found = contexts.get(hit.uri)
-        context = None
-        if found is not None:
-            if hit.type == PERSON:
-                context = life_dates(found.births, found.deaths)
-            else:
-                context = _parent_label(found.parents, rows, chain)
-        results.append(
-            AutocompleteResult(
-                id=hit.uri,
-                type=hit.type,
-                label=resolve_label(row.labels, row.default_label, chain) if row else hit.label,
-                context=context,
-                source=row.source if row else LOCAL_SOURCE,
-                record_id=record_ids.get(hit.uri),
-            )
-        )
+        found = await search_entities(conn, words, [CLASS_CODES[name] for name in names], limit)
+        results = await _results(conn, found, chain)
+    except asyncpg.QueryCanceledError:
+        logger.warning("autocomplete_too_slow", q_length=len(q), words=len(words))
+        raise _too_slow() from None
     logger.debug(
         "autocomplete",
         q_length=len(q),
         types=len(names),
-        indexed=len(indexed),
-        overlay=len(overlay),
         results=len(results),
         ms=round((time.perf_counter() - started) * 1000, 1),
     )

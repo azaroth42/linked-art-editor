@@ -40,7 +40,11 @@ At the end, ``sync_state`` records ``bootstrap_context_version`` and
 ``bootstrap_expander_version`` (ADR-0007), the metatypes that records state inline on the concepts
 they reference are added to those concepts' ``entity_labels`` rows
 (``lae.vocab.metatypes.harvest_all_metatypes``, ADR-0032; after pass 2, so under the final
-URIs), and the tables are vacuumed and analyzed.
+URIs), and the tables are vacuumed and analyzed. Last, ``lae.autocomplete.build`` adds the names
+of the new records to autocomplete, which does not know them before: only now do their references
+to parents hold the final URIs. With ``REBUILD_THRESHOLD`` or more new records in an emptier
+database, suggestions answer 503 while it runs. The load is complete without it; the summary's
+``autocomplete`` says when something is left (``lae autocomplete build`` does it).
 """
 
 from __future__ import annotations
@@ -60,6 +64,7 @@ from typing import Any, Final, NamedTuple
 import asyncpg
 
 from lae.aliases import BOOTSTRAP_SOURCE
+from lae.autocomplete.store import forget
 from lae.bootstrap.common import (
     BOOTSTRAP_CONTEXT_VERSION,
     BOOTSTRAP_EXPANDER_VERSION,
@@ -80,6 +85,7 @@ from lae.bootstrap.records import (
 )
 from lae.bootstrap.rewrite import (
     acquire_load_lock,
+    build_names,
     drop_superseded_labels,
     finish,
     has_column,
@@ -90,7 +96,7 @@ from lae.bootstrap.source import SourceItem, iter_source
 from lae.bootstrap.worker import Worker, current, init_worker
 from lae.db.models import EntityLabelStatus, QaFindingSeverity, RecordStatus
 from lae.ids import new_uuid7
-from lae.labels.upsert import LOCAL_SOURCE
+from lae.labels.defaults import LOCAL_SOURCE
 from lae.rdf import EXPANDER_VERSION
 from lae.settings import Settings
 from lae.vocab.metatypes import harvest_all_metatypes
@@ -208,6 +214,8 @@ async def _copy(worker: Worker, records: list[PreparedRecord], *, upsert_labels:
         )
         if upsert_labels:
             await conn.executemany(_LABEL_UPSERT, _label_rows(records))
+            # A seed's or sidecar's names are not the record's: the build adds the record's.
+            await forget(conn, [r.uri for r in records])
         else:
             await conn.copy_records_to_table(
                 "entity_labels", records=_label_rows(records), columns=LABEL_COLUMNS
@@ -390,6 +398,10 @@ async def load(
     Raises ``BootstrapError`` if another load is running on the database.
     """
     workers = workers or os.cpu_count() or 1
+    print(
+        "load: autocomplete does not know the new records until the last step of the load",
+        file=sys.stderr,
+    )
     dsn = asyncpg_dsn(settings.database_url)
     conn = await asyncpg.connect(dsn)
     try:
@@ -466,6 +478,7 @@ async def load(
         finish_s = time.perf_counter() - finish_started
         records_total = await conn.fetchval("SELECT count(*) FROM records")
         stale = await index_is_stale(conn, changed=totals.written > 0 or rewrite["changed"] > 0)
+        names = await build_names(settings)
     finally:
         await conn.close()
     seconds = time.perf_counter() - started
@@ -495,6 +508,7 @@ async def load(
         "records_total": records_total,
         "superseded_labels_deleted": superseded_labels_deleted,
         "metatypes_harvested": metatypes_harvested,
+        "autocomplete": names,
         "index_rebuild_needed": stale,
         "sync_state": versions,
     }

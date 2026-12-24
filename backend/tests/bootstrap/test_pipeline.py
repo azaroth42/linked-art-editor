@@ -211,6 +211,7 @@ async def test_load_remints_flags_rejects_and_records_sync_state(
     # while the index is older than this.
     loaded_at = datetime.fromisoformat(values.pop(BOOTSTRAP_LOADED_AT))
     assert loaded_at.tzinfo is not None
+    assert values.pop("autocomplete")["state"] == "ready"  # the load's last step (issue #304)
     assert values == {
         "bootstrap_context_version": 1,
         "bootstrap_expander_version": EXPANDER_VERSION,
@@ -639,7 +640,7 @@ async def test_export_writes_every_record_sidecar_labels_and_the_watermark(
     out = tmp_path / f"export{suffix}"
     summary = await export_nt(out, settings=bootstrap_settings, workers=2, batch=2)
     assert summary["watermark"] == 3
-    # Every label row in the export was written before the snapshot (autocomplete's overlay).
+    # Every label row in the export was written before the snapshot.
     [newest] = await fetch(bootstrap_settings, "SELECT max(updated_at) AS t FROM entity_labels")
     assert datetime.fromisoformat(summary["snapshot_at"]) >= newest["t"]
     assert summary["records"] == 5

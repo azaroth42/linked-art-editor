@@ -101,9 +101,6 @@ async def ask_everything(world: World, record_id: Any) -> dict[str, int]:
     client = world.app.client
     headers = world.who.headers
     answers = {
-        "autocomplete": await client.get(
-            "/api/search/autocomplete", params={"q": "Reader"}, headers=headers
-        ),
         "facets": await client.get("/api/search", params={"q": "Reader"}, headers=headers),
         "backlinks": await client.get(f"/api/records/{record_id}/backlinks", headers=headers),
         "ready": await client.get("/health/ready"),
@@ -114,7 +111,7 @@ async def ask_everything(world: World, record_id: Any) -> dict[str, int]:
 async def test_every_live_client_comes_from_the_active_index_after_a_swap(
     world: World, readers: Recorder
 ) -> None:
-    """The second half of test 56: after a swap, autocomplete, backlinks, facets and
+    """The second half of test 56: after a swap, backlinks, facets and
     ``/health/ready`` query green without a restart."""
     record, _ = await world.publish("Reader Reid")
     await world.sync()
@@ -128,7 +125,7 @@ async def test_every_live_client_comes_from_the_active_index_after_a_swap(
     readers.health_urls.clear()  # type: ignore[attr-defined]
     statuses = await ask_everything(world, record)
     assert set(statuses.values()) == {200}, statuses
-    assert len(readers.ports) >= 3 and set(readers.ports) == {state.port}
+    assert len(readers.ports) >= 2 and set(readers.ports) == {state.port}
     green = await world.active()
     assert readers.health_urls == [green.url]  # type: ignore[attr-defined]
 
@@ -143,9 +140,7 @@ async def test_an_unreadable_active_row(world: World, readers: Recorder) -> None
     )
     client = world.app.client
     headers = world.who.headers
-    response = await client.get(
-        "/api/search/autocomplete", params={"q": "Unreadable"}, headers=headers
-    )
+    response = await client.get("/api/search", params={"q": "Unreadable"}, headers=headers)
     assert response.status_code == 503 and response.json()["code"] == "LAE-SEARCH-003"
     response = await client.get(f"/api/records/{record}/backlinks", headers=headers)
     assert response.status_code == 503 and response.json()["code"] == "LAE-REC-008"

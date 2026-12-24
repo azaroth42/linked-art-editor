@@ -38,17 +38,17 @@ from lae.db.models import EntityLabel, SidecarDataset
 from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_label
 from lae.logging import bind_log_context, get_logger
-from lae.search.autocomplete import (
+from lae.search.common import (
     INDEX_UNAVAILABLE,
     MAX_QUERY_LENGTH,
     MIN_QUERY_LENGTH,
     PREFIXES,
     QUERY_LENGTH,
-    _parent_label,
     collect_context,
     label_rows,
     like_escape,
     normalize_query,
+    parent_label,
     qlever_client,
     rank_key,
     with_locale,
@@ -205,7 +205,7 @@ async def gazetteer(
             GazetteerResult(
                 id=uri,
                 label=resolve_label(row.labels, row.default_label, chain),
-                context=_parent_label(context.parents, labels, chain) if context else None,
+                context=parent_label(context.parents, labels, chain) if context else None,
                 source=row.source,
                 wkt=wkt[uri],
             )

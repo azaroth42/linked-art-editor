@@ -16,6 +16,9 @@ from typing import Any, Final
 
 from lae.labels.transclude import match_label
 
+LOCAL_SOURCE: Final = "local"
+"""``entity_labels.source`` of rows for this installation's own records."""
+
 SOURCE_LANGUAGES: Final[Mapping[str, str]] = {"aat": "en", "ulan": "en", "tgn": "en"}
 """``entity_labels.source`` → the language that source's own preferred labels are written in.
 

@@ -1,38 +1,47 @@
-"""``GET /api/search/autocomplete`` against Postgres, with a scripted QLever (Step 1.13).
+"""``GET /api/search/autocomplete`` (Step 1.13; issue #304, contract 2.20c §7 tests 9 to 22).
 
-The real QLever runs in ``test_autocomplete_qlever.py``. Here ``FakeQLever`` plays the index, so
-the tests can say exactly what it knows: what the endpoint asks it, how its answers merge with the
-``entity_labels`` overlay, and how labels, context and errors come out.
+The names are written with ``put_label``, as a publish writes them; the application's network
+refuses every request. That each write path keeps the names right is tested in
+``tests/autocomplete/test_write_paths.py``.
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from typing import Any
 
+import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from lae.autocomplete.facts import CLASS_CODES, NOT_AT_START
+from lae.autocomplete.fold import FOLD_VERSION, fold_words
+from lae.autocomplete.store import BUILDING
 from lae.db.models import EntityLabelStatus, RecordStatus
-from lae.search.autocomplete import MAX_QUERY_LENGTH, NOT_AT_START
-from tests.api.conftest import auth_headers, id_of, insert_record, new_uri, titled_record
-from tests.search.conftest import (
-    AAT,
-    CRM,
-    FakeQLever,
-    date_cell,
-    iri_cell,
-    put_label,
-    search_row,
-    serve,
-    set_watermark_time,
-    word,
+from lae.search import autocomplete
+from lae.search.common import MAX_QUERY_LENGTH
+from tests.api.conftest import (
+    BASE_URI,
+    CRDT_WS_URL,
+    INTERNAL_TOKEN,
+    Network,
+    auth_headers,
+    id_of,
+    insert_record,
+    network,  # noqa: F401  (fixture)
+    new_uri,
+    titled_record,
 )
+from tests.auth.conftest import serve_app
+from tests.autocomplete.support import ask, connect, found_uris, set_state
+from tests.publish.conftest import caller, new_draft, person, publish
+from tests.search.conftest import AAT, NoNetwork, put_label, serve, word
 
 PATH = "/api/search/autocomplete"
 PAINTINGS = f"{AAT}300033618"
-BUILT = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-"""When the (pretend) live index was built."""
 
 
 @pytest.fixture
@@ -42,41 +51,41 @@ async def headers(db_engine: AsyncEngine) -> dict[str, str]:
 
 
 @pytest.fixture
-async def built_index(db_engine: AsyncEngine) -> AsyncIterator[datetime]:
-    """``sync_state`` says the live index was built at ``BUILT``; removed afterwards."""
-    await set_watermark_time(db_engine, BUILT.isoformat())
-    yield BUILT
-    await set_watermark_time(db_engine, ...)
+async def client(db_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    async with serve(db_url) as running:
+        yield running
 
 
-async def test_anonymous_is_refused(db_url: str) -> None:
-    async with serve(db_url, FakeQLever()) as client:
-        response = await client.get(PATH, params={"q": "rem"})
+def uri_of(key: str, name: str) -> str:
+    return f"https://data.test/id/{key}-{name}"
+
+
+# --- who may ask, and what ----------------------------------------------------------------------
+
+
+async def test_anonymous_is_refused(client: httpx.AsyncClient) -> None:
+    response = await client.get(PATH, params={"q": "rem"})
     assert response.status_code == 401
     assert response.json()["code"] == "LAE-AUTH-002"
 
 
 @pytest.mark.parametrize("q", [None, "", "r", "  r  ", "x" * (MAX_QUERY_LENGTH + 1)])
 async def test_a_query_of_the_wrong_length_is_refused(
-    db_url: str, headers: dict[str, str], q: str | None
+    client: httpx.AsyncClient, headers: dict[str, str], q: str | None
 ) -> None:
-    qlever = FakeQLever()
-    async with serve(db_url, qlever) as client:
-        response = await client.get(PATH, params={} if q is None else {"q": q}, headers=headers)
+    response = await client.get(PATH, params={} if q is None else {"q": q}, headers=headers)
     assert response.status_code == 422
     assert response.json() == {
         "code": "LAE-SEARCH-001",
         "path": PATH,
         "params": {"min_length": 2, "max_length": MAX_QUERY_LENGTH},
     }
-    assert qlever.queries == []
 
 
-async def test_an_unknown_type_is_refused(db_url: str, headers: dict[str, str]) -> None:
-    async with serve(db_url, FakeQLever()) as client:
-        response = await client.get(
-            PATH, params={"q": "rem", "types": "Person,Name"}, headers=headers
-        )
+async def test_an_unknown_type_is_refused(
+    client: httpx.AsyncClient, headers: dict[str, str]
+) -> None:
+    response = await client.get(PATH, params={"q": "rem", "types": "Person,Name"}, headers=headers)
     assert response.status_code == 422
     body = response.json()
     assert body["code"] == "LAE-SEARCH-002"
@@ -84,54 +93,218 @@ async def test_an_unknown_type_is_refused(db_url: str, headers: dict[str, str]) 
     assert "Person" in body["params"]["allowed"]
 
 
-async def test_results_have_labels_in_the_locale_chain_context_and_source(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str], built_index: datetime
+async def test_limit(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
 ) -> None:
     key = word()
-    person = f"https://data.test/id/{key}-person"
-    place = f"https://data.test/id/{key}-place"
-    country = f"https://data.test/id/{key}-country"
-    concept = f"{AAT}{key}"
-    before = built_index - timedelta(days=1)
+    for n in range(5):
+        await put_label(db_engine, uri_of(key, str(n)), "Person", f"{key}{'x' * n}")
+    hits = await ask(client, headers, key, limit=3)
+    assert [hit["label"] for hit in hits] == [key, f"{key}x", f"{key}xx"]
+    too_many = await client.get(PATH, params={"q": key, "limit": 101}, headers=headers)
+    assert too_many.status_code == 422
+
+
+# --- what is found, and in which order ----------------------------------------------------------
+
+
+async def test_ranking(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    """The start of a name before other words; there the most used, then the shorter, the URI."""
+    key = word()
+    rows = [
+        ("inside", f"About {key}", 900),
+        ("used", f"{key} much used and long", 120),
+        ("short", f"{key} a", 3),
+        ("tie-b", f"{key} bbb", 0),
+        ("tie-a", f"{key} aaa", 0),
+        ("long", f"{key} something longer", 0),
+    ]
+    for name, label, usage in rows:
+        await put_label(db_engine, uri_of(key, name), "Type", label, usage_count=usage)
+    expected = [uri_of(key, name) for name in ("used", "short", "tie-a", "tie-b", "long", "inside")]
+    assert await found_uris(client, headers, key) == expected
+    assert await found_uris(client, headers, key) == expected
+    # The cut is made by length and age, before usage counts: the two best names of all.
+    assert await found_uris(client, headers, key, limit=2) == [
+        uri_of(key, "short"),
+        uri_of(key, "tie-b"),
+    ]
+
+
+async def test_every_name_is_searched(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    """Also the names no label shows; the best of them ranks the entity."""
+    key = word()
+    one, two = uri_of(key, "one"), uri_of(key, "two")
+    await put_label(db_engine, one, "Person", "Shown", names=[f"Also {key}", f"{key}"])
+    await put_label(db_engine, two, "Person", f"{key} b")
+    assert await found_uris(client, headers, key) == [one, two]
+
+
+async def test_short_prefixes(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    """Each length has a statement of its own. (Letters and a class no other test uses.)"""
+    names = {"a": "ξψωζ", "b": "Μια ξψωβ", "c": "ξψαβ", "d": "Ξ", "e": "ξβ"}
+    for name, label in names.items():
+        await put_label(db_engine, uri_of("greek", name), "Currency", label)
+
+    async def letters(q: str) -> str:
+        found = await found_uris(client, headers, q, types="Currency")
+        return "".join(sorted(uri[-1] for uri in found))
+
+    assert await letters("ΞΨ") == "abc"
+    assert await letters("ξψω") == "ab"
+    assert await letters("ξψωζ") == "a"
+    assert await letters("ξψωζα") == ""
+    assert await letters("ξ+") == "d"  # one letter: only as a whole word
+
+
+async def test_several_words(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    rembrandt, geertje, okeeffe = (uri_of(key, name) for name in ("r", "g", "o"))
     await put_label(
         db_engine,
-        person,
+        rembrandt,
+        "Person",
+        f"Rembrandt van Rijn {key}",
+        names=[f"Harmenszoon, {key}"],
+    )
+    await put_label(db_engine, geertje, "Person", f"Geertje Dircx, {key} model of Rembrandt")
+    await put_label(db_engine, okeeffe, "Person", f"{key} Geórgia O’Keeffe")
+
+    async def ids(q: str) -> list[str]:
+        return await found_uris(client, headers, q, types="Person")
+
+    assert await ids(f"rem van {key}") == [rembrandt]
+    assert await ids(f"{key} van rijn REM") == [rembrandt]
+    assert await ids(f"rembrandt v {key[:6]}") == [rembrandt]
+    assert await ids(f"rembrandt {key}") == [rembrandt, geertje]
+    # Words of two different names of one entity do not match together.
+    assert await ids(f"harmenszoon rijn {key}") == []
+    # Accents, apostrophes and punctuation do not matter, on either side.
+    for q in (f"{key} georgia O'Keeffe", f"{key}, Geòrgia: o keeffe", f"O‘KEEF {key}"):
+        assert await ids(q) == [okeeffe], q
+    # Three letters are looked up, fewer only checked; none long enough: the start of a name.
+    assert await ids(f"o ke {key}") == [okeeffe]
+
+
+class Spy:
+    """An ``asyncpg`` connection that counts what ``search_entities`` fetches."""
+
+    def __init__(self, conn: Any) -> None:
+        self.conn = conn
+        self.statements: list[str] = []
+        self.fetched: list[int] = []
+
+    async def fetch(self, statement: str, *args: Any) -> Any:
+        self.statements.append(statement)
+        self.fetched.append(args[2])
+        return await self.conn.fetch(statement, *args)
+
+
+async def test_step_two_only_when_needed(db_url: str, db_engine: AsyncEngine) -> None:
+    key = word()
+    for n in range(3):
+        await put_label(db_engine, uri_of(key, str(n)), "Person", f"{key} van {n}")
+    await put_label(db_engine, uri_of(key, "x"), "Person", f"Van {key}")
+    person_code = [CLASS_CODES["Person"]]
+    async with connect(db_url) as conn:
+        spy = Spy(conn)
+        search: Any = autocomplete.search_entities
+        assert len(await search(spy, [key, "van"], person_code, 3)) == 3
+        assert spy.statements == [autocomplete.NAME_START]
+        found = await search(spy, [key, "van"], person_code, 4)
+        assert spy.statements[1:] == [autocomplete.NAME_START, autocomplete.NAME_WORDS]
+        # Found by both steps: the rank of the first stays.
+        assert [rank >= NOT_AT_START for _, rank in found] == [False, False, False, True]
+        spy.statements.clear()
+        await search(spy, ["la", "co"], person_code, 100)
+        assert spy.statements == [autocomplete.NAME_START]  # no word to look up
+        spy.statements.clear()
+        assert await search(spy, [], person_code, 20) == []
+        assert spy.statements == []
+
+
+async def test_many_names_do_not_crowd_out(
+    client: httpx.AsyncClient, db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    many = [f"{key} {n:03}" for n in range(200)]
+    await put_label(db_engine, uri_of(key, "many"), "Person", f"{key}", names=many)
+    others = {uri_of(key, str(n)) for n in range(20)}
+    for uri in others:
+        await put_label(db_engine, uri, "Person", f"{key} {uri[-20:]} and a long name after it")
+    assert set(await found_uris(client, headers, key, limit=21)) == {*others, uri_of(key, "many")}
+    # Several words: a row for each name, so the 200 names fill what is read at first.
+    async with connect(db_url) as conn:
+        spy: Any = Spy(conn)
+        words = fold_words(f"{key} 0")
+        await autocomplete.search_entities(spy, words, [CLASS_CODES["Person"]], 20)
+        assert spy.fetched[:2] == [autocomplete.MIN_FETCH, autocomplete.WIDE_FETCH]
+    for n in range(3):
+        await put_label(db_engine, uri_of(key, f"k{n}"), "Person", f"{key} 0 {'x' * (30 + n)}")
+    hits = await found_uris(client, headers, f"{key} 0")
+    assert {uri_of(key, f"k{n}") for n in range(3)} <= set(hits)
+
+
+async def test_classes(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    for type_name in ("Person", "Group", "Place", "Name"):
+        await put_label(db_engine, uri_of(key, type_name), type_name, f"{key} x")
+
+    async def types(**params: Any) -> list[str]:
+        return sorted(hit["type"] for hit in await ask(client, headers, key, **params))
+
+    assert await types(types="Person") == ["Person"]
+    assert await types(types="Person,Place") == ["Person", "Place"]
+    # "Name" is no record class: nobody can ask for it, and it is not among all.
+    assert await types() == ["Group", "Person", "Place"]
+
+
+async def test_unpublished_entities_are_not_found(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    draft = EntityLabelStatus.DRAFT
+    await put_label(db_engine, uri_of(key, "draft"), "Person", f"{key} Draft", status=draft)
+    assert await ask(client, headers, key) == []
+
+
+# --- the answer ---------------------------------------------------------------------------------
+
+
+async def test_response_shape_unchanged(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    person_uri, place, country = (uri_of(key, name) for name in ("person", "place", "country"))
+    concept = f"{AAT}{key}"
+    await put_label(
+        db_engine,
+        person_uri,
         "Person",
         f"{key} Rembrandt",
         labels={"en": f"{key} Rembrandt", "fr": f"{key} Rembrandt (fr)"},
-        updated_at=before,
+        born="1606",
+        died="1669",
     )
-    await put_label(db_engine, place, "Place", f"{key} Leiden", updated_at=before)
-    await put_label(
-        db_engine,
-        country,
-        "Place",
-        "Netherlands",
-        labels={"en": "Netherlands", "fr": "Pays-Bas"},
-        updated_at=before,
+    await put_label(db_engine, place, "Place", f"{key} Leiden", parents={country: "Nederland"})
+    names = {"en": "Netherlands", "fr": "Pays-Bas"}
+    await put_label(db_engine, country, "Place", "Netherlands", labels=names)
+    await put_label(db_engine, concept, "Type", f"{key} oil paintings", source="aat")
+    response = await client.get(
+        PATH,
+        params={"q": key, "types": "Person,Place,Type"},
+        headers={**headers, "Accept-Language": "fr-CH, fr;q=0.9"},
     )
-    await put_label(db_engine, concept, "Type", f"{key} paintings", source="aat", updated_at=before)
-    qlever = FakeQLever(
-        search_rows=[
-            search_row(person, "E21_Person", 20, f"{key} Rembrandt"),
-            search_row(place, "E53_Place", 18, f"{key} Leiden"),
-            search_row(concept, "E55_Type", 21, f"{key} paintings"),
-            # Known to QLever but without an entity_labels row: keeps the literal that matched.
-            search_row(f"https://data.test/id/{key}-orphan", "E21_Person", 30, f"{key} Orphan"),
-        ],
-        context_rows=[
-            [iri_cell(person), date_cell("1606-07-15T00:00:00Z"), None, None, None],
-            [iri_cell(person), None, date_cell("1669-10-04T23:59:59Z"), None, None],
-            [iri_cell(place), None, None, iri_cell(country), '"Nederland"@nl'],
-            [iri_cell(concept), None, None, None, None],
-        ],
-    )
-    async with serve(db_url, qlever) as client:
-        response = await client.get(
-            PATH,
-            params={"q": key, "types": "Person,Place,Type"},
-            headers={**headers, "Accept-Language": "fr-CH, fr;q=0.9"},
-        )
     assert response.status_code == 200, response.text
     assert response.json() == [
         {
@@ -143,7 +316,7 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
             "record_id": None,
         },
         {
-            "id": person,
+            "id": person_uri,
             "type": "Person",
             "label": f"{key} Rembrandt (fr)",
             "context": "1606–1669",
@@ -153,208 +326,220 @@ async def test_results_have_labels_in_the_locale_chain_context_and_source(
         {
             "id": concept,
             "type": "Type",
-            "label": f"{key} paintings",
+            "label": f"{key} oil paintings",
             "context": None,
             "source": "aat",
             "record_id": None,
         },
-        {
-            "id": f"https://data.test/id/{key}-orphan",
-            "type": "Person",
-            "label": f"{key} Orphan",
-            "context": None,
-            "source": "local",
-            "record_id": None,
-        },
     ]
-    [search, context] = qlever.queries
-    assert f'ql:contains-word "{key}*"' in search
-    assert f"<{CRM}E21_Person>" in search and f"<{CRM}E53_Place>" in search
-    assert f"<{CRM}E74_Group>" not in search
-    assert "LIMIT 20" in search
-    assert f"<{person}>" in context and f"<{place}>" in context and f"<{concept}>" in context
 
 
 async def test_the_locale_parameter_comes_before_accept_language(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
 ) -> None:
     key = word()
-    uri = f"https://data.test/id/{key}"
-    await put_label(db_engine, uri, "Group", f"{key} Guild", labels={"en": "Guild", "nl": "Gilde"})
-    async with serve(db_url, FakeQLever()) as client:
-        response = await client.get(
-            PATH,
-            params={"q": key, "locale": "nl"},
-            headers={**headers, "Accept-Language": "en"},
-        )
-    assert [result["label"] for result in response.json()] == ["Gilde"]
-
-
-async def test_the_overlay_adds_what_was_published_after_the_index_was_built(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str], built_index: datetime
-) -> None:
-    """Spike S1: QLever's prefix search never sees updated literals, so Postgres supplies them."""
-    key = word()
-    fresh = f"https://data.test/id/{key}-fresh"
-    renamed = f"https://data.test/id/{key}-renamed"
-    indexed = f"https://data.test/id/{key}-indexed"
-    after = built_index + timedelta(minutes=5)
-    await put_label(db_engine, fresh, "Person", f"{key} Newperson", updated_at=after)
-    # A word of the label (not its start) matches too, ranked after labels that start with q.
-    await put_label(db_engine, renamed, "Person", f"Saskia {key}", updated_at=after)
-    # Already in the index: QLever finds it if it matches, so Postgres does not repeat it.
-    await put_label(
-        db_engine, indexed, "Person", f"{key} Old", updated_at=built_index - timedelta(days=1)
-    )
-    # Drafts and other classes stay out.
-    await put_label(
-        db_engine,
-        f"https://data.test/id/{key}-draft",
-        "Person",
-        f"{key} Draft",
-        status=EntityLabelStatus.DRAFT,
-        updated_at=after,
-    )
-    await put_label(
-        db_engine, f"https://data.test/id/{key}-group", "Group", f"{key} Group", updated_at=after
-    )
-    qlever = FakeQLever(
-        context_rows=[[iri_cell(fresh), date_cell("1901-01-01T00:00:00Z"), None, None, None]]
-    )
-    async with serve(db_url, qlever) as client:
-        response = await client.get(
-            PATH, params={"q": key.upper(), "types": "Person"}, headers=headers
-        )
-    assert response.status_code == 200, response.text
-    assert [(r["id"], r["context"]) for r in response.json()] == [
-        (fresh, "1901–"),
-        (renamed, None),
-    ]
-    # The context of an overlay hit comes from QLever: its triples are there, only text is not.
-    assert f"<{fresh}>" in qlever.queries[-1]
-
-
-async def test_a_hit_from_both_sources_is_listed_once_in_rank_order(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str], built_index: datetime
-) -> None:
-    key = word()
-    both = f"https://data.test/id/{key}-both"
-    other = f"https://data.test/id/{key}-other"
-    await put_label(
-        db_engine, both, "Person", f"{key}", updated_at=built_index + timedelta(seconds=1)
-    )
-    await put_label(db_engine, other, "Person", f"{key} Other", updated_at=built_index)
-    qlever = FakeQLever(
-        search_rows=[
-            search_row(other, "E21_Person", NOT_AT_START + 40, f"about {key}"),
-            search_row(both, "E21_Person", len(key), key),
-        ]
-    )
-    async with serve(db_url, qlever) as client:
-        response = await client.get(PATH, params={"q": key, "limit": 5}, headers=headers)
-    assert [r["id"] for r in response.json()] == [both, other]
-
-
-async def test_limit(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str], built_index: datetime
-) -> None:
-    key = word()
-    after = built_index + timedelta(minutes=1)
-    for n in range(5):
-        await put_label(
-            db_engine,
-            f"https://data.test/id/{key}-{n}",
-            "Person",
-            f"{key}{'x' * n}",
-            updated_at=after,
-        )
-    async with serve(db_url, FakeQLever()) as client:
-        response = await client.get(PATH, params={"q": key, "limit": 3}, headers=headers)
-        too_many = await client.get(PATH, params={"q": key, "limit": 101}, headers=headers)
-    assert [r["label"] for r in response.json()] == [key, f"{key}x", f"{key}xx"]
-    assert too_many.status_code == 422
-
-
-async def test_like_wildcards_in_q_are_literal(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
-) -> None:
-    key = word()
-    await put_label(db_engine, f"https://data.test/id/{key}-pct", "Type", f"{key}%off")
-    await put_label(db_engine, f"https://data.test/id/{key}-x", "Type", f"{key}xoff")
-    async with serve(db_url, FakeQLever()) as client:
-        percent = await client.get(PATH, params={"q": f"{key}%"}, headers=headers)
-        underscore = await client.get(PATH, params={"q": f"{key}_off"}, headers=headers)
-    assert [r["label"] for r in percent.json()] == [f"{key}%off"]
-    assert underscore.json() == []
-
-
-async def test_without_qlever_every_published_label_is_searched(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str], built_index: datetime
-) -> None:
-    """No index configured: nothing is known to be indexed, so the watermark time is ignored."""
-    key = word()
-    uri = f"https://data.test/id/{key}"
-    await put_label(
-        db_engine, uri, "Place", f"{key} Amsterdam", updated_at=built_index - timedelta(days=9)
-    )
-    async with serve(db_url) as client:
-        response = await client.get(PATH, params={"q": key}, headers=headers)
-    assert response.status_code == 200
-    assert response.json() == [
-        {
-            "id": uri,
-            "type": "Place",
-            "label": f"{key} Amsterdam",
-            "context": None,
-            "source": "local",
-            "record_id": None,
-        }
-    ]
-
-
-async def test_without_a_recorded_watermark_time_every_published_label_is_searched(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
-) -> None:
-    key = word()
-    uri = f"https://data.test/id/{key}"
-    await put_label(db_engine, uri, "Place", f"{key} Haarlem", updated_at=BUILT - timedelta(days=9))
-    for unknown in (None, ...):
-        await set_watermark_time(db_engine, unknown)
-        async with serve(db_url, FakeQLever()) as client:
-            response = await client.get(PATH, params={"q": key}, headers=headers)
-        assert [r["id"] for r in response.json()] == [uri]
-
-
-async def test_a_query_without_words_skips_qlever(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
-) -> None:
-    qlever = FakeQLever()
-    async with serve(db_url, qlever) as client:
-        response = await client.get(PATH, params={"q": "--"}, headers=headers)
-    assert response.status_code == 200
-    assert qlever.searches == []
-
-
-async def test_a_failing_index_is_503(db_url: str, headers: dict[str, str]) -> None:
-    async with serve(db_url, FakeQLever(fail=True)) as client:
-        response = await client.get(PATH, params={"q": "rem"}, headers=headers)
-    assert response.status_code == 503
-    assert response.json() == {"code": "LAE-SEARCH-003", "path": PATH, "params": {}}
+    labels = {"en": f"{key} Guild", "nl": f"{key} Gilde"}
+    await put_label(db_engine, uri_of(key, "g"), "Group", f"{key} Guild", labels=labels)
+    hits = await ask(client, {**headers, "Accept-Language": "en"}, key, locale="nl")
+    assert [hit["label"] for hit in hits] == [f"{key} Gilde"]
 
 
 async def test_a_local_record_carries_its_record_id(
-    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
 ) -> None:
     """Step 2.7: the palette opens a hit at ``/edit/{record_id}``; a deleted record has none."""
     key = word()
     live, deleted = new_uri(), new_uri()
-    for uri, status in ((live, RecordStatus.ACTIVE), (deleted, RecordStatus.DELETED)):
+    for uri, state in ((live, RecordStatus.ACTIVE), (deleted, RecordStatus.DELETED)):
         await insert_record(
-            db_engine, titled_record(uri, f"{key} {status}", "x", PAINTINGS), status=status
+            db_engine, titled_record(uri, f"{key} {state}", "x", PAINTINGS), status=state
         )
-        await put_label(db_engine, uri, "HumanMadeObject", f"{key} {status}")
-    async with serve(db_url) as client:
-        response = await client.get(PATH, params={"q": key}, headers=headers)
-    assert response.status_code == 200, response.text
-    ids = {hit["id"]: hit["record_id"] for hit in response.json()}
+        await put_label(db_engine, uri, "HumanMadeObject", f"{key} {state}")
+    ids = {hit["id"]: hit["record_id"] for hit in await ask(client, headers, key)}
     assert ids == {live: str(id_of(live)), deleted: None}
+
+
+async def test_context(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    parent = uri_of(key, "parent")
+    hague = {"en": "The Hague", "nl": "Den Haag"}
+    await put_label(db_engine, parent, "Place", "The Hague", labels=hague)
+    broad = {parent: "stale", "urn:x:unknown": "Unknown parent"}
+    rows: list[tuple[str, str, dict[str, Any], str | None]] = [
+        ("p1", "Person", {"born": "1606", "died": "1669"}, "1606–1669"),
+        ("p2", "Person", {"born": "1901"}, "1901–"),
+        ("p3", "Person", {"died": "-43"}, "–-43"),
+        ("p4", "Person", {}, None),
+        ("place", "Place", {"parents": {parent: "stale"}}, "The Hague"),
+        # Several parents: the first label in the alphabet; one without a row keeps its _label.
+        ("type", "Type", {"parents": broad}, "The Hague"),
+        ("alone", "Type", {"parents": {"urn:x:unknown": "Unknown parent"}}, "Unknown parent"),
+        ("bare", "Material", {"parents": {"urn:x:unknown": None}}, None),
+    ]
+    for name, type_name, facts, _ in rows:
+        await put_label(db_engine, uri_of(key, name), type_name, f"{key} {name}", **facts)
+    contexts = {hit["id"]: hit["context"] for hit in await ask(client, headers, key)}
+    assert contexts == {uri_of(key, name): context for name, _, _, context in rows}
+    dutch = await ask(client, headers, f"{key} place", locale="nl")
+    assert [hit["context"] for hit in dutch] == ["Den Haag"]
+    # The parent is renamed: shown at once, though the place itself is not written again.
+    await put_label(db_engine, parent, "Place", "The Hague (city)")
+    renamed = await ask(client, headers, f"{key} place")
+    assert [hit["context"] for hit in renamed] == ["The Hague (city)"]
+
+
+# --- failures -----------------------------------------------------------------------------------
+
+
+async def test_works_without_qlever(
+    db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    await put_label(db_engine, uri_of(key, "a"), "Place", f"{key} Amsterdam")
+    outgoing = NoNetwork()
+    async with serve(db_url, network=outgoing) as client:
+        assert await found_uris(client, headers, key) == [uri_of(key, "a")]
+    assert outgoing.requests == []
+
+
+async def test_building_is_503(
+    db_url: str,
+    db_engine: AsyncEngine,
+    headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = word()
+    await put_label(db_engine, uri_of(key, "a"), "Place", f"{key} Amsterdam")
+    try:
+        for state, version in (
+            (BUILDING, FOLD_VERSION),
+            (None, FOLD_VERSION),
+            ("ready", FOLD_VERSION + 1),
+        ):
+            async with serve(db_url) as client:
+                await set_state(db_url, state, fold_version=version)
+                response = await client.get(PATH, params={"q": key}, headers=headers)
+                assert response.status_code == 503
+                assert response.json() == {"code": "LAE-SEARCH-005", "path": PATH, "params": {}}
+                assert response.headers["retry-after"] == "30"
+                # Seen within STATE_TTL_S, and not asked for before.
+                await set_state(db_url)
+                again = await client.get(PATH, params={"q": key}, headers=headers)
+                assert again.status_code == 503
+                with monkeypatch.context() as patch:
+                    patch.setattr(autocomplete, "STATE_TTL_S", 0.0)
+                    assert await found_uris(client, headers, key) == [uri_of(key, "a")]
+    finally:
+        await set_state(db_url)
+    assert autocomplete.STATE_TTL_S <= 5
+
+
+async def test_slow_statement_is_503_and_cancelled(
+    client: httpx.AsyncClient, db_url: str, headers: dict[str, str]
+) -> None:
+    """The table is locked, so the statement waits until its limit; it is cancelled there."""
+    async with connect(db_url) as blocker:
+        async with blocker.transaction():
+            await blocker.execute("LOCK TABLE autocomplete_words IN ACCESS EXCLUSIVE MODE")
+            started = time.monotonic()
+            response = await client.get(PATH, params={"q": word()}, headers=headers)
+            assert time.monotonic() - started < 4
+            running = await blocker.fetchval(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND query LIKE '%autocomplete_words%' AND state <> 'idle' "
+                "AND pid <> pg_backend_pid()"
+            )
+    assert response.status_code == 503
+    assert response.json() == {"code": "LAE-SEARCH-006", "path": PATH, "params": {}}
+    assert response.headers["retry-after"] == "2"
+    assert running == 0
+    assert await ask(client, headers, word()) == []  # the limits were this transaction's only
+
+
+async def test_gate_is_fair_and_holds_no_connection(
+    db_url: str,
+    db_engine: AsyncEngine,
+    network: Network,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(autocomplete, "AUTOCOMPLETE_SLOTS", 1)
+    await set_state(db_url)
+    async with serve_app(
+        db_url,
+        http_transport=network,
+        base_uri=BASE_URI,
+        internal_token=INTERNAL_TOKEN,
+        crdt_ws_url=CRDT_WS_URL,
+        db_pool_size=3,
+        db_max_overflow=0,
+        db_pool_timeout=1.0,
+    ) as served:
+        editor = await caller(db_engine)
+        record_id, _ = await new_draft(served, editor, "Person", person("Gate Gates"))
+        slots = autocomplete._process(served.app).slots
+        await slots.acquire()  # a request that takes long
+        finished: list[int] = []
+
+        async def request(n: int) -> int:
+            response = await served.client.get(PATH, params={"q": "gate"}, headers=editor.headers)
+            finished.append(n)
+            return response.status_code
+
+        waiting = []
+        for n in range(30):
+            waiting.append(asyncio.create_task(request(n)))
+            await asyncio.sleep(0.005)
+        assert served.app.state.engine.pool.checkedout() == 0
+        published = await publish(served, editor, record_id)
+        assert published.status_code == 200, published.text
+        assert finished == []
+        slots.release()
+        assert await asyncio.gather(*waiting) == [200] * 30
+        assert finished == list(range(30))
+
+
+async def test_a_full_gate_is_503(
+    db_url: str, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(autocomplete, "AUTOCOMPLETE_SLOTS", 0)
+    monkeypatch.setattr(autocomplete, "GATE_TIMEOUT_S", 0.05)
+    async with serve(db_url) as client:
+        response = await client.get(PATH, params={"q": "gate"}, headers=headers)
+    assert response.status_code == 503
+    assert response.json() == {"code": "LAE-SEARCH-006", "path": PATH, "params": {}}
+    assert response.headers["retry-after"] == "2"
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        '" } ; DROP ALL ; "',
+        "\\u0022 } #",
+        "back\\slash",
+        "'':* & !'~2' | <->",
+        "% _ %%",
+        "a'b\"c\\d",
+        "~2 rembrandt",
+        "\U0001f600 emoji",
+        "nul\x00byte",
+        "--",
+    ],
+)
+async def test_accidental_syntax(
+    client: httpx.AsyncClient, headers: dict[str, str], q: str
+) -> None:
+    """Whatever is typed is text: never an error."""
+    await ask(client, headers, q)
+
+
+async def test_wildcards_are_not_wild(
+    client: httpx.AsyncClient, db_engine: AsyncEngine, headers: dict[str, str]
+) -> None:
+    key = word()
+    await put_label(db_engine, uri_of(key, "x"), "Type", f"{key}xoff")
+    assert await ask(client, headers, f"{key}_off") == []
+    assert await ask(client, headers, f"{key}%off") == []
+    async with db_engine.connect() as conn:  # and the table is still there
+        assert await conn.scalar(text("SELECT count(*) > 0 FROM autocomplete_words"))

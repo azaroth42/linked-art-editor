@@ -12,16 +12,15 @@ IRI (``/node/<uuid>``). References carry no ``rdf:type`` in the index (``lae.rdf
 these are exactly the published records.
 
 **Text.** ``q`` is split into words as QLever's text index splits literals (runs of letters and
-digits, lower case; ``lae.search.autocomplete.query_words``). A record matches when one of its
+digits, lower case; ``lae.search.common.query_words``). A record matches when one of its
 texts, its ``rdfs:label`` or the ``content`` of something it is ``identified_by`` (names and
 identifiers), has every word: ``?text ql:has-word "w"`` for each word but the last (the per-word
 pattern of LUX's ``qleverlux/query/text.py``, without its ``<scope>Words`` views, which are LUX
 index-time artifacts), and the last word as a prefix through the text index
 (``?ctx ql:contains-entity ?text ; ql:contains-word "w*"``). A last word of one character is
 matched whole instead. With words, results come best first: the shortest matching text, then by
-URI; without, by URI. Like autocomplete's QLever half, this sees only what the index was built
-from (Spike S1): a record published since the last build is found by its other words only once
-the index is rebuilt (Step 2.18).
+URI; without, by URI. This sees only what the index was built from (Spike S1): a record published
+since the last build is found by its other words only once the index is rebuilt (Step 2.18).
 
 **Filters** (all must hold; the values of one filter are alternatives):
 
@@ -86,7 +85,7 @@ from lae.db.models import CrdtDraft, QaFinding, QaFindingStatus
 from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
-from lae.search.autocomplete import (
+from lae.search.common import (
     INDEX_UNAVAILABLE,
     MAX_QUERY_LENGTH,
     NODE_IRI_PATTERN,

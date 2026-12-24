@@ -11,7 +11,7 @@
 3. **Node IRIs.** Every embedded node without an ``id`` gets ``<uri>/node/<uuid5>``, the UUID
    derived from the record URI and the node's position (``node_minter``), so the same record
    gives the same triples every time and the N-Quads of two loads compare. The pattern is the
-   one autocomplete filters out (``lae.search.autocomplete.NODE_IRI_PATTERN``).
+   one a search filters out (``lae.search.common.NODE_IRI_PATTERN``).
 4. **Expand** with ``lae.rdf.expand_to_ntriples``, the production expansion (``LAE-SIDECAR-012``
    when it refuses), and put every triple in the version's graph.
 5. **Labels** (``lae.labels.extract.labels_from_record``): one label per BCP 47 tag from the
@@ -23,6 +23,8 @@
 6. **Metatypes** (``lae.vocab.metatypes.inline_metatypes``): the record's own, when it is a
    concept, and those it states inline on the concepts it references, which ``ingest`` adds to
    those concepts' rows (ADR-0032).
+7. **Facts** (``lae.autocomplete.facts.facts_of``): what autocomplete finds and shows the entity
+   by: every name (``labels`` has one per language), the years, the parents.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from typing import Any, Final, NamedTuple
 
 import orjson
 
+from lae.autocomplete.facts import EntityFacts, facts_of
 from lae.bootstrap.export import class_iri
 from lae.bootstrap.sanitize import clean_ids
 from lae.labels.defaults import SOURCE_LANGUAGES, default_label_from_labels
@@ -65,6 +68,7 @@ class BuiltEntity(NamedTuple):
     primary_classification: str | None
     metatypes: list[tuple[str, str]]
     """``(concept URI, metatype URI)`` pairs the record states (``inline_metatypes``)."""
+    facts: EntityFacts
     triples: int
     nquads: str
     """The record's triples in the version's graph, one N-Quads line each (newline-terminated)."""
@@ -174,6 +178,7 @@ def build_entity(
         default_label=default_label(labels, fallback, dataset_id, label_language),
         primary_classification=primary_classification(record),
         metatypes=pairs,
+        facts=facts_of(type_name, record),
         triples=len(lines),
         nquads="".join(f"{as_quad(line, graph)}\n" for line in sorted(lines)),
     )
