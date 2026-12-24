@@ -13,6 +13,23 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (owner-questions B45 to B49): the owner agrees with all defaults.
+- B45 (performance quick fixes, ADR-0071): QLever stops a search query at 9.5 s; 10 + 15 database
+  connections per process; a rebuild's export uses half the CPUs at a lower priority; QLever's
+  defaults stay sized for the development Mac.
+- B46 (issue #226, review of PR #308 finding 3): after a crafted update a co-editor's browser may
+  disagree with what is published; accepted, and the remedy for such a draft is to discard it.
+- B47 (search): several words may match across different names of one record; under heavy load the
+  results are shown before the facet counts.
+- B48 (autocomplete from PostgreSQL, contract 2.20c): the 100 ms pass line is one typed word with
+  one API process (measured 84 to 89 ms, PR #323); accents, apostrophes and special letters are
+  ignored, and words of only one or two letters match the start of a name; Chinese and Japanese
+  names are found by their beginning only; inputs in which every word is cut short stay above
+  50 ms for now (#324).
+- B49 (search on flattened triples, contract 2.20d): the search triples are hidden from public
+  SPARQL; `ql:contains-word` stops working there; the upgrade needs one rebuild, with search kept
+  available. The owner also said the test instance may be upgraded at any time.
+
 **Answered 2026-12-23** (owner-questions A13, Step 2.20): option (c), 3M on the development
 Mac; the LUX JSON Lines dump is no longer on disk, so the 3M records were sampled from the LUX
 merged LMDB store (`lux/instance/data/merged.lmdb`, 44,021,243 records, `meta.store` format 1;
