@@ -94,6 +94,9 @@ the figures are medians of the three p50 and p95.
 
 - The single repetitions with 10 clients: page 64, 71, 72 ms; counts 202, 224, 208 ms; the slowest
   request of the 12,000 took 459 ms.
+- The gate again with `main` merged into the branch (idle connections to QLever are now dropped after
+  2 s), on the index of the second rebuild, while others worked on the machine (load average 9 to 15
+  before each run, 20 to 26 after): page **106** ms, counts **295** ms, nothing failed or missing.
 - At 100 clients the counts wait for their turn (four at a time); the pages do not. The slowest count
   took 2.1 s, far from the 5 s after which one is left out. Page p99 was 508 to 548 ms.
 - The slowest shapes are several classes (page 116 ms, counts 366 ms at 10 clients) and several types.
