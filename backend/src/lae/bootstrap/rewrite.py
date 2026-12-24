@@ -23,6 +23,10 @@ is never changed here: its history and QLever already hold the published form. T
 repeats these conditions and compares the ``etag`` read, so a row that was changed, or for which
 a draft was opened, after the batch was selected is left alone.
 
+**Autocomplete.** The parents of a changed record are among what autocomplete stores
+(``lae.autocomplete``), so the transaction that changes it also forgets its names, and
+``lae.autocomplete.build`` adds them again at the end of the command.
+
 **Scope and recovery.** ``lae bootstrap load`` runs the pass over the rows created since the
 load began. While a load is unfinished ``sync_state.bootstrap_rewrite_since`` holds that time;
 if a load is interrupted, the next load starts its pass from there, so the earlier rows are
@@ -63,6 +67,8 @@ import asyncpg
 import orjson
 
 from lae.api.records import record_etag
+from lae.autocomplete.build import BuildRunning, build
+from lae.autocomplete.store import forget
 from lae.bootstrap.common import (
     BOOTSTRAP_LOADED_AT,
     BOOTSTRAP_REWRITE_SINCE,
@@ -111,6 +117,9 @@ UPDATE records r SET data = $2::jsonb, etag = $3
 WHERE r.id = $1 AND r.etag = $4 AND r.version = 1 AND r.status = 'active'
   AND NOT EXISTS (SELECT 1 FROM record_revisions v WHERE v.record_id = r.id)
   AND NOT EXISTS (SELECT 1 FROM crdt_drafts d WHERE d.record_id = r.id)
+"""
+_UPDATED: Final = """
+SELECT r.uri FROM records r JOIN unnest($1::uuid[], $2::text[]) AS v (id, etag) USING (id, etag)
 """
 _UPDATE_CLASSIFICATION: Final = (
     "UPDATE entity_labels SET primary_classification = $2 WHERE uri = $1"
@@ -183,6 +192,10 @@ async def _rewrite(ids: list[UUID]) -> RewrittenBatch:
         with worker.write_slots:
             async with conn.transaction():
                 await conn.executemany(_UPDATE, updates)
+                written = await conn.fetch(
+                    _UPDATED, [u[0] for u in updates], [u[2] for u in updates]
+                )
+                await forget(conn, [row["uri"] for row in written])
                 if classifications:
                     await conn.executemany(_UPDATE_CLASSIFICATION, classifications)
     write_s = time.perf_counter() - started
@@ -323,6 +336,21 @@ async def finish(conn: asyncpg.Connection, *, changed: bool) -> None:
         await conn.execute(f"ANALYZE {table}")
 
 
+async def build_names(settings: Settings) -> dict[str, Any]:
+    """The last step of a bulk command: ``lae.autocomplete.build``. A build that is running
+    already is reported, not raised: the records are loaded."""
+    try:
+        summary = await build(settings.database_url)
+    except BuildRunning as error:
+        summary = {"complete": False, "error": str(error)}
+    if not summary["complete"]:
+        print(
+            "lae bootstrap: autocomplete does not know every name yet; run lae autocomplete build",
+            file=sys.stderr,
+        )
+    return summary
+
+
 async def rewrite_refs(
     *,
     settings: Settings,
@@ -359,6 +387,7 @@ async def rewrite_refs(
         metatypes_harvested = await harvest_all_metatypes(conn) if summary["changed"] else 0
         await finish(conn, changed=summary["changed"] > 0)
         stale = await index_is_stale(conn, changed=summary["changed"] > 0)
+        names = await build_names(settings)
     finally:
         await conn.close()
     return {
@@ -370,5 +399,6 @@ async def rewrite_refs(
         **summary,
         "superseded_labels_deleted": superseded_labels_deleted,
         "metatypes_harvested": metatypes_harvested,
+        "autocomplete": names,
         "index_rebuild_needed": stale,
     }

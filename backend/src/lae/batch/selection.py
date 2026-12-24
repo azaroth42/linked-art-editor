@@ -35,7 +35,7 @@ from lae.batch import errors
 from lae.curation.referrers import ReferrersUnavailable, list_uri_referrers
 from lae.db.models import Record
 from lae.logging import get_logger
-from lae.search.autocomplete import active_record_ids, class_iris, normalize_query
+from lae.search.common import active_record_ids, class_iris, normalize_query
 from lae.search.facets import PREFIXES, SearchFilters, checked_filters, search_words, where_pattern
 from lae.settings import Settings
 from lae.sparql import OrderBy, SelectQuery

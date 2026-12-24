@@ -43,11 +43,9 @@ the wait for the lock is bounded by ``SETTLE_TIMEOUT_MS``, after which the expor
 (contract ``docs/contracts/1.11-sync-worker.md`` §10 item 49).
 
 **Snapshot time.** ``snapshot_at`` in the metadata is the start of the snapshot's transaction
-(``now()``, ISO 8601). ``build-index`` stores it as ``qlever_index_watermark_time``: an
-``entity_labels`` row updated after it may be missing from the index's text search, so
-autocomplete looks for it in Postgres instead (Step 1.13). ``updated_at`` is the writing
-transaction's start, so a row written by a transaction that began before the snapshot and committed
-after it would be missed; that is the in-flight case above, with the same answer.
+(``now()``, ISO 8601). ``build-index`` stores it as ``qlever_index_watermark_time``, which
+delete protection compares with the bootstrap's times (``lae.curation.referrers``) and a rebuild's
+rollback puts back.
 """
 
 from __future__ import annotations
@@ -79,7 +77,7 @@ from lae.bootstrap.common import (
     asyncpg_dsn,
 )
 from lae.bootstrap.sanitize import clean_ids
-from lae.labels.upsert import LOCAL_SOURCE
+from lae.labels.defaults import LOCAL_SOURCE
 from lae.rdf import EXPANDER_VERSION, ExpansionError, expand_to_ntriples
 from lae.rdf.canonical import escape_literal
 from lae.rdf.expand import rdf_triples

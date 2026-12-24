@@ -10,11 +10,13 @@ own labels with its source's language (``lae.labels.defaults``); ``None`` leaves
 (``kept``). A row is written only when the label is a different string.
 
 **What it writes.** One column, ``entity_labels.default_label``, through one raw ``UPDATE``
-(no ORM: ``EntityLabel.updated_at`` has ``onupdate``, and ``updated_at`` must not move, or every
-relabelled row would enter the autocomplete overlay). ``records``, the revisions, the outbox, the
-drafts, QLever and ``crdt-ws`` are not touched: published records keep their stored ``_label``
-until they are next published. At the end of a run that is not a dry run, one ``vocabularies``
-row's ``updated_at`` is moved so that every ``api`` process rebuilds its vocabulary bundle.
+(no ORM: ``EntityLabel.updated_at`` has ``onupdate``, and ``updated_at`` must not move: ``lae
+autocomplete repair --since`` takes it for the time of the last publish). The names tables of
+autocomplete are not touched: the new default label is one of the entity's names already.
+``records``, the revisions, the outbox, the drafts, QLever and ``crdt-ws`` are not touched:
+published records keep their stored ``_label`` until they are next published. At the end of a run
+that is not a dry run, one ``vocabularies`` row's ``updated_at`` is moved so that every ``api``
+process rebuilds its vocabulary bundle.
 
 **Locking.** One batch: page the URIs (no transaction); in a READ COMMITTED transaction lock
 their ``entity_labels`` rows with ``FOR UPDATE SKIP LOCKED`` (``_lock``), then, in a statement of
@@ -42,9 +44,8 @@ import orjson
 
 from lae.admin.audit import write_admin_audit_conn
 from lae.bootstrap.common import asyncpg_dsn
-from lae.labels.defaults import SOURCE_LANGUAGES, default_label_from_labels
+from lae.labels.defaults import LOCAL_SOURCE, SOURCE_LANGUAGES, default_label_from_labels
 from lae.labels.extract import labels_from_record
-from lae.labels.upsert import LOCAL_SOURCE
 from lae.logging import get_logger
 
 RELABEL_BATCH: Final = 500

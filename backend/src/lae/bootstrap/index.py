@@ -9,8 +9,7 @@ patterns are unsupported", Spike S6 finding 4), so the export is symlinked into 
 When the server answers, ``sync_state`` gets ``qlever_index_watermark``, the highest outbox event
 id the export reflects (from ``<file>.meta.json``, written by ``export-nt``): the sync worker
 replays every later event. It also gets ``qlever_index_watermark_time``, the export's
-``snapshot_at`` (``null`` when the metadata has none): autocomplete searches the ``entity_labels``
-rows updated after it in Postgres, because QLever's text index never sees them (Step 1.13).
+``snapshot_at`` (``null`` when the metadata has none), which delete protection reads.
 ``bootstrap_context_version`` and ``bootstrap_expander_version`` are set to the versions the
 export expanded with, because those produced the triples now in QLever (ADR-0007; ``lae bootstrap
 load`` sets them first).

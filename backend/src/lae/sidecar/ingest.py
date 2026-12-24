@@ -23,21 +23,27 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
    export-nt``).
 3. **Graph.** With QLever, the staging graph is emptied (``DROP SILENT GRAPH``) and filled with
    ``INSERT DATA { GRAPH <staging> { ... } }`` updates of ``QLEVER_CHUNK`` triples as batches
-   come in. QLever's text index does not see these literals (Spike S1): until the next index
-   build, autocomplete finds the new rows through its Postgres overlay. Without QLever the graph
-   is left to the next index build (``manifest.graph_built`` is false).
+   come in. QLever's text index, which search uses, does not see these literals (Spike S1) until
+   the next index build. Without QLever the graph is left to the next index build
+   (``manifest.graph_built`` is false).
 4. **Swap, in one Postgres transaction:** upsert the rows into ``entity_labels`` (``source =
    <id>``, ``status = published``; a row owned by another source is left alone and counted as a
-   conflict; an unchanged row keeps its ``updated_at``, so the overlay does not grow on a
-   reload); with ``prune``, delete this source's rows the new version lacks; add the metatypes
-   the records state (their own, and inline on referenced concepts) and those published records
-   state inline on the new rows (``harvest_all_metatypes``, ADR-0032); point
+   conflict; an unchanged row keeps its ``updated_at``); with ``prune``, delete this source's rows
+   the new version lacks; write the facts autocomplete finds the entities by (``_FACTS``), and mark
+   those whose names changed ``pending``; add the metatypes the records state (their own, and
+   inline on referenced concepts) and those published records state inline on the new rows
+   (``harvest_all_metatypes``, ADR-0032); point
    ``sidecar_datasets`` at the new version and graph (``status = active``, ``entity_count``,
    ``loaded_at``, ``manifest``); run ``refresh_membership`` for every ``rule`` Value Set (through
    QLever when there is one); write the audit entry. Then commit.
 5. **Drop the previous graph** in QLever. Until then QLever holds both versions, so the
    membership refresh of step 4 sees their union: a concept the new version removed stays a
    member until the next refresh.
+6. **Index the names** (``_index_names``) that step 4 left ``pending``, if they are at most
+   ``INDEX_LIMIT``: until then a new entity is not suggested, and a changed one is found by its
+   old names. More are left to the scheduler's job or ``lae autocomplete build
+   --rebuild-indexes``. ``manifest.autocomplete`` has the number left. A failure is logged
+   (``autocomplete_index_failed``) and does not fail the load.
 
 **Failure.** Anything that fails before the commit drops the staging graph (best effort) and
 deletes the unfinished N-Quads file; the row goes back to ``active`` if a version was live (the
@@ -69,6 +75,10 @@ from sqlalchemy.ext.asyncio import create_async_engine as _create_async_engine
 from sqlalchemy.pool import NullPool
 
 from lae.admin.audit import write_admin_audit
+from lae.autocomplete.build import ONLINE_BATCH, REBUILD_THRESHOLD, Runner, Tally, count_pending
+from lae.autocomplete.build import index as index_names
+from lae.autocomplete.facts import class_code
+from lae.autocomplete.store import parents_json
 from lae.db.models import SidecarDataset, SidecarDatasetStatus, Vocabulary, VocabularyMode
 from lae.logging import get_logger
 from lae.settings import Settings
@@ -103,6 +113,8 @@ BATCH_LINES: Final = 200
 QLEVER_CHUNK: Final = 20_000
 """Triples per ``INSERT DATA`` update."""
 QLEVER_UPDATE_TIMEOUT_S: Final = 300.0
+INDEX_LIMIT: Final = REBUILD_THRESHOLD
+"""Pending names a load indexes itself: at 260 to 1,300 entities a second, a few minutes."""
 
 logger = get_logger(__name__)
 
@@ -110,7 +122,8 @@ _STAGE_TABLES: Final = (
     "DROP TABLE IF EXISTS sidecar_stage",
     "DROP TABLE IF EXISTS sidecar_stage_metatypes",
     "CREATE TEMPORARY TABLE sidecar_stage (uri text PRIMARY KEY, type text, labels jsonb, "
-    "default_label text, primary_classification text)",
+    "default_label text, primary_classification text, class smallint, names text[], born text, "
+    "died text, parents jsonb)",
     "CREATE TEMPORARY TABLE sidecar_stage_metatypes (uri text, metatype text)",
 )
 _DROP_STAGE: Final = (
@@ -149,6 +162,26 @@ _STALE: Final = (
 )
 _COUNT_STALE: Final = text(f"SELECT count(*) {_STALE}")
 _PRUNE: Final = text(f"DELETE {_STALE}")
+_FACTS: Final = text(
+    """
+WITH s AS MATERIALIZED (
+    SELECT s.uri, s.class, s.names, s.born, s.died, s.parents
+    FROM sidecar_stage AS s JOIN entity_labels AS e USING (uri) WHERE e.source = :source
+), changed AS (
+    UPDATE autocomplete_entities AS a
+    SET class = s.class, names = s.names, born = s.born, died = s.died, parents = s.parents,
+        pending = a.pending OR (a.class, a.names) IS DISTINCT FROM (s.class, s.names)
+    FROM s
+    WHERE a.uri = s.uri AND (a.class, a.names, a.born, a.died, a.parents)
+                            IS DISTINCT FROM (s.class, s.names, s.born, s.died, s.parents)
+)
+INSERT INTO autocomplete_entities (uri, class, names, born, died, parents, pending)
+SELECT s.uri, s.class, s.names, s.born, s.died, s.parents, true FROM s
+WHERE NOT EXISTS (SELECT 1 FROM autocomplete_entities AS a WHERE a.uri = s.uri)
+"""
+)
+"""The facts of the staged entities this dataset owns. ``_UPSERT`` has locked their
+``entity_labels`` rows, so no build or publish adds one of them meanwhile."""
 _METATYPES: Final = text(
     """
 WITH h AS (
@@ -449,6 +482,11 @@ async def _build(
                     entity.labels,
                     entity.default_label,
                     entity.primary_classification,
+                    class_code(entity.type),
+                    list(entity.facts.names),
+                    entity.facts.born,
+                    entity.facts.died,
+                    parents_json(entity.facts.parents),
                 )
             )
             pairs.extend(entity.metatypes)
@@ -464,6 +502,11 @@ async def _build(
             "labels",
             "default_label",
             "primary_classification",
+            "class",
+            "names",
+            "born",
+            "died",
+            "parents",
         )
         await _copy(conn, "sidecar_stage_metatypes", pairs, "uri", "metatype")
         await conn.commit()
@@ -545,6 +588,7 @@ async def _swap(
         if plan.prune and stale:
             await session.execute(_PRUNE, source)
             pruned, stale = stale, 0
+        await session.execute(_FACTS, source)
         metatype_rows = int(getattr(await session.execute(_METATYPES), "rowcount", 0) or 0)
         raw = await (await session.connection()).get_raw_connection()
         assert raw.driver_connection is not None
@@ -632,7 +676,7 @@ async def run_load(
     workers: int = 1,
     actor_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """Steps 2–5 of the module docstring for an admitted ``plan``; return the manifest.
+    """Steps 2–6 of the module docstring for an admitted ``plan``; return the manifest.
 
     Releases the dataset lock whatever happens. Raises ``SidecarError`` (``LAE-SIDECAR-006``
     when QLever fails, ``LAE-SIDECAR-007`` when no record could be loaded) after putting the
@@ -677,6 +721,7 @@ async def run_load(
             await _abandon(conn, plan, error, qlever, nquads_tmp, actor_id)
             raise
         await _drop_previous(conn, plan, qlever, manifest)
+        await _index_names(conn, plan, manifest)
         logger.info(
             "sidecar_loaded",
             dataset_id=plan.dataset_id,
@@ -734,6 +779,35 @@ async def _drop_previous(
         async with AsyncSession(bind=conn, expire_on_commit=False) as session:
             row = await dataset_row(session, plan.dataset_id)
             row.manifest = {**row.manifest, "orphan_graph": previous}
+            await session.commit()
+
+
+async def _index_names(conn: AsyncConnection, plan: LoadPlan, manifest: dict[str, Any]) -> None:
+    """Step 6."""
+    started = time.monotonic()
+    pending: int | None = None
+    error: str | None = None
+    try:
+        driver = (await conn.get_raw_connection()).driver_connection
+        assert driver is not None
+        pending = await count_pending(driver)
+        if 0 < pending <= INDEX_LIMIT:
+            await index_names(Runner(driver, ""), Tally(), limit=ONLINE_BATCH)
+            pending = await count_pending(driver)
+    except Exception as failure:  # noqa: BLE001 - the version is live; the names stay pending
+        error = f"{type(failure).__name__}: {failure}"[:500]
+        logger.error("autocomplete_index_failed", dataset_id=plan.dataset_id, error=error)
+    outcome: dict[str, Any] = {
+        "pending": pending,
+        "seconds": round(time.monotonic() - started, 2),
+    }
+    if error is not None:
+        outcome["error"] = error
+    manifest["autocomplete"] = outcome
+    with contextlib.suppress(Exception):
+        async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+            row = await dataset_row(session, plan.dataset_id)
+            row.manifest = {**row.manifest, "autocomplete": outcome}
             await session.commit()
 
 

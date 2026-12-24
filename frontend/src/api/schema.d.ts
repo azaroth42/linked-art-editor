@@ -614,7 +614,7 @@ export interface paths {
         };
         /**
          * Autocomplete
-         * @description Published entities whose name starts with ``q``, best first (see the module docstring).
+         * @description Published entities with a name that matches ``q``, best first (see the module docstring).
          */
         get: operations["autocomplete_api_search_autocomplete_get"];
         put?: never;
@@ -5860,7 +5860,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-SEARCH-003 */
+            /** @description LAE-SEARCH-005, LAE-SEARCH-006 */
             503: {
                 headers: {
                     [name: string]: unknown;

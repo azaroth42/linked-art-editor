@@ -96,11 +96,7 @@ async def test_slow_searches_leave_connections_for_a_publish(
     async def get(path: str) -> httpx.Response:
         return await small.client.get(path, headers=editor.headers)
 
-    paths = [
-        "/api/search?q=night" if n % 2 else "/api/search/autocomplete?q=night"
-        for n in range(SEARCHES)
-    ]
-    searches = [asyncio.create_task(get(path)) for path in paths]
+    searches = [asyncio.create_task(get("/api/search?q=night")) for _ in range(SEARCHES)]
     # Not reached when every waiting search holds a connection: the statuses below then say so.
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(slow.crowded.wait(), QLEVER_DELAY_S * 3)

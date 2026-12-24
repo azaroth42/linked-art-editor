@@ -2,6 +2,9 @@
 
 ``today`` is exactly what ``lae.search`` builds; the others change one thing each. The names of the
 parts are ``page``, ``total`` and ``f_<facet>``.
+
+Runs at commit ``d19fa34`` or earlier: it imports functions that issue #304 removed from
+``lae.search.autocomplete``. It is kept as the record of the spike and not maintained.
 """
 
 from __future__ import annotations

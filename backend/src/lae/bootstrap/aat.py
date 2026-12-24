@@ -10,6 +10,8 @@ alone (Phase 2 maintains them). A row without a numeric code or a name, or one t
 code, is reported and skipped. At the end the metatypes that
 loaded records state inline on AAT concepts are added to the new rows
 (``lae.vocab.metatypes.harvest_all_metatypes``, ADR-0032): the load ran before those rows existed.
+The transaction also forgets the terms' names in autocomplete, and ``lae.autocomplete.build`` adds
+them again after it.
 
 **Default label.** It follows ``Settings.label_language`` (Step 1.19b, ADR-0038): the AAT label
 in the label language, else the English preferred name
@@ -32,7 +34,9 @@ from typing import Any, Final, NamedTuple
 
 import asyncpg
 
+from lae.autocomplete.store import forget
 from lae.bootstrap.common import CSV_ROW_INVALID, Failure, Report, asyncpg_dsn
+from lae.bootstrap.rewrite import build_names
 from lae.db.models import EntityLabelStatus
 from lae.labels.defaults import SOURCE_LANGUAGES, default_label_from_labels
 from lae.settings import Settings
@@ -128,12 +132,14 @@ async def load_aat_labels(
             rows = await conn.fetch(
                 _UPSERT, AAT_TYPE, AAT_SOURCE, EntityLabelStatus.PUBLISHED.value
             )
+            await forget(conn, [term.uri for term in terms])
             metatypes_harvested = await harvest_all_metatypes(conn)
         total = await conn.fetchval(
             "SELECT count(*) FROM entity_labels WHERE source = $1", AAT_SOURCE
         )
     finally:
         await conn.close()
+    names = await build_names(settings)
     inserted = sum(1 for row in rows if row["inserted"])
     return {
         "stage": STAGE,
@@ -145,5 +151,6 @@ async def load_aat_labels(
         "report": str(report_path),
         "aat_rows_total": total,
         "metatypes_harvested": metatypes_harvested,
+        "autocomplete": names,
         "seconds": round(time.perf_counter() - started, 2),
     }
