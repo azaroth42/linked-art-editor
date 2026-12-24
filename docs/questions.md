@@ -2599,6 +2599,15 @@ Added by the review of #267:
     then, also for a caller who is not signed in. The same holds for the Value Set and sidecar
     uploads. *Default: as built; a request size limit belongs in the reverse proxy
     (`deploy/README.md`) or in the hardening step (2.12), for every upload route at once.*
+15. **Of two commits of one import at once, the later may be answered 409.** Each record is
+    created once either way. The second call waits for the batch row; if it gets the row before
+    the first call marks the batch `committed`, it answers 200 with the same result, otherwise
+    409 `LAE-BATCH-002` ("This batch edit is committed; it must be staged for that."). When
+    there are several chunks, either call can be the one that is refused. Contract item 31 says
+    a commit of a `committed` batch is 409, so this is as designed; the test of two commits
+    assumed the first order and failed once in CI (#349). The wizard shows the message and stays
+    on the review until the page is loaded again. *Default: as built. The alternative: answer a
+    commit of a `committed` import that carries the pinned digest with the stored result.*
 
 ## Step 2.14
 
