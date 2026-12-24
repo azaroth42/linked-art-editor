@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 import lae.autocomplete.build as build_module
 import lae.autocomplete.facts as facts_module
 import lae.autocomplete.store as store_module
+import lae.search.autocomplete as search_module
 from lae.autocomplete import cli, jobs
 from lae.autocomplete.audit import audit, repair_since
 from lae.autocomplete.build import (
@@ -37,6 +38,7 @@ from lae.settings import Settings, get_settings
 from lae.sidecar.ingest import ingest
 from tests.api.conftest import auth_headers, insert_record, new_uri
 from tests.autocomplete.support import (
+    PATH,
     assert_current,
     assert_rows,
     connect,
@@ -46,6 +48,8 @@ from tests.autocomplete.support import (
     tables,
 )
 from tests.autocomplete.test_bulk_paths import Context, document
+from tests.crdt.helpers import eventually
+from tests.curation.conftest import waiting
 from tests.search.conftest import serve
 from tests.sidecar.conftest import ULAN, name, person, write_jsonl
 
@@ -59,6 +63,7 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(build_module, "FILL_BATCH", 3)
     monkeypatch.setattr(build_module, "ONLINE_BATCH", 2)
     monkeypatch.setattr(build_module, "RETRY_PAUSE_SECONDS", 0.0)
+    monkeypatch.setattr(build_module, "DROP_DELAY_S", 0.0)
     # In this process, which the tests patch; ``test_build_with_processes`` asks for two.
     monkeypatch.setattr(build_module, "default_workers", lambda: 1)
     monkeypatch.setattr("lae.autocomplete.audit.RETRY_PAUSE_SECONDS", 0.0)
@@ -313,6 +318,68 @@ async def test_build_modes(
     await assert_current(db_url, *data)
 
 
+@pytest.mark.parametrize("option", ["rebuild_indexes", "full"])
+async def test_a_rebuild_waits_until_every_process_has_seen_it(
+    db_url: str,
+    db_engine: AsyncEngine,
+    data: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+) -> None:
+    """Issue #325: an ``api`` process that has just read ``ready`` would search without indexes
+    (``LAE-SEARCH-006``), or in empty tables."""
+    assert build_module.STATE_TTL_S == search_module.STATE_TTL_S  # one constant, patched below
+    headers = await auth_headers(db_engine, "Viewer")
+    await build(db_url)
+    monkeypatch.setattr(search_module, "STATE_TTL_S", 1.0)
+    monkeypatch.setattr(build_module, "DROP_DELAY_S", 1.1)
+    real, answers = build_module._drop_indexes, []
+    async with serve(db_url) as client:
+
+        async def drop(*args: Any, **kwargs: Any) -> None:
+            response = await client.get(PATH, params={"q": "name 1"}, headers=headers)
+            answers.append((response.status_code, "LAE-SEARCH-005" in response.text))
+            await real(*args, **kwargs)
+
+        monkeypatch.setattr(build_module, "_drop_indexes", drop)
+        assert await found_uris(client, headers, "name 1", types="Place") == [data[1]]
+        options: dict[str, Any] = {option: True}
+        assert (await build(db_url, **options))["complete"] is True
+    assert answers == [(503, True)]
+
+
+async def test_a_rebuild_interrupted_in_that_wait_has_changed_nothing(
+    db_url: str, db_engine: AsyncEngine, data: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tables still hold rows of the other ``FOLD_VERSION``, and the next build knows it."""
+    headers = await auth_headers(db_engine, "Viewer")
+    await build(db_url)
+    whole = await snapshot(db_url)
+    async with serve(db_url) as client:
+        monkeypatch.setattr(search_module, "STATE_TTL_S", 3600.0)
+        assert await found_uris(client, headers, "name 1", types="Place") == [data[1]]
+        await set_state(db_url, fold_version=FOLD_VERSION + 1)
+        with monkeypatch.context() as patch:
+            patch.setattr(build_module, "DROP_DELAY_S", 3600.0)
+            building = asyncio.create_task(build(db_url))
+
+            async def begun() -> bool:
+                return (await state_of(db_url))["state"] == BUILDING
+
+            await eventually(begun, seconds=20)
+            # A process that has not looked again still finds everything.
+            assert await found_uris(client, headers, "name 1", types="Place") == [data[1]]
+            building.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await building
+    left = await status(db_url)
+    assert left["state"]["fold_version"] == FOLD_VERSION + 1
+    assert left["indexes"] == dict.fromkeys(READ_INDEXES, True)
+    assert await snapshot(db_url) == whole
+    assert (await build(db_url))["truncated"] is True
+    assert await snapshot(db_url) == whole
+
+
 async def test_one_build_at_a_time(db_url: str, data: list[str]) -> None:
     async with connect(db_url) as conn, build_lock(conn):
         with pytest.raises(BuildRunning):
@@ -433,6 +500,58 @@ async def test_audit_finds_and_repairs(db_url: str, data: list[str]) -> None:
     assert repaired["complete"] is True
     assert await snapshot(db_url) == whole
     assert set((await audit(db_url, sample=None))["findings"].values()) == {0}
+
+
+@pytest.mark.parametrize("finding", ["rows_differ", "labels_missing"])
+async def test_a_repair_cannot_deadlock_with_a_merge(
+    db_url: str,
+    db_engine: AsyncEngine,
+    data: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    finding: str,
+) -> None:
+    """Issue #325. A merge writes several entities in one transaction. It holds the middle one
+    here, so a repair that waited for it would, in either order, hold one the merge needs next."""
+    await build(db_url)
+    whole = await snapshot(db_url)
+    change = {
+        "rows_differ": "DELETE FROM autocomplete_words WHERE eid IN "
+        "(SELECT eid FROM autocomplete_entities WHERE uri = ANY($1::text[]))",
+        # As for a sidecar entity, whose names are checked against its labels only.
+        "labels_missing": "UPDATE autocomplete_entities SET names = '{x}' "
+        "WHERE uri = ANY($1::text[])",
+    }[finding]
+    first, middle, last = uris = (
+        sorted(data)[:3]
+        if finding == "rows_differ"
+        else sorted(["urn:seed", f"{ULAN}1", f"{ULAN}2"])
+    )
+    monkeypatch.setattr("lae.autocomplete.audit.AUDIT_BATCH", 100)
+    monkeypatch.setattr("lae.autocomplete.audit.RETRY_PAUSE_SECONDS", 1.0)
+    hold = "UPDATE autocomplete_entities SET born = born WHERE uri = $1"
+    async with connect(db_url) as conn, connect(db_url) as merge:
+        await conn.execute(change, uris)
+        # No statement of the merge may be the one that finds the deadlock.
+        await merge.execute("SET deadlock_timeout = '20s'")
+        async with merge.transaction():
+            await merge.execute(hold, middle)
+            repairing = asyncio.create_task(audit(db_url, sample=None, repair=True))
+
+            async def met() -> bool:
+                """The repair waits for the merge, or has passed the entity over."""
+                passed = await conn.fetchval(
+                    "SELECT count(*) = 0 FROM autocomplete_entities "
+                    "WHERE uri = ANY($1::text[]) AND NOT pending",
+                    [first, last],
+                )
+                return bool(passed) or await waiting(db_engine)()
+
+            await eventually(met, seconds=20)
+            for uri in (first, last):
+                await asyncio.wait_for(merge.execute(hold, uri), 20)
+    repaired = await asyncio.wait_for(repairing, 30)
+    assert repaired["findings"][finding] == 3 and repaired["complete"] is True
+    assert await snapshot(db_url) == whole
 
 
 async def test_pending_alone_is_not_an_error(db_url: str, data: list[str]) -> None:

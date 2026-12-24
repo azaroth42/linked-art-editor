@@ -11,7 +11,8 @@ publish that commits meanwhile is seen whole or not at all. Findings, by entity:
 - ``pending``: not indexed yet, which is not an error.
 
 With ``repair`` each is put right: the facts are written again under the row lock, and what is
-then missing or pending is filled and indexed.
+then missing or pending is filled and indexed. Another transaction's
+rows are passed over and tried again (``_all``), so a repair cannot deadlock with a merge.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import asyncio
 import json
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
@@ -71,6 +72,12 @@ _WORDS: Final = (
 )
 _URIS: Final = "SELECT uri FROM entity_labels WHERE uri > $1 ORDER BY uri LIMIT $2"
 _ROWS_ESTIMATE: Final = "SELECT reltuples FROM pg_class WHERE oid = 'entity_labels'::regclass"
+_FREE: Final = """
+SELECT uri FROM autocomplete_entities WHERE uri = ANY($1::text[]) FOR UPDATE SKIP LOCKED
+"""
+_HELD: Final = """
+SELECT uri FROM autocomplete_entities WHERE uri = ANY($1::text[]) AND uri <> ALL ($2::text[])
+"""
 _SET_PENDING: Final = "UPDATE autocomplete_entities SET pending = true WHERE uri = ANY($1::text[])"
 _SINCE: Final = """
 SELECT uri, updated_at FROM entity_labels
@@ -222,6 +229,33 @@ async def _write_again(conn: asyncpg.Connection, uris: Sequence[str]) -> list[st
     return [uri for uri in uris if uri not in obtained]
 
 
+async def _free(conn: asyncpg.Connection, uris: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Lock the entities of ``uris`` that no other transaction holds; return them and the others.
+
+    A merge or a sidecar load writes several entities in one transaction, in an order of its own.
+    This never waits for one, as ``index_pending``, so it cannot be part of a deadlock with them.
+    """
+    free = [row["uri"] for row in await conn.fetch(_FREE, list(uris))]
+    held = [row["uri"] for row in await conn.fetch(_HELD, list(uris), free)]
+    return free, held
+
+
+async def _set_pending(conn: asyncpg.Connection, uris: Sequence[str]) -> list[str]:
+    """Have the entities ``uris`` indexed again; return those another transaction holds."""
+    async with conn.transaction():
+        free, held = await _free(conn, uris)
+        await conn.execute(_SET_PENDING, free)
+    return held
+
+
+async def _forget_free(conn: asyncpg.Connection, uris: Sequence[str]) -> list[str]:
+    """``forget`` the entities ``uris``; return those another transaction holds."""
+    async with conn.transaction():
+        free, held = await _free(conn, uris)
+        await forget(conn, free)
+    return held
+
+
 async def _present(conn: asyncpg.Connection, uris: Sequence[str]) -> list[str]:
     rows = await conn.fetch(
         "SELECT uri FROM entity_labels WHERE uri = ANY($1::text[]) AND status = 'published'",
@@ -230,24 +264,29 @@ async def _present(conn: asyncpg.Connection, uris: Sequence[str]) -> list[str]:
     return [row["uri"] for row in rows]
 
 
-async def _write_all_again(conn: asyncpg.Connection, uris: Sequence[str], tally: Tally) -> None:
+_Batch = Callable[[asyncpg.Connection, Sequence[str]], Awaitable[list[str]]]
+
+
+async def _all(conn: asyncpg.Connection, batch: _Batch, uris: Sequence[str], tally: Tally) -> None:
+    """``batch`` for all of ``uris``, and again for those it returns: another transaction held
+    them. What is still held at the end is counted."""
     held: list[str] = []
     for start in range(0, len(uris), AUDIT_BATCH):
-        held.extend(await _write_again(conn, uris[start : start + AUDIT_BATCH]))
+        held.extend(await batch(conn, uris[start : start + AUDIT_BATCH]))
     for _ in range(RETRY_PASSES):
         held = await _present(conn, held) if held else []
         if not held:
             return
         await asyncio.sleep(RETRY_PAUSE_SECONDS)
-        held = await _write_again(conn, held)
+        held = await batch(conn, held)
     tally.left_locked += len(held)
 
 
 async def _repair(conn: asyncpg.Connection, dsn: str, found: Findings) -> Tally:
     tally = Tally()
-    await _write_all_again(conn, found.uris.get(FACTS_DIFFER, []), tally)
-    await forget(conn, found.uris.get(LABELS_MISSING, []))
-    await conn.execute(_SET_PENDING, found.uris.get(ROWS_DIFFER, []))
+    await _all(conn, _write_again, found.uris.get(FACTS_DIFFER, []), tally)
+    await _all(conn, _forget_free, found.uris.get(LABELS_MISSING, []), tally)
+    await _all(conn, _set_pending, found.uris.get(ROWS_DIFFER, []), tally)
     if found.counts:
         await catch_up(conn, dsn, tally)
     return tally
@@ -301,7 +340,7 @@ async def repair_since(database_url: str, since: datetime) -> dict[str, Any]:
             while page := await conn.fetch(_SINCE, *after, AUDIT_BATCH):
                 after = page[-1]["updated_at"], page[-1]["uri"]
                 rows += len(page)
-                await _write_all_again(conn, [row["uri"] for row in page], tally)
+                await _all(conn, _write_again, [row["uri"] for row in page], tally)
     finally:
         await conn.close()
     return {
