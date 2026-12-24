@@ -260,7 +260,7 @@ def _skip_values(data: bytes, pos: int, count: int) -> int:
             raise ProtocolError(f"unknown value {tag}")
 
 
-def check_ranges(update: bytes) -> None:
+def check_ranges(update: bytes, *, written_by_yrs: bool = False) -> None:
     """Walk an update (v1) and refuse what yrs cannot hold or reads differently from Yjs.
 
     Raises :class:`ClockRangeError` if any clock in the bytes, or the end of any range, is beyond
@@ -287,17 +287,25 @@ def check_ranges(update: bytes) -> None:
     upper bound, so that text need not be decoded. The work is bounded by the length of the update:
     every step consumes at least one byte, no declared count is trusted beyond the bytes that are
     left, and only the client ids and the stack of ``_skip_values`` are kept.
+
+    ``written_by_yrs`` is for a stored state (``Doc.get_update()``), never for what arrives: an
+    empty string passes. yrs cuts a string by UTF-16 units but keeps it as UTF-8, so when a client
+    inserts inside a surrogate pair (Yjs allows it), yrs writes the two halves as one whole
+    character and one empty string. Such a state is what yrs itself made of accepted updates and
+    reads again; its clocks are still judged.
     """
     try:
-        end = _walk(update)
+        end = _walk(update, not written_by_yrs)
     except IndexError:
         raise ProtocolError("truncated update") from None
     if end != len(update):  # beyond it: a declared length ran past the end
         raise ProtocolError("truncated update" if end > len(update) else "trailing bytes")
 
 
-def _walk(data: bytes) -> int:
+def _walk(data: bytes, strict: bool = True) -> int:
     """The position after the update; an ``IndexError`` or a position past the end: truncated.
+
+    Not ``strict``: an empty string is let through (``check_ranges``, ``written_by_yrs``).
 
     One function, with the one-byte case of every number inline: it runs for every update.
     """
@@ -432,7 +440,7 @@ def _walk(data: bytes) -> int:
                         pos = _skip_values(data, pos, 1)
                 else:
                     raise ProtocolError(f"unsupported content {content}")
-            if length == 0:
+            if length == 0 and (strict or info & 0x1F != 4):
                 raise ProtocolError("an empty struct")
             clock += length
             if clock > MAX_CLOCK:

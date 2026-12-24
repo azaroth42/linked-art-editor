@@ -16,7 +16,7 @@ from uuid import UUID
 import httpx
 import pycrdt
 import pytest
-from pycrdt import Doc, create_update_message
+from pycrdt import Doc, Text, create_update_message
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt import errors, rooms
@@ -53,10 +53,12 @@ from tests.crdt.helpers import (
     running_server,
     section,
     settle,
+    stored_lineage,
     update_count,
     update_rows,
 )
 from tests.crdt.test_batching import Author, enqueue, feed, hold_first, holding, loop_turns, serving
+from tests.crdt.test_protocol import SPLIT_PAIR
 from tests.crdt.test_rooms import (
     add_name,
     append_rows,
@@ -243,6 +245,68 @@ async def test_a_stored_row_out_of_range_is_left_out_and_the_draft_is_frozen(
 
         await manager.close(record_id, discard=True)
         assert not (await manager.open(record_id)).frozen
+
+
+async def test_work_that_rests_on_a_row_left_out_is_not_shown_either(
+    db_engine: AsyncEngine, logs: list[dict[str, Any]]
+) -> None:
+    """What "everything else" means (contract 1.8b §3 item 15). A co-editor's row that names a
+    struct of the refused row (here: a value set over the refused one) holds the same clock and is
+    left out with it. A row that rests on *that* one passes the walk but cannot integrate: yrs
+    keeps it pending, and neither the snapshot nor what a browser is sent shows it. Work that does
+    not touch any of them is kept."""
+    record_id = await create_draft_from_state(db_engine, BASE)
+
+    def set_dimension(value: str) -> Any:
+        return lambda doc: record_map(doc).__setitem__("dimension", value)
+
+    replica = replica_of(replay([BASE, HIGH]))
+    on_top = change(replica, set_dimension("set over the refused value"))
+    on_that = change(replica, set_dimension("set over a co-editor's value"))
+    apart = change(replica_of(replay([BASE])), add_name("A co-editor's work"))
+    await append_rows(db_engine, record_id, HIGH, on_top, on_that, apart)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        assert room.frozen
+        for doc in (room.ydoc, replay([room.ydoc.get_update()])):
+            assert "dimension" not in record_map(doc)
+        jsonld = room.snapshot().jsonld
+        assert "dimension" not in jsonld and "A co-editor's work" in names(jsonld)
+        await manager.close(record_id, discard=False)
+        assert await update_rows(db_engine, record_id) == [HIGH, on_top, on_that, apart]
+    assert [e["error"] for e in events(logs, "stored_update_refused")] == [
+        f"clock {2**32 - 1}",
+        f"origin {2**32 - 1}",
+    ]
+
+
+async def test_a_draft_whose_state_yrs_wrote_with_an_empty_string_is_not_frozen(
+    db_engine: AsyncEngine, logs: list[dict[str, Any]]
+) -> None:
+    """Three updates of a real Yjs client that inserts inside a surrogate pair. All are accepted;
+    the state yrs writes of them at unload holds an empty string, which the walk refuses in an
+    update. The draft must stay editable through every reload."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        for update in SPLIT_PAIR:
+            await manager.apply_update(record_id, update, None)
+        for _ in range(2):
+            await manager.close(record_id, discard=False)  # compacts: the state is yrs's own
+            assert await update_count(db_engine, record_id) == 0
+            room = await manager.open(record_id)
+            assert not room.frozen and room.compactable
+            await manager.apply_update(
+                record_id, change(replica_of(room.ydoc), add_name("Still editable")), None
+            )
+        assert names(room.snapshot().jsonld).count("Still editable") == 2
+        # Not ``assert_one_lineage``: its canonical form refuses the empty string as well.
+        stored = replay(await stored_lineage(db_engine, record_id))
+        for doc in (stored, room._shadow):
+            assert decode_state_vector(doc.get_state()) == decode_state_vector(
+                room.ydoc.get_state()
+            )
+            assert str(doc.get("t", type=Text)) == str(room.ydoc.get("t", type=Text))
+    assert not events(logs, "stored_update_refused") and not events(logs, "draft_frozen")
 
 
 async def unreadable_draft(engine: AsyncEngine) -> UUID:

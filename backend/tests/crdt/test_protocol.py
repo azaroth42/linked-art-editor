@@ -234,6 +234,70 @@ def test_the_bound_is_on_the_end_not_only_on_the_clock() -> None:
             check_ranges(update)
 
 
+def test_a_gap_counts_towards_the_end() -> None:
+    """A gap moves the client's clock like a struct: what follows it must still end in range."""
+    check_ranges(crafted_update(section(HOSTILE_CLIENT, 0, ITEM, skip_block(MAX_CLOCK - 2), ITEM)))
+    for update in (
+        crafted_update(section(HOSTILE_CLIENT, 0, ITEM, skip_block(MAX_CLOCK - 1), ITEM)),
+        crafted_update(section(HOSTILE_CLIENT, 0, ITEM, skip_block(MAX_CLOCK), ITEM)),
+        crafted_update(section(HOSTILE_CLIENT, 0, ITEM, skip_block(2**32), ITEM)),
+    ):
+        with pytest.raises(ClockRangeError):
+            check_ranges(update)
+
+
+SPLIT_PAIR = [
+    bytes.fromhex(update)
+    for update in (
+        "010105000401017408f09f9880f09f988000",
+        "01010504c405000501017800",
+        "01010505c405010502017900",
+    )
+]
+"""Written by Yjs 13.6.33 as client 5: the root text ``t`` becomes two emoji, then ``x`` is
+inserted at UTF-16 index 1 (inside the first surrogate pair) and ``y`` at index 3."""
+
+
+def test_a_state_yrs_wrote_after_a_cut_surrogate_pair_passes_as_a_state_only() -> None:
+    """yrs writes one half of the pair as an empty string. Nobody may send that, but a stored
+    state holds it, and refusing it there would freeze a draft made of accepted updates."""
+    doc: Doc[Any] = Doc()
+    for update in SPLIT_PAIR:
+        check_update(update)
+        doc.apply_update(update)
+        assert is_integrated(doc, update)
+    state = doc.get_update()
+    with pytest.raises(ProtocolError, match="an empty struct"):
+        check_ranges(state)
+    check_ranges(state, written_by_yrs=True)
+    for end in range(len(state)):
+        with pytest.raises(ProtocolError):
+            check_ranges(state[:end], written_by_yrs=True)
+
+
+def test_a_state_is_still_judged_for_its_clocks_and_its_other_shapes() -> None:
+    empty_string = bytes([0x84, 7, 0, 0])
+    check_ranges(one(empty_string), written_by_yrs=True)
+    for update in (
+        one(ITEM, 2**31),
+        one(empty_string, 2**31),
+        crafted_update(section(HOSTILE_CLIENT, 0, empty_string, gc_block(MAX_CLOCK), ITEM)),
+        b"\x00" + delete_set(7, (1, MAX_CLOCK)),
+    ):
+        with pytest.raises(ClockRangeError):
+            check_ranges(update, written_by_yrs=True)
+    for update in (
+        one(gc_block(0)),
+        one(bytes([0x88, 7, 0, 0])),
+        crafted_update(section(HOSTILE_CLIENT, 1, ITEM), section(HOSTILE_CLIENT, 0, ITEM)),
+        crafted_update(section(HOSTILE_CLIENT, 0, ITEM, skip_block(1))),
+        b"\x00" + delete_set(7, (0, 0)),
+    ):
+        with pytest.raises(ProtocolError) as refused:
+            check_ranges(update, written_by_yrs=True)
+        assert not isinstance(refused.value, ClockRangeError)
+
+
 def test_what_yrs_makes_of_the_clocks_that_are_refused() -> None:
     """Why ``is_integrated`` cannot do this (issue #345). If it fails, pycrdt has changed: see
     whether ``check_ranges`` is still needed."""

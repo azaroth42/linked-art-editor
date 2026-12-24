@@ -2077,9 +2077,11 @@ class InMemoryRoomManager:
         longer applies (its lineage could not be replayed again), is frozen (``draft_frozen``).
         So is one with a row that ``check_ranges`` refuses, stored before #345. That row is left
         out: yrs may panic or crash on it, no browser made it, and without it the draft shows
-        everything else. A *state* it refuses is applied all the same (yrs wrote it, and there is
-        no draft without it). A state that does not apply raises ``UnreadableDraftError``; a panic
-        is left to ``open``.
+        everything that does not rest on it (a later row that names one of its structs is refused
+        with it; one that rests on that row stays pending in yrs and is not shown either). A
+        *state* it refuses is applied all the same (yrs wrote it, and there is no draft without
+        it); it is walked as yrs writes it (``written_by_yrs``). A state that does not apply
+        raises ``UnreadableDraftError``; a panic is left to ``open``.
         """
         doc: Doc[Any] = Doc()
         try:
@@ -2087,7 +2089,7 @@ class InMemoryRoomManager:
         except Exception as exc:
             logger.error("draft_unreadable", record_id=str(record_id), error=repr(exc))
             raise UnreadableDraftError(str(record_id)) from exc
-        applies = InMemoryRoomManager._in_range(record_id, 0, draft.state)
+        applies = InMemoryRoomManager._in_range(record_id, 0, draft.state, state=True)
         in_order = is_integrated(doc, draft.state)
         lineage = [draft.state]
         for update_id, update in updates:
@@ -2134,10 +2136,14 @@ class InMemoryRoomManager:
         return doc, [], True
 
     @staticmethod
-    def _in_range(record_id: UUID, update_id: int, part: bytes) -> bool:
-        """Whether a stored part (the state is 0) would pass ``check_ranges`` today; logs if not."""
+    def _in_range(record_id: UUID, update_id: int, part: bytes, *, state: bool = False) -> bool:
+        """Whether a stored part (the state is 0) would pass ``check_ranges`` today; logs if not.
+
+        The ``state`` is judged as what yrs wrote, not as what a client may send: yrs writes an
+        empty string where a client cut a surrogate pair, and that must not freeze the draft.
+        """
         try:
-            check_ranges(part)
+            check_ranges(part, written_by_yrs=state)
         except ProtocolError as exc:
             logger.error(
                 "stored_update_refused",
