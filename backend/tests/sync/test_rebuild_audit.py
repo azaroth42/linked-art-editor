@@ -10,6 +10,7 @@ import pyoxigraph
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS
 from lae.sync import audit
 from lae.sync.active import IndexClients
 from lae.sync.audit import audit_index, cell_term, term_of, triples_of
@@ -182,3 +183,74 @@ def test_a_double_matches_the_decimal_qlever_answers(expanded: str, answered: st
     # An expected decimal compares by the double QLever holds for it, too.
     if "e" not in answered:
         assert cell_term(f'"{answered}000000000000000000001"^^<{decimal}>') == key[2]
+
+
+# -- the search graph (contract 2.20d §3.4, test 16) --------------------------------------------
+
+SEARCH = pyoxigraph.NamedNode(SEARCH_GRAPH)
+
+
+def ix(uri: str, name: str, value: pyoxigraph.NamedNode | pyoxigraph.Literal) -> pyoxigraph.Quad:
+    return pyoxigraph.Quad(
+        pyoxigraph.NamedNode(uri), pyoxigraph.NamedNode(f"{SEARCH_NS}{name}"), value, SEARCH
+    )
+
+
+async def audit_of(world: World) -> audit.AuditSummary:
+    """The audit of every published record (the database keeps those of earlier tests)."""
+    count = await world.conn.fetchval("SELECT count(*) FROM records WHERE status = 'active'")
+    sessions = async_sessionmaker(world.engine, expire_on_commit=False)
+    return await audit_index(
+        sessions, IndexClients(world.settings, make=world.make), sample=count + 1
+    )
+
+
+async def test_audit_search_graph(world: World) -> None:
+    right, _ = await world.publish("Right Rook")
+    records = {name: await world.publish(f"Damaged {name}") for name in ("a", "b", "c", "d")}
+    await world.sync()
+    assert (await world.rebuild()).phase == RebuildPhase.SWAPPED
+    await world.sync()
+    store = await world.active_store()
+    before = await audit_of(world)
+    assert before.mismatched == 0 and before.skipped_search == 0 and before.sampled >= 5
+
+    missing, extra, stale, orphaned = (records[name][1] for name in ("a", "b", "c", "d"))
+    store.remove(ix(missing, "word", pyoxigraph.Literal("damaged")))
+    store.add(ix(extra, "word", pyoxigraph.Literal("night")))
+    (kept,) = store.quads_for_pattern(
+        pyoxigraph.NamedNode(stale), pyoxigraph.NamedNode(f"{SEARCH_NS}record"), None, SEARCH
+    )
+    store.remove(kept)
+    store.add(ix(stale, "record", pyoxigraph.NamedNode("http://example.org/Other")))
+    for found in record_triples(store, orphaned):  # its own triples are gone, these stay
+        store.remove(pyoxigraph.Quad(found.subject, found.predicate, found.object))
+
+    summary = await audit_of(world)
+    assert set(summary.records) == {str(record_id) for record_id, _ in records.values()}
+    assert str(right) not in summary.records and summary.mismatched == 4
+    counts = {}
+    for entry in await world.audits(audit.AUDIT_ACTION):
+        after = json.loads(entry["after"])
+        counts[after["uri"]] = (after["missing_count"], after["extra_count"])
+    assert counts[missing] == (1, 0) and counts[extra] == (0, 1) and counts[stale] == (1, 1)
+    assert counts[orphaned][0] > 0 and counts[orphaned][1] == 0
+
+
+async def test_the_audit_leaves_the_search_graph_of_another_version_alone(world: World) -> None:
+    record, uri = await world.publish("Older Owl")
+    await world.sync()
+    assert (await world.rebuild()).phase == RebuildPhase.SWAPPED
+    await world.sync()
+    store = await world.active_store()
+    store.remove(ix(uri, "word", pyoxigraph.Literal("owl")))
+    (version,) = store.quads_for_pattern(
+        None, pyoxigraph.NamedNode(f"{SEARCH_NS}version"), None, SEARCH
+    )
+    store.remove(version)
+
+    summary = await audit_of(world)
+
+    assert summary.mismatched == 0 and str(record) not in summary.records
+    compared = summary.sampled - summary.skipped_expander - summary.skipped_unexpandable
+    assert summary.skipped_search == compared > 0

@@ -34,7 +34,7 @@ from sqlalchemy import CursorResult, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.db.models import EntityLabel
-from lae.sparql import GraphPattern, GroupBy, SelectQuery, Triple, iri
+from lae.sparql import DEFAULT_GRAPH, GraphPattern, GroupBy, SelectQuery, Triple, iri
 from lae.sync.active import active_client
 from lae.sync.qlever_client import QLeverClient
 
@@ -46,9 +46,6 @@ JOB_NAME: Final = "refresh_usage_counts"
 
 JOB_TIME: Final = time(3, 0)
 """When the nightly job runs (UTC)."""
-
-DEFAULT_GRAPH: Final = "http://qlever.cs.uni-freiburg.de/builtin-functions/default-graph"
-"""QLever's name for the graph of triples loaded or inserted without one."""
 
 RDF_TYPE: Final = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 WRITE_CHUNK: Final = 50_000

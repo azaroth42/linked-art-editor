@@ -37,11 +37,12 @@ from lae.bootstrap.index import build_index, stop_command
 from lae.corpus import corpus_files, load_record
 from lae.rdf import canonical_ntriples, compress, expand_to_ntriples
 from lae.rdf.index_form import index_lines
+from lae.rdf.search_form import search_triples
 from lae.settings import Settings
+from lae.sparql import DEFAULT_GRAPH
 from lae.sparql.updates import build_update
 from lae.sync import worker
-from lae.sync.audit import found_triples, triples_of
-from lae.sync.events import translate_event
+from lae.sync.audit import found_triples, index_query, search_query, triples_of
 from lae.sync.qlever_client import QLeverClient, QLeverError
 from lae.sync.worker import MAX_ATTEMPTS, PROBE_UPDATE, catch_up, classify, process_batch
 from tests.api.conftest import AAT, insert_record, titled_record
@@ -55,6 +56,7 @@ from tests.sync.conftest import (
     id_of,
     insert_event,
     new_uri,
+    own_text,
     pending_events,
     person,
     publish_content,
@@ -106,9 +108,10 @@ class Server:
         return value
 
     async def record_triples(self, uri: str) -> int:
-        """Triples whose subject is the record or one of its nodes."""
+        """The record's own triples: those whose subject is the record or one of its nodes."""
         return await self.count(
-            f'?s ?p ?o FILTER(?s = <{uri}> || STRSTARTS(STR(?s), "{uri}/node/"))'
+            f"GRAPH <{DEFAULT_GRAPH}> {{ ?s ?p ?o }} "
+            f'FILTER(?s = <{uri}> || STRSTARTS(STR(?s), "{uri}/node/"))'
         )
 
     async def delta_triples(self) -> float:
@@ -131,7 +134,8 @@ Start = Callable[..., Awaitable[Server]]
 
 @pytest.fixture
 async def start_qlever(db_url: str, tmp_path: Path) -> AsyncIterator[Start]:
-    """``await start_qlever(lines=(), watermark=0)``: build an index of ``lines`` and serve it."""
+    """``await start_qlever(lines=(), watermark=0, quads=())``: build an index of ``lines`` (and of
+    N-Quads lines) and serve it."""
     if shutil.which("qlever") is None or shutil.which("qlever-index") is None:
         _missing("QLever (qlever-control and qlever-index) is not installed")
     raw_port = os.environ.get(QLEVER_PORT_ENV)
@@ -141,11 +145,13 @@ async def start_qlever(db_url: str, tmp_path: Path) -> AsyncIterator[Start]:
     name = f"lae_sync_test_{port}"
     started: list[Path] = []
 
-    async def start(lines: Iterable[str] = (), watermark: int = 0) -> Server:
+    async def start(
+        lines: Iterable[str] = (), watermark: int = 0, quads: Iterable[str] = ()
+    ) -> Server:
         work = tmp_path / f"qlever{len(started)}"
         work.mkdir()
         nt = work / "input.nt"
-        nt.write_bytes(canonical_ntriples(lines))
+        nt.write_bytes(canonical_ntriples(lines) + "".join(f"{q}\n" for q in quads).encode())
         token = secrets.token_hex(16)
         settings = Settings(database_url=db_url, qlever_access_token=SecretStr(token))
         started.append(work)
@@ -247,9 +253,13 @@ async def test_an_edit_replaces_exactly_the_changed_triple_in_qlever(
         assert (await process_batch(conn, target_of(client))).outcome == "done"
         v1 = await revision_lines(conn, record_id, 1)
         assert await server.record_triples(uri) == len(v1)
+        search = triples_of(search_triples(uri, v1))
+        assert (await found_triples(client, search_query(uri))).keys() == search.keys()
         await publish_edit(served, network, editor, db_engine, record_id, rename("The Night Watch"))
         assert (await process_batch(conn, target_of(client))).outcome == "done"
-    v2 = await revision_lines(conn, record_id, 2)
+        v2 = await revision_lines(conn, record_id, 2)
+        search = triples_of(search_triples(uri, v2))
+        assert (await found_triples(client, search_query(uri))).keys() == search.keys()
     assert await server.record_triples(uri) == len(v2) == len(v1)
     assert await server.count(f'?s {CONTENT} "The Night Watch"') == 1
     assert await server.count(f'?s {CONTENT} "Night Watch"') == 0
@@ -376,12 +386,12 @@ async def test_the_audit_reads_numbers_as_qlever_holds_and_answers_them(
     async with server.client() as client:
         if inserted_by == "update":
             await client.update(build_update((), lines))
-        found = await found_triples(client, uri)
+        found = await found_triples(client, index_query(uri))
         missing = sorted(expected[key] for key in expected.keys() - found.keys())
         extra = sorted(found[key] for key in found.keys() - expected.keys())
         assert (missing, extra) == ([], [])
         await client.update(build_update(lines, ()))
-        assert await found_triples(client, uri) == {}
+        assert await found_triples(client, index_query(uri)) == {}
 
 
 async def test_corpus_records_insert_and_retract_completely(
@@ -561,7 +571,7 @@ async def test_delta_triples_grow_by_the_gross_change(
         before = await server.delta_triples()
         await publish_edit(served, network, editor, db_engine, record_id, rename("Delta two"))
         (pending,) = await pending_events(conn)
-        update = await translate_event(conn, pending)
+        update = await own_text(conn, pending)
         assert (await process_batch(conn, target_of(client))).outcome == "done"
         after = await server.delta_triples()
         await client.update(update)  # the same update again, as a replay would send it

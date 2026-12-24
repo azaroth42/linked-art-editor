@@ -34,6 +34,13 @@ from lae.bootstrap.rewrite import acquire_load_lock, rewrite_refs
 from lae.ids import new_uuid7
 from lae.labels.refs import iter_references
 from lae.rdf import EXPANDER_VERSION, expand_to_ntriples
+from lae.rdf.search_form import (
+    SEARCH_GRAPH,
+    SEARCH_VERSION,
+    VERSION_LINE,
+    in_search_graph,
+    search_quads,
+)
 from lae.settings import Settings
 from tests.bootstrap.conftest import (
     BASE_URI,
@@ -653,15 +660,26 @@ async def test_export_writes_every_record_sidecar_labels_and_the_watermark(
     raw = out.read_bytes()
     text = (gzip.decompress(raw) if suffix.endswith(".gz") else raw).decode()
     lines = text.splitlines()
-    assert len(lines) == summary["triples"] + summary["sidecar_quads"]
+    assert len(lines) == summary["triples"] + summary["sidecar_quads"] + len(
+        search := [line for line in lines if line.endswith(f"<{SEARCH_GRAPH}> .")]
+    )
     expected: set[str] = set()
+    # Contract 2.20d §2.5: the search triples of every expanded record, and the version once.
+    expected_search = [in_search_graph(VERSION_LINE)]
     for row in await fetch(
         bootstrap_settings, "SELECT uri, data::text FROM records WHERE uri <> $1", broken_uri
     ):
-        expected |= expand_to_ntriples(json.loads(row["data"]), 1, record_uri=row["uri"])
+        expanded = expand_to_ntriples(json.loads(row["data"]), 1, record_uri=row["uri"])
+        expected |= expanded
+        expected_search += search_quads(row["uri"], expanded)
+    assert sorted(search) == sorted(expected_search)
+    assert not any(broken_uri in line for line in search)
+    assert summary["search_version"] == SEARCH_VERSION
+    assert summary["search_records"] == 5
+    assert summary["search_triples"] == len(search) - 1  # without the version
     graph = "<urn:graph:sidecar:aat>"
     sidecar = {line for line in lines if line.endswith(f"{graph} .")}
-    assert set(lines) - sidecar == expected
+    assert set(lines) - sidecar - set(search) == expected
     assert sidecar == {
         f"<{AAT}300033618> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> "
         f"<http://www.cidoc-crm.org/cidoc-crm/E55_Type> {graph} .",

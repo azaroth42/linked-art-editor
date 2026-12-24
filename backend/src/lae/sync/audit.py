@@ -7,12 +7,15 @@ and decimals as QLever answers the double it holds, ``_BINARY`` and ``_answered`
 QLever cannot hold likewise, by the double the index has for it, ``lae.rdf.index_form``):
 
 - **found**: the triples of the active index in its default graph whose subject is the record URI
-  or under ``<uri>/node/``;
+  or under ``<uri>/node/``; and the triples of the record URI in the graph of the search triples;
 - **expected**: the stored lines of the record's latest revision when it has an outbox event
   above the active index's ``built_through`` (or ``built_through`` is unknown, a legacy index):
   those are the triples the worker sent; else the export's expansion of ``records.data``
   (``lae.bootstrap.export.expand_record``), which is what the build loaded. That second case is
   skipped (and counted) when the active index's ``expander_version`` is not ``EXPANDER_VERSION``.
+  The search triples expected are those derived from the same lines (``lae.rdf.search_form``,
+  ADR-0074). That part is skipped (and counted, ``skipped_search``) when the search version of
+  the index is not the running code's: nothing is claimed about such an index.
 
 Each record that differs gets one ``admin_audit_log`` entry ``qlever.audit`` (``after``: record
 id, missing and extra counts, the first 20 of each). It writes nothing else and repairs nothing
@@ -42,10 +45,11 @@ from lae.curation.referrers import ReferrersUnavailable, unsynced_records
 from lae.logging import get_logger
 from lae.rdf import EXPANDER_VERSION, decompress
 from lae.rdf.index_form import INTEGER_TYPES, fits_index, held_double
-from lae.sparql import iri, string_literal
+from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_VERSION, search_triples
+from lae.sparql import DEFAULT_GRAPH, iri
 from lae.sync.active import IndexClients
 from lae.sync.qlever_client import QLeverClient, parse_term
-from lae.vocab.usage import DEFAULT_GRAPH
+from lae.sync.search_graph import read_search_version
 
 AUDIT_SAMPLE: Final = 500
 """Records compared per run."""
@@ -100,6 +104,8 @@ class AuditSummary:
     skipped_unexpandable: int = 0
     """Records whose expected triples cannot be had: the expansion fails, or the stored lines
     of the latest revision cannot be read."""
+    skipped_search: int = 0
+    """Records compared without their search triples: the index has none, or another version's."""
     unsynced: int = 0
     """Size of ``S`` (records left out because their events are not all in the index)."""
     seconds: float = 0.0
@@ -199,15 +205,27 @@ def triples_of(lines: Iterable[str]) -> dict[TripleKey, str]:
 
 
 def index_query(uri: str) -> str:
-    """The triples of the default graph whose subject is ``uri`` or under ``<uri>/node/``."""
+    """The triples of the default graph whose subject is ``uri`` or under ``<uri>/node/``.
+
+    The nodes are a range of IRIs (``0`` is the character after ``/``), which QLever finds in its
+    sorted vocabulary; ``STRSTARTS`` read every subject and timed out on 5M records.
+    """
+    triple = f"GRAPH {iri(DEFAULT_GRAPH)} {{ ?s ?p ?o }}"
     return (
         "SELECT ?s ?p ?o WHERE {\n"
-        f"  GRAPH {iri(DEFAULT_GRAPH)} {{\n"
-        f"    {{ VALUES ?s {{ {iri(uri)} }} ?s ?p ?o }}\n"
-        "    UNION\n"
-        f"    {{ ?s ?p ?o FILTER(STRSTARTS(STR(?s), {string_literal(uri + '/node/')})) }}\n"
-        "  }\n"
+        f"  {{ SELECT ?s ?p ?o WHERE {{ VALUES ?s {{ {iri(uri)} }} {triple} }} }}\n"
+        "  UNION\n"
+        f"  {{ SELECT ?s ?p ?o WHERE {{ {triple} "
+        f"FILTER(?s >= {iri(uri + '/node/')} && ?s < {iri(uri + '/node0')}) }} }}\n"
         "}"
+    )
+
+
+def search_query(uri: str) -> str:
+    """The search triples of the record ``uri`` in the index."""
+    return (
+        f"SELECT ?s ?p ?o WHERE {{ VALUES ?s {{ {iri(uri)} }} "
+        f"GRAPH {iri(SEARCH_GRAPH)} {{ ?s ?p ?o }} }}"
     )
 
 
@@ -215,9 +233,9 @@ def _cell_line(row: dict[str, str | None]) -> str:
     return " ".join(str(row.get(name)) for name in ("s", "p", "o")) + " ."
 
 
-async def found_triples(client: QLeverClient, uri: str) -> dict[TripleKey, str]:
-    """The record's triples in the index, as comparable triples (→ a printable line)."""
-    rows = await client.query_cells(index_query(uri))
+async def found_triples(client: QLeverClient, query: str) -> dict[TripleKey, str]:
+    """The triples ``query`` finds in the index, as comparable triples (→ a printable line)."""
+    rows = await client.query_cells(query)
     return {
         (cell_term(row.get("s")), cell_term(row.get("p")), cell_term(row.get("o"))): _cell_line(row)
         for row in rows
@@ -264,6 +282,7 @@ async def audit_index(
         rows = (await session.execute(_SAMPLE, {"unsynced": list(unsynced), "limit": sample})).all()
         await session.rollback()
         try:
+            with_search = await read_search_version(client) == SEARCH_VERSION
             for row in rows:
                 summary.sampled += 1
                 try:
@@ -282,7 +301,12 @@ async def audit_index(
                     summary.skipped_expander += 1
                     continue
                 expected = triples_of(lines)
-                found = await found_triples(client, row.uri)
+                found = await found_triples(client, index_query(row.uri))
+                if with_search:
+                    expected |= triples_of(search_triples(row.uri, lines))
+                    found |= await found_triples(client, search_query(row.uri))
+                else:
+                    summary.skipped_search += 1
                 missing = sorted(expected[key] for key in expected.keys() - found.keys())
                 extra = sorted(found[key] for key in found.keys() - expected.keys())
                 if not missing and not extra:

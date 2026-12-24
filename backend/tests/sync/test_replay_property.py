@@ -3,9 +3,9 @@
 For one record with versions ``v0 = ∅, v1, …`` and QLever holding ``v_c`` (or a state between
 ``v_c`` and ``v_{c+1}`` left by an update that stopped part-way), applying the updates of
 events ``a … b`` in order, with ``a − 1 ≤ c ≤ b``, leaves exactly ``v_b``. The updates are built
-by the worker's own pure functions (``build_event_update``, ``subjects_of``,
-``owned_subjects``), in every mode where it is legal: the first event ``INSERT``, a later one
-``DIFF`` or ``REPLACE``, a final one ``RETRACT``.
+by the worker's own pure functions (``build_index_update``, ``render``, ``subjects_of``,
+``owned_subjects``), for both graphs (contract 2.20d §2.4), in every mode where it is legal: the
+first event ``INSERT``, a later one ``DIFF`` or ``REPLACE``, a final one ``RETRACT``.
 
 Test 54 (contract §7, issue #150) checks the same around dead letters: an event after a run of
 ``failed`` events, replaced over the wider range, ends at its own version whatever the failed
@@ -32,8 +32,16 @@ from lae.ids import node_iri
 from lae.labels.refs import reference_ids
 from lae.projection import canonical_json
 from lae.rdf import expand_to_ntriples, owned_subjects
-from lae.sync.events import Mode, build_event_update, subjects_of
-from tests.sync.conftest import copy_store, expected_store, operations, triples_of
+from lae.sync.events import Mode, build_index_update, render, subjects_of
+from tests.sync.conftest import (
+    copy_store,
+    expected_search,
+    expected_store,
+    held_by,
+    loaded_text,
+    localized,
+    operations,
+)
 
 URI = "https://data.test/id/01900000-0000-7000-8000-000000000001"
 NODES = [f"{URI}/node/01900000-0000-7000-8000-00000000010{k}" for k in range(3)]
@@ -47,7 +55,39 @@ OBJECTS = [
     "<https://x.test/o>",
     f"<{NODES[0]}>",
 ]
+CRM = "http://www.cidoc-crm.org/cidoc-crm/"
+LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+SEARCHED = [  # what search triples come from
+    f"<{URI}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{CRM}E22_Human-Made_Object> .",
+    f"<{URI}> <{CRM}P2_has_type> <https://x.test/o> .",
+    f'<{URI}> <{LABEL}> "The Night Watch" .',
+    f'<{URI}> <{LABEL}> "Night" .',
+    f"<{URI}> <{CRM}P1_is_identified_by> <{NODES[0]}> .",
+    f'<{NODES[0]}> <{CRM}P190_has_symbolic_content> "Watch 7" .',
+]
 LINES = [f"<{s}> <{p}> {o} ." for s in (URI, *NODES) for p in PREDICATES for o in OBJECTS]
+
+
+def text_of(
+    mode: Mode, uri: str, old: Collection[str], new: Collection[str], retract: Collection[str] = ()
+) -> str:
+    """The update of one event of ``uri``, as SPARQL."""
+    return render(
+        build_index_update(
+            mode, uri=uri, old_lines=old, new_lines=new, retract_subjects=retract, with_search=True
+        )
+    )
+
+
+def apply(store: pyoxigraph.Store, *texts: str) -> None:
+    for text in texts:
+        if text:
+            store.update(localized(text))
+
+
+def held(uri: str, lines: Collection[str]) -> set[pyoxigraph.Triple]:
+    """What the index holds of ``uri`` at ``lines``, in both graphs."""
+    return expected_store(lines) | expected_search(uri, lines)
 
 
 @dataclass(frozen=True)
@@ -60,9 +100,7 @@ class Step:
     retract: frozenset[str]
 
     def update(self) -> str:
-        return build_event_update(
-            self.mode, old_lines=self.old, new_lines=self.new, retract_subjects=self.retract
-        )
+        return text_of(self.mode, URI, self.old, self.new, self.retract)
 
 
 def chain(versions: list[frozenset[str]], replace: list[bool], retract: bool) -> list[Step]:
@@ -85,7 +123,13 @@ def chain(versions: list[frozenset[str]], replace: list[bool], retract: bool) ->
 
 
 versions_strategy = st.lists(
-    st.frozensets(st.sampled_from(LINES), max_size=12), min_size=1, max_size=6
+    st.builds(
+        frozenset.union,
+        st.frozensets(st.sampled_from(LINES), max_size=12),
+        st.frozensets(st.sampled_from(SEARCHED)),
+    ),
+    min_size=1,
+    max_size=6,
 )
 
 
@@ -107,23 +151,16 @@ def test_replaying_any_range_from_any_state_inside_it_ends_at_the_last_version(
     c = data.draw(st.integers(a - 1, b), label="c")
     store = pyoxigraph.Store()
     if states[c]:
-        store.update(
-            build_event_update(
-                Mode.INSERT, old_lines=frozenset(), new_lines=states[c], retract_subjects=()
-            )
-        )
+        apply(store, loaded_text(URI, states[c]))
     if c < b:  # QLever may hold part of event c + 1: it stopped part-way
         ops = operations(steps[c].update())
         cut = data.draw(st.integers(0, len(ops)), label="cut")
-        if cut:
-            store.update(" ;\n".join(ops[:cut]))
+        apply(store, " ;\n".join(ops[:cut]))
 
     for step in steps[a - 1 : b]:
-        update = step.update()
-        if update:
-            store.update(update)
+        apply(store, step.update())
 
-    assert triples_of(store) == expected_store(states[b])
+    assert held_by(store) == held(URI, states[b])
 
 
 # -- two records --------------------------------------------------------------------------------
@@ -186,23 +223,11 @@ def record_events(
         else:
             mode = Mode.REPLACE if replace[index] else Mode.DIFF
             subjects = owned_subjects(old_doc, uri) | subjects_of(old)
-        events.append(
-            Event(
-                uri,
-                build_event_update(mode, old_lines=old, new_lines=new, retract_subjects=subjects),
-            )
-        )
+        events.append(Event(uri, text_of(mode, uri, old, new, subjects)))
         old_doc, old = doc, new
     if retract and old_doc is not None:
         subjects = owned_subjects(old_doc, uri) | subjects_of(old)
-        events.append(
-            Event(
-                uri,
-                build_event_update(
-                    Mode.RETRACT, old_lines=old, new_lines=frozenset(), retract_subjects=subjects
-                ),
-            )
-        )
+        events.append(Event(uri, text_of(Mode.RETRACT, uri, old, frozenset(), subjects)))
         old = frozenset()
     return events, old
 
@@ -233,10 +258,9 @@ def test_two_records_never_touch_each_others_triples(
     store = pyoxigraph.Store()
 
     for event in interleaved:
-        if event.update:
-            store.update(event.update)
+        apply(store, event.update)
 
-    assert triples_of(store) == expected_store(last_a | last_b)
+    assert held_by(store) == held(RECORDS[0], last_a) | held(RECORDS[1], last_b)
     a_subjects = subjects_of(last_a)
     assert all(s.startswith(RECORDS[0]) for s in a_subjects)
 
@@ -274,11 +298,7 @@ def test_replaying_around_dead_letters_ends_at_the_last_applied_version(
     failed = data.draw(st.sets(st.integers(a, b)), label="failed")
     store = pyoxigraph.Store()
     if states[a - 1]:
-        store.update(
-            build_event_update(
-                Mode.INSERT, old_lines=frozenset(), new_lines=states[a - 1], retract_subjects=()
-            )
-        )
+        apply(store, loaded_text(URI, states[a - 1]))
     floor: int | None = None  # the lowest coalesce(from_version, to_version) of the failed run
 
     for i in range(a, b + 1):
@@ -298,21 +318,17 @@ def test_replaying_around_dead_letters_ends_at_the_last_applied_version(
             assert from_version is not None
             low = min(from_version, floor) if floor is not None else from_version
             subjects = {URI}.union(*(subjects_of(states[v]) for v in range(low, from_version + 1)))
-        update = build_event_update(
-            mode, old_lines=states[i - 1], new_lines=states[i], retract_subjects=subjects
-        )
+        update = text_of(mode, URI, states[i - 1], states[i], subjects)
         if i in failed:
             ops = operations(update)
             cut = data.draw(st.integers(0, len(ops)), label=f"cut {i}")
-            if cut:
-                store.update(" ;\n".join(ops[:cut]))
+            apply(store, " ;\n".join(ops[:cut]))
             own = from_version if from_version is not None else i
             floor = own if floor is None else min(floor, own)
             continue
-        if update:
-            store.update(update)
+        apply(store, update)
         floor = None
-        assert triples_of(store) == expected_store(states[i]), i
+        assert held_by(store) == held(URI, states[i]), i
 
 
 # -- a history that ends in a delete (contract 2.5 §3.6 item 35, test 34) -----------------------
@@ -353,11 +369,7 @@ def test_a_history_ending_in_a_delete_replays_to_nothing(
     for prefix in range(0, count + 1):
         store = pyoxigraph.Store()
         if lines[prefix]:
-            store.update(
-                build_event_update(
-                    Mode.INSERT, old_lines=frozenset(), new_lines=lines[prefix], retract_subjects=()
-                )
-            )
+            apply(store, loaded_text(uri, lines[prefix]))
         floor: int | None = None
         for i in range(prefix + 1, count + 1):
             from_version = i - 1 if i > 1 else None
@@ -370,28 +382,19 @@ def test_a_history_ending_in_a_delete_replays_to_nothing(
                 mode, retract = Mode.REPLACE, subjects(from_version, from_version)
             else:
                 mode = Mode.DIFF
-            update = build_event_update(
-                mode, old_lines=lines[i - 1], new_lines=lines[i], retract_subjects=retract
-            )
+            update = text_of(mode, uri, lines[i - 1], lines[i], retract)
             if i in failed:
                 ops = operations(update)
                 cut = data.draw(st.integers(0, len(ops)), label=f"cut {prefix}/{i}")
-                if cut:
-                    store.update(" ;\n".join(ops[:cut]))
+                apply(store, " ;\n".join(ops[:cut]))
                 own = from_version if from_version is not None else i
                 floor = own if floor is None else min(floor, own)
                 continue
-            if update:
-                store.update(update)
+            apply(store, update)
             floor = None
         low = count if floor is None else min(floor, count)
-        delete = build_event_update(
-            Mode.RETRACT,
-            old_lines=lines[count],
-            new_lines=frozenset(),
-            retract_subjects=subjects(low, count),
-        )
-        store.update(delete)
+        delete = text_of(Mode.RETRACT, uri, lines[count], frozenset(), subjects(low, count))
+        apply(store, delete)
 
         left = {
             quad.subject.value
@@ -555,9 +558,7 @@ class Model:
         new_version = self.versions[uri][to_version]
         assert new_version is not None
         if from_version is None:
-            return build_event_update(
-                Mode.INSERT, old_lines=frozenset(), new_lines=new_version.lines, retract_subjects=()
-            )
+            return loaded_text(uri, new_version.lines)
         old_version = self.versions[uri][from_version]
         assert old_version is not None
         retract = owned_subjects(old_version.jsonld, uri) | subjects_of(old_version.lines)
@@ -567,16 +568,15 @@ class Model:
             mode, new_lines = Mode.REPLACE, new_version.lines
         else:
             mode, new_lines = Mode.DIFF, new_version.lines
-        return build_event_update(
-            mode, old_lines=old_version.lines, new_lines=new_lines, retract_subjects=retract
-        )
+        return text_of(mode, uri, old_version.lines, new_lines, retract)
 
-    def current_lines(self) -> set[str]:
-        found: set[str] = set()
+    def held(self) -> set[pyoxigraph.Triple]:
+        """What an export of every active record's current version holds."""
+        found: set[pyoxigraph.Triple] = set()
         for uri in self.versions:
             last = self.versions[uri][-1]
             if self.status[uri] == "active" and last is not None:
-                found |= last.lines
+                found |= held(uri, last.lines)
         return found
 
 
@@ -615,21 +615,15 @@ def test_histories_with_merges_replay(
         elif name == "unmerge":
             model.unmerge()
     updates = [model.update(index) for index in range(len(model.events))]
-    expected = expected_store(model.current_lines())
+    expected = model.held()
 
     final = pyoxigraph.Store()
-    for update in updates:
-        if update:
-            final.update(update)
-    assert triples_of(final) == expected
+    apply(final, *updates)
+    assert held_by(final) == expected
 
     prefix = data.draw(st.integers(0, len(updates)), label="prefix")
     fresh = pyoxigraph.Store()
-    for update in updates[:prefix]:
-        if update:
-            fresh.update(update)
+    apply(fresh, *updates[:prefix])
     for store in (fresh, copy_store(final)):
-        for update in updates[prefix:]:
-            if update:
-                store.update(update)
-        assert triples_of(store) == expected, prefix
+        apply(store, *updates[prefix:])
+        assert held_by(store) == expected, prefix

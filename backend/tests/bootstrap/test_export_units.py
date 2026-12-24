@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from lae.bootstrap import export
 from lae.bootstrap.common import EXPANSION_FAILED, INVALID_ID, NO_RECORD_URI
 from lae.bootstrap.export import (
     RDF_TYPE,
@@ -19,12 +20,15 @@ from lae.bootstrap.records import prepare
 from lae.bootstrap.source import iter_source
 from lae.corpus import CORPUS_DIR
 from lae.rdf import expand_to_ntriples
-from lae.rdf.canonical import is_canonical_line
+from lae.rdf.canonical import XSD, is_canonical_line
+from lae.rdf.index_form import QLEVER_INT_MAX
+from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS, search_quads
 from tests.bootstrap.conftest import BASE_URI
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"
 AAT_PAINTING = "http://vocab.getty.edu/aat/300033618"
 GRAPH = "<urn:graph:sidecar:aat>"
+IN_SEARCH_GRAPH = f"<{SEARCH_GRAPH}> ."
 
 
 def stored_rows() -> list[tuple[str, str, int]]:
@@ -43,18 +47,56 @@ def test_the_batch_is_exactly_the_records_expansions() -> None:
     assert batch.failures == []
     assert batch.records == len(rows) == 276
     lines = batch.data.decode().splitlines()
-    assert len(lines) == batch.triples
+    own = [line for line in lines if not line.endswith(IN_SEARCH_GRAPH)]
+    search = [line for line in lines if line.endswith(IN_SEARCH_GRAPH)]
+    assert (len(own), len(search)) == (batch.triples, batch.search_triples)
     expected: set[str] = set()
+    expected_search: list[str] = []
     for uri, data, version in rows:
-        expected |= expand_to_ntriples(json.loads(data), version, record_uri=uri)
-    assert set(lines) == expected
-    assert all(is_canonical_line(line) for line in lines)
+        expanded = expand_to_ntriples(json.loads(data), version, record_uri=uri)
+        expected |= expanded
+        expected_search += search_quads(uri, expanded)
+    assert set(own) == expected
+    assert search == expected_search and batch.search_records == 276
+    assert all(is_canonical_line(line) for line in own)
 
 
 def test_each_record_contributes_sorted_lines() -> None:
     uri, data, version = stored_rows()[0]
     lines = expand_batch([(uri, data, version)], compress=False).data.decode().splitlines()
-    assert lines == sorted(lines)
+    own = [line for line in lines if not line.endswith(IN_SEARCH_GRAPH)]
+    assert own == sorted(own)
+    assert lines[len(own) :] == search_quads(uri, own)  # after them
+
+
+def test_search_quads_come_from_the_lines_before_their_index_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Contract 2.20d §2.5: an integer QLever cannot hold is written as a decimal without its
+    leading zeros, but the word of the search triples is the text as the record has it. And a
+    record without a class is written without search triples and not counted among them."""
+    big = QLEVER_INT_MAX + 1
+    typed, bare = "https://example.org/id/typed", "https://example.org/id/bare"
+
+    def lines_of(uri: str) -> list[str]:
+        node = f"{uri}/node/1"
+        return [
+            f"<{uri}> <{CRM}P1_is_identified_by> <{node}> .",
+            f'<{node}> <{CRM}P190_has_symbolic_content> "00{big}"^^<{XSD}integer> .',
+            *([f"<{uri}> <{RDF_TYPE}> <{CRM}E22_Human-Made_Object> ."] if uri == typed else []),
+        ]
+
+    monkeypatch.setattr(export, "expand_record", lambda uri, text, version: (lines_of(uri), 0))
+    batch = expand_batch([(typed, "{}", 1), (bare, "{}", 1)], compress=False)
+    lines = batch.data.decode().splitlines()
+    search = [line for line in lines if line.endswith(IN_SEARCH_GRAPH)]
+    assert (batch.records, batch.triples) == (2, 5)
+    assert (batch.search_records, batch.search_triples) == (1, len(search))
+    assert search == search_quads(typed, lines_of(typed))
+    assert f'<{typed}> <{SEARCH_NS}word> "00{big}" {IN_SEARCH_GRAPH}' in search
+    assert not any(bare in line for line in search)
+    own = [line for line in lines if not line.endswith(IN_SEARCH_GRAPH)]
+    assert sum(f'"{big}"^^<{XSD}decimal>' in line for line in own) == 2  # the index form
 
 
 def test_compressed_batches_concatenate_into_one_gzip_stream() -> None:
@@ -85,7 +127,7 @@ def test_records_that_cannot_be_expanded_are_reported_not_written() -> None:
         ],
         compress=False,
     )
-    assert batch.records == 1
+    assert batch.records == batch.search_records == 1
     assert [(f.code, f.uri) for f in batch.failures] == [
         (EXPANSION_FAILED, uri),
         (NO_RECORD_URI, "https:/no-host"),

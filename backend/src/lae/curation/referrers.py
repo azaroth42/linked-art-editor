@@ -71,10 +71,9 @@ from lae.db.models import Record, RecordAlias, SyncState, Vocabulary, Vocabulary
 from lae.ids import NODE_PATH
 from lae.labels.refs import reference_ids
 from lae.logging import get_logger
-from lae.sparql import iri, string_literal
+from lae.sparql import DEFAULT_GRAPH, iri, string_literal
 from lae.sync.active import ACTIVE_KEY, ActiveIndex, ActiveIndexError, IndexClients
 from lae.sync.qlever_client import QLeverClient, QLeverError
-from lae.vocab.usage import DEFAULT_GRAPH
 
 REFERRERS_LISTED: Final = 25
 """Referring record URIs named in a refusal."""

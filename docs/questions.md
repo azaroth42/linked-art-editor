@@ -2704,8 +2704,8 @@ projection are unchanged: maintenance mode is a check in front of them.
    recursion limit to 30,000 (process-wide; other threads have the default 8 MiB stack and do not
    recurse that deep). Queries nested deeper than that are 400 `LAE-SPARQL-012`. *Default: as
    built.*
-10. **`qlever_rebuild_threshold` defaults to 1,000,000 delta triples** (no value in the guide or
-    Spike S1). The dashboard only warns; nothing rebuilds by itself. *Default: 1,000,000.*
+10. **`qlever_rebuild_threshold` defaults to 1,000,000 delta triples** (500,000 since ADR-0074:
+    an update costs more with everything added since the build; no value in the guide or Spike S1). The dashboard only warns; nothing rebuilds by itself. *Default: 1,000,000.*
 11. **Retry of a deleted or merged record's dead letter** enqueues a `delete` event that retracts
     the record's triples at its current (tombstone) version. *Default: as built (contract 1.11
     §7.5 names only `replace` for active records).*
@@ -3670,3 +3670,100 @@ Issue #305, contract `docs/contracts/2.20d-search-flattened.md`, ADR-0074. Items
    part of the work and has its own property test.
 8. **Not verified:** anything through the API; the Getty graphs beside the search graph; 10M records;
    a Linux server.
+
+### Review of PR #328 (Fable 5.2, 2026-12-24)
+
+PR 1 of the contract, the write side. Verdict: **merge.** No defect was found in `combine`,
+`render`, the worker, the export, the checks of a new index, the audit or the hiding in `/sparql`.
+Nothing under `backend/src` or `frontend/src` was changed by the review; it added tests only.
+
+**What was tried against `combine` and `render`.** The argument is per triple: an update retracts
+a triple's subject, deletes the triple or inserts it, in that order, and the last event that does
+any of the three decides, whatever the index held. `combine` keeps exactly that last word, and the
+four operations run in the order retract, delete, insert. It therefore also holds for subjects
+several records write, for a batch sent twice, for a batch that stopped after any operation and is
+then sent again whole or event by event, and for a replay onto a later state. On QLever 0.7.0:
+
+- the implementer's test 9 with my seeds 20261224 and 77, 600 histories and 600 arbitrary cases
+  each: 27,158 updates, 55,489 triples compared, 2,106 cases also against the model; all equal;
+- `test_combine_spellings_qlever.py` (new), seeds 328 and 1224, 300 cases each: histories in which
+  all records of a case write a shared node and the first record's URI as a subject (11,007
+  triples, single and combined equal); and histories full of lines that are one value to QLever;
+- a request QLever rejects (a syntax error, or an integer it cannot hold, in the second operation)
+  applies nothing of its first operation.
+
+**Findings.**
+
+1. *(low, tests; fixed)* **Two guards of the export failed no test.** 43 mutations of my own were
+   run against the PR's tests: 40 were killed. Survivors: the export deriving the search triples
+   from the index form of the lines (one of the mutations the contract names; the PR killed it in
+   `lae.sync.events` only), and `search_records` counting every record. Both cannot be reached by
+   a record that expands today (a JSON number has no leading zero, a record always has a class),
+   so the new `test_search_quads_come_from_the_lines_before_their_index_form` gives the worker
+   lines of its own. The third survivor is equivalent: a replay into green that always writes
+   search triples differs only for a green without the version, which `check_green` refuses.
+2. *(low, older than this PR; not fixed)* **The exception of §2.3 is wider than two spellings of a
+   double, and still harmless.** To QLever 0.7.0 these are one value each: `"1"`, `"01"` and
+   `"1"^^xsd:int`; every spelling of a number as `xsd:double` or `xsd:decimal`, across the two
+   types; a time with and without `.000`; and every date of a year beyond ±9999 (only the year is
+   kept). In 600 histories on QLever the combined updates never lost a triple the single ones
+   kept, and never kept one that a load of the last versions would not hold; in 42 they kept a
+   triple the single ones lost. Both ways of sending can *lack* a triple of the last version (123
+   and 149 of 450 histories, in a pool made to provoke it): when one version has two spellings of
+   one value on one subject and predicate and an edit removes one, `DELETE DATA` of that line
+   takes the triple. That is the diff between lines of contract 1.11, not `combine`; the audit
+   reports it and a drift check heals it. A JSON number cannot produce it (one canonical
+   spelling); two typed strings can. *Default: leave.*
+3. *(low; not fixed, for B49 item 1)* **`GRAPH ?g` in `/sparql` now also answers the default
+   graph**, under QLever's name for it. Without the parameters QLever leaves the default graph out
+   of `GRAPH ?g`; the contract puts it into `named-graph-uri` ("the same list"), so the records'
+   triples appear there too. Leaving it out would make `GRAPH <default graph>` empty instead, which
+   works today. The implementation follows the contract. Everything else was confirmed on QLever:
+   no pattern, path, sub-query, `EXISTS`, `OPTIONAL`, `GRAPH <urn:graph:search>`, `FROM` or
+   `FROM NAMED` reads the search graph when the parameters are sent (they win over the text), the
+   sidecar graphs answer (`test_graph_scope_qlever.py`). The caller's own `default-graph-uri` is
+   not passed on (by reading: the proxy builds the form itself).
+4. *(note)* **The audit's range of IRIs is not a prefix test.** QLever orders IRIs by collation:
+   `<U/node/>` to `<U/node0>` also takes `<U/node>`, `<U/node&x>` and the nodes of the same URI in
+   another case, and it leaves out a node whose id begins with punctuation. It is exactly the
+   record's nodes because record URIs and node ids are lower-case UUIDs (`lae.ids`); the new test
+   pins both. A record with a foreign URI would get false "extra" triples, never a hidden miss.
+5. *(low, older than this PR; not fixed)* **Drawing the audit's sample is slow at full size**:
+   2,000 random records took 211 s, of which about 190 s is `ORDER BY random()` over 5.3M rows
+   with their data (4,545 chosen records took 48 s). The nightly 500 will spend about three
+   minutes there. Worth an issue; `TABLESAMPLE` or drawing ids first would do.
+6. *(nit)* The batch is cut by the summed size of the single updates; the combined text can be up
+   to 9 bytes longer than that sum (three separators), against a limit of 4 MB of our own.
+
+**The deviations.** (1) Right: the replay adds and removes records, so the count is comparable
+only before it; a run that dies between the check and `replaying` checks again, and nothing writes
+to green in between. (2) Right: the index holds index-form lines, so the difference between them
+is the difference to send. (3) Accepted: it is the probe's policy. Such an index cannot stall the
+queue unnoticed: every round logs `sync_updates_refused` (an error, with status and body) and
+backs off up to 30 s, and the lag grows in `/health/ready` and the metrics; writing without the
+version would be the worse outcome. The question asked for an old index costs 2 ms at full size.
+(4) Right, and tested. (5) Right: the probe uses it. (6) and (7) are honest descriptions of how
+the figures were made.
+
+**Measured again** (same machine, shared; index at 471,863 added triples, 94 % of the threshold):
+
+- 900 publishes at 9 a second for 100 s, none failed: publish to QLever p50 0.184 s, **p95 0.352
+  s**, max 0.414 s; visible to a query p95 0.337 s. Added triples afterwards: 473,254.
+- audit, both graphs: **0 differences** in all 4,545 records changed since the build (11,332
+  events, mine included), and 0 in 2,000 other random records; nothing skipped.
+- QLever tests locally on 0.7.0: the 20 of sync, rebuild and combine passed, and the five new ones.
+
+**§8.3 row 3 without searches** is acceptable for PR 1: until PR 2 the search beside it is the old
+one, whose queries are what #306 is about. **PR 2 owes row 3 with 10 clients searching**, at 90 %
+of the threshold, beside rows 2, 4 and 6.
+
+**CI.** This PR adds about 17 s of tests to a job that takes 8 to 14 minutes on `main`; the run
+that hit the limit was the runner, not the change. A small PR of its own should raise the
+`backend` job's limit from 15 to 25 minutes and add `--durations=25` to see what to split.
+
+**Not verified.** The 983 waiting events (another batch would have crossed the threshold; the
+implementer's log agrees with the figure). The export, build and rebuild at full size, and a
+full-size rebuild with publishes arriving (the rebuild tests cover it on both graphs, 4 of them on
+QLever). The search equivalence of two indexes (by reading: the old queries name only predicates
+that do not occur in the search graph). The QLever tests of the vocabulary, search, curation and
+bootstrap packages. 10M records, Linux.

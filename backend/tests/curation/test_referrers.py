@@ -53,7 +53,6 @@ from lae.publish import errors as publish_errors
 from lae.rdf import expand_to_ntriples
 from lae.settings import Settings
 from lae.sync.active import ACTIVE_KEY, ActiveIndex, IndexClients, legacy_index
-from lae.sync.events import Mode, build_event_update
 from tests.api.conftest import insert_record, new_uri
 from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
     Curated,
@@ -73,7 +72,9 @@ from tests.sync.conftest import (
     clients_of,
     copy_store,
     current_data,
+    held_by,
     insert_event,
+    loaded_text,
     person,
     publish_content,
     publish_new,
@@ -100,6 +101,13 @@ async def published_referrer(curated: Curated, who: Caller, target: str) -> tupl
 def triple(subject: str, predicate: str, obj: str) -> pyoxigraph.Quad:
     return pyoxigraph.Quad(
         pyoxigraph.NamedNode(subject), pyoxigraph.NamedNode(predicate), pyoxigraph.NamedNode(obj)
+    )
+
+
+def mentions(store: pyoxigraph.Store, target: str) -> list[pyoxigraph.Quad]:
+    """The triples of the records themselves (not their search triples) with object ``target``."""
+    return list(
+        store.quads_for_pattern(None, None, pyoxigraph.NamedNode(target), pyoxigraph.DefaultGraph())
     )
 
 
@@ -159,7 +167,7 @@ async def test_a_reference_not_yet_in_the_index_blocks_through_postgres(
 ) -> None:
     target_id, target = await published_person(curated, editor)
     referrer_id, referrer = await published_referrer(curated, editor, target)
-    assert isinstance(curated.qlever, IndexClient) and len(curated.qlever.store) == 0
+    assert isinstance(curated.qlever, IndexClient) and held_by(curated.qlever.store) == set()
 
     found = await check(db_engine, target_id, curated.qlever)
 
@@ -184,7 +192,7 @@ async def test_a_removed_reference_still_in_the_index_does_not_block(
     del data["produced_by"]
     await publish_content(curated.served, network, editor, referrer_id, data)  # v2: pending
 
-    assert len(list(index.store.quads_for_pattern(None, None, pyoxigraph.NamedNode(target)))) == 1
+    assert len(mentions(index.store, target)) == 1
     found = await check(db_engine, target_id, index)
 
     assert (found.total, found.records, found.blocking) == (0, (), False)
@@ -275,10 +283,7 @@ async def test_nodes_and_derived_nodes_count_as_their_record_once(
     index.store.add(
         triple(derived_node_iri(referrer, target), "https://linked.art/ns/terms/equivalent", target)
     )
-    subjects = {
-        quad.subject.value
-        for quad in index.store.quads_for_pattern(None, None, pyoxigraph.NamedNode(target))
-    }
+    subjects = {quad.subject.value for quad in mentions(index.store, target)}
     assert len(subjects) == 3 and {record_of_subject(s) for s in subjects} == {referrer}
 
     found = await check(db_engine, target_id, index)
@@ -370,7 +375,7 @@ async def test_a_done_event_above_the_watermark_is_judged_by_postgres(
     assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE status <> 'done'") == 0
     index.answering = snapshot  # the restored index
     await set_watermark(conn, mark)
-    in_snapshot = list(snapshot.quads_for_pattern(None, None, pyoxigraph.NamedNode(target)))
+    in_snapshot = mentions(snapshot, target)
     assert len(in_snapshot) == (0 if still_refers else 1)
 
     unsynced, _ = await unsynced_records_now(db_engine)
@@ -889,11 +894,7 @@ async def test_list_referrers_is_complete(
             half.add(record.id)
             if half is synced:  # in the index, as a build would have put it
                 lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
-                await index.update(
-                    build_event_update(
-                        Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=()
-                    )
-                )
+                await index.update(loaded_text(data["id"], lines))
             else:  # an event above the watermark: judged by PostgreSQL
                 await insert_event(conn, record.id, "publish", None, 1)
     everyone = synced | unsynced
@@ -931,11 +932,7 @@ async def test_a_listing_that_fills_its_limit_is_exceeded_whatever_was_dropped(
         data = loaded_referrer(new_uri(), target)
         loaded.append((await insert_record(db_engine, data)).id)
         lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
-        await index.update(
-            build_event_update(
-                Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=()
-            )
-        )
+        await index.update(loaded_text(data["id"], lines))
     await set_status(db_engine, loaded[0], RecordStatus.DELETED)
 
     full = await listed(db_engine, target_id, index, 2)  # LIMIT 3 returns 3 URIs, 2 active

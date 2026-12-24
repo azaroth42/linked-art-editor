@@ -63,25 +63,19 @@ async def data_of(engine: AsyncEngine, record_id: UUID) -> Record:
 
 
 async def exported(db_url: str, tmp_path: Path, name: str) -> pyoxigraph.Store:
-    """The default-graph triples ``lae bootstrap export-nt`` writes for the database now."""
+    """The index ``lae bootstrap export-nt`` would build of the database now."""
     out = tmp_path / f"{name}.nt"
     settings = Settings(database_url=db_url, base_uri=BASE_URI, context_version=1)
     await export_nt(out, settings=settings, workers=1)
     store = pyoxigraph.Store()
     store.load(input=out.read_bytes(), format=pyoxigraph.RdfFormat.N_QUADS)
-    default = pyoxigraph.Store()
-    default.extend(
-        pyoxigraph.Quad(quad.subject, quad.predicate, quad.object)
-        for quad in store
-        if quad.graph_name == pyoxigraph.DefaultGraph()
-    )
-    return default
+    return store
 
 
-def restricted(store: pyoxigraph.Store, uris: list[str]) -> set[pyoxigraph.Triple]:
-    """The triples of ``uris`` (subject a record or one of its nodes)."""
+def restricted(store: pyoxigraph.Store, uris: list[str]) -> set[pyoxigraph.Quad]:
+    """The triples of ``uris`` (subject a record or one of its nodes), in every graph."""
     return {
-        quad.triple
+        quad
         for quad in store
         if any(quad.subject.value == u or quad.subject.value.startswith(u + "/node/") for u in uris)
     }
@@ -204,7 +198,7 @@ async def test_merge_and_unmerge_with_two_referrers(
         assert await record_triples(client, a_uri) == 0
         assert await links(client, r1_uri, b_uri) >= 2
         assert await links(client, r2_uri, b_uri) >= 1
-        assert await links(client, b_uri, a_uri) == 1
+        assert await links(client, b_uri, a_uri) == 1  # an equivalent: in no search triple
     await agrees_with_export(client, db_url, tmp_path, "merged", list(four.values()))
 
     response = await unmerge(curated, editor, result["merge_batch_id"])

@@ -19,15 +19,20 @@ data (QLever holds only published records). Order of the checks, each before any
    real parse, no SERVICE; else 403 ``LAE-SPARQL-001`` / ``-004`` or 400 ``-002`` / ``-012``.
    A parse that took long costs the caller's rate-limit bucket more than its one token
    (``lae.sparql.public.parse_cost``).
-4. **Forward** to ``LAE_QLEVER_URL`` (the query endpoint; never ``LAE_QLEVER_UPDATE_URL``, never
+4. **The graphs** (``public_graphs``; ADR-0074). The search triples in ``urn:graph:search`` are the
+   index of our own search, not the institution's data, so they are hidden: the request names the
+   default graph and the sidecar graphs, as ``default-graph-uri`` and again as
+   ``named-graph-uri`` (so ``GRAPH ?g`` works). A query with a ``FROM`` or ``FROM NAMED`` of its own
+   gets neither, because QLever lets the parameters override the query's clauses.
+5. **Forward** to ``LAE_QLEVER_URL`` (the query endpoint; never ``LAE_QLEVER_UPDATE_URL``, never
    the access token, no cookie or header of the caller but a known ``Accept``) as a form ``POST``
-   with ``query`` and ``timeout=<sparql_public_timeout_s>s``, under our own timeout of the same
-   length (504 ``LAE-SPARQL-008``). At most ``MAX_CONCURRENT`` queries of this process run at
-   once; the others wait within their timeout. QLever refuses (403) a ``timeout`` above its own
-   ``default-query-timeout`` from a caller without the access token; the proxy then sends the
-   query once more without ``timeout``, so that QLever's own limit applies (a
-   ``sparql_public_timeout_s`` above it cannot lengthen a query, but no longer fails them all).
-5. **The answer** is read in chunks up to ``MAX_RESPONSE_BYTES`` (16 MiB; beyond, 502
+   with ``query``, the graphs and ``timeout=<sparql_public_timeout_s>s``, under our own timeout of
+   the same length (504 ``LAE-SPARQL-008``). At most ``MAX_CONCURRENT`` queries of this process run
+   at once; the others wait within their timeout. QLever refuses (403) a ``timeout`` above its own
+   ``default-query-timeout`` from a caller without the access token; the proxy then sends the query
+   once more without ``timeout``, so that QLever's own limit applies (a ``sparql_public_timeout_s``
+   above it cannot lengthen a query, but no longer fails them all).
+6. **The answer** is read in chunks up to ``MAX_RESPONSE_BYTES`` (16 MiB; beyond, 502
    ``LAE-SPARQL-009``) and returned with QLever's content type. A 4xx of QLever (its parser
    refused the query) is 400 ``LAE-SPARQL-010`` with QLever's message as ``detail``; anything
    else 502 ``LAE-SPARQL-010``. QLever unreachable or not configured: 503 ``LAE-SPARQL-011``.
@@ -40,21 +45,25 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from collections.abc import Iterable
 from typing import Annotated, Any, Final
 from urllib.parse import parse_qs
 
 import httpx
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.errors import ApiError
 from lae.app import get_app_settings, get_engine, get_http_client
+from lae.db.models import SIDECAR_DATASET_IDS, SidecarDataset
 from lae.logging import get_logger
-from lae.ops.health import active_qlever_url
 from lae.ops.maintenance import get_settings_store
 from lae.settings import Settings
 from lae.settings_store import SettingsStore
-from lae.sparql import public
+from lae.sidecar.datasets import GRAPH_PREFIX
+from lae.sparql import DEFAULT_GRAPH, public
 from lae.sparql.public import (
     MAX_QUERY_BYTES,
     CheckedQuery,
@@ -64,6 +73,7 @@ from lae.sparql.public import (
     client_address,
     parse_networks,
 )
+from lae.sync.active import read_active_session
 
 MAX_RESPONSE_BYTES: Final = 16 * 1024 * 1024
 MAX_CONCURRENT: Final = 8
@@ -174,11 +184,19 @@ async def _forward(
     checked: CheckedQuery,
     accept: str,
     timeout_s: int,
+    graphs: list[str],
 ) -> Response:
-    """Send the checked query to QLever's query endpoint; read the bounded answer."""
+    """Send the checked query to QLever's query endpoint; read the bounded answer.
+
+    ``graphs`` are the graphs it may read, unless it names its own.
+    """
     headers = {"Accept": accept, "Content-Type": FORM, "Accept-Encoding": "identity"}
 
-    async def ask(data: dict[str, str]) -> tuple[int, str, bytes]:
+    form: dict[str, str | list[str]] = {"query": checked.text}
+    if not checked.has_dataset:
+        form |= {"default-graph-uri": graphs, "named-graph-uri": graphs}
+
+    async def ask(data: dict[str, str | list[str]]) -> tuple[int, str, bytes]:
         async with client.stream(
             "POST", qlever_url, data=data, headers=headers, timeout=float(timeout_s)
         ) as answer:
@@ -189,10 +207,10 @@ async def _forward(
                     raise Refusal(502, public.RESPONSE_TOO_LARGE, {"max_bytes": MAX_RESPONSE_BYTES})
             return answer.status_code, answer.headers.get("content-type", accept), bytes(body)
 
-    code, media_type, body = await ask({"query": checked.text, "timeout": f"{timeout_s}s"})
+    code, media_type, body = await ask({**form, "timeout": f"{timeout_s}s"})
     if code == status.HTTP_403_FORBIDDEN:
         # The timeout is above QLever's own and we send no access token (module docstring).
-        code, media_type, body = await ask({"query": checked.text})
+        code, media_type, body = await ask(form)
     if code >= 400:
         raise Refusal(
             400 if 400 <= code < 500 else 502,
@@ -215,17 +233,32 @@ def _detail(body: bytes) -> str:
     return ""
 
 
-async def _active_url(request: Request, settings: Settings) -> str:
-    """The active index's query URL, read for this request (Step 2.18); without QLever, or
-    with an unreadable ``qlever_active`` row, the query service is unavailable."""
+def public_graphs(sidecar_graphs: Iterable[str]) -> list[str]:
+    """Every graph the public may read: the default graph, the label graph of each known sidecar
+    dataset and the ``sidecar_graphs`` that are loaded. Not ``urn:graph:search``."""
+    labels = [GRAPH_PREFIX + dataset_id for dataset_id in SIDECAR_DATASET_IDS]
+    return list(dict.fromkeys([DEFAULT_GRAPH, *labels, *sidecar_graphs]))
+
+
+async def _active_index(request: Request, settings: Settings) -> tuple[str, list[str]]:
+    """The active index's query URL (Step 2.18) and the graphs the public may read, read for
+    this request in one session; without QLever, or with an unreadable ``qlever_active`` row, the
+    query service is unavailable."""
     try:
-        url = await active_qlever_url(get_engine(request), settings)
+        async with AsyncSession(get_engine(request)) as session:
+            index = await read_active_session(session, settings)
+            loaded = await session.scalars(
+                select(SidecarDataset.graph_iri)
+                .where(SidecarDataset.graph_iri.is_not(None))
+                .order_by(SidecarDataset.id)
+            )
+            graphs = public_graphs(graph for graph in loaded if graph)
     except Exception as exc:
         logger.warning("sparql_active_index_unreadable", error=type(exc).__name__)
         raise Refusal(503, public.QLEVER_UNAVAILABLE) from exc
-    if url is None:
+    if not index.configured:
         raise Refusal(503, public.QLEVER_UNAVAILABLE)
-    return url
+    return index.url, graphs
 
 
 async def _answer(
@@ -265,12 +298,14 @@ async def _answer(
 
     try:
         checked = await classify(await _query_text(request), charge_parse)
-        qlever_url = await _active_url(request, settings)
+        qlever_url, graphs = await _active_index(request, settings)
         accept = _accept(request.headers.get("accept"), checked.form)
         try:
             async with asyncio.timeout(timeout_s):
                 async with semaphore:
-                    response = await _forward(client, qlever_url, checked, accept, timeout_s)
+                    response = await _forward(
+                        client, qlever_url, checked, accept, timeout_s, graphs
+                    )
         except TimeoutError as exc:
             raise Refusal(504, public.TIMED_OUT, {"seconds": timeout_s}) from exc
         except httpx.TimeoutException as exc:

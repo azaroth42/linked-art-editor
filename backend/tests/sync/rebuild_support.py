@@ -15,7 +15,8 @@ port (``FakeControl.update_faults``, ``query_faults``).
 stack (``served``, ``network``, ``editor``) and helpers: ``sync`` runs the worker to quiescence
 on the active index (following swaps), ``rebuild`` requests and runs one, ``phase`` helpers run
 one phase at a time, and ``assert_exact`` is the oracle of §5: the store holds exactly, per
-record, the stored lines of its latest revision (or the export's lines), and nothing of a
+record, the stored lines of its latest revision (or the export's lines) and, if its search version
+is current, exactly the search triples of those lines in the search graph, and nothing of a
 deleted, merged or never-published record. The export runs in a thread (``EXPORT_WORKERS = 1``,
 no process pool), ``rebuild.pause`` records and returns at once, and ``rebuild.utcnow`` is the
 world's clock (``world.clock.advance``).
@@ -39,24 +40,29 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.bootstrap import export as export_module
+from lae.rdf.search_form import SEARCH_GRAPH, VERSION_LINE
 from lae.settings import Settings
 from lae.sync import rebuild
 from lae.sync.active import ActiveIndex, legacy_index, read_active
 from lae.sync.qlever_client import QLeverError
 from lae.sync.rebuild import RebuildPhase, RebuildState
 from lae.sync.worker import Target, TargetChanged, _behind, catch_up, process_batch, resolve_target
-from lae.vocab.usage import DEFAULT_GRAPH
 from tests.publish.conftest import Caller
 from tests.sync.conftest import (
     TOKEN,
     Network,
     RecordingClient,
     Served,
+    expected_search,
     expected_store,
+    localized,
     person,
     publish_content,
     publish_new,
     revision_lines,
+    rows_of,
+    search_of,
+    solutions,
 )
 
 BLUE_PORT = 7100
@@ -141,17 +147,6 @@ class FakeControl:
         return [call for call in self.calls if call[0] == "start"]
 
 
-def _cell(term: Any) -> Any:
-    if term is None:
-        return None
-    if isinstance(term, pyoxigraph.Literal):
-        datatype = term.datatype.value if term.datatype is not None else ""
-        if datatype.endswith(("#integer", "#int", "#long")):
-            return int(term.value)
-        return term.value
-    return term.value
-
-
 class StoreClient(RecordingClient):
     """A client of the server on ``port`` of ``control`` (looked up at each request)."""
 
@@ -169,7 +164,7 @@ class StoreClient(RecordingClient):
         return store
 
     def apply(self, sparql: str) -> None:
-        self._store().update(sparql)
+        self._store().update(localized(sparql))
 
     async def update(self, sparql: str) -> None:
         fault = self.control.update_faults.get(self.port)
@@ -189,22 +184,16 @@ class StoreClient(RecordingClient):
             error = fault(sparql)
             if error is not None:
                 raise error
-        return self._store().query(sparql.replace(f"GRAPH <{DEFAULT_GRAPH}>", ""))
+        return solutions(self._store(), sparql)
 
     async def query(self, sparql: str) -> list[dict[str, Any]]:
-        solutions = self._solutions(sparql)
-        if isinstance(solutions, bool):
-            return [{"boolean": solutions}]
-        if isinstance(solutions, pyoxigraph.QueryBoolean):
-            return [{"boolean": bool(solutions)}]
-        names = [variable.value for variable in solutions.variables]
-        return [{name: _cell(solution[name]) for name in names} for solution in solutions]
+        return rows_of(self._solutions(sparql))
 
     async def query_cells(self, sparql: str) -> list[dict[str, str | None]]:
-        solutions = self._solutions(sparql)
-        names = [variable.value for variable in solutions.variables]
+        found = self._solutions(sparql)
+        names = [variable.value for variable in found.variables]
         rows: list[dict[str, str | None]] = []
-        for solution in solutions:
+        for solution in found:
             row: dict[str, str | None] = {}
             for name in names:
                 term = solution[name]
@@ -419,16 +408,35 @@ class World:
             )
             assert row is not None
             found = record_triples(store, row["uri"])
+            in_search = {t for t in search_of(store) if t.subject.value == row["uri"]}
             if row["status"] != "active" or row["version"] == 0:
                 assert found == set(), (row["uri"], row["status"])
+                assert in_search == set(), (row["uri"], row["status"])
                 continue
             wanted = (lines or {}).get(record_id)
-            expected = expected_store(
-                wanted if wanted is not None else await self.latest_lines(record_id)
-            )
+            if wanted is None:
+                wanted = await self.latest_lines(record_id)
+            expected = expected_store(wanted)
             assert found == expected, (row["uri"], found ^ expected)
+            if not is_current(store):
+                assert search_of(store) == set()  # built by older code: the worker adds none
+                continue
+            wanted_search = expected_search(row["uri"], wanted)
+            assert in_search == wanted_search, (row["uri"], in_search ^ wanted_search)
         for uri in absent:
             assert record_triples(store, uri) == set(), uri
+            assert not [t for t in search_of(store) if t.subject.value == uri], uri
+
+
+def is_current(store: pyoxigraph.Store) -> bool:
+    """Whether ``store`` says it has search triples of the running code's version."""
+    return bool(solutions(store, f"ASK {{ GRAPH <{SEARCH_GRAPH}> {{ {VERSION_LINE} }} }}"))
+
+
+def outdated(store: pyoxigraph.Store) -> None:
+    """Make the empty ``store`` one that older code filled: it has a triple, and no version."""
+    own = pyoxigraph.NamedNode("https://older.test/record")
+    store.add(pyoxigraph.Quad(own, own, own))
 
 
 def record_triples(store: pyoxigraph.Store, uri: str) -> set[pyoxigraph.Triple]:

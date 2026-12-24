@@ -82,7 +82,9 @@ from lae.bootstrap.common import (
 from lae.db.models import OutboxEventStatus
 from lae.logging import get_logger
 from lae.rdf import EXPANDER_VERSION
+from lae.rdf.search_form import SEARCH_NS, SEARCH_VERSION
 from lae.settings import Settings
+from lae.sparql import iri
 from lae.sync.active import (
     ACTIVE_KEY,
     PREVIOUS_KEY,
@@ -97,6 +99,7 @@ from lae.sync.active import (
 )
 from lae.sync.events import EVENT_COLUMNS, event_from_row
 from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.search_graph import read_search_version
 from lae.sync.worker import (
     BATCH_SIZE,
     OUTBOX_CHANNEL,
@@ -107,6 +110,7 @@ from lae.sync.worker import (
     classify,
     confirm_rejection,
     redacted_body,
+    search_written,
     watermark_value,
 )
 
@@ -765,17 +769,20 @@ async def _fail(
 
 
 def _check_versions(state: RebuildState, settings: Settings) -> None:
-    """``LAE-QLEVER-009`` when the code's expander or context version is not the export's."""
+    """``LAE-QLEVER-009`` when the code's expander, context or search version is not the export's.
+
+    An export made before the search triples existed has no search version, which is another one.
+    """
     if state.export is None:
         return
-    export = (state.export.get("expander_version"), state.export.get("context_version"))
-    current = (EXPANDER_VERSION, settings.context_version)
+    current = {
+        "expander_version": EXPANDER_VERSION,
+        "context_version": settings.context_version,
+        "search_version": SEARCH_VERSION,
+    }
+    export = {key: state.export.get(key) for key in current}
     if export != current:
-        raise RebuildError(
-            VERSION_CHANGED,
-            export={"expander_version": export[0], "context_version": export[1]},
-            current={"expander_version": current[0], "context_version": current[1]},
-        )
+        raise RebuildError(VERSION_CHANGED, export=export, current=current)
 
 
 def _directory_bytes(path: Path) -> int:
@@ -893,6 +900,9 @@ async def _export(
             "expander_version",
             "records",
             "bytes",
+            "search_version",
+            "search_records",
+            "search_triples",
         )
     }
     export["path"] = str(out)
@@ -1001,7 +1011,13 @@ async def _replay_pass(
         rows = await conn.fetch(_REPLAY_ROWS, after, horizon, _REPLAYED_STATUSES, BATCH_SIZE)
         if not rows:
             break
-        plan = await _plan(conn, [event_from_row(row) for row in rows], built_through)
+        try:
+            with_search = await search_written(conn, green)  # green's own version, never blue's
+        except UpdatesRefusedError as error:
+            raise _refused(error, green) from error
+        plan = await _plan(
+            conn, [event_from_row(row) for row in rows], built_through, with_search=with_search
+        )
         if plan.head_error is not None:
             return await _blocked(conn, state, plan.events[0].id, str(plan.head_error)), applied
         text = plan.text
@@ -1038,7 +1054,7 @@ async def _one_by_one(
     """A rejected batch: its events alone, in order; the first rejected alone is confirmed."""
     applied = 0
     single = len(plan.events) == 1
-    for event, update in zip(plan.events, plan.updates, strict=True):
+    for event, update in zip(plan.events, plan.texts, strict=True):
         if update:
             rejected = single  # a batch of one was already sent alone
             if not single:
@@ -1084,30 +1100,79 @@ and the server then refuses to start without the text index files (``docs/questi
 COUNT_QUERY: Final = "SELECT (COUNT(*) AS ?c) WHERE { ?s ?p ?o }"
 
 
+SEARCH_COUNT_QUERY: Final = (
+    f"SELECT (COUNT(?s) AS ?n) WHERE {{ ?s {iri(SEARCH_NS + 'record')} ?c }}"
+)
+"""How many records have search triples."""
+SEARCH_RANGE_QUERY: Final = (
+    f"SELECT ?s WHERE {{ ?s {iri(SEARCH_NS + 'word')} ?w . "
+    'FILTER(?w >= "a" && ?w < "a\uffff") } LIMIT 1'
+)
+"""A prefix range over the words, as a search for an unfinished word asks."""
+
+
+async def _ask_green(green: QLeverClient, check: str, sparql: str) -> list[dict[str, Any]]:
+    try:
+        return await green.query(sparql)
+    except QLeverError as error:
+        raise RebuildError(
+            GREEN_NOT_READY, check=check, detail=redacted_body(str(error), green)[:500]
+        ) from error
+
+
+async def check_loaded(green: QLeverClient, state: RebuildState) -> None:
+    """Green as built, before any event is replayed: as many records have search triples as the
+    export wrote (contract 2.20d §3.3 (b)). The replay adds and removes records, so the numbers
+    are comparable only here. Raises ``RebuildError`` (``GREEN_NOT_READY``, check ``search``).
+    """
+    rows = await _ask_green(green, "search", SEARCH_COUNT_QUERY)
+    count = rows[0].get("n") if len(rows) == 1 else None
+    expected = (state.export or {}).get("search_records")
+    if count != expected:
+        raise RebuildError(
+            GREEN_NOT_READY,
+            check="search",
+            detail=f"{count} records have search triples, the export wrote {expected}",
+        )
+
+
 async def check_green(green: QLeverClient, state: RebuildState) -> None:
     """The green checks of item 11 (``/ping`` is ``IndexControl.serving``, made just before).
 
     ``ASK {}``; a ``ql:contains-word`` query answers without error (the text index exists); the
-    triple count is above 0 if the export had records; ``PROBE_UPDATE`` acknowledged. Raises
+    index has the export's search version, and a prefix range over the search words answers
+    (contract 2.20d §3.3; the number of records is ``check_loaded``'s); the index holds more than
+    that version if the export had records; ``PROBE_UPDATE`` acknowledged. Raises
     ``RebuildError`` (``GREEN_NOT_READY`` with the check, ``PROBE_REFUSED``).
     """
 
     async def ask(check: str, sparql: str) -> list[dict[str, Any]]:
-        try:
-            return await green.query(sparql)
-        except QLeverError as error:
-            raise RebuildError(
-                GREEN_NOT_READY, check=check, detail=redacted_body(str(error), green)[:500]
-            ) from error
+        return await _ask_green(green, check, sparql)
 
     await ask("ask", ASK_QUERY)
     await ask("text", TEXT_QUERY)
+    try:
+        version = await read_search_version(green)
+    except QLeverError as error:
+        raise RebuildError(
+            GREEN_NOT_READY, check="search", detail=redacted_body(str(error), green)[:500]
+        ) from error
+    expected = (state.export or {}).get("search_version")
+    if version is None or version != expected:
+        raise RebuildError(
+            GREEN_NOT_READY,
+            check="search",
+            detail=f"the index has search version {version}, the export {expected}",
+        )
+    await ask("search", SEARCH_RANGE_QUERY)
     rows = await ask("count", COUNT_QUERY)
     count = rows[0].get("c") if len(rows) == 1 else None
     if not isinstance(count, int) or isinstance(count, bool):
         raise RebuildError(GREEN_NOT_READY, check="count", detail=repr(rows)[:500])
-    if count <= 0 and (state.export or {}).get("records", 0) > 0:
-        raise RebuildError(GREEN_NOT_READY, check="count", detail="the index holds no triple")
+    if count <= 1 and (state.export or {}).get("records", 0) > 0:
+        raise RebuildError(
+            GREEN_NOT_READY, check="count", detail="the index holds nothing but its search version"
+        )
     try:
         await green.update(PROBE_UPDATE)
     except QLeverError as error:
@@ -1528,10 +1593,12 @@ async def _run_phases(
             elif state.phase == RebuildPhase.STARTING:
                 _remove_export(state, settings)  # left by a run that died after the build
                 await _start(control, state)
+                green = green or make_client(green_index(state, settings))
+                await check_loaded(green, state)
                 state = await _commit_phase(conn, state, phase=RebuildPhase.REPLAYING)
             elif state.phase == RebuildPhase.REPLAYING:
                 await _start(control, state)  # kept if serving, restarted if its port is free
-                green = make_client(green_index(state, settings))
+                green = green or make_client(green_index(state, settings))
                 state = await _replay(conn, settings, control, state, green, should_stop)
         return state
     finally:

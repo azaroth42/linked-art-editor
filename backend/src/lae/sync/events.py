@@ -1,4 +1,4 @@
-"""Translation of one outbox event into the SPARQL Update that applies it (Step 1.11 contract §2.1).
+"""Translation of outbox events into the SPARQL Update that applies them (Step 1.11 contract §2.1).
 
 An event says that a record went from ``from_version`` to ``to_version``. Its update is built
 **only from ``record_revisions``** (the stored canonical N-Triples and JSON-LD of those versions)
@@ -6,18 +6,39 @@ and ``records.uri``: ``records.data`` is never read and nothing is expanded, so 
 of an event is the same whenever it is made, however many versions were published since
 (contract §3 item 1). The worker trusts ``payload.drift_check`` as publish computed it.
 
-There are four modes (``choose_mode``, item 2):
+``translate_event`` gives an ``IndexUpdate``: what the event does to the two graphs the worker
+writes, the default graph (the record's own triples) and ``SEARCH_GRAPH`` (its search triples,
+``lae.rdf.search_form``, ADR-0074), as sets. ``combine`` merges the updates of a batch and
+``render`` writes one as SPARQL, in at most four operations.
+
+There are four modes (``choose_mode``, item 2), with ``S(l)`` the search triples of the lines ``l``:
 
 - ``INSERT``: a first publish (``from_version`` NULL). ``INSERT DATA`` of every line of
-  ``to_version``; no revision 0 is looked up.
+  ``to_version`` and of their search triples; no revision 0 is looked up.
 - ``DIFF``: ``DELETE DATA (old - new) ; INSERT DATA (new - old)`` between the stored lines of
-  ``from_version`` and ``to_version``, pasted unchanged. Valid only when QLever holds exactly the
-  lines of ``from_version`` (item 6); an empty diff is ``""``, nothing to send.
-- ``REPLACE``: ``DELETE WHERE { <s> ?p ?o }`` for every subject the record may have in QLever,
-  then ``INSERT DATA`` of every line of ``to_version``. Chosen when ``drift_check`` is set,
+  ``from_version`` and ``to_version``, and the same between ``S(old)`` and ``S(new)``. Valid only
+  when QLever holds exactly the lines of ``from_version`` (item 6); an empty diff renders as
+  ``""``, nothing to send.
+- ``REPLACE``: every triple of every subject the record may have in the default graph is deleted,
+  and every triple of the record's URI in the search graph; then ``INSERT DATA`` of every line of
+  ``to_version`` and ``S`` of them. Chosen when ``drift_check`` is set,
   when the stored lines of ``from_version`` are empty (a bulk-loaded version that could not be
   expanded), or when the record's previous event is a dead letter (``unhealed``, item 5).
-- ``RETRACT``: the ``DELETE WHERE`` part alone, for a ``delete`` event.
+- ``RETRACT``: the deletions of ``REPLACE`` alone, for a ``delete`` event.
+
+**The last event on a triple decides** (``combine``; contract 2.20d §2.3, ADR-0074 item 7). The
+events of a batch become one update in which each triple is retracted, deleted or inserted as the
+last event that touches it says. That is not a net difference between the first and the last
+version, which contract 1.11 item 9 forbids: no deletion is dropped because a later one makes it
+unnecessary, no insertion because the triple is "already there". So the combined update has the
+effect of the separate ones **from any state of the index**, and repeating a batch, or sending
+one again that was applied in part, converges as before (item 17). One harmless exception: when
+two different lines are one value to QLever (``"1.0"`` and ``"1.00"`` as ``xsd:double``), the
+combined update can keep a triple the separate ones would have lost although the record has it.
+
+**The target must have search triples** (``with_search``; ``lae.sync.search_graph``): the worker
+passes ``True`` only for an index whose search version is the running code's; ``False`` leaves the
+three search fields empty.
 
 The subjects retracted (item 4) are the union, over every revision ``v`` with
 ``lo <= v <= from_version``, of ``owned_subjects(jsonld_v, uri)`` and the subjects of the stored
@@ -56,12 +77,15 @@ import zstandard
 
 from lae.db.models import OutboxEventKind
 from lae.rdf import decompress, diff_triples, owned_subjects, parse_ntriples
+from lae.rdf.canonical import check_lines
+from lae.rdf.index_form import index_lines
+from lae.rdf.search_form import search_triples
 from lae.sparql.terms import iri
-from lae.sparql.updates import build_delete_where_subjects, build_update
+from lae.sparql.updates import render_update
 from lae.sync.errors import REVISION_MISSING, UNREADABLE, UNTRANSLATABLE, EventError
 
 UPDATE_SEPARATOR: Final = " ;\n"
-"""Between two operations of one update, and between the updates of a batch."""
+"""Between two operations of one update."""
 
 EVENT_COLUMNS: Final = (
     "id, kind::text AS kind, record_id, from_version, to_version, payload::text AS payload, "
@@ -75,10 +99,10 @@ _DETAIL_CHARS: Final = 500
 class Mode(StrEnum):
     """How one event is applied to QLever."""
 
-    INSERT = "insert"  # INSERT DATA of every to_version triple
-    DIFF = "diff"  # DELETE DATA (old - new) ; INSERT DATA (new - old)
-    REPLACE = "replace"  # DELETE WHERE per subject ; INSERT DATA of every to_version triple
-    RETRACT = "retract"  # DELETE WHERE per subject
+    INSERT = "insert"  # insert every to_version triple
+    DIFF = "diff"  # delete (old - new), insert (new - old)
+    REPLACE = "replace"  # retract the subjects, insert every to_version triple
+    RETRACT = "retract"  # retract the subjects
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,33 +169,141 @@ def choose_mode(
     return Mode.DIFF
 
 
+def _subject(line: str) -> str:
+    return line[1 : line.index(">")]
+
+
 def subjects_of(lines: Iterable[str]) -> set[str]:
     """Return the subject IRI of each canonical N-Triples line (``<s> <p> <o> .``)."""
-    return {line[1 : line.index(">")] for line in lines}
+    return {_subject(line) for line in lines}
 
 
-def build_event_update(
+_NONE: Final[frozenset[str]] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class IndexUpdate:
+    """What one event, or a batch of them, does to the index: retract, then delete, then insert.
+
+    Lines are canonical and in their index form (``lae.rdf.index_form``). No line is in both the
+    delete and the insert set of a graph.
+    """
+
+    retract: frozenset[str] = _NONE
+    """Subjects: all their triples in the default graph go."""
+    retract_search: frozenset[str] = _NONE
+    """Record URIs: all their triples in ``SEARCH_GRAPH`` go."""
+    delete: frozenset[str] = _NONE
+    insert: frozenset[str] = _NONE
+    delete_search: frozenset[str] = _NONE
+    insert_search: frozenset[str] = _NONE
+
+
+def _index_form(lines: Iterable[str]) -> frozenset[str]:
+    return frozenset(index_lines(check_lines(lines)))
+
+
+def build_index_update(
     mode: Mode,
     *,
-    old_lines: frozenset[str],
-    new_lines: frozenset[str],
-    retract_subjects: Collection[str],
-) -> str:
-    """Return the SPARQL Update of one event, or ``""`` when there is nothing to send.
+    uri: str,
+    old_lines: Collection[str],
+    new_lines: Collection[str],
+    retract_subjects: Iterable[str],
+    with_search: bool,
+) -> IndexUpdate:
+    """The update of one event of the record ``uri`` (module docstring).
 
     ``old_lines`` is used by ``DIFF`` only, ``new_lines`` by every mode but ``RETRACT``,
-    ``retract_subjects`` by ``REPLACE`` and ``RETRACT``. In ``REPLACE`` the ``DELETE WHERE``
-    operations come first: the insert must survive them. Raises ``ValueError`` for a line that is
-    not canonical or a subject that is not a writable IRI.
+    ``retract_subjects`` by ``REPLACE`` and ``RETRACT``. The search triples are derived from the
+    canonical lines, not from their index form. Raises ``ValueError`` for a line that is not
+    canonical or a subject that is not a writable IRI.
     """
+
+    def search(lines: Iterable[str]) -> frozenset[str]:
+        return _index_form(search_triples(uri, lines)) if with_search else _NONE
+
     if mode == Mode.INSERT:
-        return build_update((), new_lines)
+        return IndexUpdate(insert=_index_form(new_lines), insert_search=search(new_lines))
     if mode == Mode.DIFF:
-        return build_update(*diff_triples(old_lines, new_lines))
-    retract = build_delete_where_subjects(retract_subjects)
+        # Compared in index form: two lines the index holds as one triple are one triple here.
+        delete, insert = diff_triples(_index_form(old_lines), _index_form(new_lines))
+        delete_search, insert_search = diff_triples(search(old_lines), search(new_lines))
+        return IndexUpdate(
+            delete=delete,
+            insert=insert,
+            delete_search=delete_search,
+            insert_search=insert_search,
+        )
+    retract = frozenset(retract_subjects)
+    retract_search = frozenset({uri}) if with_search else _NONE
+    for subject in retract | retract_search:
+        iri(subject)
     if mode == Mode.RETRACT:
-        return retract
-    return UPDATE_SEPARATOR.join(part for part in (retract, build_update((), new_lines)) if part)
+        return IndexUpdate(retract=retract, retract_search=retract_search)
+    return IndexUpdate(
+        retract=retract,
+        retract_search=retract_search,
+        insert=_index_form(new_lines),
+        insert_search=search(new_lines),
+    )
+
+
+class _Graph:
+    """The three sets of one graph while ``combine`` builds them."""
+
+    def __init__(self) -> None:
+        self.retract: set[str] = set()
+        self.delete: set[str] = set()
+        self.insert: dict[str, set[str]] = {}  # by subject, so that a retraction finds its lines
+
+    def add(self, retract: frozenset[str], delete: frozenset[str], insert: frozenset[str]) -> None:
+        for subject in retract:
+            self.insert.pop(subject, None)
+        self.retract |= retract
+        for line in delete:
+            self.insert.get(_subject(line), set()).discard(line)
+        self.delete |= delete
+        self.delete -= insert
+        for line in insert:
+            self.insert.setdefault(_subject(line), set()).add(line)
+
+    def inserted(self) -> frozenset[str]:
+        return frozenset(line for lines in self.insert.values() for line in lines)
+
+
+def combine(updates: Iterable[IndexUpdate]) -> IndexUpdate:
+    """One update with the effect of ``updates`` one after the other, from any state of the index.
+
+    The last word on each triple wins (module docstring). For each update in turn, in each graph:
+    *retract* ``R`` removes the lines of the subjects in ``R`` from ``insert`` and adds ``R`` to
+    ``retract``; *delete* ``D`` removes ``D`` from ``insert`` and adds it to ``delete``; *insert*
+    ``I`` removes ``I`` from ``delete`` and adds it to ``insert``.
+    """
+    own, search = _Graph(), _Graph()
+    for update in updates:
+        own.add(update.retract, update.delete, update.insert)
+        search.add(update.retract_search, update.delete_search, update.insert_search)
+    return IndexUpdate(
+        retract=frozenset(own.retract),
+        retract_search=frozenset(search.retract),
+        delete=frozenset(own.delete),
+        insert=own.inserted(),
+        delete_search=frozenset(search.delete),
+        insert_search=search.inserted(),
+    )
+
+
+def render(update: IndexUpdate) -> str:
+    """``update`` as SPARQL, at most four operations; ``""`` when there is nothing to send."""
+    return render_update(
+        retract=update.retract,
+        retract_search=update.retract_search,
+        delete=update.delete,
+        insert=update.insert,
+        delete_search=update.delete_search,
+        insert_search=update.insert_search,
+    )
 
 
 # -- reading Postgres ---------------------------------------------------------------------------
@@ -299,9 +431,13 @@ async def _first_touch(conn: asyncpg.Connection, event: Event, built_through: in
 
 
 async def translate_event(
-    conn: asyncpg.Connection, event: Event, *, built_through: int | None = None
-) -> str:
-    """Return the SPARQL Update of ``event``, or ``""`` if there is nothing to send.
+    conn: asyncpg.Connection,
+    event: Event,
+    *,
+    with_search: bool,
+    built_through: int | None = None,
+) -> IndexUpdate:
+    """Return the ``IndexUpdate`` of ``event`` (an empty one if there is nothing to send).
 
     Only reads Postgres (``records.uri``, ``record_revisions``, earlier ``outbox_events`` of the
     record). Raises ``EventError``.
@@ -312,6 +448,8 @@ async def translate_event(
     (``RETRACT`` for a delete), because the index holds the export's re-expansion of the record,
     which need not be the stored lines of ``from_version``; and dead letters at or below ``B``
     are covered by the build (``_dead_letter_floor``).
+
+    ``with_search``: the target index has current search triples (module docstring).
     """
     check_translatable(event)
     uri = await _record_uri(conn, event)
@@ -337,8 +475,13 @@ async def translate_event(
         low = event.from_version if floor is None else min(event.from_version, floor)
         subjects = await _retract_subjects(conn, event, uri, low, event.from_version)
     try:
-        return build_event_update(
-            mode, old_lines=old_lines, new_lines=new_lines, retract_subjects=subjects
+        return build_index_update(
+            mode,
+            uri=uri,
+            old_lines=old_lines,
+            new_lines=new_lines,
+            retract_subjects=subjects,
+            with_search=with_search,
         )
     except ValueError as error:  # already checked; kept as a diagnostic rather than a crash
         raise _unreadable(event, event.to_version, error) from error

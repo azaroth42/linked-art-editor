@@ -59,6 +59,7 @@ from tests.publish.conftest import (
     validate,
     validated_states,
 )
+from tests.sync.conftest import held_by
 
 WAITING_FOR_A_LOCK = text(
     "SELECT count(*) FROM pg_stat_activity "
@@ -879,7 +880,9 @@ async def test_a_publish_holding_its_target_makes_the_delete_wait_then_refuse(
         assert outcome(refused) == (409, "LAE-REC-007")
         assert refused.json()["params"] == {"total": 1, "records": [referrer], "vocabularies": []}
         index = curated.qlever
-        assert isinstance(index, IndexClient) and len(index.store) == 0  # found by PostgreSQL
+        assert (
+            isinstance(index, IndexClient) and held_by(index.store) == set()
+        )  # found by PostgreSQL
         assert fingerprint(await stored(db_engine, target_id)) == target_before
     finally:
         release.set()  # never leave it parked holding its locks

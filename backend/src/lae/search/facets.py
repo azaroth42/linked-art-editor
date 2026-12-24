@@ -85,6 +85,7 @@ from lae.db.models import CrdtDraft, QaFinding, QaFindingStatus
 from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
+from lae.rdf.search_form import BEGIN_PATHS, END_PATHS, REFERENCE_FACETS, REPRESENTATION
 from lae.search.common import (
     INDEX_UNAVAILABLE,
     MAX_QUERY_LENGTH,
@@ -99,6 +100,7 @@ from lae.search.common import (
 )
 from lae.settings import Settings
 from lae.sparql import (
+    DEFAULT_GRAPH,
     Filter,
     GraphPattern,
     GroupBy,
@@ -111,7 +113,6 @@ from lae.sparql import (
     string_literal,
 )
 from lae.sync.qlever_client import QLeverClient, QLeverError
-from lae.vocab.usage import DEFAULT_GRAPH
 
 PAGE_SIZE: Final = 20
 """Results per page."""
@@ -151,39 +152,8 @@ STATUSES: Final = (DRAFT_STATUS, QA_STATUS)
 OPEN_QA: Final = (QaFindingStatus.OPEN.value, QaFindingStatus.CLAIMED.value)
 """``qa_findings.status`` values that count as an open finding."""
 
-REFERENCE_FACETS: Final[Mapping[str, tuple[str, ...]]] = {
-    "classified_as": ("crm:P2_has_type",),
-    "made_of": ("crm:P45_consists_of",),
-    "carried_out_by": (
-        "crm:P14_carried_out_by",
-        "crm:P108i_was_produced_by/crm:P14_carried_out_by",
-        "crm:P108i_was_produced_by/crm:P9_consists_of/crm:P14_carried_out_by",
-        "crm:P94i_was_created_by/crm:P14_carried_out_by",
-        "crm:P94i_was_created_by/crm:P9_consists_of/crm:P14_carried_out_by",
-    ),
-    "language": ("crm:P72_has_language",),
-}
-"""Facets whose values are the IRIs at the end of one of the property paths, from the record."""
-
 FACET_ORDER: Final = (CLASS_FACET, *REFERENCE_FACETS, HAS_IIIF_FACET)
 """The QLever facets, in the order they are answered."""
-
-REPRESENTATION: Final = "crm:P138i_has_representation"
-
-BEGIN_PATHS: Final = (
-    "crm:P4_has_time-span/crm:P82a_begin_of_the_begin",
-    "crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P82a_begin_of_the_begin",
-    "crm:P94i_was_created_by/crm:P4_has_time-span/crm:P82a_begin_of_the_begin",
-    "crm:P98i_was_born/crm:P4_has_time-span/crm:P82a_begin_of_the_begin",
-    "crm:P95i_was_formed_by/crm:P4_has_time-span/crm:P82a_begin_of_the_begin",
-)
-END_PATHS: Final = (
-    "crm:P4_has_time-span/crm:P82b_end_of_the_end",
-    "crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P82b_end_of_the_end",
-    "crm:P94i_was_created_by/crm:P4_has_time-span/crm:P82b_end_of_the_end",
-    "crm:P100i_died_in/crm:P4_has_time-span/crm:P82b_end_of_the_end",
-    "crm:P99i_was_dissolved_by/crm:P4_has_time-span/crm:P82b_end_of_the_end",
-)
 
 XSD_DATE_TIME: Final = "http://www.w3.org/2001/XMLSchema#dateTime"
 MIN_YEAR: Final = -9999

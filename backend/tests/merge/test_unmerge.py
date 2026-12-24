@@ -158,8 +158,9 @@ async def test_unmerge_writes_every_row_together(
     row = await conn.fetchrow(
         f"SELECT {EVENT_COLUMNS} FROM outbox_events WHERE id = $1", a.events[-1].id
     )
-    update = await translate_event(conn, event_from_row(row))
-    assert update.startswith("DELETE WHERE") and "INSERT DATA" in update
+    update = await translate_event(conn, event_from_row(row), with_search=True)
+    assert update.retract and update.insert and not update.delete
+    assert update.retract_search and update.insert_search and not update.delete_search
     batch = await batch_of(db_engine, batch_id)
     assert batch.reverted_by == editor.id and batch.reverted_at is not None
     assert batch.reverted_at.isoformat().replace("+00:00", "Z")[:19] == body["reverted_at"][:19]

@@ -16,6 +16,13 @@ probe apart by ``sparql == PROBE_UPDATE``, rejects updates that contain a marker
 (``reject_containing``) and scripts failures by request number (``len(client.sent)``).
 ``expected_store`` gives the triples QLever should hold.
 
+The stores know QLever's name for the default graph and answer the audit's range over IRIs
+(``localized``), and a query that names no graph reads the union of all of them, as in QLever
+(``solutions``). A client made without a store gets ``current_store()``: an index without records
+whose search version is current (ADR-0074), so that the worker's updates carry search triples and
+it has no version to write. ``triples_of`` gives the records' own triples, ``search_of`` the search
+triples.
+
 ``logged`` captures the worker's JSON log lines; ``named`` picks the events of one name.
 """
 
@@ -24,11 +31,14 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from typing import Any
+from urllib.parse import parse_qs
 from uuid import UUID
 
 import asyncpg
+import httpx
 import orjson
 import pyoxigraph
 import pytest
@@ -38,10 +48,31 @@ from lae.bootstrap.common import QLEVER_INDEX_WATERMARK, asyncpg_dsn
 from lae.db.models import Record
 from lae.logging import configure_logging
 from lae.rdf import decompress, parse_ntriples
+from lae.rdf.search_form import (
+    SEARCH_GRAPH,
+    SEARCH_SUBJECT,
+    SEARCH_VERSION,
+    VERSION_LINE,
+    in_search_graph,
+    search_triples,
+)
 from lae.settings import Settings
+from lae.sparql import DEFAULT_GRAPH
 from lae.sync.active import ACTIVE_KEY, PREVIOUS_KEY, REBUILD_KEY, IndexClients, legacy_index
-from lae.sync.events import EVENT_COLUMNS, UPDATE_SEPARATOR, Event, event_from_row
+from lae.sync.events import (
+    EVENT_COLUMNS,
+    UPDATE_SEPARATOR,
+    Event,
+    IndexUpdate,
+    Mode,
+    build_index_update,
+    combine,
+    event_from_row,
+    render,
+    translate_event,
+)
 from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.search_graph import VERSION_QUERY
 from lae.sync.worker import Target
 from tests.api.conftest import (  # noqa: F401  (fixtures)
     BASE_URI,
@@ -61,19 +92,73 @@ TOKEN = "sync-test-token-5f1c"
 Behaviour = Callable[["RecordingClient", str], Awaitable[None]]
 
 
+_IRI_RANGE = re.compile(r"FILTER\(\?s >= <([^>]*/)> && \?s < <([^>]*)0>\)")
+
+
+def localized(sparql: str) -> str:
+    """``sparql`` as pyoxigraph understands it: QLever's name of the default graph is not a graph
+    there, and it does not order IRIs (contract 2.20d §12; test 34 compares both on QLever)."""
+
+    def starts_with(match: re.Match[str]) -> str:
+        assert match[1] == match[2] + "/"
+        return f'FILTER(STRSTARTS(STR(?s), "{match[1]}"))'
+
+    return _IRI_RANGE.sub(starts_with, sparql.replace(f"GRAPH <{DEFAULT_GRAPH}>", ""))
+
+
+def solutions(store: pyoxigraph.Store, sparql: str) -> Any:
+    """What ``store`` answers to a query meant for QLever, whose default is the union of all
+    graphs; a query that names the default graph reads only that one."""
+    union = f"GRAPH <{DEFAULT_GRAPH}>" not in sparql
+    return store.query(localized(sparql), use_default_graph_as_union=union)
+
+
+def python_value(term: Any) -> Any:
+    """A pyoxigraph term as ``QLeverClient.query`` gives a cell (``parse_value``)."""
+    if term is None:
+        return None
+    if isinstance(term, pyoxigraph.Literal):
+        datatype = term.datatype.value if term.datatype is not None else ""
+        if datatype.endswith(("#integer", "#int", "#long")):
+            return int(term.value)
+    return term.value
+
+
+def rows_of(found: Any) -> list[dict[str, Any]]:
+    """Solutions, or the answer of an ``ASK``, as ``QLeverClient.query`` gives them."""
+    if isinstance(found, pyoxigraph.QueryBoolean):
+        return [{"result": "true" if found else "false"}]
+    names = [variable.value for variable in found.variables]
+    return [{name: python_value(solution[name]) for name in names} for solution in found]
+
+
+SEARCH = pyoxigraph.NamedNode(SEARCH_GRAPH)
+
+
+def current_store(lines: Iterable[str] = ()) -> pyoxigraph.Store:
+    """An index of ``lines`` (own triples) whose search version is current."""
+    store = pyoxigraph.Store()
+    text = "".join(f"{line}\n" for line in (in_search_graph(VERSION_LINE), *lines))
+    store.load(input=text.encode(), format=pyoxigraph.RdfFormat.N_QUADS)
+    return store
+
+
 class RecordingClient(QLeverClient):
     """Records every update; applies it to ``store`` unless ``behaviour`` decides otherwise."""
 
     def __init__(self, store: pyoxigraph.Store | None = None, token: str = TOKEN) -> None:
         super().__init__("http://qlever.invalid:7024", "http://qlever.invalid:7024", token)
-        self.store = store if store is not None else pyoxigraph.Store()
+        self.store = store if store is not None else current_store()
         self.sent: list[str] = []
         self.acknowledged: list[str] = []
         self.behaviour: Behaviour | None = None
 
     def apply(self, sparql: str) -> None:
         """Apply ``sparql`` to the store."""
-        self.store.update(sparql)
+        self.store.update(localized(sparql))
+
+    async def query(self, sparql: str) -> list[dict[str, Any]]:
+        return rows_of(solutions(self.store, sparql))
 
     async def update(self, sparql: str) -> None:
         self.sent.append(sparql)
@@ -82,6 +167,14 @@ class RecordingClient(QLeverClient):
         else:
             self.apply(sparql)
         self.acknowledged.append(sparql)
+
+
+def current_version_answer(request: httpx.Request) -> httpx.Response | None:
+    """The answer of a current index to the worker's question before each batch (``None`` for any
+    other request)."""
+    if parse_qs(request.content.decode()).get("query") != [VERSION_QUERY]:
+        return None
+    return httpx.Response(200, json={"selected": ["?v"], "res": [[f'"{SEARCH_VERSION}"']]})
 
 
 def target_of(client: QLeverClient) -> Target:
@@ -162,7 +255,78 @@ def operations(update: str) -> list[str]:
 
 
 def triples_of(store: pyoxigraph.Store) -> set[pyoxigraph.Triple]:
-    return {quad.triple for quad in store}
+    """The triples of the default graph: the records' own."""
+    own = store.quads_for_pattern(None, None, None, pyoxigraph.DefaultGraph())
+    return {quad.triple for quad in own}
+
+
+def search_of(store: pyoxigraph.Store) -> set[pyoxigraph.Triple]:
+    """The search triples of ``store``, without its version."""
+    version = pyoxigraph.NamedNode(SEARCH_SUBJECT)
+    found = store.quads_for_pattern(None, None, None, SEARCH)
+    return {quad.triple for quad in found if quad.subject != version}
+
+
+def held_by(store: pyoxigraph.Store) -> set[pyoxigraph.Triple]:
+    """Everything the worker wrote: own triples and search triples (no triple is both)."""
+    return triples_of(store) | search_of(store)
+
+
+def expected_search(uri: str, lines: Iterable[str]) -> set[pyoxigraph.Triple]:
+    """The search triples a current index holds for the record ``uri`` with ``lines``."""
+    return expected_store(search_triples(uri, lines))
+
+
+def retracting(subjects: Iterable[str]) -> str:
+    """The operation that removes every own triple of ``subjects``."""
+    return render(IndexUpdate(retract=frozenset(subjects)))
+
+
+def loaded_text(uri: str, lines: Iterable[str]) -> str:
+    """The update that puts a record's ``lines`` and its search triples into a current index."""
+    return render(
+        build_index_update(
+            Mode.INSERT,
+            uri=uri,
+            old_lines=frozenset(),
+            new_lines=frozenset(lines),
+            retract_subjects=(),
+            with_search=True,
+        )
+    )
+
+
+async def expected_of(
+    conn: asyncpg.Connection, versions: dict[UUID, int | None]
+) -> set[pyoxigraph.Triple]:
+    """What ``held_by`` a current index is, for these records at these versions (``None``: the
+    record's current one)."""
+    expected: set[pyoxigraph.Triple] = set()
+    for record_id, version in versions.items():
+        row = await conn.fetchrow("SELECT uri, version FROM records WHERE id = $1", record_id)
+        assert row is not None
+        lines = await revision_lines(conn, record_id, version or row["version"])
+        expected |= expected_store(lines) | expected_search(row["uri"], lines)
+    return expected
+
+
+async def own_text(conn: asyncpg.Connection, event: Event, **options: Any) -> str:
+    """The update of ``event`` for an index without search triples, as SPARQL."""
+    return render(await translate_event(conn, event, with_search=False, **options))
+
+
+async def full_text(conn: asyncpg.Connection, event: Event, **options: Any) -> str:
+    """The update of ``event`` alone for a current index, as SPARQL."""
+    return render(await translate_event(conn, event, with_search=True, **options))
+
+
+async def batch_text(conn: asyncpg.Connection, events: Iterable[Event], **options: Any) -> str:
+    """The one update the worker sends for ``events`` to a current index."""
+    return render(
+        combine(
+            [await translate_event(conn, event, with_search=True, **options) for event in events]
+        )
+    )
 
 
 def expected_store(lines: Iterable[str]) -> set[pyoxigraph.Triple]:

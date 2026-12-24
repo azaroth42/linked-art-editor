@@ -381,6 +381,7 @@ def build_index(
         "index_bytes": built["index_bytes"],
         "ready_seconds": round(ready_s, 1),
         "triples_served": triples,
+        "search_version": meta.get("search_version") if meta is not None else None,
         "update_access_token": access_token is not None,
         "sync_state": state,
         "stop_command": shlex.join(stop_command(name, port)),

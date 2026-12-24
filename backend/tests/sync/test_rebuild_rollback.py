@@ -225,5 +225,5 @@ async def test_rollback_uses_blues_built_through_and_times(world: World) -> None
     await world.edit(edited, "Times Thorpe II")
     await world.sync()
     mine = [update for update in blue.sent[sent:] if f"<{uri}>" in update]
-    assert mine and all("DELETE WHERE" not in update for update in mine)
+    assert mine and all("} WHERE {" not in update for update in mine)
     await world.assert_exact(world.blue, [edited])

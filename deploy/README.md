@@ -416,8 +416,8 @@ scheduler's host (it runs in the foreground to the swap). One rebuild runs at a 
 
 **What happens.** Export of published records and live sidecar graphs at a settled outbox
 watermark; `qlever index` in a new directory (log in `<dir>/qlever-index-command-output.txt`);
-start on the free rebuild port; checks (a triple count, a text query, an update the server must
-acknowledge); replay of the events published since the export; then the swap. Until the swap
+start on the free rebuild port; checks (a triple count, a text query, the search triples, an
+update the server must acknowledge); replay of the events published since the export; then the swap. Until the swap
 nothing the live system reads changes, and a failure leaves the current index live and removes
 the new one. Sidecar loads and unloads are refused (409 `LAE-SIDECAR-015`) while a rebuild runs.
 After the swap the sync worker, search, backlinks, delete protection and `/sparql` use the

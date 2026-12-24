@@ -21,6 +21,7 @@ from lae.rdf.index_form import (
     index_lines,
     index_value,
 )
+from lae.rdf.search_form import search_quads
 from lae.sidecar.build import as_quad
 from lae.sparql.updates import build_graph_insert, build_update
 from lae.sync.audit import cell_term, triples_of
@@ -179,8 +180,9 @@ def test_the_export_writes_the_index_form_and_expand_record_the_canonical_lines(
     batch = expand_batch([(URI, data, 1)], compress=True)
     written = gzip.decompress(batch.data).decode().splitlines()
     canonical, _ = expand_record(URI, data, 1)
-    assert batch.failures == [] and batch.triples == len(canonical) == len(written)
-    assert written == index_lines(canonical)
+    search = search_quads(URI, canonical)
+    assert batch.failures == [] and batch.triples == len(canonical)
+    assert written == [*index_lines(canonical), *search] and len(search) == batch.search_triples
     assert f'"{2**64 - 1}"^^<{XSD}decimal> .' in "\n".join(written)
     assert f'"{2**64 - 1}"^^<{XSD}integer> .' in "\n".join(canonical)
     assert f'"12"^^<{XSD}integer> .' in "\n".join(written)
