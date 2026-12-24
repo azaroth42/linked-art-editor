@@ -3409,10 +3409,11 @@ Verdict: **merge**. The design holds against the contract; no defect was found i
    from the server at some write in 1,011 of the 1,500 crafted-heavy runs (`rebuild_differs`); the compaction only
    changes which browsers agree with the server. The sender needs `edit_draft`. Contract §9 now
    says so. Default: accept.
-4. *(low, text; not changed)* **A draft frozen at the freeze bound is described as a pre-#215
+4. *(low, text; fixed in issue #320)* **A draft frozen at the freeze bound is described as a pre-#215
    draft**: `FrozenDraftError`'s docstring, `lae.crdt.errors.FROZEN_DRAFT` and the English text of
    `LAE-CRDT-012` ("saved by an earlier version"). The remedy in the text (publish or discard) is
-   right. Left for a follow-up, since it touches `backend/src` and the locale file.
+   right. Left for a follow-up, since it touches `backend/src` and the locale file. Issue #320
+   reworded all three to cover both causes.
 5. *(note)* `InMemoryRoomManager.apply_update` retries once after `RoomClosedError`; a second one
    is answered 409 `DRAFT_SUPERSEDED`. With a bound of 7 rows and 60 concurrent writers
    (`test_compaction_racing_with_writers_loses_nothing`) that happens, and the test now retries;
