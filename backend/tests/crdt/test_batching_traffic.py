@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import time
 from typing import Any
 from uuid import UUID
 
@@ -56,6 +57,9 @@ from tests.crdt.test_batching import (
 from tests.crdt.test_rooms import FakeChannel, connection, manager_for, names
 
 SEEDS = range(int(os.environ.get("LAE_BATCH_TRAFFIC_SEEDS", "4")))
+WAIT_SECONDS = 60.0
+"""The test engine opens a connection per transaction, so a run of a hundred batches of one takes
+seconds, more on a busy machine."""
 
 
 class Witness(FakeChannel):
@@ -86,7 +90,8 @@ async def all_read(room: Room, *sockets: Connection) -> None:
         )
 
     calm = 0
-    for _ in range(20_000):
+    deadline = time.monotonic() + WAIT_SECONDS
+    while time.monotonic() < deadline:
         calm = calm + 1 if quiet() else 0
         if calm >= 5:  # a frame is between the queue and the room for one turn at most
             return
@@ -156,6 +161,7 @@ async def test_every_answer_to_a_step_1_holds_what_its_socket_sent_before(
                     len(s.channel.answers) == len(a)  # type: ignore[attr-defined]
                     for s, a in zip(sockets, asked, strict=True)
                 ),
+                seconds=WAIT_SECONDS,
                 what="every step 1 answered",
             )
             assert all(s.close_code is None for s in sockets)
@@ -238,7 +244,7 @@ async def test_nothing_behind_a_refused_update_is_stored_or_answered(
                 assert bad.close_code is None  # nothing is told while the batch before it is held
                 gate.proceed.set()
                 await outcomes([first])
-            await asyncio.wait_for(asyncio.shield(served), 20)
+            await asyncio.wait_for(asyncio.shield(served), WAIT_SECONDS)
             assert bad.close_code == CLOSE_UNPROJECTABLE_UPDATE
             await all_read(room, twin, other)
             rows = [update for _id, update in await rows_with_ids(db_engine, record_id)]
