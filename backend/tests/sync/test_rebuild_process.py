@@ -189,14 +189,18 @@ async def test_a_crash_between_the_build_and_its_record_builds_again_from_the_ex
     await world.assert_exact(await world.active_store(), records)
 
 
-async def test_a_resume_with_another_expander_version_fails_and_cleans_up(
-    world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("version", "other"),
+    [("EXPANDER_VERSION", rebuild.EXPANDER_VERSION + 1), ("SEARCH_VERSION", "2.1")],
+)
+async def test_a_resume_with_another_version_fails_and_cleans_up(
+    world: World, monkeypatch: pytest.MonkeyPatch, version: str, other: Any
 ) -> None:
     first, _ = await world.publish("Deployed Dean")
     await world.sync()
     state = await world.to_phase(RebuildPhase.REPLAYING)  # green started
     assert world.control.serving(state.name or "", state.port or 0)
-    monkeypatch.setattr(rebuild, "EXPANDER_VERSION", rebuild.EXPANDER_VERSION + 1)  # a deploy
+    monkeypatch.setattr(rebuild, version, other)  # a deploy
     blue_before = len(world.blue)
     state = await world.run()
     assert state.phase == RebuildPhase.FAILED

@@ -8,13 +8,15 @@ The main process reads ``records`` through a server-side cursor inside one ``REP
 snapshot and hands batches to a process pool; each worker repairs ids (``clean_ids``) and expands
 every record with ``lae.rdf.expand_to_ntriples``, the production expansion with all of its
 ownership and sanitation checks, using the record's own ``records.context_version``. The main
-process appends what comes back to the output file, in completion order; each record's lines
-are sorted, and written in their index form (``lae.rdf.index_form``: an integer QLever cannot
-hold becomes an ``xsd:decimal``, ADR-0069). A record that raises ``ExpansionError``, or has an
-id that cannot be repaired, is written to the report and skipped; ``lae bootstrap load`` rejects
-such records already (ADR-0030), so this only happens to rows that came in some other way. With
-an output name ending in ``.gz``, each worker gzip-compresses its batch, and the members
-concatenate into one valid gzip file, so compression runs in parallel too.
+process appends what comes back to the output file, in completion order; each record's lines are
+sorted, and written in their index form (``lae.rdf.index_form``: an integer QLever cannot hold
+becomes an ``xsd:decimal``, ADR-0069), followed by its search triples as quads in
+``urn:graph:search`` (``lae.rdf.search_form``, derived from the same lines before they are put in
+index form; ADR-0074). The file has one quad with the version of those rules. A record that raises
+``ExpansionError``, or has an id that cannot be repaired, is written to the report and skipped;
+``lae bootstrap load`` rejects such records already (ADR-0030), so this only happens to rows that
+came in some other way. With an output name ending in ``.gz``, each worker gzip-compresses its
+batch, and the members concatenate into one valid gzip file, so compression runs in parallel too.
 
 **Sidecar labels.** For every ``entity_labels`` row whose ``source`` is not ``local``, the file
 gets ``<uri> rdf:type <class>`` and one ``<uri> rdfs:label "label"@lang`` per language, as quads in
@@ -83,6 +85,7 @@ from lae.rdf.canonical import escape_literal
 from lae.rdf.expand import rdf_triples
 from lae.rdf.index_form import index_lines
 from lae.rdf.sanitize import clean_iri
+from lae.rdf.search_form import SEARCH_VERSION, VERSION_LINE, in_search_graph, search_quads
 from lae.settings import Settings
 
 STAGE: Final = "export"
@@ -136,9 +139,13 @@ class ExpandedBatch(NamedTuple):
     """What a worker returns for one batch of records."""
 
     data: bytes
-    """N-Triples lines of the records that expanded, gzip-compressed if requested."""
+    """N-Quads lines of the records that expanded, gzip-compressed if requested."""
     records: int
     triples: int
+    """The records' own triples, without their search triples."""
+    search_records: int
+    """Records with search triples (those whose root has a class)."""
+    search_triples: int
     repaired_ids: int
     failures: list[Failure]
     cpu_s: float
@@ -158,11 +165,11 @@ def expand_record(uri: str, text: str, context_version: int) -> tuple[list[str],
 
 
 def expand_batch(rows: list[tuple[str, str, int]], compress: bool) -> ExpandedBatch:
-    """Worker entry point: expand ``(uri, data, context_version)`` rows into N-Triples bytes."""
+    """Worker entry point: expand ``(uri, data, context_version)`` rows into N-Quads bytes."""
     cpu0 = time.process_time()
     chunks: list[str] = []
     failures: list[Failure] = []
-    records = triples = repaired = 0
+    records = triples = repaired = search_records = search_triples = 0
     for uri, text, context_version in rows:
         try:
             lines, repaired_ids = expand_record(uri, text, context_version)
@@ -176,14 +183,26 @@ def expand_batch(rows: list[tuple[str, str, int]], compress: bool) -> ExpandedBa
             code = NO_RECORD_URI if uri in invalid else INVALID_ID
             failures.append(Failure(STAGE, uri, code, uri, invalid))
             continue
-        chunks.append("".join(f"{line}\n" for line in index_lines(lines)))
+        search = search_quads(uri, lines)
+        chunks.append("".join(f"{line}\n" for line in (*index_lines(lines), *index_lines(search))))
+        search_records += bool(search)
+        search_triples += len(search)
         records += 1
         triples += len(lines)
         repaired += repaired_ids
     data = "".join(chunks).encode("utf-8")
     if compress and data:
         data = gzip.compress(data, compresslevel=GZIP_LEVEL, mtime=0)
-    return ExpandedBatch(data, records, triples, repaired, failures, time.process_time() - cpu0)
+    return ExpandedBatch(
+        data,
+        records,
+        triples,
+        search_records,
+        search_triples,
+        repaired,
+        failures,
+        time.process_time() - cpu0,
+    )
 
 
 @functools.cache
@@ -256,14 +275,26 @@ class _Writer:
         self.bytes = 0
         self.records = 0
         self.triples = 0
+        self.search_records = 0
+        self.search_triples = 0
         self.repaired_ids = 0
         self.worker_cpu_s = 0.0
+
+    def add_line(self, line: str, *, compress: bool) -> None:
+        """Append one line that belongs to no record."""
+        data = f"{line}\n".encode()
+        if compress:
+            data = gzip.compress(data, compresslevel=GZIP_LEVEL, mtime=0)
+        self.out.write(data)
+        self.bytes += len(data)
 
     def add(self, batch: ExpandedBatch) -> None:
         self.out.write(batch.data)
         self.bytes += len(batch.data)
         self.records += batch.records
         self.triples += batch.triples
+        self.search_records += batch.search_records
+        self.search_triples += batch.search_triples
         self.repaired_ids += batch.repaired_ids
         self.worker_cpu_s += batch.cpu_s
         self.report.write(batch.failures)
@@ -440,6 +471,7 @@ async def export_nt(
                         "SELECT DISTINCT context_version FROM records WHERE status = 'active'"
                     )
                 )
+                writer.add_line(in_search_graph(VERSION_LINE), compress=compress)
                 await _export_records(
                     conn,
                     pool,
@@ -480,6 +512,9 @@ async def export_nt(
         "workers": workers,
         "records": writer.records,
         "triples": writer.triples,
+        "search_version": SEARCH_VERSION,
+        "search_records": writer.search_records,
+        "search_triples": writer.search_triples,
         "records_failed": sum(
             count for code, count in failures.items() if code != SIDECAR_LABEL_INVALID
         ),

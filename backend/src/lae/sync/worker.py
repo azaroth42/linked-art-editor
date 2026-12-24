@@ -5,11 +5,19 @@ guide text. ``lae.sync.events`` turns one event into its SPARQL Update; this mod
 sends, and records.
 
 **Batches** (``process_batch``). A batch is the pending events with the lowest ids, ascending,
-at most ``BATCH_SIZE``. Their updates are joined with ``" ;\\n"`` in id order and sent in one
-request; events of one record stay separate updates (no coalescing). The batch is cut before the
-first event that would take the text over ``MAX_UPDATE_BYTES`` (one event alone is always sent)
-and before the first event whose translation raises. Nothing is written to Postgres between
-reading the batch and the transaction that records it.
+at most ``BATCH_SIZE``. Their updates are combined in id order into one of at most four
+operations (``lae.sync.events.combine`` and ``render``: the last event on each triple decides, so
+the effect is that of the separate updates from any state of the index; ADR-0074) and sent in
+one request, because QLever's cost is per operation. The batch is cut before the first event
+that would take the summed size of the separate updates over ``MAX_UPDATE_BYTES`` (one event
+alone is always sent) and before the first event whose translation raises. Nothing is written to
+Postgres between reading the batch and the transaction that records it.
+
+**Search triples** (``search_written``; contract 2.20d §2.4). Before each batch, in every path
+that sends one (live, catch-up, replay, and a rebuild's replay), the target is asked for the
+version of its search triples (``lae.sync.search_graph``). The batch carries them only if that is
+the running code's version; an index that is empty and has none gets the version first. An error
+of these queries is ``unavailable``: nothing is recorded and no attempt is counted.
 
 **Acknowledge, then record.** Only after QLever answers 2xx does one transaction set the events
 ``done`` (``processed_at = now()``; the ``UPDATE`` must change exactly the batch's rows) and
@@ -142,12 +150,15 @@ from lae.sync.active import (
 from lae.sync.errors import REJECTED_BODY_CHARS, EventError, rejected
 from lae.sync.events import (
     EVENT_COLUMNS,
-    UPDATE_SEPARATOR,
     Event,
+    IndexUpdate,
+    combine,
     event_from_row,
+    render,
     translate_event,
 )
 from lae.sync.qlever_client import QLeverClient, QLeverError
+from lae.sync.search_graph import SearchVersionError, writes_search
 
 BATCH_SIZE: Final = 50
 BATCH_WINDOW_S: Final = 0.25
@@ -286,9 +297,10 @@ class Target:
 def classify(error: QLeverError) -> Literal["unavailable", "rejected"]:
     """``unavailable`` without a status and for 401, 403, 408, 429 and 5xx; else ``rejected``.
 
-    An ``UpdatesRefusedError`` (the probe was rejected) is ``unavailable`` whatever its status.
+    An ``UpdatesRefusedError`` (the probe was rejected) and a ``SearchVersionError`` (the index did
+    not say which search triples it has) are ``unavailable`` whatever their status.
     """
-    if isinstance(error, UpdatesRefusedError):
+    if isinstance(error, UpdatesRefusedError | SearchVersionError):
         return "unavailable"
     status = error.status
     if status is None or status in _UNAVAILABLE_STATUSES or 500 <= status <= 599:
@@ -535,44 +547,73 @@ class _Plan:
     """The events of a batch with their updates, or the translation error of its head event."""
 
     events: tuple[Event, ...]
-    updates: tuple[str, ...]
+    updates: tuple[IndexUpdate, ...]
+    texts: tuple[str, ...]
+    """Each event's own update as SPARQL, for a rejected batch (``""``: nothing to send)."""
     head_error: EventError | None = None
 
     @property
     def text(self) -> str:
-        return UPDATE_SEPARATOR.join(update for update in self.updates if update)
+        """The one update of the whole batch (``combine``), ``""`` if there is nothing to send."""
+        return self.texts[0] if len(self.texts) == 1 else render(combine(self.updates))
 
     @property
     def ids(self) -> tuple[int, ...]:
         return tuple(event.id for event in self.events)
 
 
+async def search_written(conn: asyncpg.Connection, client: QLeverClient) -> bool:
+    """Whether the next batch to ``client``'s index carries search triples (module docstring).
+
+    Raises a ``QLeverError`` that ``classify`` calls ``unavailable``: ``SearchVersionError``, or
+    ``UpdatesRefusedError`` when an empty index rejects the version triple (a valid update that
+    belongs to no event, like the probe).
+    """
+    _ensure_open(conn)
+    try:
+        return await writes_search(client)
+    except QLeverError as error:
+        if classify(error) == "unavailable":
+            raise
+        raise UpdatesRefusedError(
+            "QLever refused the search version", status=error.status, body=error.body
+        ) from error
+
+
 async def _plan(
-    conn: asyncpg.Connection, events: Sequence[Event], built_through: int | None = None
+    conn: asyncpg.Connection,
+    events: Sequence[Event],
+    built_through: int | None,
+    *,
+    with_search: bool,
 ) -> _Plan:
     """Translate ``events`` in order and cut the batch (contract §3 item 11).
 
-    ``built_through`` is the target index's (``translate_event``, contract 2.18 §3.3).
+    ``built_through`` is the target index's (``translate_event``, contract 2.18 §3.3), and
+    ``with_search`` says whether that index has current search triples (``search_written``).
     """
     included: list[Event] = []
-    updates: list[str] = []
+    updates: list[IndexUpdate] = []
+    texts: list[str] = []
     size = 0
     for event in events:
         try:
-            update = await translate_event(conn, event, built_through=built_through)
+            update = await translate_event(
+                conn, event, with_search=with_search, built_through=built_through
+            )
         except EventError as error:
             if not included:
-                return _Plan((event,), ("",), head_error=error)
+                return _Plan((event,), (IndexUpdate(),), ("",), head_error=error)
             break
-        added = len(update.encode("utf-8"))
-        if added and size:
-            added += len(UPDATE_SEPARATOR)
+        text = render(update)
+        added = len(text.encode("utf-8"))
         if included and size + added > MAX_UPDATE_BYTES:
             break
         included.append(event)
         updates.append(update)
+        texts.append(text)
         size += added
-    return _Plan(tuple(included), tuple(updates))
+    return _Plan(tuple(included), tuple(updates), tuple(texts))
 
 
 async def _pending_events(conn: asyncpg.Connection, limit: int) -> list[Event]:
@@ -699,7 +740,7 @@ async def _send_one_by_one(
     client = target.client
     done: list[int] = []
     sent = 0
-    for event, update in zip(plan.events, plan.updates, strict=True):
+    for event, update in zip(plan.events, plan.texts, strict=True):
         if update:
             _ensure_open(conn)
             try:
@@ -756,7 +797,11 @@ async def process_batch(
     events = await _pending_events(conn, limit)
     if not events:
         return BatchResult("empty", (), None, False, 0, None)
-    plan = await _plan(conn, events, target.built_through)
+    try:
+        with_search = await search_written(conn, client)
+    except QLeverError as error:  # unavailable: the events stay as they are
+        return _unavailable(error, client, (), 0)
+    plan = await _plan(conn, events, target.built_through, with_search=with_search)
     if plan.head_error is not None:
         return await _attempt_failed(conn, target, plan.events[0], str(plan.head_error))
     text = plan.text
@@ -770,7 +815,7 @@ async def process_batch(
                 return _unavailable(error, client, (), 0)
             if len(plan.events) > 1:
                 return await _send_one_by_one(conn, target, plan, expected)
-            failed = await _rejected_alone(conn, target, plan.events[0], plan.updates[0])
+            failed = await _rejected_alone(conn, target, plan.events[0], plan.texts[0])
             if failed is not None:
                 return failed
         sent = 1
@@ -802,7 +847,12 @@ async def apply_event(
     row = await conn.fetchrow(f"SELECT {EVENT_COLUMNS} FROM outbox_events WHERE id = $1", event_id)
     if row is None:
         raise LookupError(f"no outbox event {event_id}")
-    update = await translate_event(conn, event_from_row(row), built_through=built_through)
+    with_search = await search_written(conn, client)
+    update = render(
+        await translate_event(
+            conn, event_from_row(row), with_search=with_search, built_through=built_through
+        )
+    )
     if update:
         await client.update(update)
     return update
@@ -838,7 +888,12 @@ async def replay_batches(
         )
         if not rows:
             return
-        plan = await _plan(conn, [event_from_row(row) for row in rows], built_through)
+        plan = await _plan(
+            conn,
+            [event_from_row(row) for row in rows],
+            built_through,
+            with_search=await search_written(conn, client),
+        )
         if plan.head_error is not None:
             raise plan.head_error
         text = plan.text
@@ -959,7 +1014,7 @@ class _CatchUp:
 
     async def one_by_one(self, plan: _Plan) -> None:
         """After a rejected combined update: each event alone, in order (item 27)."""
-        for event, update in zip(plan.events, plan.updates, strict=True):
+        for event, update in zip(plan.events, plan.texts, strict=True):
             sent = 0
             if update:
                 try:
@@ -981,7 +1036,7 @@ class _CatchUp:
                 if len(plan.events) > 1:
                     await self.one_by_one(plan)
                     return
-                await self.judge(plan.events[0], plan.updates[0])
+                await self.judge(plan.events[0], plan.texts[0])
         await self.acknowledged(plan.ids, 1 if text else 0)
 
     async def round(self, watermark: int, highest: int) -> None:
@@ -998,7 +1053,10 @@ class _CatchUp:
             if not rows:
                 return
             plan = await _plan(
-                self.conn, [event_from_row(row) for row in rows], self.target.built_through
+                self.conn,
+                [event_from_row(row) for row in rows],
+                self.target.built_through,
+                with_search=await search_written(self.conn, self.client),
             )
             await self.batch(plan)
             after = plan.events[-1].id

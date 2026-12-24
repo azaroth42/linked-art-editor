@@ -51,6 +51,22 @@ LAE_TEST_QLEVER_PORT=70<NN> LAE_TEST_QLEVER_GREEN_PORT=71<NN> LAE_TEST_QLEVER_DI
 LAE_REQUIRE_QLEVER=1 uv run pytest -m integration tests/sync/test_rebuild_qlever_integration.py -q -rs
 ```
 
+**Search triples and combined updates** (contract `docs/contracts/2.20d-search-flattened.md` §7;
+ADR-0074). The tests above now run on both graphs: `held_by`, `expected_of` and `assert_exact`
+compare the records' own triples and their search triples.
+
+| File | Tests | Needs |
+| :-- | :-- | :-- |
+| `../rdf/test_search_form.py` | 1–5 | nothing |
+| `test_index_update.py` | 7–9 (the modes, the text, `combine`: every batch over a small universe, and random updates and histories) | nothing (hypothesis, pyoxigraph) |
+| `test_combine_qlever.py` | 9 and 34 on QLever; `LAE_TEST_COMBINE_SEED` and `LAE_TEST_COMBINE_CASES` choose the cases | PostgreSQL and a real QLever; **local only** |
+| `test_search_version.py` | 10–11 | PostgreSQL |
+| `test_rebuild_replay.py`, `test_rebuild_audit.py` | 12, 14; 16 | PostgreSQL |
+
+`combine_support.py` draws the updates and histories from a `random.Random`, so CI and QLever see
+the same kind of cases. `conftest.localized` rewrites what pyoxigraph understands differently: the
+name of QLever's default graph, and a range of IRIs.
+
 **The poisoned world** (`test_batch.poisoned_world`, contract §7.7): three records published and
 processed live; record R's version 2 adds a marker literal and version 3 removes it. The
 watermark is then lowered and the client rejects every update that contains the marker, so

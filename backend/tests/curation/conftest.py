@@ -51,19 +51,20 @@ from lae.bootstrap.common import (
 from lae.bootstrap.index import build_index, stop_command
 from lae.curation.referrers import Referrers, find_referrers
 from lae.db.locks import lock_records
-from lae.rdf import canonical_ntriples
+from lae.rdf.search_form import VERSION_LINE, in_search_graph
 from lae.settings import Settings
 from lae.sync.active import ACTIVE_KEY, PREVIOUS_KEY, REBUILD_KEY
 from lae.sync.qlever_client import QLeverClient
 from lae.sync.worker import process_batch
-from lae.vocab.usage import DEFAULT_GRAPH
 from tests.sync.conftest import (  # noqa: F401  (fixtures)
     RecordingClient,
     Served,
     clients_of,
     editor,
     network,
+    rows_of,
     served,
+    solutions,
     target_of,
     unavailable,
 )
@@ -75,18 +76,6 @@ WAITING_FOR_A_LOCK = text(
 )
 
 QueryHook = Callable[["IndexClient", str], Awaitable[None]]
-
-
-def _value(term: Any) -> Any:
-    """A pyoxigraph term as ``QLeverClient.query`` gives a cell (``parse_value``)."""
-    if term is None:
-        return None
-    if isinstance(term, pyoxigraph.Literal):
-        datatype = term.datatype.value if term.datatype is not None else ""
-        if datatype.endswith(("#integer", "#int", "#long")):
-            return int(term.value)
-        return term.value
-    return term.value
 
 
 class IndexClient(RecordingClient):
@@ -115,12 +104,8 @@ class IndexClient(RecordingClient):
 
     def answer(self, sparql: str) -> list[dict[str, Any]]:
         """Answer ``sparql`` from the store as it is now."""
-        local = sparql.replace(f"GRAPH <{DEFAULT_GRAPH}>", "")
         store = self.store if self.answering is None else self.answering
-        solutions = store.query(local)
-        assert isinstance(solutions, pyoxigraph.QuerySolutions)
-        names = [variable.value for variable in solutions.variables]
-        return [{name: _value(solution[name]) for name in names} for solution in solutions]
+        return rows_of(solutions(store, sparql))
 
 
 @dataclass
@@ -225,7 +210,8 @@ def qlever_server_fixture(db_url: str, tmp_path: Path) -> Iterator[StartQLever]:
         work = tmp_path / f"qlever{len(started)}"
         work.mkdir()
         nt = work / "input.nt"
-        nt.write_bytes(canonical_ntriples(()))
+        # As an export writes it: tests put records into it before the worker's first batch.
+        nt.write_text(f"{in_search_graph(VERSION_LINE)}\n", encoding="utf-8")
         token = secrets.token_hex(16)
         settings = Settings(database_url=db_url, qlever_access_token=SecretStr(token))
         started.append(work)

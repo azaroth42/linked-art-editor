@@ -21,9 +21,18 @@ from lae.corpus import CORPUS_DIR, corpus_files, load_record
 from lae.db.models import OutboxEventKind
 from lae.ids import NODE_PATH, derived_node_iri
 from lae.rdf import EXPANDER_VERSION, compress, diff_triples, owned_subjects
-from lae.sparql.updates import build_delete_where_subjects, build_update
+from lae.rdf.search_form import SEARCH_GRAPH
+from lae.sparql.updates import build_update
 from lae.sync.errors import REVISION_MISSING, UNREADABLE, UNTRANSLATABLE, EventError
-from lae.sync.events import Event, Mode, build_event_update, subjects_of, translate_event
+from lae.sync.events import (
+    Event,
+    IndexUpdate,
+    Mode,
+    build_index_update,
+    render,
+    subjects_of,
+    translate_event,
+)
 from lae.sync.worker import process_batch
 from tests.api.conftest import AAT, insert_record, titled_record
 from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
@@ -42,14 +51,18 @@ from tests.sync.conftest import (
     RecordingClient,
     Served,
     all_events,
+    batch_text,
     copy_store,
     current_data,
     event,
     expected_store,
+    full_text,
     id_of,
     insert_event,
+    localized,
     new_uri,
     operations,
+    own_text,
     pending_events,
     person,
     publish_content,
@@ -57,8 +70,10 @@ from tests.sync.conftest import (
     publish_new,
     publish_ok,
     rename,
+    retracting,
     revision_jsonld,
     revision_lines,
+    search_of,
     set_watermark,
     target_of,
     triples_of,
@@ -68,7 +83,12 @@ RDFS_LABEL = "<http://www.w3.org/2000/01/rdf-schema#label>"
 
 pytestmark = pytest.mark.usefixtures("queue")
 
-DELETE_WHERE = re.compile(r"DELETE WHERE \{ <([^>]*)> \?p \?o \}")
+DG = "http://qlever.cs.uni-freiburg.de/builtin-functions/default-graph"
+RETRACTION = re.compile(
+    rf"DELETE \{{ \?s \?p \?o \}} WHERE \{{ VALUES \?s \{{ ([^{{}}]*) \}} "
+    rf"GRAPH <{re.escape(DG)}> \{{ \?s \?p \?o \}} \}}"
+)
+"""The operation that removes subjects from the default graph, which it must name."""
 ELSEWHERE = "https://elsewhere.test/statement/1"
 """An embedded node's own id: its triples are under a derived node IRI (ADR-0021)."""
 
@@ -79,7 +99,8 @@ async def only_event(conn: asyncpg.Connection) -> Event:
 
 
 def delete_where_subjects(update: str) -> list[str]:
-    return DELETE_WHERE.findall(update)
+    """The subjects whose own triples ``update`` removes."""
+    return [s for found in RETRACTION.findall(update) for s in re.findall(r"<([^>]*)>", found)]
 
 
 async def all_subjects(
@@ -112,7 +133,9 @@ async def test_a_first_publish_inserts_every_triple_and_deletes_nothing(
     result = await process_batch(conn, target_of(client))
 
     assert result.outcome == "done" and result.updates_sent == 1
-    assert client.sent == [build_update([], lines)]
+    pending = (await all_events(conn))[0]["id"]
+    assert await own_text(conn, await event(conn, pending)) == build_update([], lines)
+    assert client.sent == [await full_text(conn, await event(conn, pending))]
     assert client.sent[0].startswith("INSERT DATA {") and "DELETE" not in client.sent[0]
     assert len(operations(client.sent[0])) == 1
 
@@ -135,7 +158,10 @@ async def test_a_changed_title_is_one_delete_and_one_insert(
     update = client.sent[-1]
     delete, insert = operations(update)
     assert delete.startswith("DELETE DATA {") and insert.startswith("INSERT DATA {")
-    deleted, inserted = delete.splitlines()[1:-1], insert.splitlines()[1:-1]
+    # The search triples (test_search_updates.py) are in a block of their own.
+    deleted, inserted = [
+        part.split(f"GRAPH <{SEARCH_GRAPH}>")[0].splitlines()[1:] for part in (delete, insert)
+    ]
     # The name's content and the root _label derived from it (Step 1.19a): nothing else.
     assert len(deleted) == 2 and all('"Night Watch"' in line for line in deleted)
     assert len(inserted) == 2 and all('"The Night Watch"' in line for line in inserted)
@@ -159,13 +185,15 @@ async def test_the_diff_is_between_the_two_revisions_not_the_current_data(
     v1, v2, v3 = [await revision_lines(conn, record_id, v) for v in (1, 2, 3)]
     first, second = await pending_events(conn)
 
-    assert await translate_event(conn, first) == build_update(*diff_triples(v1, v2))
-    assert await translate_event(conn, second) == build_update(*diff_triples(v2, v3))
+    assert await own_text(conn, first) == build_update(*diff_triples(v1, v2))
+    assert await own_text(conn, second) == build_update(*diff_triples(v2, v3))
     result = await process_batch(conn, target_of(client))
     assert result.done == (first.id, second.id)
-    assert client.sent[-1] == " ;\n".join(
-        [build_update(*diff_triples(v1, v2)), build_update(*diff_triples(v2, v3))]
-    )
+    # One update of two operations, in which "Two" is both deleted and never inserted.
+    assert client.sent[-1] == await batch_text(conn, [first, second])
+    delete, insert = operations(client.sent[-1])
+    assert '"One"' in delete and '"Two"' in delete
+    assert '"Three"' in insert and '"Two"' not in insert
 
 
 async def test_a_publish_that_changes_no_triple_sends_nothing(
@@ -182,7 +210,7 @@ async def test_a_publish_that_changes_no_triple_sends_nothing(
     pending = await only_event(conn)
     assert (pending.from_version, pending.to_version) == (1, 2)
 
-    assert await translate_event(conn, pending) == ""
+    assert await own_text(conn, pending) == ""
     result = await process_batch(conn, target_of(client))
 
     assert (result.outcome, result.done, result.updates_sent) == ("done", (pending.id,), 0)
@@ -225,13 +253,13 @@ async def test_drift_check_retracts_the_owned_subjects_of_the_previous_json_ld(
     assert removed in owned and derived_node_iri(uri, ELSEWHERE) in owned
     assert removed not in subjects_of(v2)
 
-    update = await translate_event(conn, pending)
+    update = await own_text(conn, pending)
 
-    assert update == build_delete_where_subjects(owned) + " ;\n" + build_update([], v2)
+    assert update == retracting(owned) + " ;\n" + build_update([], v2)
     assert sorted(delete_where_subjects(update)) == sorted(owned)
     assert "DELETE DATA" not in update
     assert operations(update)[-1].startswith("INSERT DATA {")
-    assert len(operations(update)) == len(owned) + 1
+    assert len(operations(update)) == 2
 
 
 async def test_a_back_filled_revision_without_triples_is_replaced_not_diffed(
@@ -257,11 +285,11 @@ async def test_a_back_filled_revision_without_triples_is_replaced_not_diffed(
     assert await revision_lines(conn, record_id, 1) == frozenset()
     owned = owned_subjects(loaded, uri)
     v2 = await revision_lines(conn, record_id, 2)
-    expected = build_delete_where_subjects(owned) + " ;\n" + build_update([], v2)
+    expected = retracting(owned) + " ;\n" + build_update([], v2)
 
     pending = await only_event(conn)
     assert pending.drift_check
-    assert await translate_event(conn, pending) == expected
+    assert await own_text(conn, pending) == expected
     await conn.execute(
         "UPDATE outbox_events SET payload = jsonb_set(payload, '{drift_check}', 'false') "
         "WHERE id = $1",
@@ -269,7 +297,7 @@ async def test_a_back_filled_revision_without_triples_is_replaced_not_diffed(
     )
     pending = await event(conn, pending.id)
     assert not pending.drift_check
-    assert await translate_event(conn, pending) == expected
+    assert await own_text(conn, pending) == expected
 
 
 async def test_a_delete_event_retracts_every_owned_subject(
@@ -286,14 +314,15 @@ async def test_a_delete_event_retracts_every_owned_subject(
     event_id = await insert_event(conn, record_id, "delete", 2, None)
     subjects = await all_subjects(conn, record_id, uri, 2)
 
-    update = await translate_event(conn, await event(conn, event_id))
+    update = await own_text(conn, await event(conn, event_id))
     result = await process_batch(conn, target_of(client))
 
-    assert update == build_delete_where_subjects(subjects)
-    assert all(DELETE_WHERE.fullmatch(op) for op in operations(update))
+    assert update == retracting(subjects)
+    assert RETRACTION.fullmatch(update)
     assert sorted(delete_where_subjects(update)) == sorted(subjects)
-    assert result.done == (event_id,) and client.sent[-1] == update
-    assert len(client.store) == 0
+    assert result.done == (event_id,)
+    assert client.sent[-1] == await full_text(conn, await event(conn, event_id))
+    assert triples_of(client.store) == search_of(client.store) == set()
 
 
 async def test_an_event_after_a_dead_letter_replaces_from_the_last_applied_version(
@@ -323,9 +352,9 @@ async def test_an_event_after_a_dead_letter_replaces_from_the_last_applied_versi
     subjects = await all_subjects(conn, record_id, uri, 1, 2)
     v3 = await revision_lines(conn, record_id, 3)
 
-    update = await translate_event(conn, heal)
+    update = await own_text(conn, heal)
 
-    assert update == build_delete_where_subjects(subjects) + " ;\n" + build_update([], v3)
+    assert update == retracting(subjects) + " ;\n" + build_update([], v3)
     v1_only = subjects_of(await revision_lines(conn, record_id, 1)) - subjects_of(
         await revision_lines(conn, record_id, 2)
     )
@@ -334,7 +363,7 @@ async def test_an_event_after_a_dead_letter_replaces_from_the_last_applied_versi
     await publish_edit(served, network, editor, db_engine, record_id, rename("Version four"))
     after = await only_event(conn)
     v4 = await revision_lines(conn, record_id, 4)
-    assert await translate_event(conn, after) == build_update(*diff_triples(v3, v4))
+    assert await own_text(conn, after) == build_update(*diff_triples(v3, v4))
 
 
 async def test_an_event_after_two_dead_letters_replaces_from_the_first(
@@ -365,9 +394,9 @@ async def test_an_event_after_two_dead_letters_replaces_from_the_first(
     subjects = await all_subjects(conn, record_id, uri, 1, 2, 3)
     v4 = await revision_lines(conn, record_id, 4)
 
-    update = await translate_event(conn, heal)
+    update = await own_text(conn, heal)
 
-    assert update == build_delete_where_subjects(subjects) + " ;\n" + build_update([], v4)
+    assert update == retracting(subjects) + " ;\n" + build_update([], v4)
     v1_only = subjects_of(await revision_lines(conn, record_id, 1)) - subjects_of(
         await revision_lines(conn, record_id, 3)
     )
@@ -387,7 +416,7 @@ async def test_translation_errors_carry_their_code(
     async def error_of(kind: str, from_version: int | None, to_version: int | None) -> EventError:
         event_id = await insert_event(conn, record_id, kind, from_version, to_version)
         with pytest.raises(EventError) as raised:
-            await translate_event(conn, await event(conn, event_id))
+            await translate_event(conn, await event(conn, event_id), with_search=True)
         return raised.value
 
     missing = await error_of("publish", 1, 2)
@@ -436,7 +465,7 @@ async def test_translation_errors_carry_their_code(
         created_at=(await event(conn, missing.params["event"])).created_at,
     )
     with pytest.raises(EventError) as raised:
-        await translate_event(conn, gone)
+        await translate_event(conn, gone, with_search=True)
     assert raised.value.code == REVISION_MISSING and raised.value.params["version"] is None
     assert uri  # the record itself is untouched
 
@@ -489,17 +518,17 @@ async def test_updates_parse_as_sparql_and_name_only_owned_subjects(
             to_version=None,
         )
         updates = {
-            Mode.INSERT: await translate_event(conn, first),
-            Mode.DIFF: await translate_event(conn, second),
-            Mode.REPLACE: await translate_event(conn, replace),
-            Mode.RETRACT: await translate_event(conn, retract),
+            Mode.INSERT: await full_text(conn, first),
+            Mode.DIFF: await full_text(conn, second),
+            Mode.REPLACE: await full_text(conn, replace),
+            Mode.RETRACT: await full_text(conn, retract),
         }
         assert updates[Mode.INSERT].startswith("INSERT DATA"), path
-        assert updates[Mode.REPLACE].startswith("DELETE WHERE"), path
-        assert updates[Mode.RETRACT].startswith("DELETE WHERE"), path
+        assert updates[Mode.REPLACE].startswith("DELETE { ?s ?p ?o } WHERE"), path
+        assert updates[Mode.RETRACT].startswith("DELETE { ?s ?p ?o } WHERE"), path
         for mode, update in updates.items():
             store = pyoxigraph.Store()
-            store.update(update)  # raises if it is not SPARQL Update
+            store.update(localized(update))  # raises if it is not SPARQL Update
             prefix = uri + NODE_PATH
             assert all(s == uri or s.startswith(prefix) for s in subjects_in(update)), (path, mode)
         await conn.execute("DELETE FROM outbox_events WHERE record_id = $1", record_id)
@@ -508,19 +537,28 @@ async def test_updates_parse_as_sparql_and_name_only_owned_subjects(
     assert CORPUS_DIR.is_dir()
 
 
-def test_build_event_update_orders_replace_and_omits_empty_parts() -> None:
+def test_an_update_orders_replace_and_omits_empty_parts() -> None:
     uri = "https://data.test/id/r"
     line = f'<{uri}> <https://x.test/p> "v" .'
-    replace = build_event_update(
-        Mode.REPLACE, old_lines=frozenset(), new_lines=frozenset({line}), retract_subjects={uri}
+
+    def text(mode: Mode, old: set[str], new: set[str], subjects: set[str]) -> str:
+        return render(
+            build_index_update(
+                mode,
+                uri=uri,
+                old_lines=old,
+                new_lines=new,
+                retract_subjects=subjects,
+                with_search=False,
+            )
+        )
+
+    retract = (
+        f"DELETE {{ ?s ?p ?o }} WHERE {{ VALUES ?s {{ <{uri}> }} GRAPH <{DG}> {{ ?s ?p ?o }} }}"
     )
-    assert replace == f"DELETE WHERE {{ <{uri}> ?p ?o }} ;\nINSERT DATA {{\n{line}\n}}"
-    retract = build_event_update(
-        Mode.RETRACT, old_lines=frozenset({line}), new_lines=frozenset(), retract_subjects={uri}
-    )
-    assert retract == f"DELETE WHERE {{ <{uri}> ?p ?o }}"
-    same = frozenset({line})
-    assert build_event_update(Mode.DIFF, old_lines=same, new_lines=same, retract_subjects=()) == ""
+    assert text(Mode.REPLACE, set(), {line}, {uri}) == (f"{retract} ;\nINSERT DATA {{\n{line}\n}}")
+    assert text(Mode.RETRACT, {line}, set(), {uri}) == retract
+    assert text(Mode.DIFF, {line}, {line}, set()) == ""
     assert subjects_of([line, f"<{uri}/node/1> <https://x.test/p> <{uri}> ."]) == {
         uri,
         f"{uri}/node/1",
@@ -577,12 +615,10 @@ async def test_a_delete_written_by_the_service_retracts_every_owned_subject(
         1,
         2,
     )
-    update = await translate_event(conn, pending)
+    update = await translate_event(conn, pending, with_search=True)
 
-    parts = operations(update)
-    assert parts and all(part.startswith("DELETE WHERE") for part in parts)  # RETRACT only
-    retracted = {re.search(r"<([^>]+)> \?p \?o", part).group(1) for part in parts}  # type: ignore[union-attr]
-    assert {uri, derived} <= retracted and held <= retracted
+    assert update == IndexUpdate(retract=update.retract, retract_search=frozenset({uri}))
+    assert {uri, derived} <= update.retract and held <= update.retract
     await sync(conn, index)
     assert _subjects_in(index.store, uri) == set()
     assert {quad for quad in index.store if quad.subject.value.startswith(other)} == others

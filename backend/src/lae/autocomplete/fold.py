@@ -6,7 +6,9 @@ search compares like with like by construction.
 
 **Changing a rule** changes what is stored for every name: raise ``FOLD_VERSION`` with it. The
 endpoint then answers 503 until ``lae autocomplete build`` has rebuilt the tables from the names
-as written, which ``autocomplete_entities.names`` keeps.
+as written, which ``autocomplete_entities.names`` keeps. The words faceted search has in the QLever
+index are folded with the same rules (``fold_text``, ``lae.rdf.search_form``): that index is
+outdated too until it is rebuilt.
 """
 
 from __future__ import annotations
@@ -80,11 +82,16 @@ def _fold_ascii(text: str) -> list[str]:
     return _ASCII_WORD.findall(text.lower())
 
 
+def fold_text(text: str) -> list[str]:
+    """``fold_words`` of a text of any length: without the limits on characters and words (a word
+    is still cut to ``MAX_WORD_CHARS``). Faceted search folds with it (``lae.rdf.search_form``)."""
+    words = _fold_ascii(text) if text.isascii() else _fold_any(text)
+    return [word[:MAX_WORD_CHARS] for word in words]
+
+
 def fold_words(text: str) -> list[str]:
     """The folded words of ``text``, in order: letters, digits and marks only (module docstring)."""
-    text = text[:MAX_NAME_CHARS]
-    words = _fold_ascii(text) if text.isascii() else _fold_any(text)
-    return [word[:MAX_WORD_CHARS] for word in words[:MAX_WORDS]]
+    return fold_text(text[:MAX_NAME_CHARS])[:MAX_WORDS]
 
 
 def name_key(words: Sequence[str]) -> str:

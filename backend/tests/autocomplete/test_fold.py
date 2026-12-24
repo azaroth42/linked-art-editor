@@ -15,6 +15,7 @@ from lae.autocomplete.fold import (
     MAX_WORDS,
     _fold_any,
     _fold_ascii,
+    fold_text,
     fold_words,
     name_key,
 )
@@ -87,3 +88,20 @@ def test_limits(text: str) -> None:
     assert max(map(len, words)) <= MAX_WORD_CHARS
     assert fold_words(text[:MAX_NAME_CHARS]) == words
     assert len(name_key(words)[:MAX_KEY_CHARS].encode()) <= 4 * MAX_KEY_CHARS
+
+
+@given(TEXT)
+def test_fold_text_is_fold_words_without_its_limits(text: str) -> None:
+    """Contract 2.20d test 6: the words of the search triples are folded with the same rules."""
+    whole = fold_text(text)
+    assert fold_words(text) == fold_text(text[:MAX_NAME_CHARS])[:MAX_WORDS]
+    if len(text) <= MAX_NAME_CHARS:
+        assert whole[:MAX_WORDS] == fold_words(text)
+    assert all(word and len(word) <= MAX_WORD_CHARS for word in whole)
+
+
+@pytest.mark.parametrize("word", ["word", "\u00e9t\u00e9"], ids=["ascii", "any"])
+def test_fold_text_keeps_every_word_of_a_long_text(word: str) -> None:
+    text = " ".join(f"{word}{i}" for i in range(10_000))
+    folded = fold_words(word)[0]
+    assert fold_text(text) == [f"{folded}{i}" for i in range(10_000)]

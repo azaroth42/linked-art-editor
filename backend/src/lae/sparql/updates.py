@@ -1,8 +1,11 @@
 """SPARQL 1.1 update strings for the sync worker (spec §3.3; decision A13, ADR-0007).
 
-Both builders write to the default graph, where all local records live. Their input is checked,
-so nothing passed in can end a block early and add operations of its own: triples must be
-canonical N-Triples lines (``lae.rdf.canonical``), and subjects go through ``iri``.
+``render_update`` writes the worker's request: at most four operations on the default graph,
+where all local records live, and on the graph of the search triples (``lae.rdf.search_form``,
+ADR-0074), however many events it holds, because QLever's cost is per operation. The other
+builders write one kind of operation. All input is checked, so nothing passed in can end a block
+early and add operations of its own: triples must be canonical N-Triples lines
+(``lae.rdf.canonical``), and subjects go through ``iri``.
 
 Lines are sent in their index form (``lae.rdf.index_form``): an integer QLever cannot hold is
 written as an ``xsd:decimal``, on both sides of an update alike (ADR-0069).
@@ -14,6 +17,8 @@ from collections.abc import Iterable
 
 from lae.rdf.canonical import check_lines
 from lae.rdf.index_form import index_lines
+from lae.rdf.search_form import SEARCH_GRAPH
+from lae.sparql.graphs import DEFAULT_GRAPH
 from lae.sparql.terms import iri
 
 _SEPARATOR = " ;\n"
@@ -49,6 +54,59 @@ def build_update(delete: Iterable[str], insert: Iterable[str]) -> str:
     return _SEPARATOR.join(parts)
 
 
+def _index_form(lines: Iterable[str]) -> list[str]:
+    return sorted(set(index_lines(check_lines(lines))))
+
+
+def _retract(subjects: Iterable[str], pattern: str, template: str) -> str:
+    values = " ".join(iri(subject) for subject in sorted(set(subjects)))
+    return f"DELETE {{ {template} }} WHERE {{ VALUES ?s {{ {values} }} {pattern} }}"
+
+
+def _data(keyword: str, lines: Iterable[str], search: Iterable[str]) -> str:
+    """``<keyword> DATA`` of default-graph ``lines`` and ``search`` lines, or ``""``."""
+    body = "".join(f"{line}\n" for line in _index_form(lines))
+    in_search = "".join(f"{line}\n" for line in _index_form(search))
+    if in_search:
+        body += f"GRAPH {iri(SEARCH_GRAPH)} {{\n{in_search}}}\n"
+    return f"{keyword} DATA {{\n{body}}}" if body else ""
+
+
+def render_update(
+    *,
+    retract: Iterable[str],
+    retract_search: Iterable[str],
+    delete: Iterable[str],
+    insert: Iterable[str],
+    delete_search: Iterable[str],
+    insert_search: Iterable[str],
+) -> str:
+    """One update of at most four operations, in this order; ``""`` when there is nothing to do.
+
+    1. every triple of the subjects ``retract`` in the default graph goes. The graph is
+       **named**: a plain ``DELETE WHERE { <s> ?p ?o }`` matches the union of all graphs, and
+       QLever then records a useless deletion for every search triple of a record;
+    2. every triple of the subjects ``retract_search`` in ``SEARCH_GRAPH`` goes;
+    3. ``DELETE DATA`` of ``delete`` and, in ``SEARCH_GRAPH``, ``delete_search``;
+    4. ``INSERT DATA`` of ``insert`` and, in ``SEARCH_GRAPH``, ``insert_search``.
+
+    Lines are canonical and are written in their index form, sorted and distinct. A line both
+    deleted and inserted stays, since the insert comes last. Raises ``ValueError`` for a line
+    that is not canonical or a subject that is not a writable IRI.
+    """
+    retract, retract_search = set(retract), set(retract_search)
+    triple = "?s ?p ?o"
+    in_search = f"GRAPH {iri(SEARCH_GRAPH)} {{ {triple} }}"
+    parts = []
+    if retract:
+        parts.append(_retract(retract, f"GRAPH {iri(DEFAULT_GRAPH)} {{ {triple} }}", triple))
+    if retract_search:
+        parts.append(_retract(retract_search, in_search, in_search))
+    parts.append(_data("DELETE", delete, delete_search))
+    parts.append(_data("INSERT", insert, insert_search))
+    return _SEPARATOR.join(part for part in parts if part)
+
+
 def build_graph_insert(graph: str, lines: Iterable[str]) -> str:
     """Return ``INSERT DATA { GRAPH <graph> { ... } }`` for canonical N-Triples lines.
 
@@ -56,7 +114,7 @@ def build_graph_insert(graph: str, lines: Iterable[str]) -> str:
     index form, deduplicated and sorted; with none the result is the empty string. Raises
     ``ValueError`` for a line that is not canonical or a graph that is not a writable IRI.
     """
-    inserts = sorted(set(index_lines(check_lines(lines))))
+    inserts = _index_form(lines)
     if not inserts:
         return ""
     body = "".join(f"{line}\n" for line in inserts)

@@ -8,7 +8,7 @@ setting has a key, a type, a default and typed accessor on :class:`SettingsStore
 key                      type                            default
 ======================== =============================== =========================================
 draft_ttl_days           int, 1–365                      ``LAE_DRAFT_TTL_DAYS`` (5)
-qlever_rebuild_threshold int, at least 1000              1 000 000 delta triples
+qlever_rebuild_threshold int, at least 1000              500 000 delta triples
 sparql_public_timeout_s  int, 1–300 seconds              30
 sparql_public_rate_limit int, 1–100 000 per minute       60 requests per client address
 egress_allow             list of host names / networks   ``LAE_EGRESS_ALLOW`` (ADR-0054)
@@ -153,7 +153,7 @@ SPECS: Final[dict[str, SettingSpec]] = {
     spec.key: spec
     for spec in (
         SettingSpec("draft_ttl_days", TypeAdapter(DraftTtlDays), lambda s: s.draft_ttl_days),
-        SettingSpec("qlever_rebuild_threshold", TypeAdapter(RebuildThreshold), lambda s: 1_000_000),
+        SettingSpec("qlever_rebuild_threshold", TypeAdapter(RebuildThreshold), lambda s: 500_000),
         SettingSpec("sparql_public_timeout_s", TypeAdapter(TimeoutSeconds), lambda s: 30),
         SettingSpec("sparql_public_rate_limit", TypeAdapter(RatePerMinute), lambda s: 60),
         SettingSpec(

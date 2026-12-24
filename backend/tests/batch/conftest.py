@@ -19,7 +19,6 @@ from lae.api.records import record_etag
 from lae.db.models import Record
 from lae.projection import assign_node_iris
 from lae.rdf import expand_to_ntriples
-from lae.sync.events import Mode, build_event_update
 from lae.sync.qlever_client import QLeverClient
 from tests.api.conftest import id_of, new_uri
 from tests.merge.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
@@ -39,6 +38,7 @@ from tests.merge.conftest import (  # noqa: F401  (fixtures: the names without _
     sync,
 )
 from tests.publish.conftest import Caller
+from tests.sync.conftest import loaded_text
 
 AAT = "http://vocab.getty.edu/aat/"
 PAINTING = f"{AAT}300033618"
@@ -94,15 +94,10 @@ async def bulk_load(engine: AsyncEngine, documents: list[dict[str, Any]]) -> lis
 
 
 async def index_all(client: QLeverClient, documents: list[dict[str, Any]]) -> None:
-    """Put the records' triples into the index, as ``build-index`` would have (one update)."""
-    lines: set[str] = set()
+    """Put the records' triples into the index, as ``build-index`` would have."""
     for data in documents:
-        lines |= set(expand_to_ntriples(data, 1, record_uri=data["id"]))
-    await client.update(
-        build_event_update(
-            Mode.INSERT, old_lines=frozenset(), new_lines=frozenset(lines), retract_subjects=()
-        )
-    )
+        lines = expand_to_ntriples(data, 1, record_uri=data["id"])
+        await client.update(loaded_text(data["id"], lines))
 
 
 async def stage(app: Curated, who: Caller, body: dict[str, Any]) -> httpx.Response:

@@ -37,11 +37,11 @@ from lae.db.models import Record, RecordAlias
 from lae.ids import NODE_PATH
 from lae.labels.transclude import resolve_labels
 from lae.rdf.context import load_context
+from lae.sparql.graphs import DEFAULT_GRAPH
 from lae.sparql.terms import iri, string_literal
 from lae.sync.qlever_client import QLeverClient
 from lae.validation import validate_rules
 from lae.validation.rules import RULE_DELETED_REFERENCE
-from lae.vocab.usage import DEFAULT_GRAPH
 
 DEFAULT_LIMIT_PER_PREDICATE: Final = 25
 

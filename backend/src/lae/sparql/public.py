@@ -28,6 +28,10 @@ the parse tree has no ``SERVICE`` pattern, and the text has nothing shaped like 
 (``_SERVICE_SHAPE``: the word, an optional ``SILENT``, one IRI, variable or prefixed name, then
 ``{``, with white space and comments between), not even inside a comment or a string.
 
+**Dataset clause.** ``classify`` also says whether the query has a ``FROM`` or ``FROM NAMED`` of
+its own (``CheckedQuery.has_dataset``), from the same parse, so the word in a string or a comment
+does not count: the proxy then leaves the graphs to the query (``lae.api.sparql_public``).
+
 **Parse cost.** rdflib's grammar recurses about ten Python frames per triple pattern, so the
 parse runs on one dedicated thread with a 256 MiB stack and a recursion limit of
 ``PARSE_RECURSION_LIMIT``; a query deeper than that is 400 ``LAE-SPARQL-012``. Queries are at
@@ -149,10 +153,12 @@ class Refusal(Exception):
 
 @dataclass(frozen=True)
 class CheckedQuery:
-    """A request the proxy may forward: the text to send and its form."""
+    """A request the proxy may forward: the text to send, its form, and whether it names the
+    graphs it reads (``FROM``, ``FROM NAMED``)."""
 
     text: str
     form: QueryForm
+    has_dataset: bool = False
 
 
 # --- the parser thread ---------------------------------------------------------------------------
@@ -276,7 +282,7 @@ def classify_sync(raw: str) -> CheckedQuery:
         raise Refusal(400, QUERY_TOO_COMPLEX) from exc
     if service or _SERVICE_SHAPE.search(expanded):
         raise Refusal(403, SERVICE_REFUSED)
-    return CheckedQuery(expanded, form)
+    return CheckedQuery(expanded, form, has_dataset="datasetClause" in parsed[1])
 
 
 async def classify(raw: str, took: Callable[[float], None] | None = None) -> CheckedQuery:

@@ -9,8 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.db.models import EntityLabel
+from lae.sparql import DEFAULT_GRAPH
 from lae.sync.qlever_client import QLeverError
-from lae.vocab.usage import DEFAULT_GRAPH, build_usage_query, refresh_usage_counts
+from lae.vocab.usage import build_usage_query, refresh_usage_counts
 from tests.vocab.conftest import FakeQLever, Labels, fresh_uri, int_cell, iri_cell
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"

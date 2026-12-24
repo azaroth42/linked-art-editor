@@ -35,7 +35,6 @@ from lae.db.models import UserKind
 from lae.rdf import expand_to_ntriples
 from lae.settings import Settings
 from lae.sync.active import IndexClients
-from lae.sync.events import Mode, build_event_update
 from lae.sync.qlever_client import QLeverClient
 from tests.api.conftest import insert_record, new_uri
 from tests.curation.conftest import (  # noqa: F401  (fixtures: the names without _fixture)
@@ -57,6 +56,7 @@ from tests.sync.conftest import (  # noqa: F401  (fixtures)
     clients_of,
     conn,
     editor,
+    loaded_text,
     network,
     person,
     publish_new,
@@ -216,10 +216,8 @@ async def bulk_loaded(engine: AsyncEngine, data: dict[str, Any]) -> UUID:
 
 async def index_record(client: QLeverClient, data: dict[str, Any]) -> None:
     """Put a bulk-loaded record's triples into the index, as ``build-index`` would have."""
-    lines = frozenset(expand_to_ntriples(data, 1, record_uri=data["id"]))
-    await client.update(
-        build_event_update(Mode.INSERT, old_lines=frozenset(), new_lines=lines, retract_subjects=())
-    )
+    lines = expand_to_ntriples(data, 1, record_uri=data["id"])
+    await client.update(loaded_text(data["id"], lines))
 
 
 def subjects_of(store: pyoxigraph.Store, uri: str) -> set[str]:

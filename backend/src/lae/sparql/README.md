@@ -6,7 +6,8 @@ SPARQL text is built by code, never by string formatting (Phase 2 Step 2.2).
 | :-- | :-- | :-- |
 | `terms.py` | Leaf terms (`Triple`, `Filter`, `Values`, `Binding`, `OrderBy`, ...) and the two functions that make user values safe: `iri()` (rejects anything that cannot be an IRIREF) and `string_literal()` (escapes). | Vendored from `lux/qlever-middletier/qleverlux/sparql/terms.py` @ `7b38ac1` (Phase 1 Step 1.3 took `iri` and `string_literal` @ `937ea8b`; Step 2.2 the rest). |
 | `builder.py` | `GraphPattern` (plain, `OPTIONAL`, `UNION`, `FILTER NOT EXISTS`, `GRAPH`, `SERVICE`), `BNode`, `SelectQuery`, `UpdateQuery` (DELETE/INSERT/WHERE), and lae's `InsertData` / `DeleteData`. | Vendored from `qleverlux/sparql/builder.py` @ `7b38ac1`; `InsertData` and `DeleteData` added here (LUX `TODO.md` §5.1). |
-| `updates.py` | The sync worker's `DELETE DATA` / `INSERT DATA` and `DELETE WHERE` strings over canonical N-Triples lines. | lae, Phase 1 Step 1.11. |
+| `updates.py` | The sync worker's request (`render_update`: at most four operations on the default graph and `urn:graph:search`), and strings for one kind of operation, over canonical N-Triples lines. | lae, Phase 1 Step 1.11; ADR-0074. |
+| `graphs.py` | QLever's name of the default graph. | lae, ADR-0074. |
 
 The builder has no LUX dependency. Its tests are vendored with it (`backend/tests/sparql/`: the
 W3C SPARQL 1.0 examples and one SPARQL 1.1 test per construct, compared by rdflib algebra).

@@ -65,7 +65,7 @@ from lae.db.models import (
 )
 from lae.profiles.paths import PathSyntaxError, parse_path
 from lae.profiles.validation import SCHEMA_FILE, load_schema
-from lae.sparql import GraphPattern, GroupBy, SelectQuery, Triple, Values, iri
+from lae.sparql import DEFAULT_GRAPH, GraphPattern, GroupBy, SelectQuery, Triple, Values, iri
 from lae.sync.qlever_client import QLeverClient
 from lae.validation.shacl import class_iri
 from lae.vocab.loader import (
@@ -92,7 +92,6 @@ from lae.vocab.service import (
     registry_version,
 )
 from lae.vocab.shapes import ShapesGenerationError, predicate_iri, render_vocab_shapes
-from lae.vocab.usage import DEFAULT_GRAPH
 
 LangMap = dict[str, str]
 

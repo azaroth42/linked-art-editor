@@ -46,13 +46,15 @@ from lae.bootstrap.common import QLEVER_INDEX_WATERMARK
 from lae.bootstrap.export import export_nt
 from lae.bootstrap.index import build_index, stop_command
 from lae.ops.health import qlever_delta_triples
+from lae.rdf.search_form import SEARCH_VERSION, search_triples
 from lae.settings import Settings
 from lae.sync import rebuild, worker
 from lae.sync.active import ACTIVE_KEY, IndexClients, client_for, legacy_index, read_active
-from lae.sync.audit import audit_index, found_triples, triples_of
+from lae.sync.audit import audit_index, found_triples, index_query, search_query, triples_of
 from lae.sync.control import QLeverControl
 from lae.sync.qlever_client import QLeverClient
 from lae.sync.rebuild import RebuildPhase, request_rebuild, run_rebuild, stop_previous
+from lae.sync.search_graph import read_search_version
 from lae.sync.worker import process_batch, resolve_target
 from tests.publish.conftest import Caller
 from tests.sync.conftest import (
@@ -307,6 +309,17 @@ async def test_blue_green_rebuild_end_to_end(
     ]
     await rig.build_blue()
     settings = rig.settings
+
+    async def search() -> dict[str, Any]:
+        """A search only the exported record answers (contract 2.20d, test 35)."""
+        response = await served.client.get(
+            "/api/search", params={"q": WORD}, headers=editor.headers
+        )
+        assert response.status_code == 200, response.text
+        answer: dict[str, Any] = response.json()
+        assert str(exported) in response.text and answer["total"] >= 1
+        return answer
+
     stop = asyncio.Event()
     running = asyncio.ensure_future(worker.run(settings, stop=stop))
     published: list[UUID] = [exported]
@@ -315,6 +328,7 @@ async def test_blue_green_rebuild_end_to_end(
     done = asyncio.Event()
     try:
         with app_settings(served, settings, rig, network):
+            on_blue = await search()
             # Before the rebuild: blue's delta grows.
             for n in range(10):
                 published.append((await publish_new(served, editor, person(f"Early N{n}")))[0])
@@ -360,6 +374,7 @@ async def test_blue_green_rebuild_end_to_end(
             done.set()
             await asyncio.gather(*tasks)
             await quiescent(conn)
+            assert await search() == on_blue  # the same answer from green
         assert failures == []
         assert reads and set(reads) == {200}, sorted(set(reads))
         assert green_delta is not None and blue_delta is not None
@@ -368,6 +383,7 @@ async def test_blue_green_rebuild_end_to_end(
         assert active.generation == 1 and active.port == rig.green_port
         green = client_for(active, settings)
         try:
+            assert await read_search_version(green) == SEARCH_VERSION
             rows = await green.query(
                 "PREFIX ql: <http://qlever.cs.uni-freiburg.de/builtin-functions/>\n"
                 f'SELECT ?s WHERE {{ ?t ql:contains-word "{WORD}" . ?t ql:contains-entity ?s }}'
@@ -376,7 +392,7 @@ async def test_blue_green_rebuild_end_to_end(
             values = [
                 line
                 for uri in measured_uris
-                for line in (await found_triples(green, uri)).values()
+                for line in (await found_triples(green, index_query(uri))).values()
                 if "P90_has_value" in line
             ]
         finally:
@@ -387,7 +403,7 @@ async def test_blue_green_rebuild_end_to_end(
         for value in ("59.4", "8.8", "72.4", "92.1"):
             assert any(f'"{value}"^^<{DECIMAL}>' in line for line in values), (value, values)
         summary = await exact(rig, db_engine)  # every published version is in green
-        assert summary.sampled >= len(published)
+        assert summary.sampled >= len(published) and summary.skipped_search == 0
         # The previous index after the (patched, 5 s) grace: blue is a legacy index, so it is
         # released and left running (item 44); the operator stops it with the printed command.
         released = await stop_previous(
@@ -450,7 +466,9 @@ async def test_replay_into_qlever_with_first_touch_replace(
         await target.client.update(
             f"DELETE DATA {{ {literal} }} ;\nINSERT DATA {{ {other}\n{extra} }}"
         )
-        assert triples_of(v1).keys() != (await found_triples(target.client, uri)).keys()
+        assert (
+            triples_of(v1).keys() != (await found_triples(target.client, index_query(uri))).keys()
+        )
         data = json.loads(
             await conn.fetchval("SELECT data::text FROM records WHERE id = $1", record)
         )
@@ -460,7 +478,11 @@ async def test_replay_into_qlever_with_first_touch_replace(
         result = await process_batch(conn, target)
         assert result.outcome == "done", result
         v2 = await revision_lines(conn, record, 2)
-        assert (await found_triples(target.client, uri)).keys() == triples_of(v2).keys()
+        assert (await found_triples(target.client, index_query(uri))).keys() == triples_of(
+            v2
+        ).keys()
+        search = triples_of(search_triples(uri, v2))
+        assert (await found_triples(target.client, search_query(uri))).keys() == search.keys()
     finally:
         await target.client.aclose()
 

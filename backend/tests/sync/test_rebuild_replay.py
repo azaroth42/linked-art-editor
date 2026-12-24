@@ -7,16 +7,26 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import asyncpg
+import pyoxigraph
 import pytest
 
 from lae.bootstrap.common import asyncpg_dsn
+from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS
 from lae.sync import rebuild
 from lae.sync.active import ACTIVE_KEY
 from lae.sync.qlever_client import QLeverError
 from lae.sync.rebuild import HorizonTimeoutError, RebuildPhase, settled_outbox_horizon
+from lae.sync.search_graph import VERSION_UPDATE
 from lae.sync.worker import PROBE_UPDATE, stored_generation
-from tests.sync.conftest import copy_store, insert_event, snapshot_tables, triples_of
-from tests.sync.rebuild_support import World
+from tests.sync.conftest import (
+    copy_store,
+    insert_event,
+    localized,
+    search_of,
+    snapshot_tables,
+    triples_of,
+)
+from tests.sync.rebuild_support import QueryFault, World, is_current, outdated
 
 
 async def ticks(count: int = 50) -> None:
@@ -95,7 +105,10 @@ async def test_the_horizon_does_not_block_publishing(world: World, open_insert: 
     assert committed > held.id
 
 
-async def test_replay_applies_pending_and_done_and_skips_failed_in_id_order(world: World) -> None:
+async def test_replay_applies_pending_and_done_and_skips_failed_in_id_order(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rebuild, "BATCH_SIZE", 1)  # one update per event shows their order
     base, _ = await world.publish("Base Bates")
     await world.sync()
     state = await world.to_phase(RebuildPhase.REPLAYING)
@@ -118,6 +131,7 @@ async def test_replay_applies_pending_and_done_and_skips_failed_in_id_order(worl
     positions = [sent.index(f"<{first_uri}>"), sent.index(f"<{pending_uri}>")]
     positions.append(sent.index("Fixed Fay"))
     assert positions == sorted(positions)
+    assert len([update for update in green.sent if update != VERSION_UPDATE]) == 3
     # The event after the failed one is a replace of every subject the record had.
     fixed = next(update for update in green.sent if "Fixed Fay" in update)
     assert "DELETE" in fixed and f"<{failing_uri}>" in fixed
@@ -339,28 +353,132 @@ async def test_an_unavailable_green_backs_off_then_fails(
     await world.assert_exact(world.blue, [first, later])
 
 
-@pytest.mark.parametrize("check", ["count", "text"])
-async def test_green_checks_refuse_an_empty_or_textless_index(
-    world: World, monkeypatch: pytest.MonkeyPatch, check: str
-) -> None:
-    record, _ = await world.publish("Checked Cole")
+async def test_green_checks_refuse_a_textless_index(world: World) -> None:
+    await world.publish("Checked Cole")
     await world.sync()
     state = await world.to_phase(RebuildPhase.STARTING)
     assert state.export is not None and state.export["records"] > 0
     assert state.port is not None
-    if check == "count":
-        assert state.dir is not None
-        world.control.built[state.dir] = world.control.built[state.dir].__class__()
-    else:
+    world.control.query_faults[state.port] = refusing("ql:contains-word")
+    await assert_not_ready(world, "text")
 
-        def textless(sparql: str) -> QLeverError | None:
-            if "ql:contains-word" in sparql:
-                return QLeverError("refused", status=400, body="no text index")
-            return None
 
-        world.control.query_faults[state.port] = textless
+def refusing(part: str) -> QueryFault:
+    def fault(sparql: str) -> QLeverError | None:
+        return QLeverError("refused", status=400, body="no") if part in sparql else None
+
+    return fault
+
+
+async def assert_not_ready(world: World, check: str) -> str:
+    """The rebuild fails at ``check`` and nothing was swapped; returns the detail."""
     state = await world.run()
     assert state.phase == RebuildPhase.FAILED
     assert state.error is not None and state.error["code"] == rebuild.GREEN_NOT_READY
     assert state.error["params"]["check"] == check
     assert await stored_generation(world.conn) == 0
+    return str(state.error["params"]["detail"])
+
+
+# -- the search triples of the new index (contract 2.20d §3.3, test 14) ---------------------------
+
+SEARCH_NAME = pyoxigraph.NamedNode(SEARCH_GRAPH)
+VERSION = pyoxigraph.NamedNode(f"{SEARCH_NS}version")
+RECORD = pyoxigraph.NamedNode(f"{SEARCH_NS}record")
+
+
+def drop(store: pyoxigraph.Store, predicate: pyoxigraph.NamedNode) -> pyoxigraph.Quad:
+    quad = next(store.quads_for_pattern(None, predicate, None, SEARCH_NAME))
+    store.remove(quad)
+    return quad
+
+
+@pytest.mark.parametrize("damage", ["version missing", "version different", "refused range"])
+async def test_check_green_search(world: World, damage: str) -> None:
+    await world.publish("Checked Cole")
+    await world.sync()
+    state = await world.to_phase(RebuildPhase.STARTING)
+    assert state.dir is not None and state.port is not None
+    store = world.control.built[state.dir]
+    if damage == "refused range":
+        world.control.query_faults[state.port] = refusing(f"<{SEARCH_NS}word>")
+    else:
+        quad = drop(store, VERSION)
+        if damage == "version different":
+            store.add(
+                pyoxigraph.Quad(quad.subject, VERSION, pyoxigraph.Literal("0.9"), SEARCH_NAME)
+            )
+    detail = await assert_not_ready(world, "search")
+    assert ("search version" in detail) == (damage != "refused range")
+
+
+@pytest.mark.parametrize("damage", ["one missing", "one too many", "empty"])
+async def test_an_index_with_another_number_of_search_records_is_refused(
+    world: World, damage: str
+) -> None:
+    """Counted before the replay, which adds and removes records."""
+    await world.publish("Counted Cole")
+    await world.sync()
+    state = await world.to_phase(RebuildPhase.STARTING)
+    assert state.export is not None and state.dir is not None
+    assert state.export["search_records"] == state.export["records"] > 0
+    if damage == "empty":
+        world.control.built[state.dir] = pyoxigraph.Store()
+    else:
+        quad = drop(world.control.built[state.dir], RECORD)
+        if damage == "one too many":
+            for name in ("urn:one", "urn:two"):
+                world.control.built[state.dir].add(
+                    pyoxigraph.Quad(pyoxigraph.NamedNode(name), RECORD, quad.object, SEARCH_NAME)
+                )
+    assert "records have search triples" in await assert_not_ready(world, "search")
+
+
+async def test_records_published_and_deleted_during_a_rebuild_do_not_stop_it(world: World) -> None:
+    """The replay changes the number of records before ``check_green``: it must not count again."""
+    first, _ = await world.publish("First Finch")
+    await world.sync()
+    await world.to_phase(RebuildPhase.BUILDING)
+    late = [(await world.publish(f"Late Lark {k}"))[0] for k in range(3)]
+    state = await world.run()
+    assert state.phase == RebuildPhase.SWAPPED
+    await world.sync()
+    await world.assert_exact(await world.active_store(), [first, *late])
+
+
+async def test_the_triple_count_of_green(world: World) -> None:
+    await world.publish("Counted Crane")
+    await world.sync()
+    state = await world.to_phase(RebuildPhase.STARTING)
+    state = await world.step(state)
+    assert state.port is not None
+    empty = pyoxigraph.Store()
+    empty.update(localized(VERSION_UPDATE))
+    world.control.stores[state.port] = empty
+    green = world.green(state)
+    with pytest.raises(rebuild.RebuildError) as raised:
+        await rebuild.check_green(green, state)
+    assert raised.value.code == rebuild.GREEN_NOT_READY
+    assert raised.value.params["check"] == "count"
+
+
+async def test_replay_uses_the_version_of_its_target(world: World) -> None:
+    """Test 12: the live index was built by older code and gets no search triple, the new one has
+    all of them, replayed events included; also when the swap comes back (contract §3.1)."""
+    outdated(world.blue)
+    kept, _ = await world.publish("Kept Knot")
+    edited, _ = await world.publish("Edited Eagle")
+    await world.sync()
+    assert search_of(world.blue) == set() and triples_of(world.blue)
+    state = await world.to_phase(RebuildPhase.REPLAYING)
+    assert await world.edit(edited, "Edited Egret") == 2
+    late, _ = await world.publish("Late Lapwing")
+    await world.sync()  # done on blue, without search triples
+    assert search_of(world.blue) == set()
+    state = await world.run()
+    assert state.phase == RebuildPhase.SWAPPED
+    await world.sync()
+    green = await world.active_store()
+    assert is_current(green) and search_of(green)
+    await world.assert_exact(green, [kept, edited, late])
+    await world.assert_exact(world.blue, [kept, edited, late])

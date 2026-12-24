@@ -20,11 +20,13 @@ from lae.bootstrap.source import iter_source
 from lae.corpus import CORPUS_DIR
 from lae.rdf import expand_to_ntriples
 from lae.rdf.canonical import is_canonical_line
+from lae.rdf.search_form import SEARCH_GRAPH, search_quads
 from tests.bootstrap.conftest import BASE_URI
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"
 AAT_PAINTING = "http://vocab.getty.edu/aat/300033618"
 GRAPH = "<urn:graph:sidecar:aat>"
+IN_SEARCH_GRAPH = f"<{SEARCH_GRAPH}> ."
 
 
 def stored_rows() -> list[tuple[str, str, int]]:
@@ -43,18 +45,26 @@ def test_the_batch_is_exactly_the_records_expansions() -> None:
     assert batch.failures == []
     assert batch.records == len(rows) == 276
     lines = batch.data.decode().splitlines()
-    assert len(lines) == batch.triples
+    own = [line for line in lines if not line.endswith(IN_SEARCH_GRAPH)]
+    search = [line for line in lines if line.endswith(IN_SEARCH_GRAPH)]
+    assert (len(own), len(search)) == (batch.triples, batch.search_triples)
     expected: set[str] = set()
+    expected_search: list[str] = []
     for uri, data, version in rows:
-        expected |= expand_to_ntriples(json.loads(data), version, record_uri=uri)
-    assert set(lines) == expected
-    assert all(is_canonical_line(line) for line in lines)
+        expanded = expand_to_ntriples(json.loads(data), version, record_uri=uri)
+        expected |= expanded
+        expected_search += search_quads(uri, expanded)
+    assert set(own) == expected
+    assert search == expected_search and batch.search_records == 276
+    assert all(is_canonical_line(line) for line in own)
 
 
 def test_each_record_contributes_sorted_lines() -> None:
     uri, data, version = stored_rows()[0]
     lines = expand_batch([(uri, data, version)], compress=False).data.decode().splitlines()
-    assert lines == sorted(lines)
+    own = [line for line in lines if not line.endswith(IN_SEARCH_GRAPH)]
+    assert own == sorted(own)
+    assert lines[len(own) :] == search_quads(uri, own)  # after them
 
 
 def test_compressed_batches_concatenate_into_one_gzip_stream() -> None:
@@ -85,7 +95,7 @@ def test_records_that_cannot_be_expanded_are_reported_not_written() -> None:
         ],
         compress=False,
     )
-    assert batch.records == 1
+    assert batch.records == batch.search_records == 1
     assert [(f.code, f.uri) for f in batch.failures] == [
         (EXPANSION_FAILED, uri),
         (NO_RECORD_URI, "https:/no-host"),

@@ -16,7 +16,7 @@ from lae.sync.rebuild import RebuildError, RebuildPhase, threshold_due
 from tests.api.conftest import auth_headers
 from tests.sync.rebuild_support import GREEN_PORTS, World
 
-THRESHOLD = 1_000_000
+THRESHOLD = 500_000
 
 
 async def due(world: World, delta: int | None) -> bool:

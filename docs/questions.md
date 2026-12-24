@@ -2704,8 +2704,8 @@ projection are unchanged: maintenance mode is a check in front of them.
    recursion limit to 30,000 (process-wide; other threads have the default 8 MiB stack and do not
    recurse that deep). Queries nested deeper than that are 400 `LAE-SPARQL-012`. *Default: as
    built.*
-10. **`qlever_rebuild_threshold` defaults to 1,000,000 delta triples** (no value in the guide or
-    Spike S1). The dashboard only warns; nothing rebuilds by itself. *Default: 1,000,000.*
+10. **`qlever_rebuild_threshold` defaults to 1,000,000 delta triples** (500,000 since ADR-0074:
+    an update costs more with everything added since the build; no value in the guide or Spike S1). The dashboard only warns; nothing rebuilds by itself. *Default: 1,000,000.*
 11. **Retry of a deleted or merged record's dead letter** enqueues a `delete` event that retracts
     the record's triples at its current (tombstone) version. *Default: as built (contract 1.11
     §7.5 names only `replace` for active records).*

@@ -33,7 +33,6 @@ from tests.publish.conftest import Caller
 from tests.sync.conftest import (
     RecordingClient,
     copy_store,
-    operations,
     pending_events,
     publish_new,
     set_watermark,
@@ -86,18 +85,13 @@ async def export_store(db_url: str, tmp_path: Path, name: str) -> tuple[pyoxigra
     await export_nt(out, settings=settings, workers=1)
     store = pyoxigraph.Store()
     store.load(input=out.read_bytes(), format=pyoxigraph.RdfFormat.N_QUADS)
-    default = pyoxigraph.Store()
-    default.extend(
-        pyoxigraph.Quad(q.subject, q.predicate, q.object)
-        for q in store
-        if q.graph_name == pyoxigraph.DefaultGraph()
-    )
-    return default, out.read_text()
+    return store, out.read_text()
 
 
 def triples_of(store: pyoxigraph.Store, uris: list[str]) -> set[Any]:
+    """Everything the records ``uris`` have, in the default graph and the search graph."""
     return {
-        q.triple
+        q
         for q in store
         if any(q.subject.value == u or q.subject.value.startswith(u + NODE_PATH) for u in uris)
     }
@@ -106,11 +100,11 @@ def triples_of(store: pyoxigraph.Store, uris: list[str]) -> set[Any]:
 async def kinds_and_modes(conn: asyncpg.Connection) -> dict[UUID, tuple[OutboxEventKind, str]]:
     found: dict[UUID, tuple[OutboxEventKind, str]] = {}
     for event in await pending_events(conn):
-        update = await translate_event(conn, event)
-        parts = operations(update)
-        if parts and all(p.startswith("DELETE WHERE") for p in parts):
+        update = await translate_event(conn, event, with_search=True)
+        assert bool(update.retract) == bool(update.retract_search)
+        if update.retract and not update.insert:
             mode = "retract"
-        elif parts and parts[0].startswith("DELETE WHERE"):
+        elif update.retract:
             mode = "replace"
         else:
             mode = "diff"
@@ -141,9 +135,8 @@ async def test_merge_and_unmerge_events_translate(
         r_id: (OutboxEventKind.PUBLISH, "diff"),
     }
     (delete_event,) = [e for e in await pending_events(conn) if e.record_id == a_id]
-    retracted = await translate_event(conn, delete_event)
-    for subject in held:
-        assert f"<{subject}> ?p ?o" in retracted
+    retracted = await translate_event(conn, delete_event, with_search=True)
+    assert held <= retracted.retract and retracted.retract_search == {a_uri}
     await sync(conn, index)
     assert subjects_in(index.store, a_uri) == set()
     expected, _ = await export_store(db_url, tmp_path, "merged")
@@ -240,8 +233,7 @@ async def test_a_dead_lettered_merge_event_heals(
 
     assert (await unmerge(curated, editor, result["merge_batch_id"])).status_code == 200
     (replace,) = [e for e in await pending_events(conn) if e.record_id == a_id]
-    update = await translate_event(conn, replace)
-    assert operations(update)[0].startswith("DELETE WHERE")
+    assert (await translate_event(conn, replace, with_search=True)).retract
     await sync(conn, index)
     expected, _ = await export_store(db_url, tmp_path, "healed")
     uris = [a_uri, b_uri, r_uri]

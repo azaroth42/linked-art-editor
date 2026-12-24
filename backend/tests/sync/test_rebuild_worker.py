@@ -19,7 +19,7 @@ from lae.sync.active import ACTIVE_KEY, legacy_index
 from lae.sync.qlever_client import QLeverError
 from lae.sync.rebuild import RebuildPhase, RebuildState
 from lae.sync.worker import PROBE_UPDATE, TargetChanged, catch_up, process_batch
-from tests.sync.conftest import snapshot_tables
+from tests.sync.conftest import operations, snapshot_tables
 from tests.sync.rebuild_support import BLUE_PORT, GREEN_PORTS, World
 from tests.sync.test_rebuild_build import until_waiting
 
@@ -392,6 +392,12 @@ async def test_catch_up_after_the_swap_goes_to_green(world: World, db_url: str) 
     await world.assert_exact(await world.active_store(), [late])
 
 
+def retracts(update: str, uri: str) -> bool:
+    """Whether the first operation of ``update`` removes everything of the subject ``uri``."""
+    first = operations(update)[0]
+    return first.startswith("DELETE { ?s ?p ?o } WHERE") and f"<{uri}>" in first
+
+
 async def test_the_worker_translates_with_the_targets_built_through(world: World) -> None:
     untouched, uri = await world.publish("Untouched Upton")
     caught, caught_uri = await world.publish("Caught Carr")
@@ -400,7 +406,7 @@ async def test_the_worker_translates_with_the_targets_built_through(world: World
     assert await world.edit(caught, "Caught Carr II") == 2
     await world.sync()
     blue = world.client(BLUE_PORT)
-    assert not any("DELETE WHERE" in u and f"<{caught_uri}>" in u for u in blue.sent)
+    assert not any("} WHERE {" in u and f"<{caught_uri}>" in u for u in blue.sent)
     state = await world.to_phase(RebuildPhase.REPLAYING)
     state = await world.step(state)
     assert await world.edit(caught, "Caught Carr III") == 3
@@ -408,18 +414,16 @@ async def test_the_worker_translates_with_the_targets_built_through(world: World
     await world.swap(state)
     await world.sync()
     green = world.green(state)
-    assert any(
-        update.startswith(f"DELETE WHERE {{ <{caught_uri}>") for update in green.acknowledged
-    )
+    assert any(retracts(update, caught_uri) for update in green.acknowledged)
     sent = len(green.sent)
     # Live path: the first touch of an untouched record is a replace, the next a diff.
     assert await world.edit(untouched, "Untouched Upton II") == 2
     await world.sync()
     first_touch = [u for u in green.sent[sent:] if f"<{uri}>" in u]
-    assert first_touch and first_touch[0].startswith(f"DELETE WHERE {{ <{uri}>")
+    assert first_touch and retracts(first_touch[0], uri)
     sent = len(green.sent)
     assert await world.edit(untouched, "Untouched Upton III") == 3
     await world.sync()
     later = [u for u in green.sent[sent:] if f"<{uri}>" in u]
-    assert later and "DELETE WHERE" not in later[0]
+    assert later and "} WHERE {" not in later[0]
     await world.assert_exact(await world.active_store(), [untouched, caught])

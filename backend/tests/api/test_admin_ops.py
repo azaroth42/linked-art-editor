@@ -107,9 +107,9 @@ async def test_settings_list_write_and_conflict(served: Served, db_engine: Async
     by_key = {item["key"]: item for item in listed.json()}
     assert by_key["qlever_rebuild_threshold"] == {
         "key": "qlever_rebuild_threshold",
-        "value": 1_000_000,
+        "value": 500_000,
         "version": 0,
-        "default": 1_000_000,
+        "default": 500_000,
         "updated_by": None,
         "updated_at": None,
     }
@@ -134,7 +134,7 @@ async def test_settings_list_write_and_conflict(served: Served, db_engine: Async
     assert stale.json()["params"] == {"key": "qlever_rebuild_threshold", "version": 1}
 
     row = (await audit_rows(db_engine, "settings.update", "qlever_rebuild_threshold"))[-1]
-    assert row.before == {"value": 1_000_000, "version": 0}
+    assert row.before == {"value": 500_000, "version": 0}
     assert row.after == {"value": 250_000, "version": 1}
     assert str(row.actor_id) == body["updated_by"]
 
@@ -489,7 +489,7 @@ async def test_admin_health_has_every_panel(served: Served, db_engine: AsyncEngi
         "status": "not_configured",
         "seconds": None,
         "delta_triples": None,
-        "rebuild_threshold": 1_000_000,
+        "rebuild_threshold": 500_000,
     }
     assert body["rooms"]["status"] == "ok"
     assert body["rooms"]["system_sockets"] == 0

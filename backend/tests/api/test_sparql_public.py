@@ -14,9 +14,12 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from lae.sparql import public
+from lae.db.models import SidecarDataset
+from lae.rdf.search_form import SEARCH_GRAPH
+from lae.sparql import DEFAULT_GRAPH, public
 from tests.auth.conftest import Served, serve_app
 from tests.ops.support import reset_settings, set_setting
 
@@ -68,6 +71,10 @@ async def settings_reset(db_engine: AsyncEngine) -> AsyncIterator[None]:
 
 
 SELECT = "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1"
+DATASETS = ("aat", "ulan", "tgn", "wikidata", "geonames")
+KNOWN = [DEFAULT_GRAPH, *(f"urn:graph:sidecar:{dataset}" for dataset in DATASETS)]
+"""The graphs the public may read when no sidecar dataset is loaded (contract 2.20d §2.11)."""
+GRAPHS = {"default-graph-uri": KNOWN, "named-graph-uri": KNOWN}
 
 
 async def test_get_and_post_forward_only_the_checked_query(db_url: str) -> None:
@@ -90,7 +97,7 @@ async def test_get_and_post_forward_only_the_checked_query(db_url: str) -> None:
     for index, request in enumerate(qlever.seen):
         assert request.method == "POST"
         assert str(request.url) == QLEVER_URL  # the query endpoint, never the update one
-        assert qlever.form(index) == {"query": [SELECT], "timeout": ["30s"]}
+        assert qlever.form(index) == {"query": [SELECT], "timeout": ["30s"], **GRAPHS}
         assert ACCESS_TOKEN not in str(request.url) + request.content.decode()
         assert "authorization" not in request.headers
         assert "cookie" not in request.headers
@@ -216,7 +223,7 @@ async def test_our_own_timeout(db_url: str, db_engine: AsyncEngine) -> None:
         "path": "/sparql",
         "params": {"seconds": 1},
     }
-    assert qlever.form() == {"query": [SELECT], "timeout": ["1s"]}
+    assert qlever.form() == {"query": [SELECT], "timeout": ["1s"], **GRAPHS}
 
 
 @pytest.mark.usefixtures("settings_reset")
@@ -333,8 +340,8 @@ async def test_a_timeout_qlever_refuses_is_sent_again_without_it(
     assert response.status_code == 200, response.text
     assert response.json() == RESULT
     assert [qlever.form(index) for index in range(2)] == [
-        {"query": [SELECT], "timeout": ["120s"]},
-        {"query": [SELECT]},
+        {"query": [SELECT], "timeout": ["120s"], **GRAPHS},
+        {"query": [SELECT], **GRAPHS},  # hidden the second time too
     ]
     for request in qlever.seen:
         assert "authorization" not in request.headers
@@ -373,3 +380,87 @@ async def test_a_slow_parse_costs_the_callers_bucket(
         assert await ask("198.51.100.1", "ASK {}") == 429
         # Another address is not charged, and a fast parse costs its one token only.
         assert [await ask("198.51.100.2", "ASK {}") for _ in range(6)] == [200] * 5 + [429]
+
+
+# -- the search graph is hidden (contract 2.20d §2.11, test 29) ----------------------------------
+
+
+@pytest.fixture
+async def sidecars(db_engine: AsyncEngine) -> AsyncIterator[Callable[..., Awaitable[None]]]:
+    """``await sidecars(aat="v2", tgn=None)``: rows of datasets with the version loaded, if any."""
+
+    async def clear() -> None:
+        async with AsyncSession(db_engine) as session:
+            await session.execute(delete(SidecarDataset))
+            await session.commit()
+
+    async def load(**versions: str | None) -> None:
+        async with AsyncSession(db_engine) as session:
+            for dataset, version in versions.items():
+                iri = None if version is None else f"urn:graph:sidecar:{dataset}:{version}"
+                session.add(SidecarDataset(id=dataset, version=version, graph_iri=iri))
+            await session.commit()
+
+    await clear()
+    yield load
+    await clear()
+
+
+@pytest.mark.parametrize(
+    ("loaded", "more"),
+    [
+        ({}, []),
+        ({"aat": None}, []),
+        ({"tgn": "2026-01"}, ["urn:graph:sidecar:tgn:2026-01"]),
+        (
+            {"ulan": "2026-02", "aat": "2026-01", "tgn": None},
+            ["urn:graph:sidecar:aat:2026-01", "urn:graph:sidecar:ulan:2026-02"],
+        ),
+    ],
+    ids=["no row", "not loaded", "one", "several"],
+)
+async def test_sparql_hides_the_search_graph(
+    db_url: str,
+    sidecars: Callable[..., Awaitable[None]],
+    loaded: dict[str, str | None],
+    more: list[str],
+) -> None:
+    await sidecars(**loaded)
+    async with proxy(db_url) as (served, qlever):
+        response = await served.client.get(
+            "/sparql",
+            params={"query": SELECT, "default-graph-uri": SEARCH_GRAPH, "named-graph-uri": "x:y"},
+        )
+    assert response.status_code == 200, response.text
+    form = qlever.form()
+    assert form["default-graph-uri"] == form["named-graph-uri"] == [*KNOWN, *more]
+    assert SEARCH_GRAPH not in qlever.seen[0].content.decode().replace("%3A", ":")
+
+
+@pytest.mark.parametrize(
+    ("query", "own"),
+    [
+        (f"SELECT * FROM <{SEARCH_GRAPH}> WHERE {{ ?s ?p ?o }}", True),
+        (f"SELECT * FROM NAMED <{SEARCH_GRAPH}> WHERE {{ GRAPH ?g {{ ?s ?p ?o }} }}", True),
+        ("ask from <urn:g> { ?s ?p ?o }", True),
+        ("CONSTRUCT { ?s ?p ?o } FROM <urn:g> WHERE { ?s ?p ?o }", True),
+        ("DESCRIBE <urn:x> FROM <urn:g>", True),
+        ('SELECT * WHERE { ?s ?p "FROM <urn:g> of old" }', False),
+        ("SELECT * # FROM <urn:g>\nWHERE { ?s ?p ?o }", False),
+        ("SELECT ?from { ?from <urn:FROM> ?named }", False),
+        (f"SELECT * WHERE {{ GRAPH <{SEARCH_GRAPH}> {{ ?s ?p ?o }} }}", False),
+    ],
+)
+async def test_a_query_with_its_own_dataset_keeps_it(
+    db_url: str, sidecars: Callable[..., Awaitable[None]], query: str, own: bool
+) -> None:
+    """In QLever the parameters override the query's ``FROM``, so neither is sent beside one; the
+    word in a string, a comment or a name is not one."""
+    async with proxy(db_url) as (served, qlever):
+        response = await served.client.post("/sparql", data={"query": query})
+    assert response.status_code == 200, response.text
+    assert qlever.form() == {
+        "query": [query],
+        "timeout": ["30s"],
+        **({} if own else GRAPHS),
+    }

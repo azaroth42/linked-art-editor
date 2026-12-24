@@ -57,11 +57,12 @@ from tests.sync.conftest import (
     RecordingClient,
     Served,
     all_events,
+    current_version_answer,
+    held_by,
     insert_event,
     named,
     snapshot_tables,
     target_of,
-    triples_of,
     watermark,
 )
 from tests.sync.test_batch import World, five_events, free_port, metrics_when, worker_settings
@@ -215,7 +216,7 @@ async def assert_restart_applies_everything_once(
     assert [(row["status"], row["attempts"]) for row in rows] == [("done", 0)] * len(ids)
     assert all(row["processed_at"] is not None for row in rows)
     assert await watermark(world.conn) == ("number", str(max(ids)))
-    assert triples_of(client.store) == await world.library(*records).expected()
+    assert held_by(client.store) == await world.library(*records).expected()
     again = await process_batch(world.conn, target_of(client))
     assert (again.outcome, again.updates_sent) == ("empty", 0)
     assert len(client.sent) == sent_before + 1
@@ -618,6 +619,8 @@ async def test_replay_after_reports_a_database_error_like_run(
     sent: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if (version := current_version_answer(request)) is not None:
+            return version
         sent.append(parse_qs(request.content.decode())["update"][0])
         return httpx.Response(200, json={"status": "OK"})
 
