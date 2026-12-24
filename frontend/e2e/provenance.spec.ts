@@ -131,11 +131,15 @@ async function publishUnchanged(
   file: string,
   record: Json,
 ): Promise<void> {
-  const validated = await page.request.post(`/api/records/${id}/draft/validate`);
-  expect(validated.status()).toBe(200);
-  const { ok, items } = (await validated.json()) as { ok: boolean; items: { code: string }[] };
-  expect(ok, JSON.stringify(items)).toBe(!SCHEMA_INVALID.has(file));
-  if (ok) {
+  const valid = !SCHEMA_INVALID.has(file);
+  // The server may still have the acquisition just removed in the browser: ask until it does not.
+  await expect(async () => {
+    const validated = await page.request.post(`/api/records/${id}/draft/validate`);
+    expect(validated.status()).toBe(200);
+    const { ok, items } = (await validated.json()) as { ok: boolean; items: { code: string }[] };
+    expect(ok, JSON.stringify(items)).toBe(valid);
+  }).toPass({ timeout: 5_000 });
+  if (valid) {
     await publishDraft(page, "No change", 1);
     const published = await page.request.get(`/api/records/${id}`);
     expect(published.status()).toBe(200);

@@ -12,7 +12,7 @@ import {
   useThreads,
 } from "../api/hooks/collab.ts";
 import { useUserNames } from "../api/hooks/users.ts";
-import { CARD, PANEL_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON, TOOL_PART, TOOL_PART_HEADING } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { MentionPicker } from "./MentionPicker.tsx";
@@ -141,15 +141,15 @@ function Thread({ thread, recordId, recordUri, names, canComment }: ThreadProps)
       aria-labelledby={headingId}
       data-thread-anchor={thread.anchor_iri}
       data-thread-status={thread.status}
-      className="flex flex-col gap-2 rounded-control border border-line bg-sunken p-3"
+      className="flex flex-col gap-2 rounded-control border border-line bg-surface p-3"
     >
-      <h3 id={headingId} className="font-semibold text-ink">
+      <h4 id={headingId} className="font-semibold text-ink">
         {thread.anchor_iri === recordUri
           ? t("editor:comments.on_record")
           : t("editor:comments.on_node")}
         {" · "}
         {t(open ? "editor:comments.open" : "editor:comments.resolved")}
-      </h3>
+      </h4>
       {thread.anchor_iri !== recordUri && (
         <div>
           <button
@@ -260,14 +260,10 @@ export function CommentThreads({
   }, [loaded, location.hash]);
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className={`${CARD} flex w-full flex-col gap-3`}
-      data-comments
-    >
-      <h2 id={headingId} className={PANEL_HEADING}>
+    <section aria-labelledby={headingId} className={TOOL_PART} data-comments>
+      <h3 id={headingId} className={TOOL_PART_HEADING}>
         {t("editor:comments.heading")}
-      </h2>
+      </h3>
       {canComment && pending === null && (
         <div>
           <button

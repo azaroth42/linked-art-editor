@@ -55,6 +55,7 @@
   --radius-card: 0.5rem;
 
   --shadow-card: 0 1px 2px rgb(35 31 26 / 0.05);
+  --shadow-sheet: 0 2px 4px rgb(35 31 26 / 0.06), 0 6px 20px rgb(35 31 26 / 0.08);
   --shadow-popover: 0 8px 24px rgb(35 31 26 / 0.16), 0 2px 6px rgb(35 31 26 / 0.08);
   --shadow-dialog: 0 24px 64px rgb(35 31 26 / 0.28), 0 4px 12px rgb(35 31 26 / 0.12);
 }

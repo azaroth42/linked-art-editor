@@ -159,7 +159,7 @@ test("an object's form starts with the common sections and ends with its provena
   await openEditor(page, id);
   const form = page.getByTestId("profile-form");
   // ADR-0076; `backend/tests/profiles/test_section_order.py` checks every profile.
-  await expect(form.getByRole("heading", { level: 2 })).toHaveText([
+  await expect(form.getByRole("heading", { level: 3 })).toHaveText([
     "Names and Identifiers",
     "Statements",
     "Classifications",
@@ -184,4 +184,31 @@ test("an object's form starts with the common sections and ends with its provena
   const formBox = await form.boundingBox();
   const panelBox = await panel.boundingBox();
   expect(panelBox?.y).toBeGreaterThanOrEqual((formBox?.y ?? 0) + (formBox?.height ?? 0));
+});
+
+test("the entry fields are an area of their own, reached without passing the tools", async ({
+  browser,
+}) => {
+  const id = await createRecord(browser, `Editor areas ${String(Date.now())}`);
+  const page = await (await browser.newContext()).newPage();
+  await openEditor(page, id);
+  for (const name of ["Checks and diagram", "Add from a web address", "References and comments"]) {
+    await expect(page.getByRole("region", { name })).toBeVisible();
+  }
+  const fields = page.getByRole("region", { name: "Entry fields" });
+  await expect(fields.getByTestId("profile-form")).toBeVisible();
+  await expect(fields.getByTestId("object-provenance")).toBeVisible();
+
+  const skip = page.getByRole("button", { name: "Go to the entry fields" });
+  await tabTo(page, skip);
+  await page.keyboard.press("Enter");
+  await expect(fields).toBeFocused();
+  await expect(fields.getByRole("heading", { name: "Entry fields" })).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(fields.locator('[data-slot="title"]').locator(":focus")).toHaveCount(1);
+  await expectNoAxeViolations(page);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(skip).toBeVisible();
+  await expectNoAxeViolations(page);
 });

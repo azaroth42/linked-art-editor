@@ -8,6 +8,12 @@
     "history_link": "Revision history",
     "load_error": "This record cannot be opened right now."
   },
+  "areas": {
+    "checks": "Checks and diagram",
+    "context": "References and comments",
+    "fields": "Entry fields",
+    "skip_to_fields": "Go to the entry fields"
+  },
   "history": {
     "title": "Revision history",
     "record_id": "Record {id}",

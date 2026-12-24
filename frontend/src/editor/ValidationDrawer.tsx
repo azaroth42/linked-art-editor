@@ -5,7 +5,7 @@ import type * as Y from "yjs";
 import { ApiError } from "../api/client.ts";
 import type { UiProfile } from "../api/hooks/editing.ts";
 import { type Diagnostic, useRecordSchema, validateDraft } from "../api/hooks/publishing.ts";
-import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
+import { SECONDARY_BUTTON, TOOL_PART, TOOL_PART_HEADING } from "../app/styles.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { type JsonObject, ProjectionError } from "../crdt/rules.ts";
 import { useYPath } from "../crdt/useYPath.ts";
@@ -257,15 +257,11 @@ export function ValidationDrawer({
   const counts = countSeverities(items.map((item) => item.diagnostic));
 
   return (
-    <aside
-      aria-labelledby={headingId}
-      className={`${CARD} flex w-full flex-col gap-3`}
-      data-testid="validation-drawer"
-    >
+    <aside aria-labelledby={headingId} className={TOOL_PART} data-testid="validation-drawer">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className={PANEL_HEADING}>
+        <h3 id={headingId} className={TOOL_PART_HEADING}>
           {t("editor:validation.title")}
-        </h2>
+        </h3>
         <button
           type="button"
           className={SECONDARY_BUTTON}
