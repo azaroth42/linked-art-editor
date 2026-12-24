@@ -266,9 +266,14 @@ Answered = tuple[Search, Reply, Reply]
 
 
 async def send(
-    apis: list[str], searches: Iterator[Search], clients: int, limit_s: float
+    apis: list[str],
+    searches: Iterator[Search],
+    clients: int,
+    limit_s: float,
+    seconds: float | None = None,
 ) -> tuple[list[Answered], float]:
-    """The replies to ``searches`` from ``clients`` clients, and the seconds it took."""
+    """The replies to ``searches`` from ``clients`` clients, and the seconds it took; with
+    ``seconds`` none is sent after that time."""
     answered: list[Answered] = []
 
     async def run(base: str) -> None:
@@ -283,6 +288,8 @@ async def send(
             return reply
 
         for search in searches:
+            if seconds is not None and time.perf_counter() - started > seconds:
+                break
             page, counts = targets(search)
             answered.append((search, *await asyncio.gather(one(0, page), one(1, counts))))
         for client in pair:
@@ -349,7 +356,9 @@ async def run(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, 
                 await asyncio.sleep(args.settle)
                 cleared &= await clear_cache(qlever, args.qlever_token)
                 load = os.getloadavg()[0]
-                answered, seconds = await send(apis, iter(searches), clients, args.timeout)
+                answered, seconds = await send(
+                    apis, iter(searches), clients, args.timeout, args.seconds
+                )
                 found = figures(answered, seconds)
                 found["load_average"] = [round(load, 1), round(os.getloadavg()[0], 1)]
                 repetitions.append(found)
@@ -401,6 +410,9 @@ def main(argv: list[str] | None = None) -> int:
         help="one number or several, comma-separated",
     )
     parser.add_argument("--searches", type=int, help="of each run (default by --clients)")
+    parser.add_argument(
+        "--seconds", type=float, help="end a run after this time (give enough --searches)"
+    )
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=30, help="other searches sent before a run")
     parser.add_argument("--settle", type=float, default=61.0, help="seconds before a run")

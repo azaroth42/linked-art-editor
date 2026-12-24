@@ -514,10 +514,10 @@ triples changed:
    `lae-scheduler`). Only between the swap and the restart does the old search find no words.
 
 *The simple way.* Deploy, restart everything, run `lae qlever rebuild`. Search answers
-`LAE-SEARCH-007` until the swap: 33 minutes at 5.3M records
-(`docs/perf/search-flattened.md`).
+`LAE-SEARCH-007` until the swap: measured 33 and 43 minutes for a rebuild
+of 5.3M records on the development Mac (`docs/perf/search-flattened.md`).
 
-**Rolling back.** Going back to the previous index (`lae qlever rollback`, 10 to 20 minutes after the
+**Rolling back.** Going back to the previous index (`lae qlever rollback`, possible for 10 to 20 minutes after the
 swap), or to the old code after an index without a text index is live, leaves search without results
 or unavailable until another rebuild with the code that runs. Nothing is lost, and all other functions
 work.

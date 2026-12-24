@@ -3671,6 +3671,28 @@ Issue #305, contract `docs/contracts/2.20d-search-flattened.md`, ADR-0074. Items
 8. **Not verified:** anything through the API; the Getty graphs beside the search graph; 10M records;
    a Linux server.
 
+### Implementation of the read side (Opus 5.6, 2026-12-24)
+
+What the contract left open or what turned out otherwise; measurements in
+`docs/perf/search-flattened.md`. Nothing here needs the owner.
+
+1. **`ADD_HAS_WORD_TRIPLES` is left out of the Qleverfile** instead of set to `false` (§3.6):
+   qlever-control takes any value of that option, `false` too, as true.
+2. **Some counts without an answer are 200 with `missing`**, also when QLever could not be reached for
+   them; 503 only when no count at all is there and QLever is not reachable.
+3. **The `aiohttp` client is `lae.net.internal.FormPoster`**; `lae.sync.qlever_client` wraps it. HTTP
+   clients are allowed only in `lae.net` (`tests/net/test_no_raw_clients.py`).
+4. **`query_words` stays** in `lae.search.common`: the equivalence scripts need the old rule for words.
+5. **`test_search_qlever.py` is in `backend/tests/sync`**, beside the fixtures it uses, and replaces
+   `test_facets_qlever.py`. By default it takes every 20th of 6,048 searches
+   (`LAE_TEST_SEARCH_STRIDE`).
+6. **Try again is offered for every error of the results**, not only for `LAE-SEARCH-007` and `-008`.
+7. **Backlinks and term usage** still hold their database connection while they wait for QLever: the
+   half of test 27 about them belongs to PR 3.
+8. **Digits of other scripts are equal to QLever**: `1968` also finds `١٩٦٨`, as before (contract §0.2).
+9. **Left as the review of PR #328 left them:** a query of `/sparql` with `GRAPH ?g` (finding 3), and
+   the size at which a batch is cut (finding 6).
+
 ### Review of PR #328 (Fable 5.2, 2026-12-24)
 
 PR 1 of the contract, the write side. Verdict: **merge.** No defect was found in `combine`,
