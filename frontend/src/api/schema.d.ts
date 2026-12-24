@@ -772,6 +772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/entities/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entity Card
+         * @description What is known here about the entity ``uri`` (see the module docstring).
+         */
+        get: operations["entity_card_api_entities_card_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vocab/bindings": {
         parameters: {
             query?: never;
@@ -2468,6 +2488,25 @@ export interface components {
             reason: string;
         };
         /**
+         * CardConcept
+         * @description A concept a card names.
+         */
+        CardConcept: {
+            /** Uri */
+            uri: string | null;
+            /** Label */
+            label: string | null;
+        };
+        /**
+         * CardIdentifier
+         * @description An identifier of the entity.
+         */
+        CardIdentifier: {
+            /** Content */
+            content: string;
+            type: components["schemas"]["CardConcept"] | null;
+        };
+        /**
          * ColumnSpec
          * @description One column of the mapping in its long form (``{slot: …, …options}``).
          */
@@ -2851,6 +2890,39 @@ export interface components {
          * @enum {string}
          */
         EditBatchStatus: "staged" | "committed" | "reverted";
+        /**
+         * EntityCard
+         * @description The core details of one entity.
+         */
+        EntityCard: {
+            /** Uri */
+            uri: string;
+            kind: components["schemas"]["EntityKind"];
+            /** Type */
+            type?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Context */
+            context?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Record Id */
+            record_id?: string | null;
+            /** Classifications */
+            classifications?: components["schemas"]["CardConcept"][];
+            /** Identifiers */
+            identifiers?: components["schemas"]["CardIdentifier"][];
+            /** Description */
+            description?: string | null;
+            /** Image */
+            image?: string | null;
+        };
+        /**
+         * EntityKind
+         * @description What an address is (see the module docstring).
+         * @enum {string}
+         */
+        EntityKind: "record" | "draft" | "deleted" | "authority" | "unknown";
         /**
          * EntityLabelFacts
          * @description One answer of ``GET /api/vocab/entity-labels``: what routes a reference to a card.
@@ -6195,6 +6267,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    entity_card_api_entities_card_get: {
+        parameters: {
+            query: {
+                /** @description The entity's address */
+                uri: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

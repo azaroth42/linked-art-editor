@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { PickerTerm, PickerValue } from "./pickerTerms.ts";
+import { ReferenceCardButton } from "./ReferenceCardButton.tsx";
 import { BADGE, PILL } from "./styles.ts";
 
 interface TermPillsProps {
@@ -32,7 +33,8 @@ interface Pill {
  * badge). Pressing toggles. One pill is in the tab order (roving `tabindex`); arrow keys move
  * between pills, `Home`/`End` to the first and last, `Enter`/`Space` toggle, and `Delete` or
  * `Backspace` un-presses a pressed pill. Each pill shows its scope note on hover and to assistive
- * technology (`aria-describedby`).
+ * technology (`aria-describedby`), and a pressed one has a control beside it that opens a card
+ * about the term.
  */
 export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: TermPillsProps) {
   const { t } = useTranslation("editor");
@@ -65,7 +67,7 @@ export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: T
   const move = (index: number) => {
     const next = (index + pills.length) % pills.length;
     setCurrent(next);
-    list.current?.querySelectorAll("button")[next]?.focus();
+    list.current?.querySelectorAll<HTMLElement>("[data-pill]")[next]?.focus();
   };
   const toggle = (pill: Pill) => {
     if (pill.pressed.length > 0) {
@@ -102,9 +104,10 @@ export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: T
       {pills.map((pill, index) => {
         const noteId = `${idPrefix}-${String(index)}`;
         return (
-          <li key={pill.uri}>
+          <li key={pill.uri} className="inline-flex items-center gap-0.5">
             <button
               type="button"
+              data-pill
               className={PILL}
               tabIndex={index === focused ? 0 : -1}
               aria-pressed={pill.pressed.length > 0}
@@ -130,6 +133,9 @@ export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: T
               <span id={noteId} hidden>
                 {pill.scopeNote}
               </span>
+            )}
+            {pill.pressed.some((value) => value.embedded !== true) && (
+              <ReferenceCardButton uri={pill.uri} name={pill.label} />
             )}
           </li>
         );

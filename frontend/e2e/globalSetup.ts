@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { READER_BASE_URI, READER_RECORDS } from "./readerRecords.ts";
-import { REFERENCE_RECORDS } from "./referenceRecords.ts";
+import { GETTY_TERMS, REFERENCE_RECORDS } from "./referenceRecords.ts";
 
 const BACKEND = fileURLToPath(new URL("../../backend", import.meta.url));
 const SEED_SCRIPT = fileURLToPath(new URL("../../scripts/seed_e2e_records.py", import.meta.url));
@@ -28,6 +28,15 @@ export default function globalSetup(): void {
       "uv",
       ["run", "--project", BACKEND, "--locked", "python", SEED_SCRIPT, "--input", input],
       { stdio: "inherit", env: { ...process.env, LAE_BASE_URI: READER_BASE_URI } },
+    );
+    // One term of the AAT, into PostgreSQL only. A version is loaded once, hence the new name.
+    const terms = join(directory, "aat.jsonl");
+    writeFileSync(terms, GETTY_TERMS.map((term) => `${JSON.stringify(term)}\n`).join(""));
+    const load = ["sidecar", "load", "aat", terms, "--no-graph"];
+    execFileSync(
+      "uv",
+      ["run", "--project", BACKEND, "--locked", "lae", ...load, "--version", `e2e-${Date.now()}`],
+      { stdio: "inherit" },
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });

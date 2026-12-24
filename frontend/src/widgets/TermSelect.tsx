@@ -9,6 +9,7 @@ import { referencesAt, replaceOneReference, setReference } from "./edits.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
+import { SelectedReference } from "./SelectedReference.tsx";
 import { useReferenceNames } from "./useReferenceNames.ts";
 import { offeredTerms, type Reference, termLabel } from "./vocab.ts";
 
@@ -122,6 +123,7 @@ export function TermSelect({
           </option>
         ))}
       </select>
+      {extra && <SelectedReference {...nameOf(current)} />}
       {others}
     </div>
   );

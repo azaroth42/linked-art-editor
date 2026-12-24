@@ -191,7 +191,7 @@ describe("TypicalMemberWidget", () => {
     render(doc);
     const member = await screen.findByRole("group", { name: "Typical Members 1" });
     const type = within(member).getByRole("group", { name: "Type of Work (Typical Members 1)" });
-    expect(within(type).getByRole("button", { name: /Painting|painting/ })).toBeTruthy();
+    expect(within(type).getByRole("button", { name: /^(Remove )?painting$/i })).toBeTruthy();
     expect(within(member).getAllByTestId("contributor")).toHaveLength(1);
     expect(within(member).getByText("Manet")).toBeTruthy();
     expect(projected(doc)).toEqual(before);

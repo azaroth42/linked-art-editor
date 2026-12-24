@@ -16,6 +16,7 @@ Generated from the phase guides by `scripts/gen_api_index.py` (kept in the scrat
 | `GET /api/batches/{id}` | Phase 2 Step 2.8 |
 | `GET /api/campaigns/{id}/next` | Phase 3 Step 3.10 |
 | `GET /api/drafts` | Phase 1 Step 1.10, Phase 1 Step 1.15, Phase 2 Step 2.9 |
+| `GET /api/entities/card?uri=` | issue #348 (ADR-0077) |
 | `GET /api/explore/places?source=…&ref=…` | Phase 4 Step 4.4 |
 | `GET /api/explore/timeline?source=…&ref=…` | Phase 4 Step 4.5 |
 | `GET /api/graph/neighbors?uri=…&predicates=…&limit=25` | Phase 4 Step 4.2 |

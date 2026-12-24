@@ -9,6 +9,7 @@ import { EdtfWidget } from "./EdtfWidget.tsx";
 import { EntityRefAutocomplete } from "./EntityRefAutocomplete.tsx";
 import { useEntries, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { ProductionWidget } from "./ProductionWidget.tsx";
+import { ReferenceCardButton } from "./ReferenceCardButton.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ENTRY, HELP, LABEL, REMOVE_BUTTON } from "./styles.ts";
 import { isEmbedded, isWork, memberSlots, TYPICAL_MEMBER_CLASS } from "./typicalMember.ts";
@@ -90,7 +91,10 @@ function TypicalMember({ slot, entry, index, name, recordUri, onRemove }: Typica
     return (
       <div role="group" aria-label={name} className={ENTRY}>
         <p className={LABEL}>{name}</p>
-        <p className={HELP}>{t("widgets.typical_member.linked", { label: linked })}</p>
+        <p className={`${HELP} flex items-center gap-1`}>
+          {t("widgets.typical_member.linked", { label: linked })}
+          <ReferenceCardButton uri={id} name={linked} />
+        </p>
         {remove}
       </div>
     );
