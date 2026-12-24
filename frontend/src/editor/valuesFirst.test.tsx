@@ -274,11 +274,12 @@ describe("the classification cards", () => {
   });
 
   it("stops waiting for the facts once the user is in the section", async () => {
-    let answer: (response: Response) => void = () => undefined;
+    // The facts of the values, and once the list is open those of the terms it offers.
+    const answers: ((response: Response) => void)[] = [];
     stubFetch({
       [FACTS]: () =>
         new Promise<Response>((resolve) => {
-          answer = resolve;
+          answers.push(resolve);
         }),
     });
     const user = userEvent.setup();
@@ -286,7 +287,7 @@ describe("the classification cards", () => {
     renderWidget(form(CLASSIFIED, doc), doc);
     const work = await screen.findByRole("combobox", { name: "Search terms for Type of Work" });
     await user.click(work);
-    answer(Response.json([]));
+    answers.forEach((answer) => answer(Response.json([])));
     await screen.findByRole("group", { name: "Other classifications" });
     expect(cardsShown("Classifications")).toEqual([
       "Type of Work",
