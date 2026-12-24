@@ -60,6 +60,8 @@ compare the records' own triples and their search triples.
 | `../rdf/test_search_form.py` | 1–5 | nothing |
 | `test_index_update.py` | 7–9 (the modes, the text, `combine`: every batch over a small universe, and random updates and histories) | nothing (hypothesis, pyoxigraph) |
 | `test_combine_qlever.py` | 9 and 34 on QLever; `LAE_TEST_COMBINE_SEED` and `LAE_TEST_COMBINE_CASES` choose the cases | PostgreSQL and a real QLever; **local only** |
+| `test_combine_spellings_qlever.py` | 9 on QLever where the model does not reach: subjects several records write, and two spellings of one value (the exception of §2.3); the same two variables | PostgreSQL and a real QLever; **local only** |
+| `test_graph_scope_qlever.py` | 34 further: each operation touches only its graph, also beside a sidecar graph; the graphs `/sparql` names hide the search graph (29 on QLever); the audit's range of IRIs | PostgreSQL and a real QLever; **local only** |
 | `test_search_version.py` | 10–11 | PostgreSQL |
 | `test_rebuild_replay.py`, `test_rebuild_audit.py` | 12, 14; 16 | PostgreSQL |
 

@@ -311,20 +311,24 @@ def send(store: pyoxigraph.Store, *texts: str) -> None:
 @given(rng=st.randoms(use_true_random=False), count=st.integers(1, 8))
 def test_any_updates_combined_equal_the_single_ones_from_any_state(rng: Random, count: int) -> None:
     """Updates that no history would give, from a state that no history would leave; and again
-    after the combined update stopped part-way."""
+    after the combined update stopped part-way, sent whole or, as after a rejection, event by
+    event."""
     uris = URIS[: rng.randint(1, 3)]
     updates, state = random_updates(rng, uris, count), random_state(rng, uris)
     expected = effects(state, updates)
     assert effect(state, combine(updates)) == expected
     text = render(combine(updates))
-    single, combined, resumed = store_of(state), store_of(state), store_of(state)
+    single, combined, resumed, narrowed = (store_of(state) for _ in range(4))
     send(single, *map(render, updates))
     send(combined, text)
     parts = operations(text)
-    send(resumed, " ;\n".join(parts[: rng.randint(0, len(parts))]), text)
+    part = " ;\n".join(parts[: rng.randint(0, len(parts))])
+    send(resumed, part, text)
+    send(narrowed, part, *map(render, updates))
     assert_holds(single, expected)
     assert_holds(combined, expected)
     assert_holds(resumed, expected)
+    assert_holds(narrowed, expected)
     send(combined, text)  # and twice
     assert_holds(combined, expected)
 
