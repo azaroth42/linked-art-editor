@@ -17,6 +17,9 @@ class is not its record's), its label from ``entity_labels`` for the caller's lo
 (the first ``LAE-RULE-004`` that ``validate_rules`` would report for it): the editor opens the
 referrer at that slot (``?focus=``).
 
+No database connection is held while QLever answers (``release_connection``, issue #306): the
+session's transaction ends before the first query and a new one reads the items.
+
 The panel is informational and lags the database by the sync latency. The delete decision never
 uses it (``lae.curation.referrers``).
 """
@@ -34,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.curation.referrers import record_of_subject
 from lae.db.models import Record, RecordAlias
+from lae.db.session import release_connection
 from lae.ids import NODE_PATH
 from lae.labels.transclude import resolve_labels
 from lae.rdf.context import load_context
@@ -193,9 +197,11 @@ async def get_backlinks(
 ) -> BacklinkSummary:
     """Return the records that refer to ``uri`` in QLever's default graph (module docstring).
 
-    Raises ``QLeverError`` when QLever fails.
+    ``session`` must have nothing uncommitted: it is rolled back before QLever is asked. Raises
+    ``QLeverError`` when QLever fails.
     """
     targets = await _targets(session, uri)
+    await release_connection(session)
     grouped_query, total_query = build_backlink_queries(targets, uri)
     grouped = await qlever.query(grouped_query)
     counts = {
