@@ -167,3 +167,65 @@ not tried as a whole; its parts are tested.
 - `in-memory-compressed` was not measured again; the figures in `deploy/README.md` are the spike's.
 - No other user's load but the owner's light use; no `/sparql` load beside the searches.
 - The equivalence was compared on 200,000 records, not on all.
+
+## 6. The review's measurements (Fable 5.2, 2026-12-24)
+
+Same machine and stack. It was never quiet: a backup and a security scanner of the machine and other
+agents' tests ran beside; the load average before each run is given.
+
+**A small index was slow, and is not any more.** Rehearsing the upgrade on 4,288 records showed what
+the full size hides. Asked for the records of a range of words at once (the first text of the prefix
+condition), QLever 0.7.0 reads an index of fewer than about 16,000 records by subject and compares every
+word of every record as text. Cold, one query, by the number of `ix:word` triples:
+
+| `ix:word` triples (records) | first text | words first (now) |
+| :-- | --: | --: |
+| 60,000 (3,949) | 750 to 890 ms | 3 to 4 ms |
+| 120,000 (7,935) | 910 to 1,930 ms | 3 to 5 ms |
+| 250,000 (16,729) | 2 to 5 ms | 3 to 6 ms |
+| 72 million (5,318,151): `berli`, 7,091 records | 2 to 3 ms | 3 to 4 ms |
+| the same: `th`, 1,254,285 records (total / page / one facet) | 20 to 24 / 85 to 94 / 71 to 78 ms | 26 to 33 / 91 to 97 / 76 ms |
+| the same: `co`, 1,259,435 records (total) | 33 to 38 ms | 40 to 45 ms |
+
+On the rehearsal's stack (QLever with 4 threads, the values for a small machine) 2 publishes a second
+with a search for each new word gave, with the first text: publish to QLever p50 7.3 s, 2 of 5 words
+not found, `LAE-SEARCH-008`; with the words first: publish to QLever p95 0.30 s, found p95 0.30 s, 10 of
+10 found. `tests/sync/test_search_qlever.py::test_a_prefix_is_fast_on_a_small_index` keeps it so.
+
+**The gate again**, other searches (`--seed 4242` before the change, `--seed 5151` after it); medians of
+three repetitions, p95:
+
+| Run | Page and total | Counts | Failed, missing | Load average before the repetitions |
+| :-- | --: | --: | --: | :-- |
+| before the change: 1 client | 48 ms | 65 ms | 0, 0 | 4.0, 6.1, 5.1 |
+| before the change: **10 clients** | **75 ms** | **243 ms** | **0, 0** | 5.5, 7.4, 8.0 |
+| after it: 1 client | 56 ms | 70 ms | 0, 0 | 3.8, 6.2, 9.3 |
+| after it: **10 clients** | **87 ms** | **258 ms** | **0, 0** | 7.3, 11.5, 15.0 |
+| after it: 100 clients | 126 ms | 2,139 ms | 0, 0 | 14.4, 9.0, 17.9 |
+
+**The two shapes that ran out** in §2 ("class only", "class and facet"), measured on their own and cold:
+before each round 61 s without a request and QLever's cache cleared. "Class only" has 11 different
+searches (the landing page and ten classes); with more clients than that they repeat, as they do for
+real users. "Class and facet" never repeats. Before the change of the prefix text, which these do not
+use; load average 3.4 to 5.4.
+
+| Clients | Shape | Searches | Page and total p50 / p95 / max | Counts p50 / p95 / max | Failed, missing |
+| --: | :-- | --: | :-- | :-- | :-- |
+| 1 | class only | 11 | 13 / 39 / 39 ms | 37 / 230 / 230 ms | 0, 0 |
+| 1 | class and facet | 60 | 5 / 25 / 34 ms | 17 / 55 / 187 ms | 0, 0 |
+| 10 | class only, all at once | 11 | 88 / 101 / 101 ms | 205 / 310 / 310 ms | 0, 0 |
+| 10 | class and facet | 300 | 16 / 37 / 65 ms | 59 / 97 / 267 ms | 0, 0 |
+| 100 | class only | 300 | 259 / 465 / 712 ms | 272 / 702 / 1,057 ms | 0, 0 |
+| 100 | class and facet | 600 | 21 / 209 / 343 ms | 530 / 963 / 1,137 ms | 0, 0 |
+
+The slowest single count was all 2.1 million texts by type: 230 ms.
+
+**The answers, checked against the records.** Three samples of 300 records drawn from PostgreSQL, their
+words, classes, facet values, images and years read from the stored JSON, not from the index: about
+6,000 searches a sample through the API (words, an unfinished last word, each filter the record has and
+one it has not, two classes, dates that include and exclude it). Every record was found where it must
+be and never where it must not; of 89,000 hits on the pages looked at, every one matched the search, was
+an active record and stood in the order of label length and URI; 4,506 facet counts of searches with up
+to 500 results equalled a count over the records; the totals of all 15 classes equalled PostgreSQL's.
+No difference.
+

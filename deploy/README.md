@@ -540,7 +540,14 @@ triples changed:
 2. Install the new code beside the old one and run `lae qlever rebuild` with it. It exports, builds,
    checks, replays what was published meanwhile, and swaps.
 3. Right after the swap restart every process with the new code (`api`, `crdt-ws`, `lae-sync-worker`,
-   `lae-scheduler`). Only between the swap and the restart does the old search find no words.
+   `lae-scheduler`). Only between the swap and the restart does the old search find no words: a
+   search with words answers "0 records", not an error; browsing by class still works. **Never start
+   the old code's sync worker against the new index**: it would write the records without their search
+   triples (`lae qlever audit` finds such records, `--repair` heals them).
+
+Rehearsed on 4,288 records with the previous release (2026-12-24): what was published while the worker
+was stopped is in the new index and is found by its new words after the restart; the audit of every
+record found no difference.
 
 *The simple way.* Deploy, restart everything, run `lae qlever rebuild`. Search answers
 `LAE-SEARCH-007` until the swap: measured 33 and 43 minutes for a rebuild
