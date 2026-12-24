@@ -12,6 +12,8 @@ import { ValueChips } from "./ValueChips.tsx";
 
 // The card about a referenced record (issue #348).
 
+type Equivalent = NonNullable<EntityCard["equivalents"]>[number];
+
 const ID = "01a2a4c6-8468-720b-abc3-1a1b7c4c4e3c";
 const COGNITION = `https://data.test/id/${ID}`;
 const BONE = `${AAT}300011798`;
@@ -36,7 +38,14 @@ const CARDS: Record<string, EntityCard> = {
     description: "Mental processes by which knowledge is acquired.",
     image: "https://iiif.test/image/1/full/200,/0/default.jpg",
   },
-  [BONE]: { uri: BONE, kind: "authority", type: "Type", label: "bone", source: "aat" },
+  [BONE]: {
+    uri: BONE,
+    kind: "authority",
+    type: "Type",
+    label: "bone",
+    source: "aat",
+    equivalents: [{ authority: "aat", identifier: "300011798", uri: BONE }],
+  },
   [OUTSIDE]: { uri: OUTSIDE, kind: "unknown" },
 };
 
@@ -124,7 +133,8 @@ describe("the card of a reference", () => {
     await user.click(screen.getByRole("button", { name: "About bone" }));
     const bone = await screen.findByRole("dialog", { name: "About bone" });
     expect(await within(bone).findByText("Getty AAT")).toBeTruthy();
-    expect(hrefs(bone)).toEqual([["Open its web address (opens in a new tab)", BONE]]);
+    // Its own address, once.
+    expect(hrefs(bone)).toEqual([["AAT 300011798 (opens in a new tab)", BONE]]);
 
     await user.click(screen.getByRole("button", { name: `About ${OUTSIDE}` }));
     const outside = await screen.findByRole("dialog", { name: `About ${OUTSIDE}` });
@@ -132,6 +142,54 @@ describe("the card of a reference", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(await within(outside).findByText("Not known here")).toBeTruthy();
     expect(hrefs(outside)).toEqual([["Open its web address (opens in a new tab)", OUTSIDE]]);
+  });
+
+  it("links to the entity's records in the authorities, and to nothing else", async () => {
+    const user = userEvent.setup();
+    const link = (authority: Equivalent["authority"], identifier: string, uri: string) => ({
+      authority,
+      identifier,
+      uri,
+    });
+    const loc = "http://id.loc.gov/authorities";
+    const equivalents: Equivalent[] = [
+      link("aat", "300011798", BONE),
+      link("ulan", "500011051", "http://vocab.getty.edu/ulan/500011051"),
+      link("tgn", "7011781", "https://vocab.getty.edu/tgn/7011781"),
+      link("lcsh", "sh85027742", `${loc}/subjects/sh85027742`),
+      link("lcnaf", "n79021164", `${loc}/names/n79021164`),
+      link("aat", "1", "javascript:alert(1)"),
+    ];
+    const { about } = await show(() => Response.json({ ...CARDS[COGNITION], equivalents }));
+    await user.click(about);
+    const card = screen.getByRole("dialog");
+    expect(await within(card).findByText("Authority records")).toBeTruthy();
+    const suffix = "(opens in a new tab)";
+    expect(hrefs(card).slice(0, -2)).toEqual([
+      [`AAT 300011798 ${suffix}`, BONE],
+      [`ULAN 500011051 ${suffix}`, "http://vocab.getty.edu/ulan/500011051"],
+      [`TGN 7011781 ${suffix}`, "https://vocab.getty.edu/tgn/7011781"],
+      [`LCSH sh85027742 ${suffix}`, `${loc}/subjects/sh85027742`],
+      [`LCNAF n79021164 ${suffix}`, `${loc}/names/n79021164`],
+    ]);
+    for (const anchor of within(card).getAllByRole("link")) {
+      expect(anchor.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(anchor.getAttribute("target")).toBe("_blank");
+    }
+  });
+
+  it("asks again when the user's languages have changed", async () => {
+    const user = userEvent.setup();
+    const { about, asked } = await show();
+    const languages = vi.spyOn(navigator, "languages", "get");
+    for (const wanted of [["en"], ["fr"], ["en"]]) {
+      languages.mockReturnValue(wanted);
+      await user.click(about);
+      await screen.findByText("Knowledge");
+      await user.click(about);
+    }
+    languages.mockRestore();
+    expect(asked()).toHaveLength(2);
   });
 
   it("opens and closes by keyboard, and gives the focus back", async () => {

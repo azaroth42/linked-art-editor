@@ -328,6 +328,18 @@ The editor no longer lets one be added, a local copy of an AAT concept included.
 3. The rule covers types, materials, techniques and languages. Not "broader" and "equivalent", nor
    people and places.
 
+**B53. The language order of names** (issue #360, detail: `questions.md` "Issue #360"; ADR-0077).
+The reference card now follows your order: the user's language, no language, English. Two questions:
+1. Should the rest of the product (form, search, reader, grid) use the same order? They use the
+   user's languages, English, then the record's main name. Default: only the card, so it may show
+   another name than the form. The order can also pick a lesser name: for an English-speaking user,
+   *Paracryphiaceae* (names in German, Chinese and others) becomes "angiosperms", because that name
+   has no language. An alternative is to use the main name when it is in no language the user reads.
+2. In loaded records, about half of the names with a stated language are stored as "no language",
+   because the language is known only through the `equivalent` of our own language record. The card
+   reads it correctly; everything else does not until the loader and publish do and the label rows
+   are computed again. Default: not done; a separate issue if you agree.
+
 **B55. Values behind "Add details"** (issue #361, detail: `questions.md` "Issue #361"; ADR-0081).
 Fields with a value now come first in each section, but a field behind "Add details" stays there
 even when it holds a value (a person's Gender; the sections Relationships, Events and so on), and
