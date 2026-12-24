@@ -18,6 +18,7 @@ import type * as Y from "yjs";
 
 import type { ProfileSlot, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
 import { setScalar } from "../crdt/paths.ts";
+import { type EquivalentsOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import {
   useEntityLabels,
   useFetchEquivalents,
@@ -25,7 +26,6 @@ import {
 } from "../vocab/useEntityLabels.ts";
 import { getVocabulary } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
-import { type EquivalentsOf, NO_EQUIVALENTS } from "../widgets/sameConcept.ts";
 import { localized } from "../widgets/vocab.ts";
 import { readPayload, type RefPayload } from "../workbench/refPayload.ts";
 import { type EditorDrop, EditorDropContext } from "./dropContext.ts";
@@ -177,7 +177,7 @@ export function DropProvider({
       // A concept may be in the list by another address: ask before it is written.
       const compared = comparedUris(doc, target, payload);
       if (compared.length === 0) {
-        write(NO_EQUIVALENTS);
+        write(NOTHING_KNOWN);
       } else {
         void fetchEquivalents(compared).then(write);
       }

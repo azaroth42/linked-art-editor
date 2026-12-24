@@ -7,8 +7,8 @@ Params: ``uri``, ``first`` (the earlier entry's URI), ``property``.
 Two references name the same concept when they have the same URI, when one lists the other among
 its equivalents, or when both list the same URI among theirs. A reference's equivalents are those
 of the concept's record here (``lae.vocab.equivalents``) and any the reference states inline.
-``http`` and ``https`` forms of an address are the same address. The relation is between two
-references: it is not followed through a third.
+The ``http``, ``https`` and ``aat:`` forms of an address are the same address. The relation is
+between two references: it is not followed through a third.
 
 It is a warning, not a violation: data loaded in bulk has such repeats (about 7 records in
 1,000 of the LUX sample), and an ``equivalent`` added to a concept's record must not stop the
@@ -21,11 +21,11 @@ names are the concept's, not the record's.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, Final
 
 from lae.validation.diagnostics import Diagnostic, child, diagnostic
-from lae.vocab.equivalents import stated_equivalents
+from lae.vocab.equivalents import Equivalents, addresses
 
 RULE_REPEATED_CONCEPT: Final = "LAE-RULE-006"
 
@@ -35,27 +35,17 @@ one twice says nothing more. Not ``equivalent`` and ``broader``, where a local c
 authority's may both belong."""
 
 _CONTEXT_KEY: Final = "@context"
-_NONE: Final[frozenset[str]] = frozenset()
-
-
-def concept_key(uri: str) -> str:
-    """``uri`` for comparison: without ``http:`` or ``https:``."""
-    scheme, colon, rest = uri.partition(":")
-    return rest if colon and scheme.lower() in ("http", "https") else uri
 
 
 def _repeats(
-    items: list[Any], path: str, name: str, equivalents: Mapping[str, Collection[str]]
+    items: list[Any], path: str, name: str, equivalents: Equivalents
 ) -> Iterator[Diagnostic]:
     given: dict[str, tuple[int, str]] = {}
     for index, item in enumerate(items):
         if not isinstance(item, Mapping) or not isinstance(item.get("id"), str):
             continue
         uri: str = item["id"]
-        keys = {
-            concept_key(one)
-            for one in (uri, *equivalents.get(uri, _NONE), *stated_equivalents(item))
-        }
+        keys = set(addresses(item, equivalents))
         earlier = min((given[key] for key in keys if key in given), default=None)
         if earlier is not None:
             params = {"uri": uri, "first": earlier[1], "property": name}
@@ -64,9 +54,7 @@ def _repeats(
             given.setdefault(key, (index, uri))
 
 
-def repeated_concepts(
-    value: Any, equivalents: Mapping[str, Collection[str]], path: str = ""
-) -> Iterator[Diagnostic]:
+def repeated_concepts(value: Any, equivalents: Equivalents, path: str = "") -> Iterator[Diagnostic]:
     """The ``LAE-RULE-006`` diagnostics of a record, in document order.
 
     ``equivalents`` maps a URI to the other addresses of the same concept

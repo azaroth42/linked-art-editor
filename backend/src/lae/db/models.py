@@ -170,6 +170,18 @@ class Record(Base):
             "created_at",
             postgresql_where=text("version = 0"),
         ),
+        # Migration 0021: the concept records that name an address (lae.vocab.equivalents). A
+        # query uses it only with this expression and this list of classes written out. The path is
+        # spelled as PostgreSQL gives it back, so that the comparison with the database is exact.
+        Index(
+            "ix_records_concept_equivalents",
+            text("""jsonb_path_query_array(data, '$."equivalent"[*]."id"'::jsonpath)"""),
+            postgresql_using="gin",
+            postgresql_with={"fastupdate": "off"},
+            postgresql_where=text(
+                "type IN ('Currency', 'Language', 'Material', 'MeasurementUnit', 'Type')"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
