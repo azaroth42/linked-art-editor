@@ -32,9 +32,17 @@ export function knownFrom(known: Readonly<Record<string, readonly string[]>>): E
 
 const AAT_KEY = "//vocab.getty.edu/aat/";
 
-/** `uri` for comparison: one form for its `http:`, `https:` and `aat:` spellings. */
+/**
+ * `uri` for comparison: one form for its `http:`, `https:` and `aat:` spellings. One scheme is
+ * taken off, once, as the server does: `http:aat:1` is not `aat:1`.
+ */
 export function conceptKey(uri: string): string {
-  return uri.replace(/^https?:/i, "").replace(/^aat:/i, AAT_KEY);
+  const scheme = /^(?:(aat)|https?):/i.exec(uri);
+  if (scheme === null) {
+    return uri;
+  }
+  const rest = uri.slice(scheme[0].length);
+  return scheme[1] === undefined ? rest : AAT_KEY + rest;
 }
 
 /** The `id` of each entry of the `equivalent` of `node` (a record or a reference, as JSON). */

@@ -256,6 +256,19 @@
           "id": "http://vocab.getty.edu/aat/300388306"
         }
       ]
+    },
+    {
+      "uri": "https://ex.org/id/slash",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388306/",
+          "type": "Type"
+        }
+      ]
     }
   ],
   "known": {
@@ -298,6 +311,9 @@
     ],
     "https://ex.org/id/odd": [
       "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/slash": [
+      "http://vocab.getty.edu/aat/300388306/"
     ]
   },
   "recognised_known": {
@@ -711,6 +727,95 @@
       "name": "no reference",
       "reference": {},
       "addresses": [],
+      "stands_for": null
+    },
+    {
+      "name": "aat: in capitals",
+      "reference": {
+        "id": "AAT:300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "a scheme is taken off once",
+      "reference": {
+        "id": "http:aat:300388277"
+      },
+      "addresses": [
+        "aat:300388277"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a slash at the end is another address",
+      "reference": {
+        "id": "http://vocab.getty.edu/aat/300388277/"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277/"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "white space is not taken off",
+      "reference": {
+        "id": " http://vocab.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        " http://vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a list inside the list is not read",
+      "reference": {
+        "id": "urn:y",
+        "equivalent": [
+          [
+            {
+              "id": "http://vocab.getty.edu/aat/300388277",
+              "type": "Type"
+            }
+          ]
+        ]
+      },
+      "addresses": [
+        "urn:y"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a concept never published",
+      "reference": {
+        "id": "https://ex.org/id/unpublished"
+      },
+      "addresses": [
+        "//ex.org/id/unpublished"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "the record is found by its address as written",
+      "reference": {
+        "id": "http://ex.org/id/english"
+      },
+      "addresses": [
+        "//ex.org/id/english"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "from a record that names it with a slash at the end",
+      "reference": {
+        "id": "https://ex.org/id/slash"
+      },
+      "addresses": [
+        "//ex.org/id/slash",
+        "//vocab.getty.edu/aat/300388306/"
+      ],
       "stands_for": null
     }
   ]
