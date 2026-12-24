@@ -478,7 +478,7 @@ plan for that outage at each restart of the unit.
 | `qlever_active_restarted` in the scheduler log | `journalctl -u lae-scheduler` | the active index had stopped and was started again |
 | `/health/ready` `qlever` `error` | `/health/ready`, dashboard | the active index does not answer |
 | `sync_target_generation` differs from the generation in `lae qlever status` for more than a minute | the sync worker's `/metrics` | the worker has not switched; check its log |
-| `lae qlever audit` exits 1, or a `qlever.audit` audit entry | nightly job at 04:00, `admin_audit_log` | a sampled record differs between PostgreSQL and the index; its next publish or the next rebuild repairs it |
+| `lae qlever audit` exits 1, or a `qlever.audit` audit entry | nightly job at 04:00, `admin_audit_log` | a sampled record differs between PostgreSQL and the index; `lae qlever audit --repair` queues each record that differs for the sync worker again and lists under `needs_rebuild` those only a rebuild repairs (above all bulk-loaded records nobody has edited, which have no stored revision). If a large part of the sample differs, rebuild instead |
 
 ### Changing the label language
 

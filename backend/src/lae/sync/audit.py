@@ -18,9 +18,31 @@ QLever cannot hold likewise, by the double the index has for it, ``lae.rdf.index
   the index is not the running code's: nothing is claimed about such an index.
 
 Each record that differs gets one ``admin_audit_log`` entry ``qlever.audit`` (``after``: record
-id, missing and extra counts, the first 20 of each). It writes nothing else and repairs nothing
-(``qa_findings`` takes over in Phase 3). The job ``qlever_audit`` runs it daily; ``lae qlever
-audit [--sample N]`` on demand.
+id, missing and extra counts, the first 20 of each). Without ``repair`` it writes nothing else
+(``qa_findings`` takes over in Phase 3). The job ``qlever_audit`` runs it daily, never with
+``repair``; ``lae qlever audit [--sample N] [--repair]`` on demand.
+
+**The sample** (``_SAMPLE``) is a simple random one: every published record outside ``S`` has the
+same chance, independently of where it is stored. The ids are drawn first, which reads the whole
+table but none of the documents (they are stored out of line), and only the documents of the
+chosen records are read (issue #329).
+
+**Repair** (contract 2.20d §3.4). For a record that differs, ``repair_record`` adds a ``publish``
+event ``from_version = to_version = records.version`` with ``drift_check``, which the worker
+translates as ``REPLACE`` in both graphs. It holds the record's row lock (``FOR UPDATE``, as every
+writer of an event does) from before its checks to the commit, writes one ``admin_audit_log`` row
+``qlever.audit_repair`` in the same transaction, and changes neither the record nor its revisions,
+so neither the version nor the change feed. It adds no event when
+
+- the record has an unsynced event by then, or is no longer published (``repair_left``: that event
+  is still to be applied, or is a dead letter, for which there is Retry, ``lae.ops.outbox``);
+- the stored revision of the current version is missing (a bulk-loaded record nobody has edited),
+  empty or unreadable (``needs_rebuild``): the event could not be translated, or would empty the
+  index of the record.
+
+``REPLACE`` deletes the triples of the subjects of the *current* version. A stray triple of another
+subject (a node only an older version had) stays; such a record is repaired as far as possible and
+is also in ``needs_rebuild``.
 """
 
 from __future__ import annotations
@@ -31,23 +53,27 @@ import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID
 
+import orjson
 import pyoxigraph
 import zstandard
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lae.admin.audit import write_admin_audit
 from lae.bootstrap.export import expand_record
-from lae.curation.referrers import ReferrersUnavailable, unsynced_records
+from lae.curation.referrers import ReferrersUnavailable, is_unsynced, unsynced_records
+from lae.db.locks import lock_records
+from lae.db.models import OutboxEvent, OutboxEventKind, RecordRevision, RecordStatus
 from lae.logging import get_logger
-from lae.rdf import EXPANDER_VERSION, decompress
+from lae.rdf import EXPANDER_VERSION, decompress, owned_subjects, parse_ntriples
 from lae.rdf.index_form import INTEGER_TYPES, fits_index, held_double
 from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_VERSION, search_triples
 from lae.sparql import DEFAULT_GRAPH, iri
 from lae.sync.active import IndexClients
+from lae.sync.events import Mode, build_index_update, subjects_of
 from lae.sync.qlever_client import QLeverClient, parse_term
 from lae.sync.search_graph import read_search_version
 
@@ -56,6 +82,7 @@ AUDIT_SAMPLE: Final = 500
 LISTED: Final = 20
 """Missing and extra triples named in one audit entry (each)."""
 AUDIT_ACTION: Final = "qlever.audit"
+REPAIR_ACTION: Final = "qlever.audit_repair"
 
 logger = get_logger(__name__)
 
@@ -74,10 +101,19 @@ _ANSWERED_DIGITS: Final = 13
 """Significant digits in QLever's answer for a double that is not a whole number."""
 
 _SAMPLE: Final = text(
-    "SELECT id, uri, data::text AS data, context_version, version FROM records "
-    "WHERE status = 'active' AND version >= 1 AND NOT (id = ANY(CAST(:unsynced AS uuid[]))) "
-    "ORDER BY random() LIMIT :limit"
+    """
+    SELECT id, uri, data::text AS data, context_version, version FROM records
+    WHERE id = ANY (ARRAY(
+      SELECT r.id FROM records AS r
+      WHERE r.status = 'active' AND r.version >= 1 AND NOT EXISTS (
+        SELECT 1 FROM unnest(CAST(:unsynced AS uuid[])) AS u (id) WHERE u.id = r.id)
+      ORDER BY random() LIMIT :limit
+    ))
+    """
 )
+"""``data::text`` beside ``ORDER BY random()`` would be computed for every record, not only for the
+chosen ones: 190 s at 5.3M records (issue #329). An array and not a join: the rows are then fetched
+by the primary key also under a generic plan, which guesses the limit."""
 _CHANGED_SINCE_BUILD: Final = text(
     "SELECT EXISTS (SELECT 1 FROM outbox_events WHERE record_id = :id AND id > :built_through)"
 )
@@ -111,6 +147,13 @@ class AuditSummary:
     seconds: float = 0.0
     records: list[str] = field(default_factory=list)
     """Ids of the records that differ."""
+    repaired: list[str] = field(default_factory=list)
+    """With ``repair``: ids of the records that got a repair event."""
+    repair_left: list[str] = field(default_factory=list)
+    """With ``repair``: ids left alone, because the record has an unsynced event by now or is no
+    longer published."""
+    needs_rebuild: list[str] = field(default_factory=list)
+    """With ``repair``: ids of the records only a rebuild can make right (module docstring)."""
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -265,8 +308,10 @@ async def audit_index(
     clients: IndexClients,
     *,
     sample: int = AUDIT_SAMPLE,
+    repair: bool = False,
 ) -> AuditSummary:
-    """Run the audit (module docstring); return its summary. Raises ``QLeverError`` when the index
+    """Run the audit (module docstring), and with ``repair`` add an event for each record that
+    differs; return its summary. Raises ``QLeverError`` when the index
     cannot be asked and ``ReferrersUnavailable`` when the active index cannot be read."""
     started = time.perf_counter()
     summary = AuditSummary()
@@ -315,11 +360,106 @@ async def audit_index(
                 summary.mismatched += 1
                 summary.records.append(str(row.id))
                 await _report(session, row.id, row.uri, index.generation, missing, extra)
+                if repair:
+                    strays = {key[0] for key in found.keys() - expected.keys()}
+                    outcome = await repair_record(
+                        session, row.id, index.generation, {term[1] for term in strays}
+                    )
+                    if outcome in ("repaired", "partly"):
+                        summary.repaired.append(str(row.id))
+                    if outcome in ("partly", "needs_rebuild"):
+                        summary.needs_rebuild.append(str(row.id))
+                    if outcome == "left":
+                        summary.repair_left.append(str(row.id))
         finally:
             await client.aclose()
     summary.seconds = round(time.perf_counter() - started, 2)
-    logger.info("qlever_audit", **{k: v for k, v in summary.as_json().items() if k != "records"})
+    counts = {k: len(v) if isinstance(v, list) else v for k, v in summary.as_json().items()}
+    logger.info("qlever_audit", **counts)
     return summary
+
+
+RepairOutcome = Literal["repaired", "partly", "left", "needs_rebuild"]
+
+
+def _replaced_subjects(uri: str, ntriples: bytes, jsonld: bytes) -> frozenset[str] | None:
+    """The subjects a ``REPLACE`` with this stored revision retracts; ``None`` when the worker
+    could not translate the event, or there is nothing to insert."""
+    try:
+        lines = parse_ntriples(decompress(ntriples))
+        document = orjson.loads(decompress(jsonld))
+        if not lines or not isinstance(document, dict):
+            return None
+        subjects = owned_subjects(document, uri) | subjects_of(lines)
+        return build_index_update(
+            Mode.REPLACE,
+            uri=uri,
+            old_lines=(),
+            new_lines=lines,
+            retract_subjects=subjects,
+            with_search=True,
+        ).retract
+    except (ValueError, zstandard.ZstdError):
+        return None
+
+
+async def repair_record(
+    session: AsyncSession, record_id: UUID, generation: int, extra_subjects: Iterable[str] = ()
+) -> RepairOutcome:
+    """Add the event that makes the index hold the record's current version (module docstring).
+
+    One transaction of its own on ``session``, which must have none open. ``extra_subjects``: the
+    subjects of the triples the index has too many; one the event does not retract makes the
+    outcome ``partly``.
+    """
+    async with session.begin():
+        locked, _ = await lock_records(session, update=[record_id])
+        record = locked.get(record_id)
+        if record is None or record.status is not RecordStatus.ACTIVE or record.version < 1:
+            return "left"
+        if await is_unsynced(session, record_id):
+            return "left"
+        revision = (
+            await session.execute(
+                select(
+                    RecordRevision.ntriples_zstd,
+                    RecordRevision.jsonld_zstd,
+                    RecordRevision.context_version,
+                ).where(
+                    RecordRevision.record_id == record_id,
+                    RecordRevision.version == record.version,
+                )
+            )
+        ).one_or_none()
+        subjects = None
+        if revision is not None:
+            subjects = _replaced_subjects(record.uri, revision.ntriples_zstd, revision.jsonld_zstd)
+        if revision is None or subjects is None:
+            logger.warning("qlever_audit_needs_rebuild", record_id=str(record_id))
+            return "needs_rebuild"
+        event = OutboxEvent(
+            kind=OutboxEventKind.PUBLISH,
+            record_id=record_id,
+            from_version=record.version,
+            to_version=record.version,
+            payload={"context_version": revision.context_version, "drift_check": True},
+        )
+        session.add(event)
+        await session.flush()
+        await write_admin_audit(
+            session,
+            actor_id=None,
+            action=REPAIR_ACTION,
+            target=str(record_id),
+            after={
+                "record_id": str(record_id),
+                "uri": record.uri,
+                "version": record.version,
+                "event_id": event.id,
+                "generation": generation,
+            },
+        )
+        return "repaired" if subjects.issuperset(extra_subjects) else "partly"
 
 
 async def _report(
