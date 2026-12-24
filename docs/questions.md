@@ -3496,3 +3496,17 @@ Issues #302, #303, #309 and part of #306 (ADR-0071). Defaults implemented; none 
    value counts only within one session, so a rebuild run by `lae-scheduler` is not lowered
    against `qlever.service`; `deploy/README.md` gives the `sysctl` that changes it. The smaller
    number of workers works everywhere. Not verified on a Linux host.
+
+## Performance spike
+
+Measurements for #304, #305, #306 and #318 (`docs/spikes/2026-12-perf-qlever.md`); no product code
+changed. Two points need the owner's confirmation (owner-questions B47); neither blocks the PR.
+
+1. **Several words may match across names.** The fast shape stores the words of a record, not of
+   each name. Of 12 searches with several words compared, 6 found more records than today
+   (2,918 → 2,985 in one, 6,405 → 10,454 in the widest). Keeping today's meaning needs a second
+   check of each match against its names; that was not measured. Default: accept the wider match.
+2. **Facet counts at 100 simultaneous searches** take p95 1.0 s at 5.3M records on the development
+   Mac (page: 109 ms). QLever is then limited by processor time. Meeting 500 ms needs more cores,
+   more than one QLever server, or cached counts. Default: show the page first and accept late
+   counts under that load; the 500 ms target is met for the 10 clients that the Step 2.20 gate used.

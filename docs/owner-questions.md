@@ -318,6 +318,14 @@ unload, not built and its cost not measured); such a draft then keeps all its up
 them; (b) only log it, with the same probe. Neither helps a browser that opens the draft fresh,
 which can already disagree with the server after a crafted update.
 
+**B47. What the faster search changes for users** (issues #304, #305, #318; detail: `questions.md`
+"Performance spike"; numbers: `docs/spikes/2026-12-perf-qlever.md`). Not built yet; these are the
+defaults for items C and D of the performance plan. (1) A search for several words finds a record
+when the words are in *different* names of it (today: all in one name), so it finds somewhat more.
+(2) With 100 people searching at the same moment, the results appear in about 0.1 s but the facet
+counts take about 1 s on the development Mac, above the 500 ms target; with 10 people everything
+is under 0.2 s. *Default: accept both, and show the results before the counts.*
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
