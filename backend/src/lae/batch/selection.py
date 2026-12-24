@@ -17,6 +17,8 @@ A selector names exactly one of:
 Every answer is a selection, not a guarantee: staging reads each record again from PostgreSQL
 and keeps only the active, published records whose data the operation changes. More records
 than ``Settings.batch_record_limit`` is refused (409 ``LAE-BATCH-003``).
+
+A search holds no database connection while QLever answers (``release_connection``, issue #351).
 """
 
 from __future__ import annotations
@@ -33,8 +35,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lae.batch import errors
 from lae.curation.referrers import ReferrersUnavailable, list_uri_referrers
 from lae.db.models import Record
+from lae.db.session import release_connection
 from lae.logging import get_logger
-from lae.search.common import active_record_ids, normalize_query
+from lae.search.common import QLEVER_QUERY_TIMEOUT_S, active_record_ids, normalize_query
 from lae.search.facets import checked_filters
 from lae.search.index import SearchFilters, search_words, selection_query
 from lae.settings import Settings
@@ -148,7 +151,11 @@ async def _searched(
     limit: int,
 ) -> tuple[UUID, ...]:
     try:
-        found = None if qlever is None else await qlever.current_search(session)
+        found = (
+            None
+            if qlever is None
+            else await qlever.current_search(session, query_timeout=QLEVER_QUERY_TIMEOUT_S)
+        )
     except ActiveIndexError as error:
         raise errors.selection_unavailable("qlever_unavailable") from error
     if qlever is None or found is None:
@@ -157,6 +164,7 @@ async def _searched(
     sparql, nothing = build_selection_query(search, settings.context_version, limit)
     if nothing:
         return ()
+    await release_connection(session)  # not held while QLever works; only the index was read
     try:
         if not await qlever.search_versions.is_current(client, generation):
             raise errors.selection_unavailable("search_index_outdated")
@@ -179,6 +187,7 @@ async def resolve_selector(
     settings: Settings,
 ) -> Selection:
     """Resolve ``selector`` to record ids (module docstring); reads only, locks nothing.
+    ``session`` must have nothing uncommitted: a search rolls it back before QLever is asked.
 
     Raises 422 ``LAE-BATCH-004`` (``selector``: not exactly one, an unknown Set, ``uses``
     without old URIs; or a search parameter that cannot be used), 409 ``LAE-BATCH-003`` and
