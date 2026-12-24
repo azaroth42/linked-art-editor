@@ -249,3 +249,40 @@ async def test_an_uncompactable_room_is_not_retired_before_the_freeze_bound(
             fresh = await manager.open(record_id)  # a new epoch, hydrated
             assert not fresh.frozen and fresh.compactable and fresh.draft_epoch == 1
             assert fresh._lineage == [(await draft_row(db_engine, record_id)).state]  # type: ignore[union-attr]
+
+
+async def test_an_uncompactable_room_freezes_at_the_byte_bound_too(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §2.5: ``freeze_bytes`` retires an uncompactable room and freezes its reload
+    like ``freeze_rows`` (added by the review of PR #308: without the byte bound at the load no
+    other test failed, and the room would retire again after every write)."""
+    record_id, _ = await create_record(db_engine)
+    with room_logs(monkeypatch) as logs:
+        async with manager_for(db_engine, freeze_bytes=2_000) as manager:
+            room = await manager.open(record_id)
+            crafted = order_between_itself(await reorder_first_name(manager, record_id, room))
+            await manager.apply_update(record_id, crafted, None)
+            await manager.close(record_id, discard=False)  # refused at unload
+            room = await manager.open(record_id)  # and at load: not compactable
+            assert not room.compactable and not room.frozen and room.rows == 3
+            assert room.row_bytes < 2_000
+
+            large: Doc[Any] = Doc()
+            record_map(large)["dimension"] = "x" * 2_000
+            await manager.apply_update(record_id, large.get_update(), None)  # not refused
+            assert room.rows == 4 and room.row_bytes >= 2_000 and room.retiring
+            approved = room.snapshot().jsonld
+            await settle(manager)
+            assert room.closed
+            (event,) = events(logs, "room_retiring")
+            assert event["compactable"] is False and event["row_bytes"] == room.row_bytes
+            assert await update_count(db_engine, record_id) == 4  # nothing compacted
+
+            frozen = await manager.open(record_id)
+            assert frozen.frozen and frozen.snapshot().jsonld == approved
+            (event,) = [e for e in events(logs, "draft_frozen") if e["reason"] == "uncompactable"]
+            assert event["record_id"] == str(record_id)
+            with pytest.raises(FrozenDraftError):
+                await manager.apply_update(record_id, large.get_update(), None)
+            assert await update_count(db_engine, record_id) == 4

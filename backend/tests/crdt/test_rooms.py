@@ -2278,3 +2278,93 @@ async def test_the_lineage_grows_only_after_the_apply(
         monkeypatch.undo()
         assert room.closed and room._lineage == lineage
         assert (room.rows, room.row_bytes) == (1, len(first))
+
+
+async def test_a_frozen_draft_whose_row_is_pending_is_never_compacted(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §2.4 step 1, 1.8b §3 item 13: a frozen draft stops before the compaction.
+
+    Here the verification would not save it: ``get_update()`` leaves a pending struct out, so the
+    candidate replays to the same state vector and projection, and writing it would delete the
+    row that holds the pending edit (added by the review of PR #308: compacting a frozen draft
+    at load failed no other test)."""
+    record_id, _ = await create_record(db_engine)
+    first = manager_for(db_engine)
+    await first.start()
+    _replica, _offline, live = offline_then_live((await first.open(record_id)).ydoc)
+    await crash(first)
+    await append_rows(db_engine, record_id, live)  # O never came: L waits for it for good
+    before = await draft_row(db_engine, record_id)
+    assert before is not None
+
+    async with manager_for(db_engine) as second:
+        with room_logs(monkeypatch) as logs:
+            room = await second.open(record_id)
+        assert room.frozen
+        assert [event["reason"] for event in events(logs, "draft_frozen")] == ["irregular"]
+        assert not events(logs, "compaction_refused")  # not even tried
+        assert rooms.compaction_differs(room.ydoc, room.ydoc.get_update()) is None
+        for _ in range(2):  # after the load, and after the unload
+            assert await update_rows(db_engine, record_id) == [live]
+            after = await draft_row(db_engine, record_id)
+            assert after is not None and after.state == before.state
+            await second.close(record_id, discard=False)
+
+
+async def test_a_stored_row_that_no_longer_applies_freezes_the_draft(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §10.1 item 3: a lineage with a row that raises cannot be replayed again (the
+    shadow's replay would raise), and one without it is not the calls that built the document. So
+    the draft is frozen, and the row is kept (added by the review of PR #308: serving such a
+    draft without the row, and compacting the row away, failed no other test)."""
+    fixture = load_fuzz_fixture()
+    not_applicable = next(c for c in fixture["cases"] if c["expect"] == "not-applicable")
+    record_id = await create_draft_from_state(db_engine, fixture["base"])
+    good: Doc[Any] = Doc()
+    record_map(good)["dimension"] = "kept"
+    rows = [good.get_update(), not_applicable["update"]]
+    with pytest.raises(RuntimeError, match="Cannot apply update"):
+        rooms.replay([fixture["base"], *rows])
+    await append_rows(db_engine, record_id, *rows)
+
+    async with manager_for(db_engine) as manager:
+        with room_logs(monkeypatch) as logs:
+            room = await manager.open(record_id)
+        assert len(events(logs, "update_not_replayed")) == 1
+        assert [event["reason"] for event in events(logs, "draft_frozen")] == ["irregular"]
+        assert room.frozen and not events(logs, "compaction_refused")
+        assert await update_rows(db_engine, record_id) == rows
+        with pytest.raises(FrozenDraftError):
+            await manager.apply_update(record_id, good.get_update(), None)
+        await manager.close(record_id, discard=False)
+        assert await update_rows(db_engine, record_id) == rows
+
+
+async def test_an_abandoned_manager_compacts_nothing_at_the_row_bound(
+    db_engine: AsyncEngine,
+) -> None:
+    """ADR-0027 item 9, contract 1.8c §4: a process that lost its instance lock abandons its
+    rooms without compacting. A retirement at the row bound (or an eviction) that runs after
+    ``abandon`` began must not compact either (added by the review of PR #308)."""
+    record_id, _ = await create_record(db_engine)
+    manager = manager_for(db_engine, retire_rows=2)
+    await manager.start()
+    try:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        first = change(replica, add_name("A"))
+        await room.write(first, None)
+        before = await draft_row(db_engine, record_id)
+        manager._abandoned = True  # abandon() has begun; this room is not retired yet
+        second = change(replica, add_name("B"))
+        await room.write(second, None)  # reaches the bound: the retirement is scheduled
+        await settle(manager)
+        assert room.closed and await manager.get(record_id) is None
+        assert await update_rows(db_engine, record_id) == [first, second]
+        after = await draft_row(db_engine, record_id)
+        assert before is not None and after is not None and after.state == before.state
+    finally:
+        await manager.abandon()
+        await manager.stop()
