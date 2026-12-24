@@ -78,7 +78,8 @@ Over 208,793 records (§5) the search triples made the index 12 % larger (826 MB
 
 `lae qlever audit`, both graphs, no difference and nothing skipped:
 
-- 5,000 random records after the build (288 s, most of it for drawing them);
+- 5,000 random records after the build (288 s, most of it for drawing them; since issue #329
+  drawing takes 4 to 6 s, at a load average of 31 to 39);
 - after all runs above, **every** one of the 4,545 records published since the build (10,432
   events), by the audit's own code with another selection of records.
 

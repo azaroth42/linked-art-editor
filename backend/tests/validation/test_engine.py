@@ -261,6 +261,13 @@ def test_schema_valid_records_that_cannot_be_expanded_are_violations_not_excepti
         ("LAE-RDF-007", "warning", "/dimension/0/value"),
     ]
 
+    # Under a property the context does not define it gives no triple, so only the schema
+    # refuses it (issue #307).
+    undefined = {**base(), "not_in_the_context": 10**309}
+    undefined_codes = codes(validate_document(undefined))
+    assert "LAE-SCHEMA-additionalProperties" in undefined_codes
+    assert "LAE-RDF-004" not in undefined_codes
+
     assert found(validate_document(base(), "not an iri").items) == [
         ("LAE-RDF-003", "violation", "")
     ]

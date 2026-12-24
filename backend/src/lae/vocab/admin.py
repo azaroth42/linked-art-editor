@@ -29,7 +29,8 @@ Value Sets whose bindings were added, removed or changed get a new ``updated_at`
 **Usage.** ``term_usage`` counts, for each term of a Value Set, the triples of the default graph
 (the published records; sidecar graphs do not count, as in ``lae.vocab.usage``) whose object is
 the term, with one grouped QLever query per ``USAGE_CHUNK`` terms. Without QLever it answers the
-nightly ``entity_labels.usage_count`` instead.
+nightly ``entity_labels.usage_count`` instead. No database connection is held while QLever answers
+(``release_connection``, issue #306).
 
 **Import and export.** ``import_files`` writes uploaded ``*.yaml`` files (or the ``*.yaml``
 members of uploaded zip files) into a temporary directory and runs ``load_from_yaml`` on it;
@@ -63,6 +64,7 @@ from lae.db.models import (
     VocabularyMembership,
     VocabularyMode,
 )
+from lae.db.session import release_connection
 from lae.profiles.paths import PathSyntaxError, parse_path
 from lae.profiles.validation import SCHEMA_FILE, load_schema
 from lae.sparql import DEFAULT_GRAPH, GraphPattern, GroupBy, SelectQuery, Triple, Values, iri
@@ -440,7 +442,8 @@ async def term_usage(
 ) -> list[TermUsage]:
     """How often published records use each term, in term order (see the module docstring).
 
-    Raises ``UnknownVocabularyError``, and ``QLeverError`` if QLever fails.
+    With ``qlever``, ``session`` must have nothing uncommitted: it is rolled back before QLever is
+    asked. Raises ``UnknownVocabularyError``, and ``QLeverError`` if QLever fails.
     """
     value_set = await _current(session, vocabulary_id)
     if value_set is None:
@@ -448,6 +451,7 @@ async def term_usage(
     uris = [term.uri for term in value_set.terms]
     counts: dict[str, int] = {}
     if qlever is not None:
+        await release_connection(session)
         for start in range(0, len(uris), USAGE_CHUNK):
             for row in await qlever.query(build_usage_query(uris[start : start + USAGE_CHUNK])):
                 uri, n = row.get("uri"), row.get("n")

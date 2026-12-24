@@ -35,11 +35,11 @@ an internal node IRI (assigned by the projection, Step 1.4). ``BlankNodeError`` 
 
 **Nothing silently wrong or missing.** pyld drops a triple whose IRI is malformed, resolves a
 relative ``id`` or an undefined ``type`` against a default base, and writes ``INF`` for an
-overflowing float; an integer beyond the double range makes pyld raise ``OverflowError``.
-Every IRI is therefore checked on the expanded document, before pyld can drop
-it, and every literal, including such an integer, before it is written; a bad one raises
-(``InvalidIRIError``, ``InvalidLiteralError``) instead of being skipped. Properties that the
-pinned context does not define produce no triple; that is ordinary JSON-LD and is not an error.
+overflowing float. Every IRI is therefore checked on the expanded document, before pyld can drop
+it, and every literal before it is written; a bad one raises (``InvalidIRIError``,
+``InvalidLiteralError``) instead of being skipped. So does an integer beyond the double range,
+for which pyld raises ``OverflowError``. Properties that the pinned context does not define
+produce no triple, whatever their value; that is ordinary JSON-LD and is not an error.
 
 **Two repairs, in RDF only (ADR-0028).** Real data needs them, and neither changes the stored
 JSON-LD:
@@ -650,29 +650,6 @@ def _check_expanded(value: Any, *, allow_blank_nodes: bool) -> None:
                 _check_expanded(item, allow_blank_nodes=allow_blank_nodes)
 
 
-def _check_numbers(value: Any) -> None:
-    """Reject an integer beyond the double range, which pyld cannot expand.
-
-    pyld converts every JSON number through ``float()``; an integer outside the double range
-    raises ``OverflowError`` inside pyld instead of producing a literal. Such a number has no
-    finite literal form to write, so it is refused here as an ``InvalidLiteralError`` (the
-    class validation reports as ``LAE-RDF-004`` at its own pointer).
-    """
-    if isinstance(value, bool):
-        return
-    if isinstance(value, int):
-        try:
-            float(value)
-        except OverflowError as error:
-            raise InvalidLiteralError("integer beyond the double range") from error
-    elif isinstance(value, list):
-        for item in value:
-            _check_numbers(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            _check_numbers(item)
-
-
 def _prepare(value: Any, context_url: str, *, root: bool = False) -> Any:
     """Return ``value`` as pyld should see it: the two repairs of ADR-0028 (module docstring).
 
@@ -719,7 +696,6 @@ def rdf_triples(
         )
     options = {"documentLoader": document_loader, "contextResolver": _RESOLVER}
     document = _prepare(jsonld, url, root=True)
-    _check_numbers(document)
     document["@context"] = url
     try:
         with _PYLD_LOCK:
@@ -728,6 +704,10 @@ def rdf_triples(
             dataset = pyld_jsonld.to_rdf(expanded, options)
     except pyld_jsonld.JsonLdError as error:
         raise ExpansionError(f"JSON-LD processing failed: {error}") from error
+    except OverflowError as error:
+        # pyld writes a number through ``float()``, but only one that becomes a literal: a number
+        # under a property the context does not define is dropped before that (issue #307).
+        raise InvalidLiteralError("integer beyond the double range") from error
     return [triple for graph in dataset.values() for triple in graph]
 
 

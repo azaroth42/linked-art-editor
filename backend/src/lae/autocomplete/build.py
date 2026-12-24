@@ -7,9 +7,10 @@ sidecar entity (``entity_labels`` holds one label per language only), else from 
 
 **Incremental** mode does both with the read indexes in place, and the endpoint keeps working.
 **Rebuild** mode sets ``sync_state.autocomplete`` to ``building`` (the endpoint answers 503),
-drops ``READ_INDEXES``, fills and indexes in ``workers`` processes, builds the indexes with
-``CREATE INDEX CONCURRENTLY`` (publishes are not blocked), vacuums, catches up incrementally and
-sets ``ready``. ``choose_mode`` says which one runs.
+waits ``DROP_DELAY_S`` until every ``api`` process has seen that, drops ``READ_INDEXES``, fills and
+indexes in ``workers`` processes, builds the indexes with ``CREATE INDEX CONCURRENTLY`` (publishes
+are not blocked), vacuums, catches up incrementally and sets ``ready``. ``choose_mode`` says which
+one runs.
 
 **Publishes go on meanwhile.** A batch of the fill locks the ``entity_labels`` rows (``_lock``)
 and only then, in a statement of its own, reads the records (``_records``), as ``lae relabel``
@@ -51,6 +52,7 @@ from lae.autocomplete.store import (
     INDEX_BATCH,
     READY,
     STATE_KEY,
+    STATE_TTL_S,
     IndexState,
     index_pending,
     parents_json,
@@ -79,6 +81,9 @@ RETRY_PASSES: Final = 5
 """Passes over the rows another transaction held."""
 RETRY_PAUSE_SECONDS: Final = 2.0
 PROGRESS_SECONDS: Final = 30.0
+DROP_DELAY_S: Final = STATE_TTL_S + 1.0
+"""Between ``building`` and the first change a search would notice: until then an ``api`` process
+may still believe ``ready``. The last second is for requests that have just looked."""
 
 READ_INDEXES: Final[dict[str, str]] = {
     "ix_autocomplete_names_start": "autocomplete_names (class, key, len, eid)",
@@ -602,13 +607,21 @@ def _now() -> str:
 
 
 async def _begin_rebuild(conn: asyncpg.Connection, state: IndexState, mode: Mode) -> str:
-    """Set ``building`` (and truncate, in the same transaction); return ``started_at``.
+    """Set ``building``, and truncate if asked; return ``started_at``.
+
+    Before the indexes go or the tables are emptied, wait until no ``api`` process believes
+    ``ready`` any more (issue #325). Also when the state is ``building`` already: the build that set
+    it may have been interrupted in this wait. Until the tables are emptied the state keeps the
+    ``fold_version`` of their rows, by which the next build knows that they must be.
 
     A rebuild that continues an interrupted one keeps its ``started_at``: ``repair --since`` that
     time covers whatever was published since the first batch was read.
     """
     resumed = state.state == BUILDING and not mode.truncate
     started_at = (state.started_at if resumed else None) or _now()
+    if mode.drop_indexes and state.state is not None:
+        await _write_state(conn, BUILDING, started_at, None, fold_version=state.fold_version)
+        await asyncio.sleep(DROP_DELAY_S)
     async with conn.transaction():
         await _write_state(conn, BUILDING, started_at, None)
         if mode.truncate:
@@ -617,11 +630,16 @@ async def _begin_rebuild(conn: asyncpg.Connection, state: IndexState, mode: Mode
 
 
 async def _write_state(
-    conn: asyncpg.Connection, state: str, started_at: str, finished_at: str | None
+    conn: asyncpg.Connection,
+    state: str,
+    started_at: str,
+    finished_at: str | None,
+    *,
+    fold_version: int | None = None,
 ) -> None:
     value = {
         "state": state,
-        "fold_version": FOLD_VERSION,
+        "fold_version": FOLD_VERSION if fold_version is None else fold_version,
         "started_at": started_at,
         "finished_at": finished_at,
     }

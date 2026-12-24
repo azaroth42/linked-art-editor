@@ -13,8 +13,10 @@
     when search will not work on it (another search version, ADR-0074).
 ``abandon``
     Give up the rebuild before its swap (green stopped, its files removed).
-``audit [--sample N]``
-    The consistency audit (``lae.sync.audit``); prints its summary.
+``audit [--sample N] [--repair]``
+    The consistency audit (``lae.sync.audit``); prints its summary, and exits 1 when a record
+    differs. ``--repair`` also adds an outbox event for each record that differs, so that the sync
+    worker writes it to the index again (still exit 1: run the audit again to see the result).
 
 Exit codes: 0; 1 a ``RebuildError`` (printed as code and params on stderr; also a rebuild that
 ended ``failed``); 2 not configured (``LAE-QLEVER-002``) or an unreadable ``qlever_active``.
@@ -76,6 +78,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     sub.add_parser("abandon", help=SUBCOMMANDS["abandon"])
     audit = sub.add_parser("audit", help=SUBCOMMANDS["audit"])
     audit.add_argument("--sample", type=int, default=500, help="records to compare (500)")
+    audit.add_argument(
+        "--repair",
+        action="store_true",
+        help="have the sync worker write each record that differs to the index again",
+    )
 
 
 def _print(value: Any) -> None:
@@ -235,7 +242,7 @@ async def _abandon(settings: Settings) -> int:
     return EXIT_OK
 
 
-async def _audit(settings: Settings, sample: int) -> int:
+async def _audit(settings: Settings, sample: int, repair: bool = False) -> int:
     from lae.curation.referrers import ReferrersUnavailable
     from lae.db.session import create_engine, create_sessionmaker
     from lae.sync.audit import audit_index
@@ -243,7 +250,7 @@ async def _audit(settings: Settings, sample: int) -> int:
     engine = create_engine(settings)
     try:
         summary = await audit_index(
-            create_sessionmaker(engine), IndexClients(settings), sample=sample
+            create_sessionmaker(engine), IndexClients(settings), sample=sample, repair=repair
         )
     except ReferrersUnavailable as error:
         print(f"lae qlever audit: {error.reason}", file=sys.stderr)
@@ -269,7 +276,7 @@ async def _run(settings: Settings, args: argparse.Namespace) -> int:
         return await _rollback(settings)
     if action == "abandon":
         return await _abandon(settings)
-    return await _audit(settings, args.sample)
+    return await _audit(settings, args.sample, args.repair)
 
 
 def run(args: argparse.Namespace, settings: Settings | None = None) -> int:

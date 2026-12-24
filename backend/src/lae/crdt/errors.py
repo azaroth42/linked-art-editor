@@ -47,8 +47,10 @@ INCOMPLETE_UPDATE: Final = "LAE-CRDT-011"
 Param ``record_id``. Sent again together with what it depends on, it is accepted."""
 
 FROZEN_DRAFT: Final = "LAE-CRDT-012"
-"""409: the draft was stored before #215 with changes that never arrived complete; it takes no
-more changes until it is published or discarded. Param ``record_id``."""
+"""409: the draft is frozen; it takes no more changes until it is published or discarded.
+
+Either it was stored before #215 with changes that never arrived complete, or it cannot be
+compacted and reached the freeze bound (#226). Param ``record_id``."""
 
 CRDT_CODES: Final = (
     INTERNAL_TOKEN_REQUIRED,

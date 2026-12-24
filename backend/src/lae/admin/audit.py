@@ -19,7 +19,8 @@ calls store their rows.
 Actions are ``<area>.<verb>`` (``vocab.update``, ``vocab.delete``, ``vocab.terms``,
 ``vocab.refresh``, ``vocab.bindings``, ``vocab.import``, ``record.delete``, ``record.merge``,
 ``record.unmerge``, ``settings.update``, ``outbox.retry``, ``outbox.skip``, ``daemon.run``,
-``labels.relabel``, ``sidecar.load``, ``sidecar.unload``); ``target`` names what changed (a
+``labels.relabel``, ``sidecar.load``, ``sidecar.unload``, ``qlever.audit``,
+``qlever.audit_repair``); ``target`` names what changed (a
 Value Set id, a record id, a setting key, an outbox event id, a job name, a dataset id);
 ``before`` and ``after`` are JSON values (``None`` for a creation or a deletion). UUIDs
 and datetimes in them are stored as strings.
