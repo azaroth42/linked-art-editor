@@ -20,5 +20,6 @@ Contracts that change something already built carry the step they belong to plus
 | Contract | Issue | Subject |
 | :-- | :-- | :-- |
 | `1.8c-one-lineage.md` | #226 | one lineage for `crdt-ws` rooms (ADR-0070) |
+| `1.8d-room-batching.md` | #179 | batched writes for `crdt-ws` rooms (ADR-0075) |
 | `2.20c-postgres-autocomplete.md` | #304 | autocomplete from PostgreSQL names tables (ADR-0073) |
 | `2.20d-search-flattened.md` | #305, #318, #306 | faceted search on flattened triples; one update per batch (ADR-0074) |

@@ -3785,3 +3785,37 @@ full-size rebuild with publishes arriving (the rebuild tests cover it on both gr
 QLever). The search equivalence of two indexes (by reading: the old queries name only predicates
 that do not occur in the search graph). The QLever tests of the vocabulary, search, curation and
 bootstrap packages. 10M records, Linux.
+
+## Issue #179
+
+Contract `docs/contracts/1.8d-room-batching.md` (batched writes for `crdt-ws` rooms), ADR-0075.
+Items 1 and 2 need the owner (owner-questions B50); neither blocks the implementation. The figures
+come from a throwaway prototype on a shared, busy machine (load average 33 to 64), mostly from
+single runs. They compare designs; they are not what an idle machine would show.
+
+1. **Check once per batch?** Every update is checked by projecting the whole draft (issue #215,
+   B17). That took 0.04 ms on a small record, 2.3 ms on the largest institutional corpus record and
+   18 ms on the largest LUX record (idle, from contract 1.8b: at most 0.09, 1.1 and 7.8 ms). So on
+   large records the check is the limit, not the database.
+
+   | Record and rate | Behind after 8 s, check per update | Check per batch |
+   | :-- | --: | --: |
+   | institutional, 500/s | 15.9 s | 0.14 s |
+   | largest, 200/s | 34.6 s | 0.05 s |
+   | largest, 500/s | not run | 6.9 s |
+
+   The price: a batch in which one update breaks the draft and a later one repairs it would be
+   accepted, and other editors' browsers would hold the broken state between two messages. Stored
+   drafts would still always be readable, because a batch is stored whole. A failed batch would have
+   to be checked again one by one. People and well-behaved agents do not reach these rates: an agent
+   call makes one update. A person typing beside a flooding agent waits about 0.2 s either way,
+   because users take turns. *Default: keep checking every update.*
+2. **The row bound** (5,000 updates or 16 MiB, B44). A faster room reaches it sooner: every 10 s at
+   500 updates a second, every 25 s at 200. Each time all its editors reconnect, which takes about a
+   fifth of a second and loses nothing. In the prototype's run of 30 s at 500/s (two reconnects) the
+   largest delay was 0.26 s. Three people typing fast reach the bound in about three minutes, as
+   before. *Default: leave it.*
+3. **For information: frames read ahead.** Batching works only if a socket is read ahead of its
+   writes; with the old way of reading, the prototype was still 6.2 s behind at 500/s. So updates
+   that a client sent behind a refused one may have been read already. They are dropped, and the
+   result is the same as today, when they stay unread.
