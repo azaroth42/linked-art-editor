@@ -26,6 +26,6 @@ The equivalents of a concept are only in its record (`records.data`). The names 
 - **Hiding the option.** The user would not learn why Primary Name is missing.
 
 ## Consequences
-- A name with only the local "preferred terms" cannot also get Primary Name, but the check "one of the Names should be classified as Primary Name" and the Value Set of title types still look for the AAT address. Replacing the local one satisfies both (owner question B52, item 2).
+- A name with only the local "preferred terms" cannot also get Primary Name, but the check "one of the Names should be classified as Primary Name" and the Value Set of title types still look for the AAT address. Replacing the local one satisfies both. *Decided 2026-12-24: the local one will count there too (ADR-0082, issue #368).*
 - PostgreSQL holds no equivalents of authority records. The AAT and the LCSH record of one concept are found the same only when a local record or the reference itself names both.
 - Validation reads the records of the concepts a document refers to, one more query.
