@@ -5,6 +5,7 @@ import { WidgetEnvContext } from "../widgets/environment.ts";
 import { useProfileWidgetEnv } from "./profileSlots.ts";
 import { ProfileSectionView } from "./ProfileSectionView.tsx";
 import { type SlotFocus, SlotFocusContext } from "./slotFocus.ts";
+import { FormReadyContext } from "./valuesFirst.ts";
 
 interface ProfileRendererProps {
   profile: UiProfile;
@@ -12,6 +13,8 @@ interface ProfileRendererProps {
   /** `RecordSession.localOrigin`: every write carries it so that undo tracks it. */
   origin: object;
   disabled: boolean;
+  /** The draft and the Value Sets are here: the fields' order can be decided (`valuesFirst.ts`). */
+  ready?: boolean;
   bundle: VocabBundle | null;
   /** Labels transcluded on the loaded record's references, by URI. */
   refLabels: ReadonlyMap<string, string>;
@@ -35,6 +38,7 @@ export function ProfileRenderer({
   doc,
   origin,
   disabled,
+  ready = true,
   bundle,
   refLabels,
   focus = NO_FOCUS,
@@ -52,11 +56,13 @@ export function ProfileRenderer({
   return (
     <WidgetEnvContext.Provider value={env}>
       <SlotFocusContext.Provider value={focus}>
-        <div className="w-full" data-testid="profile-form">
-          {profile.sections.map((section) => (
-            <ProfileSectionView key={section.id} section={section} />
-          ))}
-        </div>
+        <FormReadyContext.Provider value={ready}>
+          <div className="w-full" data-testid="profile-form">
+            {profile.sections.map((section) => (
+              <ProfileSectionView key={section.id} section={section} />
+            ))}
+          </div>
+        </FormReadyContext.Provider>
       </SlotFocusContext.Provider>
     </WidgetEnvContext.Provider>
   );

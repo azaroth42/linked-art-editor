@@ -4232,3 +4232,15 @@ AAT, ULAN and TGN sidecars), 2026-12-24.
    0.8 ms before and after, p95 1.2 ms before and 2.4 ms after; on the 30 records with the most names
    of a sample, p50 1.1 and 3.6 ms, p95 1.3 and 5.2 ms. The difference is reading the names of the
    records. Without HTTP and authentication, which did not change.
+
+## Issue #361
+
+Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
+it blocks nothing.
+
+1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
+   hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
+   sections are (Relationships, Events, Ownership and Location, Rights). Options: (a) as now; (b) a
+   field with a value is always shown, with the button for the rest, which lengthens the form of a
+   rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
+   what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.

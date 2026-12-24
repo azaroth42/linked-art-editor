@@ -328,6 +328,12 @@ The reference card now follows your order: the user's language, no language, Eng
    reads it correctly; everything else does not until the loader and publish do and the label rows
    are computed again. Default: not done; a separate issue if you agree.
 
+**B55. Values behind "Add details"** (issue #361, detail: `questions.md` "Issue #361"; ADR-0081).
+Fields with a value now come first in each section, but a field behind "Add details" stays there
+even when it holds a value (a person's Gender; the sections Relationships, Events and so on), and
+nothing says so until it is opened. Should such a field be shown when it has a value, or the button
+say how many there are? Default: as before, hidden until opened.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
