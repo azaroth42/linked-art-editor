@@ -119,6 +119,21 @@ check each one against the method named after it.
       applied (the Publish dialog relies on that, issue #326).
       Awareness does not wait: a cursor may be ahead of its text while there is a backlog.
 
+13. **Nothing reaches yrs that yrs cannot hold** (``Room._vet``; contract 1.8b §3 item 14, issue
+    #345). ``lae.crdt.protocol.check_ranges`` walks the bytes of every update before any ``Doc``
+    sees them. Clocks and ends beyond 2^31 - 1 are refused with ``UnprojectableUpdateError``
+    (``"clock-out-of-range"``): yrs would integrate such a struct with a gap, report it as
+    complete, and could panic at the next update. The bytes alone decide, so the update is never
+    queued; its socket is closed (final ``4422``) once what it sent before is settled. Shapes that
+    yrs reads differently from Yjs, or that corrupt it, are not an update (``4400``). What gets
+    past that and still leaves a document yrs cannot encode is refused by the check
+    (``Room._encodable``). At load (``_replay_stored``) a stored row the walk refuses is left out
+    and the draft is frozen. If yrs panics all the same, ``open`` raises ``UnreadableDraftError``
+    (``draft_unreadable``), no room is registered, and discarding the draft, which loads nothing,
+    is the remedy. Outside the writer, which closes its room on any
+    error, calls into yrs that could panic run in ``panics_raised``, so that a panic is an
+    ``Exception`` and ends one socket or one call.
+
 The derived root ``_label`` (Step 1.19a, ADR-0036). ``Room.snapshot`` returns the projection
 with the root ``_label`` derived from the names in the room's ``label_language`` (the
 ``Settings.label_language`` the process was started with, given to every room by the manager).
@@ -188,7 +203,10 @@ from lae.crdt.projectable import draft_jsonld, refusal_reason
 from lae.crdt.protocol import (
     EMPTY_UPDATE,
     AwarenessEntry,
+    ClockRangeError,
     ProtocolError,
+    YrsPanicError,
+    check_ranges,
     check_update,
     decode_awareness,
     decode_state_vector,
@@ -196,6 +214,7 @@ from lae.crdt.protocol import (
     encode_system_message,
     frame_payload,
     is_integrated,
+    panics_raised,
 )
 from lae.db.models import RecordStatus
 from lae.labels.derive import DEFAULT_LABEL_LANGUAGE
@@ -304,6 +323,10 @@ NOT_APPLICABLE: Final = "not-applicable"
 """Refusal reason: the update decodes but applying it raises (it may have changed part of the
 document before it raised)."""
 
+CLOCK_OUT_OF_RANGE: Final = "clock-out-of-range"
+"""Refusal reason: the update names a clock yrs cannot hold (``lae.crdt.protocol.MAX_CLOCK``;
+invariant 13). Known from the bytes alone, so it is refused before it is queued."""
+
 logger = get_logger(__name__)
 _yroom_log = logging.getLogger("lae.crdt.yroom")
 
@@ -411,7 +434,8 @@ class UnprojectableUpdateError(RoomError):
     def __init__(self, record_id: UUID, reason: str) -> None:
         super().__init__(f"{record_id}: update refused ({reason})")
         self.reason = reason
-        """A value of ``lae.crdt.projectable.refusal_reason``, or ``"not-applicable"``."""
+        """A value of ``lae.crdt.projectable.refusal_reason``, ``"not-applicable"`` or
+        ``"clock-out-of-range"``."""
 
 
 class IncompleteUpdateError(RoomError):
@@ -425,8 +449,17 @@ class IncompleteUpdateError(RoomError):
 class FrozenDraftError(RoomError):
     """The draft is frozen: its room takes no update; publishing or discarding it ends the epoch.
 
-    Either it was stored before issue #215 with updates that do not replay completely (invariant
-    9), or it cannot be compacted and reached the freeze bound (invariant 11, issue #226).
+    Either it was stored with updates that would be refused now (before issue #215, that do not
+    replay completely, invariant 9; before issue #345, whose clocks are out of range, invariant
+    13), or it cannot be compacted and reached the freeze bound (invariant 11, issue #226).
+    """
+
+
+class UnreadableDraftError(RoomError):
+    """The stored draft cannot be opened: yrs panics on it or cannot read its state (issue #345).
+
+    No room exists for it and nothing of it was changed. Discarding it (``close(discard=True)``,
+    which loads nothing) is the remedy; the next draft is hydrated from the published record.
     """
 
 
@@ -556,7 +589,7 @@ class PendingWrite:
     """One update waiting in a room, or in the batch being written (a *member*; invariant 12)."""
 
     update: bytes
-    """``check_update`` has passed; not ``EMPTY_UPDATE``."""
+    """``Room._vet`` has passed it; not ``EMPTY_UPDATE``."""
     user_id: UUID | None
     connection: Connection | None
     """The socket that sent it as a sync update; ``None`` for ``Room.write`` (RPC, step 2)."""
@@ -714,9 +747,11 @@ class Room(YRoom):
 
     def snapshot(self) -> Snapshot:
         """Project the draft as it is now, with its derived root ``_label`` (Step 1.19a)."""
+        with panics_raised():
+            jsonld = draft_jsonld(self.ydoc, self.label_language)
         return Snapshot(
             record_id=self.record_id,
-            jsonld=draft_jsonld(self.ydoc, self.label_language),
+            jsonld=jsonld,
             contributors=sorted(self.contributors),
             draft_epoch=self.draft_epoch,
             base_version=self.base_version,
@@ -750,10 +785,7 @@ class Room(YRoom):
         in the database, and the room is closed so that it is rebuilt from there). If the caller
         is cancelled the update is written all the same.
         """
-        try:
-            check_update(update)
-        except ProtocolError as exc:
-            raise InvalidUpdateError(str(exc)) from exc
+        self._vet(update, user_id)
         if update == EMPTY_UPDATE:
             return self.last_update_id
         if self.frozen:
@@ -761,6 +793,30 @@ class Room(YRoom):
         if self.closed:
             raise RoomClosedError(str(self.record_id))
         return await asyncio.shield(self._enqueue(update, user_id, None).future)
+
+    def _vet(self, update: bytes, user_id: UUID | None) -> None:
+        """Refuse what the bytes alone rule out, before the update is queued (invariant 13).
+
+        ``InvalidUpdateError`` for bytes that are not an update, ``UnprojectableUpdateError``
+        (``CLOCK_OUT_OF_RANGE``) for clocks yrs cannot hold. No document has seen the update, so
+        there is nothing to rebuild and no batch to end.
+        """
+        try:
+            check_update(update)
+        except ClockRangeError as exc:
+            self._log_refused(user_id, CLOCK_OUT_OF_RANGE, update)
+            raise UnprojectableUpdateError(self.record_id, CLOCK_OUT_OF_RANGE) from exc
+        except ProtocolError as exc:
+            raise InvalidUpdateError(str(exc)) from exc
+
+    def _log_refused(self, user_id: UUID | None, reason: str, update: bytes) -> None:
+        logger.warning(
+            "update_refused",
+            record_id=str(self.record_id),
+            user_id=None if user_id is None else str(user_id),
+            reason=reason,
+            size=len(update),
+        )
 
     # The queue and the writer (invariant 12).
 
@@ -888,13 +944,7 @@ class Room(YRoom):
                 self._check(member.update)  # synchronous, on the members accepted before it
             except RoomError as exc:
                 if isinstance(exc, UnprojectableUpdateError):
-                    logger.warning(
-                        "update_refused",
-                        record_id=str(self.record_id),
-                        user_id=None if member.user_id is None else str(member.user_id),
-                        reason=exc.reason,
-                        size=len(member.update),
-                    )
+                    self._log_refused(member.user_id, exc.reason, member.update)
                 return member, exc
             took = _clock() - started
             self._checked.append(member.update)
@@ -1097,7 +1147,8 @@ class Room(YRoom):
         Applies ``update`` to the shadow, then, first match wins: the apply raised →
         ``UnprojectableUpdateError("not-applicable")``; something of the update did not integrate
         (``is_integrated``) → ``IncompleteUpdateError`` (what yrs shows of an incomplete update is
-        not what a Yjs client shows, so it is not projected); the shadow does not project as
+        not what a Yjs client shows, so it is not projected); the shadow can no longer be encoded →
+        ``"not-applicable"`` again (``_encodable``); the shadow does not project as
         ``Room.snapshot`` would (``lae.crdt.projectable.refusal_reason``) →
         ``UnprojectableUpdateError(reason)``. Before raising, the shadow is rebuilt; if that
         fails the room is closed (``RoomFailedError``) rather than checking with a dirty shadow.
@@ -1117,6 +1168,8 @@ class Room(YRoom):
         else:
             if not self._integrated(update):
                 refusal = IncompleteUpdateError(str(self.record_id))
+            elif not self._encodable():
+                refusal = UnprojectableUpdateError(self.record_id, NOT_APPLICABLE)
             else:
                 reason = refusal_reason(self._shadow, self.label_language)
                 if reason is None:
@@ -1146,6 +1199,22 @@ class Room(YRoom):
             logger.error("integration_unknown", record_id=str(self.record_id), error=repr(exc))
             return False
 
+    def _encodable(self) -> bool:
+        """Whether ``get_update()`` still works on the shadow (invariant 13).
+
+        Crafted bytes with ordinary clocks can also leave a document on which it panics (issue
+        #345: a deleted parent whose child was deleted in part), and a draft that cannot be
+        encoded cannot be synced to a browser, compacted or loaded again.
+        """
+        try:
+            self._shadow.get_update()
+        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+            raise
+        except BaseException as exc:
+            logger.warning("update_not_encodable", record_id=str(self.record_id), error=repr(exc))
+            return False
+        return True
+
     def _rebuild_shadow(self) -> None:
         """Make the shadow the replay of the lineage, the very calls that built the ``Doc``, and
         of the members the batch in progress has accepted.
@@ -1170,7 +1239,8 @@ class Room(YRoom):
         """
         if self.closed or self.frozen or not self.compactable or self.rows == 0:
             return
-        candidate = self.ydoc.get_update()
+        with panics_raised():
+            candidate = self.ydoc.get_update()
         differs = compaction_differs(self.ydoc, candidate)
         if differs is not None:
             logger.error(
@@ -1290,17 +1360,19 @@ class Room(YRoom):
         """Process one frame; a failure closes this socket only, and only after the updates it
         sent before that frame are settled."""
         try:
-            kind = message[0]
-            if kind == YMessageType.SYNC:
-                await self._handle_sync(connection, message)
-            elif kind == YMessageType.AWARENESS:
-                self._handle_awareness(connection, frame_payload(message[1:]))
+            with panics_raised():
+                kind = message[0]
+                if kind == YMessageType.SYNC:
+                    await self._handle_sync(connection, message)
+                elif kind == YMessageType.AWARENESS:
+                    self._handle_awareness(connection, frame_payload(message[1:]))
             # Other message types (y-websocket auth, query-awareness) have no meaning here.
         except (ProtocolError, InvalidUpdateError, IndexError) as exc:
             logger.warning("protocol_error", record_id=str(self.record_id), error=str(exc))
             await self._until_settled(connection)
             connection.close(CLOSE_PROTOCOL_ERROR, REASON_PROTOCOL_ERROR)
-        except UnprojectableUpdateError:  # this and the next: a sync step 2 (``self.write``)
+        except UnprojectableUpdateError:  # refused by ``_vet``, or a sync step 2
+            await self._until_settled(connection)  # told only when what it sent before is stored
             connection.close(CLOSE_UNPROJECTABLE_UPDATE, REASON_UNPROJECTABLE_UPDATE)
         except (DraftSupersededError, RoomClosedError, RoomFailedError) as exc:
             self._close_for(connection, exc)
@@ -1324,7 +1396,8 @@ class Room(YRoom):
         payload = frame_payload(message[2:])  # rejects a truncated one before pycrdt asserts
         if step == YSyncMessageType.SYNC_STEP1:
             try:
-                reply = handle_sync_message(message[1:], self.ydoc)
+                with panics_raised():
+                    reply = handle_sync_message(message[1:], self.ydoc)
             except Exception as exc:
                 raise ProtocolError(f"bad state vector: {exc}") from exc
             if reply is not None:
@@ -1342,7 +1415,7 @@ class Room(YRoom):
         """Queue a sync update; wait first if the socket has as much in the room as it may."""
         if not await self._takes(connection, update):
             return
-        check_update(update)
+        self._vet(update, connection.user_id)
         await self._until(
             connection,
             lambda: (
@@ -1818,8 +1891,9 @@ class InMemoryRoomManager:
         created**: a stale browser tab must not leave a new draft behind on a record that was
         just published.
 
-        Also raises ``RecordNotFoundError``, ``RecordNotEditableError`` (deleted or merged) and
-        ``lae.projection.ProjectionError`` (content that cannot be hydrated).
+        Also raises ``RecordNotFoundError``, ``RecordNotEditableError`` (deleted or merged),
+        ``UnreadableDraftError`` (yrs panics on the stored draft; no room is registered and nothing
+        is written) and ``lae.projection.ProjectionError`` (content that cannot be hydrated).
         """
         async with self._record_lock(record_id):
             if self._abandoned:
@@ -1841,7 +1915,12 @@ class InMemoryRoomManager:
             elif room is not None:
                 # Closed by a failed write and not yet retired; its sockets reconnect.
                 await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
-            room = await self._load(record_id, content, created_by, create, expected_epoch)
+            try:
+                with panics_raised():
+                    room = await self._load(record_id, content, created_by, create, expected_epoch)
+            except YrsPanicError as exc:
+                logger.error("draft_unreadable", record_id=str(record_id), error=str(exc))
+                raise UnreadableDraftError(str(record_id)) from exc
             self._rooms[record_id] = room
             await room.run()
             return room
@@ -1996,13 +2075,25 @@ class InMemoryRoomManager:
         before #215 whose rows integrated late but replay to a regular document is served as
         replayed (``draft_integrated_late``); one that is not regular, or one of whose rows no
         longer applies (its lineage could not be replayed again), is frozen (``draft_frozen``).
+        So is one with a row that ``check_ranges`` refuses, stored before #345. That row is left
+        out: yrs may panic or crash on it, no browser made it, and without it the draft shows
+        everything else. A *state* it refuses is applied all the same (yrs wrote it, and there is
+        no draft without it). A state that does not apply raises ``UnreadableDraftError``; a panic
+        is left to ``open``.
         """
         doc: Doc[Any] = Doc()
-        doc.apply_update(draft.state)
+        try:
+            doc.apply_update(draft.state)
+        except Exception as exc:
+            logger.error("draft_unreadable", record_id=str(record_id), error=repr(exc))
+            raise UnreadableDraftError(str(record_id)) from exc
+        applies = InMemoryRoomManager._in_range(record_id, 0, draft.state)
         in_order = is_integrated(doc, draft.state)
         lineage = [draft.state]
-        applies = True
         for update_id, update in updates:
+            if not InMemoryRoomManager._in_range(record_id, update_id, update):
+                applies = False
+                continue
             try:
                 doc.apply_update(update)
             except Exception as exc:  # only rows persisted before #215 (checked since)
@@ -2020,11 +2111,14 @@ class InMemoryRoomManager:
                 lineage.append(update)
         if in_order and applies:
             return doc, lineage, False
+        # What every socket is sent, also of a frozen room: if yrs panics here, nobody can open the
+        # draft, and ``open`` says so.
+        encoded = doc.get_update()
         # The regularity test of contract 1.8b §3 item 13. ``get_update()`` is only read here,
         # never applied: the room is the replay above, whichever branch is taken.
         if (
             applies
-            and is_integrated(doc, doc.get_update())
+            and is_integrated(doc, encoded)
             and all(is_integrated(doc, part) for part in lineage)
         ):
             logger.warning(
@@ -2038,6 +2132,21 @@ class InMemoryRoomManager:
             reason="irregular",
         )
         return doc, [], True
+
+    @staticmethod
+    def _in_range(record_id: UUID, update_id: int, part: bytes) -> bool:
+        """Whether a stored part (the state is 0) would pass ``check_ranges`` today; logs if not."""
+        try:
+            check_ranges(part)
+        except ProtocolError as exc:
+            logger.error(
+                "stored_update_refused",
+                record_id=str(record_id),
+                update_id=update_id,
+                error=str(exc),
+            )
+            return False
+        return True
 
     @staticmethod
     def _loaded(room: Room) -> Room:

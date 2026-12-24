@@ -10,7 +10,8 @@ encodes. It does not hold for every update that decodes and integrates completel
   document is integrated again from ``get_update()``;
 - an update that lists one client twice, the later clocks first, is integrated by yrs in that
   order (``Update::decode`` appends the second section to the first), and ``get_update()``
-  encodes the result in clock order.
+  encodes the result in clock order. (Since issue #345 such an update is refused as not an update:
+  if the two lists overlap, yrs writes one struct over another.)
 
 Either makes the reloaded draft, and the shadow after any refusal, another document than the
 live one. With the entry key ``_order`` the other document is unprojectable: the state #215
@@ -37,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt import projectable
 from lae.crdt.protocol import is_integrated
-from lae.crdt.rooms import CLOSE_ROOM_CLOSED, FrozenDraftError
+from lae.crdt.rooms import CLOSE_ROOM_CLOSED, FrozenDraftError, InvalidUpdateError
 from lae.projection.project import record_map
 from tests.crdt.helpers import (
     HOSTILE_CLIENT,
@@ -45,6 +46,7 @@ from tests.crdt.helpers import (
     STRING_OK,
     assert_one_lineage,
     bad_update,
+    crafted_update,
     crash,
     create_record,
     draft_row,
@@ -115,10 +117,10 @@ async def test_a_crafted_item_does_not_make_the_room_refuse_every_later_edit(
         assert_in_step(room)
 
 
-async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the_next_reload(
-    db_engine: AsyncEngine,
-) -> None:
-    """Invariant 9: an accepted update was integrated in the order of its client's clock."""
+async def test_an_update_listing_a_client_twice_is_refused(db_engine: AsyncEngine) -> None:
+    """No browser writes one, Yjs keeps only the second list, and yrs integrates the lists in their
+    order, over each other if they overlap (issue #345: memory corruption). In one list, in the
+    order of the clock, the same items are accepted and survive the reload."""
     record_id, _ = await create_record(db_engine)
     first = manager_for(db_engine)
     await first.start()
@@ -132,9 +134,15 @@ async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the
     )
     probe: Doc[Any] = replica_of(room.ydoc)
     probe.apply_update(twice)
-    assert is_integrated(probe, twice)  # so the room accepts it
+    assert is_integrated(probe, twice)  # so only the bytes tell
+    with pytest.raises(InvalidUpdateError):
+        await first.apply_update(record_id, twice, None)
+    assert "dimension" not in room.snapshot().jsonld and room.rows == 0
 
-    await first.apply_update(record_id, twice, None)
+    item = root_item("dimension", STRING_OK)
+    await first.apply_update(
+        record_id, crafted_update(section(HOSTILE_CLIENT, 0, item, item)), None
+    )
     approved = room.snapshot().jsonld
     assert approved["dimension"] == "ok"
     await first.close(record_id, discard=False)
@@ -142,7 +150,6 @@ async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the
 
     async with manager_for(db_engine) as second:
         reloaded = await second.open(record_id)
-        # As the room is: the reloaded draft has no ``dimension`` at all.
         assert reloaded.snapshot().jsonld == approved
 
 

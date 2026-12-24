@@ -4133,3 +4133,38 @@ The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend s
 and the e2e tests were left to CI. Its `frontend` job failed on this branch while it held `main`
 between `0224e3f` and `8ebe8ca` (three tests of `src/search/SearchPage.test.tsx`, fixed on `main`
 by #353); `backend` and `e2e` passed on the review's code.
+
+## Issue #345
+
+Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 needs the
+owner (owner-questions B51); it does not block anything.
+
+1. **Stored drafts with such rows.** They open read-only, without the refused rows and with
+   everything else. The alternative was an error for the whole draft. Such a row can only have been
+   sent on purpose. The rows stay in `crdt_updates` until the draft is published or discarded, and
+   `stored_update_refused` names them in the log.
+
+2. **Still open: deep nesting can end the process.** About 50,000 shared types nested in each other
+   (480 KB), then a delete of the outermost, overflow yrs's stack in its recursive delete; 5,000 are
+   fine. The projection refuses nesting beyond 64 levels, but only under the root `record`: under
+   another root type nobody sees it, and it can be built over many updates. It needs `edit_draft`
+   and intent. A fix would be to refuse updates that write to any root type other than `record`, or
+   to count depth across updates. Not done here.
+
+3. **What a report to yrs would say** (nothing was filed; yrs 0.28.0 through pycrdt 0.14.13):
+   - `Update::integrate` computes `local_clock as i32 - id.clock as i32`. From 2^31 + 1 on, a block
+     with missing predecessors is integrated, and the state vector covers the gap. A block at
+     2^32 - 1 followed by one at 0 makes `encode_diff` panic (`store.rs:234`).
+   - Var-uints larger than 32 bits are cut without an error (2^32 is read as 0, 2^35 as 8).
+   - An update that lists a client twice with overlapping blocks is integrated as written and
+     corrupts memory. Yjs keeps the second list only.
+   - `Any::decode` and the deletion of nested types recurse without a limit.
+   - Legacy JSON content (ref 2) reads one string more than its length says.
+
+4. **Yjs may still disagree with yrs on crafted updates with ordinary clocks** (known, contract 1.8c
+   §9). A replay of accepted fuzz updates in Yjs 13.6.33 showed cases in which Yjs throws or keeps
+   something pending that yrs integrates. Browsers do not write such updates.
+
+5. **Seen on the way, not changed:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
+   sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
+   the cancellation. The window is short (an idle room evicted during a shutdown).

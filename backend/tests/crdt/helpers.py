@@ -295,6 +295,22 @@ def order_between_itself(order_item: tuple[int, int]) -> bytes:
     )
 
 
+def gc_block(length: int) -> bytes:
+    """A garbage-collected range: a length and nothing else."""
+    return b"\x00" + var_uint(length)
+
+
+def skip_block(length: int) -> bytes:
+    """A gap between two structs, as a merge of updates writes it."""
+    return b"\x0a" + var_uint(length)
+
+
+def delete_set(client: int, *ranges: tuple[int, int]) -> bytes:
+    """A delete set of one client: ``(clock, length)`` each."""
+    parts = b"".join(var_uint(clock) + var_uint(length) for clock, length in ranges)
+    return var_uint(1) + var_uint(client) + var_uint(len(ranges)) + parts
+
+
 def crafted_update(*sections: bytes) -> bytes:
     """A Yjs v1 update of the given ``section``s, in this order, and no deletes."""
     return var_uint(len(sections)) + b"".join(sections) + NO_DELETES

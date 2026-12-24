@@ -59,6 +59,7 @@
   "LAE-CRDT-010": "The change was refused because it would leave the draft unreadable. Nothing was saved.",
   "LAE-CRDT-011": "The change depends on changes the server does not have, so it was not saved. Send it again together with what it depends on.",
   "LAE-CRDT-012": "This draft can no longer be edited safely, so it takes no more changes. Publish or discard it.",
+  "LAE-CRDT-013": "This draft is damaged and cannot be opened. An editor can discard it; the published record is not affected.",
   "LAE-MERGE-001": "This record has unpublished edits ({record_id}). Publish or discard them before merging.",
   "LAE-MERGE-002": "This record cannot be merged: it is {status} or has never been published ({id}).",
   "LAE-MERGE-003": "Only records of the same class can be merged ({source_type} into {target_type}).",

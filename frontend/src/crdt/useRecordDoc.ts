@@ -50,6 +50,12 @@ export const CLOSE_STALE_EPOCH = 4409;
  * unprojectable); this client's document has diverged and its local copy is discarded. */
 export const CLOSE_UNPROJECTABLE_UPDATE = 4422;
 
+/**
+ * Close code of a stored draft that the server cannot read (`unreadable-draft`, issue #345). Only
+ * discarding the draft helps, so the editor keeps "Discard draft" enabled.
+ */
+export const CLOSE_UNREADABLE_DRAFT = 4423;
+
 /** How long {@link RecordSession.whenSaved} waits for the server, in milliseconds. */
 export const SAVE_TIMEOUT_MS = 10_000;
 

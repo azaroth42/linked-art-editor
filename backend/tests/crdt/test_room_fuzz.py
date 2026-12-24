@@ -9,10 +9,15 @@ others, mutated, or as a whole sync step 2; replicas sync from the room now and 
 client sends **crafted** updates that integrate completely (its own client id, its clocks
 contiguous): (a) one item whose left and right origin are existing item ids (the same id twice,
 the item holding an entry's ``_order``, or any two), holding a float, a string or a nested
-``Map``; (b) one update listing the hostile client in two or three sections, later clocks first,
-setting root keys or entry ``_order``s. The room is unloaded (compacting at unload), crashes and
-reloads at random, and retires at its row bound (``retire_rows`` drawn per run, ``freeze_rows``
-four times that); a retirement is handled as a reconnect.
+``Map``; (b) one update with two or three structs of the hostile client, setting root keys or entry
+``_order``s; now and then as two or three sections of that client, later clocks first, which is not
+an update since issue #345. (c) Clocks yrs cannot hold (issue #345, contract 1.8b §6 test 34): a
+struct, an end, an origin or a delete range beyond 2^31 - 1, crafted (the hostile client's next
+update then starts at its ordinary clock, the pair that made drafts unreadable) or an honest update
+moved to such a clock. *Model:* (c) is always refused as ``"clock-out-of-range"``, (b) in several
+sections always as invalid, before the update is queued. The room is unloaded (compacting at
+unload), crashes and reloads at random, and retires at its row bound (``retire_rows`` drawn per
+run, ``freeze_rows`` four times that); a retirement is handled as a reconnect.
 
 A *divergence* (the test fails) is any of: after every write, the shadow, the live document and
 ``replay(room._lineage)`` are not one lineage (equal state vectors, projections, delete sets and
@@ -89,8 +94,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt import rooms, store
 from lae.crdt.projectable import refusal_reason
-from lae.crdt.protocol import EMPTY_UPDATE, decode_state_vector, is_integrated
+from lae.crdt.protocol import EMPTY_UPDATE, MAX_CLOCK, decode_state_vector, is_integrated
 from lae.crdt.rooms import (
+    CLOCK_OUT_OF_RANGE,
     IncompleteUpdateError,
     InMemoryRoomManager,
     InvalidUpdateError,
@@ -112,6 +118,8 @@ from tests.crdt.helpers import (
     crafted_update,
     crash,
     create_draft_from_state,
+    delete_set,
+    gc_block,
     item_between,
     load_fuzz_fixture,
     map_between,
@@ -140,6 +148,10 @@ REPLICAS = 3
 RETIRE_ROWS = [3, 7, 25, 5_000]
 MIXED_CRAFTED_SHARE = 0.10
 HEAVY_CRAFTED_SHARE = 0.50
+HIGH_CLOCK_SHARE = 0.15
+"""Of the hostile client's updates, and of the mutated honest ones."""
+ALWAYS = {"crafted_high_clock": CLOCK_OUT_OF_RANGE, "crafted_twice": "invalid"}
+"""What the room must answer to these kinds, whatever it holds."""
 CRAFTED_SEED_OFFSET = 1_000_000
 HONEST_SEED_OFFSET = 2_000_000
 BURST_SEED_OFFSET = 3_000_000
@@ -244,6 +256,33 @@ def mutate(rng: random.Random, data: bytes) -> bytes:
     return bytes(out)
 
 
+def high_clock(rng: random.Random) -> int:
+    """A clock beyond the bound, at or after a power of two where yrs cuts, wraps or folds it."""
+    return rng.choice([2**31, 2**32, 2**32, 2**33, 2**35, 2**53, 2**62]) + rng.choice(
+        [0, 1, 2, rng.randrange(1000)] if rng.random() < 0.6 else [rng.randrange(2**30)]
+    )
+
+
+def moved_to_a_high_clock(rng: random.Random, update: bytes) -> bytes | None:
+    """An honest update with the clock of its first section replaced; ``None`` if it has none."""
+
+    def read(pos: int) -> tuple[int, int]:
+        value = shift = 0
+        while True:
+            value |= (update[pos] & 0x7F) << shift
+            shift, pos = shift + 7, pos + 1
+            if update[pos - 1] < 0x80:
+                return value, pos
+
+    sections, pos = read(0)
+    if not sections:
+        return None
+    _structs, pos = read(pos)
+    _client, pos = read(pos)
+    _clock, end = read(pos)
+    return update[:pos] + var_uint(high_clock(rng)) + update[end:]
+
+
 def item_after(origin: tuple[int, int], value: bytes) -> bytes:
     """An item holding one "any" value with only a left origin: it takes the origin's parent and
     key (an entry's ``_order`` when the origin is an ``_order`` item)."""
@@ -272,6 +311,8 @@ class Hostile:
     def update(self, live: Doc[Any], order_items: list[tuple[int, int]]) -> tuple[str, bytes]:
         """``(kind, update)``: one crafted update against the room's document ``live``."""
         clock = state_vector(live).get(self.client, 0)  # contiguous: the room's own clock
+        if self.rng.random() < HIGH_CLOCK_SHARE:
+            return "crafted_high_clock", self.high_clock(live, clock)
         if self.rng.random() < 0.5:
             choice = self.rng.random()
             known = [item for item in order_items if state_vector(live).get(item[0], 0) > item[1]]
@@ -299,8 +340,33 @@ class Hostile:
             else:
                 key = self.rng.choice(["dimension", "note_marker", "_label"])
                 structs.append(root_item(key, self.value()))
+        if self.rng.random() < 0.8:
+            return "crafted_several", crafted_update(section(self.client, clock, *structs))
         sections = [section(self.client, clock + n, structs[n]) for n in range(count)]
         return "crafted_twice", crafted_update(*reversed(sections))  # later clocks first
+
+    def high_clock(self, live: Doc[Any], clock: int) -> bytes:
+        """One update that names a clock beyond ``MAX_CLOCK`` in one of the places that hold one."""
+        high = high_clock(self.rng)
+        item = root_item(self.rng.choice(["dimension", "note_marker"]), self.value())
+        existing = self.existing_id(live)
+        choice = self.rng.randrange(7)
+        if choice <= 1:  # the pair of the issue: the client's next update has an ordinary clock
+            return crafted_update(section(self.client, high, item))
+        if choice == 2:  # another client's clock
+            return crafted_update(section(existing[0], high, item))
+        if choice == 3:  # the end of a range that begins at an ordinary clock
+            return crafted_update(section(self.client, clock, gc_block(MAX_CLOCK + 1 - clock)))
+        if choice == 4:  # the clock itself is still in range, the next one is not
+            return crafted_update(section(self.client, MAX_CLOCK, item))
+        if choice == 5:
+            origins = [existing, (existing[0], high)]
+            self.rng.shuffle(origins)
+            return crafted_update(
+                section(self.client, clock, item_between(origins[0], origins[1], self.value()))
+            )
+        deletes = self.rng.choice([(high, 1), (existing[1], high), (MAX_CLOCK, 1)])
+        return var_uint(0) + delete_set(existing[0], deletes)
 
 
 class Run:
@@ -363,6 +429,7 @@ class Run:
             outcome = "accepted"
             self.model.apply_update(update)
             self.crafted_in_model = self.crafted_in_model or kind != "honest"
+        assert outcome == ALWAYS.get(kind, outcome), f"{kind}: {outcome}"
         if outcome == "accepted" and update != EMPTY_UPDATE:  # appended once, as applied
             assert len(room._lineage) == lineage + 1 and room._lineage[-1] == update, "lineage"
         else:  # refused, or the empty update: nothing (contract 1.8c §3 item 3)
@@ -391,6 +458,7 @@ class Run:
         live = room.ydoc
         shown = projection_or_code(live)
         self.count_merged(await assert_one_lineage(room, retired=retired))
+        assert max(state_vector(live).values()) <= MAX_CLOCK, f"{when}: a clock out of range"
         # Without the completeness check the document is irregular by construction.
         assert ACCEPT_INCOMPLETE or is_integrated(live, live.get_update()), f"{when}: not regular"
         assert refusal_reason(live, "en") is None, f"{when}: unprojectable"
@@ -514,6 +582,11 @@ async def fuzz_run(
                 if rng.random() < 0.05:
                     continue  # withheld: only a later step 2 brings it
                 mutated = rng.random() < 0.1 and not honest
+                if mutated and rng.random() < HIGH_CLOCK_SHARE:
+                    moved = moved_to_a_high_clock(rng, picked)
+                    if moved is not None:
+                        await fuzz.write(moved, "crafted_high_clock")
+                        continue
                 outcome = await fuzz.write(mutate(rng, picked) if mutated else picked)
                 if not mutated and outcome not in ("accepted", "incomplete"):
                     reset(r)  # the editor discards its copy after a 4422 (§3 item 9)
@@ -702,6 +775,10 @@ async def burst_run(
         if choice < 0.30:
             return "withheld", EMPTY_UPDATE  # the user's next edits may be incomplete
         if not honest and choice < 0.36:
+            if update and rng.random() < HIGH_CLOCK_SHARE:
+                moved = moved_to_a_high_clock(rng, update)
+                if moved is not None:
+                    return "crafted_high_clock", moved
             return "mutated", mutate(rng, update)
         return "honest", update
 
@@ -761,9 +838,17 @@ async def burst_run(
                 stats[type(error).__name__] += 1
                 if isinstance(error, RoomClosedError):
                     assert room.closed
-            for (_u, _kind, update), result in zip(sent, results, strict=True):
+            queued = {m.update for m in enqueued}
+            for (_u, kind, update), result in zip(sent, results, strict=True):
+                if kind in ALWAYS:  # refused from the bytes alone: never enqueued
+                    assert update not in queued, kind
+                    stats[f"{kind}_refused"] += 1
                 if isinstance(result, InvalidUpdateError):
+                    assert ALWAYS.get(kind, "invalid") == "invalid", kind
                     stats["invalid"] += 1
+                elif isinstance(result, UnprojectableUpdateError) and update not in queued:
+                    assert result.reason == ALWAYS.get(kind, CLOCK_OUT_OF_RANGE), kind
+                    stats[CLOCK_OUT_OF_RANGE] += 1
                 elif isinstance(result, int):
                     assert (result, update) in transactions.committed
             told.sort(key=lambda pair: pair[0])

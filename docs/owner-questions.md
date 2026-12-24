@@ -307,6 +307,12 @@ about 170). Two defaults:
 2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
    10 seconds; with people typing, every few minutes. Default: leave it.
 
+**B51. Drafts that already hold a harmful change** (issue #345, detail: `questions.md`
+"Issue #345"; ADR-0078). The server now refuses changes that made a draft impossible to open. A
+draft that stored one earlier opens read-only, without that change and with everybody else's work;
+you publish or discard it. If it cannot be read at all, the editor says so and offers to discard it.
+Default: as described.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
