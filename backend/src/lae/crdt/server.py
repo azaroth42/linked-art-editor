@@ -32,7 +32,8 @@ can only be sent on an open socket (S2 finding 8). In order:
    A caller without it (a Viewer) is **read-only**: it joins an existing draft or is closed with
    ``4404 not-found``; its document updates are dropped; its user id is listed in the server's
    awareness state (``lae.crdt.rooms``). Unknown record: ``4404 not-found``. Deleted or merged
-   record: ``4410 not-editable``.
+   record: ``4410 not-editable``. A stored draft that yrs cannot read (issue #345,
+   ``lae.crdt.rooms`` invariant 13): ``4423 unreadable-draft``; the editor offers to discard it.
 5. Epoch guard (decision B6): if the stated epoch is not the record's current draft epoch,
    close ``4409 stale-epoch``; no draft is created for such a client. The client keeps its
    document and reloads (Step 1.17).
@@ -45,7 +46,8 @@ resync`` (reconnect and resync) or ``1011 persist-failed`` (likewise). ``y-webso
 4400-4499 as final and reconnects after any other code.
 
 ``4422 unprojectable-update`` (issue #215, ADR-0047): the socket sent an update that would leave
-the draft unprojectable (``lae.crdt.projectable``). Nothing of it was persisted, applied or sent
+the draft unprojectable (``lae.crdt.projectable``), or one with clocks yrs cannot hold
+(``lae.crdt.rooms`` invariant 13). Nothing of it was persisted, applied or sent
 to anyone; only that socket is closed, and frames it sent after the refused one are not read,
 or dropped if they were read already. The close comes after everything it sent before is stored.
 The client's document already contains the update, so the editor discards its local copy of the
@@ -73,7 +75,8 @@ endpoint answers 401 ``LAE-CRDT-001``; a server without ``LAE_INTERNAL_TOKEN`` r
   ``LAE-CRDT-006`` for bytes that are not an update, 422 ``LAE-CRDT-010`` ``{record_id, reason}``
   for one that would leave the draft unprojectable (nothing was saved), 422 ``LAE-CRDT-011``
   for one that depends on changes the server does not have, 409 ``LAE-CRDT-012`` for a frozen
-  draft
+  draft. This, ``open`` and ``snapshot`` answer 409 ``LAE-CRDT-013`` for a stored draft that cannot
+  be read (issue #345)
 - ``POST /internal/users/{id}/eject`` → ``{closed}``
 - ``POST /internal/system/broadcast`` body ``{type, payload}`` → ``{delivered}``: send a message
   to every ``/ws/system`` socket (``lae.crdt.system``; Step 2.17)
@@ -155,6 +158,7 @@ from lae.crdt.rooms import (
     RoomInfo,
     Snapshot,
     UnprojectableUpdateError,
+    UnreadableDraftError,
 )
 from lae.crdt.system import (
     MAINTENANCE_TYPE,
@@ -181,6 +185,7 @@ CLOSE_BAD_REQUEST: Final = 4400
 CLOSE_UNAUTHENTICATED: Final = 4401
 CLOSE_NOT_FOUND: Final = 4404
 CLOSE_NOT_EDITABLE: Final = 4410
+CLOSE_UNREADABLE_DRAFT: Final = 4423
 
 TOKEN_REQUIRED_ENVS: Final = frozenset({"staging", "production"})
 """Environments in which ``LAE_INTERNAL_TOKEN`` must be set for ``crdt-ws`` to start."""
@@ -401,6 +406,8 @@ async def serve_room(websocket: WebSocket, record_id: str) -> None:
         return await refuse(CLOSE_NOT_FOUND, "not-found")
     except (RecordNotEditableError, ProjectionError):
         return await refuse(CLOSE_NOT_EDITABLE, "not-editable")
+    except UnreadableDraftError:
+        return await refuse(CLOSE_UNREADABLE_DRAFT, "unreadable-draft")
     except RoomFailedError:
         return await refuse(CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
     if epoch != room.draft_epoch:  # cannot happen: open has checked it
@@ -514,6 +521,8 @@ def _room_error(exc: Exception, record_id: UUID) -> ApiError:
         return ApiError(422, errors.INCOMPLETE_UPDATE, params)
     if isinstance(exc, FrozenDraftError):
         return ApiError(status.HTTP_409_CONFLICT, errors.FROZEN_DRAFT, params)
+    if isinstance(exc, UnreadableDraftError):
+        return ApiError(status.HTTP_409_CONFLICT, errors.UNREADABLE_DRAFT, params)
     if isinstance(exc, DraftSupersededError | RoomClosedError):
         return ApiError(status.HTTP_409_CONFLICT, errors.DRAFT_SUPERSEDED, params)
     if isinstance(exc, ProjectionError):
@@ -534,6 +543,7 @@ ROOM_ERRORS: Final = (
     UnprojectableUpdateError,
     IncompleteUpdateError,
     FrozenDraftError,
+    UnreadableDraftError,
     DraftSupersededError,
     RoomClosedError,
     ProjectionError,

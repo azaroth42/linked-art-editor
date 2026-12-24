@@ -88,9 +88,13 @@ function liveDraft(doc: Y.Doc): RecordDoc {
   };
 }
 
-function renderEditor(labelLanguage: string, document: JsonObject = RECORD) {
+function renderEditor(
+  labelLanguage: string,
+  document: JsonObject = RECORD,
+  live: Partial<RecordDoc> = {},
+) {
   const doc = hydrate(document);
-  mocked.live = liveDraft(doc);
+  mocked.live = { ...liveDraft(doc), ...live };
   mocked.checked = [];
   stubFetch({
     "GET /auth/me": () => Response.json(EDITOR),
@@ -128,6 +132,21 @@ afterEach(() => {
 });
 
 describe("EditorPage", () => {
+  it.each([
+    [4423, true],
+    [4404, false],
+  ])("after a close with %i, discarding is possible: %s", async (closeCode, possible) => {
+    renderEditor("en", RECORD, { connected: false, synced: false, closeCode });
+    const discard = await screen.findByRole("button", { name: "Discard draft" });
+    expect(discard.hasAttribute("disabled")).toBe(!possible);
+    expect(screen.getByRole("button", { name: "Publish…" }).hasAttribute("disabled")).toBe(true);
+    if (possible) {
+      expect(screen.getByTestId("connection-status").textContent).toContain(
+        "This draft is damaged and cannot be opened.",
+      );
+    }
+  });
+
   it("the editor derives with the label language of the record it loaded", async () => {
     const doc = renderEditor("fr");
     expect(await rawLabel()).toBe("La Ronde de nuit");

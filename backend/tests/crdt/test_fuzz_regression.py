@@ -4,18 +4,27 @@
 updates of a hydrated draft). Every draft here is loaded from the fixture's stored ``base``
 state, never hydrated again: hydration draws a random client id, and the cases would all be
 pending against another hydration.
+
+``expect`` is what the checks of #215 make of a case; the bytes and it are kept. Since issue #345
+``check_update`` refuses many of them before any document sees them (``VETTED``).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt.projectable import refusal_reason
-from lae.crdt.protocol import is_integrated
-from lae.crdt.rooms import IncompleteUpdateError, InMemoryRoomManager, UnprojectableUpdateError
+from lae.crdt.protocol import ClockRangeError, ProtocolError, check_update, is_integrated
+from lae.crdt.rooms import (
+    IncompleteUpdateError,
+    InMemoryRoomManager,
+    InvalidUpdateError,
+    UnprojectableUpdateError,
+)
 from lae.labels.derive import with_derived_label
 from lae.projection import project
 from tests.crdt.helpers import (
@@ -32,7 +41,25 @@ from tests.crdt.helpers import (
 FIXTURE = load_fuzz_fixture()
 BASE: bytes = FIXTURE["base"]
 REFUSED = [case for case in FIXTURE["cases"] if case["expect"] != "accept"]
-ACCEPTED = [case for case in FIXTURE["cases"] if case["expect"] == "accept"]
+
+
+def vetted(update: bytes) -> str | None:
+    """What ``Room._vet`` refuses ``update`` with from its bytes alone, if it does."""
+    try:
+        check_update(update)
+    except ClockRangeError:
+        return "clock-out-of-range"
+    except ProtocolError:
+        return "invalid"
+    return None
+
+
+VETTED = [vetted(case["update"]) for case in FIXTURE["cases"]]
+ACCEPTED = [
+    case
+    for case, refusal in zip(FIXTURE["cases"], VETTED, strict=True)
+    if case["expect"] == "accept" and refusal is None
+]
 
 
 def snapshot_of(state: bytes, *updates: bytes) -> dict[str, Any]:
@@ -59,6 +86,25 @@ def test_the_fixture_is_classified_as_recorded() -> None:
         assert classify(case["update"]) == case["expect"], case
 
 
+def test_what_the_walk_over_the_bytes_refuses_of_the_fixture() -> None:
+    """Issue #345. The "accept" cases among them have trailing bytes, a client id beyond 2^53 or a
+    clock beyond 2^31: no browser writes any of these."""
+    found = Counter(
+        (case["expect"], refusal)
+        for case, refusal in zip(FIXTURE["cases"], VETTED, strict=True)
+        if refusal is not None
+    )
+    assert found == {
+        ("LAE-PROJ-005", "clock-out-of-range"): 107,
+        ("LAE-PROJ-005", "invalid"): 2,
+        ("incomplete", "invalid"): 37,
+        ("not-applicable", "clock-out-of-range"): 1,
+        ("not-applicable", "invalid"): 4,
+        ("accept", "clock-out-of-range"): 1,
+        ("accept", "invalid"): 6,
+    }
+
+
 async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: AsyncEngine) -> None:
     record_id = await create_draft_from_state(db_engine, BASE)
     expected = snapshot_of(BASE)
@@ -66,13 +112,17 @@ async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: Asy
         room = await manager.open(record_id)
         assert room.snapshot().jsonld == expected
         for number, case in enumerate(REFUSED, start=1):
-            if case["expect"] == "incomplete":
+            refusal = vetted(case["update"])
+            if refusal == "invalid":
+                with pytest.raises(InvalidUpdateError):
+                    await manager.apply_update(record_id, case["update"], None)
+            elif refusal is None and case["expect"] == "incomplete":
                 with pytest.raises(IncompleteUpdateError):
                     await manager.apply_update(record_id, case["update"], None)
             else:
                 with pytest.raises(UnprojectableUpdateError) as refused:
                     await manager.apply_update(record_id, case["update"], None)
-                assert refused.value.reason == case["expect"], case
+                assert refused.value.reason == (refusal or case["expect"]), case
             assert await update_count(db_engine, record_id) == 0
             assert room.last_update_id == 0
             assert not room.closed
