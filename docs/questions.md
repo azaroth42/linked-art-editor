@@ -4221,10 +4221,23 @@ refer to), with SELECT only.
    sample 146 of 21,347 records (7 in 1,000) have a repeat. So an error for repeats through an
    equivalent would have blocked nothing in those samples, while an error for the same address
    would block those 7 in 1,000. One severity for both was chosen because a later edit of a
-   concept's `equivalent` can make a repeat in records nobody touched. This also answers B8 (should imported duplicates be reported?) for
-   lists of concepts: they are, at validation, though no sweep over all records exists yet.
+   concept's `equivalent` can make a repeat in records nobody touched. This also answers B8 (should
+   imported duplicates be reported?) for lists of concepts: they are, at validation, though no
+   sweep over all records exists yet.
 3. **Local copies elsewhere.** The primary name rules (the warning of `HumanMadeObject.ttl`, the
    derived label) and Value Set membership compare the AAT address only. Before this change a user
    could satisfy them by adding Primary Name beside the local copy; now they remove the local copy
    first. Counting local copies there would change the derived labels of loaded records, so it was
    not done here.
+
+## Issue #361
+
+Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
+it blocks nothing.
+
+1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
+   hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
+   sections are (Relationships, Events, Ownership and Location, Rights). Options: (a) as now; (b) a
+   field with a value is always shown, with the button for the rest, which lengthens the form of a
+   rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
+   what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
