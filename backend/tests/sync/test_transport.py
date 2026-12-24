@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from lae.net import internal
 from lae.sync.qlever_client import (
     AiohttpTransport,
     QLeverClient,
@@ -248,6 +249,36 @@ async def test_neither_proxy_nor_redirect_nor_cookie_is_followed(
         await transport.aclose()
     assert elsewhere.requests == []
     assert "cookie" not in server.requests[1].headers
+
+
+async def test_no_cookie_is_kept(serve: Serve, transport: AiohttpTransport) -> None:
+    """Asked by name: ``aiohttp``'s own jar keeps no cookie of an IP address either, so only a
+    host with a name shows that this session has no jar at all."""
+    server = await serve(answers(plain(extra="Set-Cookie: a=b\r\n")))
+    asking = QLeverClient(f"http://localhost:{server.port}/", transport=transport, timeout=3)
+    assert await asking.query("SELECT 1") == ROWS
+    assert await asking.query("SELECT 2") == ROWS
+    assert [("cookie" in arrived.headers) for arrived in server.requests] == [False, False]
+
+
+async def test_an_idle_connection_is_not_used_again(
+    serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #315: a connection that was idle for ``KEEPALIVE_EXPIRY_SECONDS`` is dropped, long
+    before QLever closes it, so no query goes out on a connection that is being closed."""
+    assert internal.KEEPALIVE_EXPIRY_SECONDS == 2.0
+    monkeypatch.setattr(internal, "KEEPALIVE_EXPIRY_SECONDS", 0.05)
+    server = await serve(answers(plain()))
+    transport = AiohttpTransport()
+    try:
+        asking = client(server, transport)
+        assert await asking.query("SELECT 1") == ROWS
+        assert await asking.query("SELECT 2") == ROWS
+        await asyncio.sleep(0.3)
+        assert await asking.query("SELECT 3") == ROWS
+    finally:
+        await transport.aclose()
+    assert [arrived.connection for arrived in server.requests] == [1, 1, 2]
 
 
 async def test_updates_do_not_use_the_transport(serve: Serve, transport: AiohttpTransport) -> None:
