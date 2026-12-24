@@ -231,6 +231,20 @@ async def test_step_two_only_when_needed(db_url: str, db_engine: AsyncEngine) ->
         assert spy.statements == []
 
 
+async def test_typed_text_that_folds_longer_than_a_key(db_url: str, db_engine: AsyncEngine) -> None:
+    """200 typed characters can fold to more than the 256 a key keeps (``ß`` is ``ss``). The typed
+    key is cut as the stored one is, so the name still *starts with* the text."""
+    key = word()
+    typed = " ".join([key, *["ßßßß"] * 37])
+    assert len(typed) <= MAX_QUERY_LENGTH
+    words = fold_words(typed)
+    assert len(" ".join(words)) > autocomplete.MAX_KEY_CHARS
+    await put_label(db_engine, uri_of(key, "long"), "Person", f"{typed} and more")
+    async with connect(db_url) as conn:
+        [(_, rank)] = await autocomplete.search_entities(conn, words, [CLASS_CODES["Person"]], 20)
+    assert rank < NOT_AT_START
+
+
 async def test_many_names_do_not_crowd_out(
     client: httpx.AsyncClient, db_url: str, db_engine: AsyncEngine, headers: dict[str, str]
 ) -> None:
@@ -367,14 +381,15 @@ async def test_context(
     parent = uri_of(key, "parent")
     hague = {"en": "The Hague", "nl": "Den Haag"}
     await put_label(db_engine, parent, "Place", "The Hague", labels=hague)
-    broad = {parent: "stale", "urn:x:unknown": "Unknown parent"}
+    broad = {parent: "stale", "urn:x:unknown": "<a guide term, before T>"}
     rows: list[tuple[str, str, dict[str, Any], str | None]] = [
         ("p1", "Person", {"born": "1606", "died": "1669"}, "1606–1669"),
         ("p2", "Person", {"born": "1901"}, "1901–"),
         ("p3", "Person", {"died": "-43"}, "–-43"),
         ("p4", "Person", {}, None),
         ("place", "Place", {"parents": {parent: "stale"}}, "The Hague"),
-        # Several parents: the first label in the alphabet; one without a row keeps its _label.
+        # Several parents: one that has a row comes before one that has only its _label, whatever
+        # the alphabet says; the _label is shown when no parent has a row.
         ("type", "Type", {"parents": broad}, "The Hague"),
         ("alone", "Type", {"parents": {"urn:x:unknown": "Unknown parent"}}, "Unknown parent"),
         ("bare", "Material", {"parents": {"urn:x:unknown": None}}, None),
@@ -457,6 +472,38 @@ async def test_slow_statement_is_503_and_cancelled(
     assert response.headers["retry-after"] == "2"
     assert running == 0
     assert await ask(client, headers, word()) == []  # the limits were this transaction's only
+
+
+async def test_the_limits_do_not_stay_on_the_connection(
+    db_url: str,
+    db_engine: AsyncEngine,
+    network: Network,  # noqa: F811
+) -> None:
+    """The statement limit and the work memory are the search transaction's. Left on a pooled
+    connection, the 2 s would cancel the next long publish that gets it."""
+    await set_state(db_url)
+    async with serve_app(
+        db_url,
+        http_transport=network,
+        base_uri=BASE_URI,
+        internal_token=INTERNAL_TOKEN,
+        crdt_ws_url=CRDT_WS_URL,
+        db_pool_size=1,
+        db_max_overflow=0,
+    ) as served:
+        editor = await caller(db_engine)
+        settings = text(
+            "SELECT current_setting('statement_timeout'), current_setting('work_mem'), "
+            "current_setting('jit'), pg_backend_pid()"
+        )
+        async with served.app.state.engine.connect() as conn:
+            before = (await conn.execute(settings)).one()
+        response = await served.client.get(PATH, params={"q": "limits"}, headers=editor.headers)
+        assert response.status_code == 200, response.text
+        async with served.app.state.engine.connect() as conn:
+            after = (await conn.execute(settings)).one()
+    assert after == before  # the same connection (its pid), with the settings it had
+    assert before[0] != f"{autocomplete.STATEMENT_TIMEOUT_MS / 1000:g}s"
 
 
 async def test_gate_is_fair_and_holds_no_connection(

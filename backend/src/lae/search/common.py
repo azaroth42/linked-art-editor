@@ -210,12 +210,19 @@ async def qlever_client(
 def parent_label(
     parents: Mapping[str, str | None], rows: Mapping[str, LabelRow], chain: Sequence[str]
 ) -> str | None:
-    """The parents' label for ``chain``, each from its row, else the one given with it; the
-    first in alphabetical order of several."""
-    labels = []
+    """The label of a parent for ``chain``: the first in alphabetical order of several.
+
+    A parent that is an entity here (it has a row) comes before one that is only named in the
+    document, whose given label counts when no parent has a row. Otherwise a guide term of the AAT,
+    which is no entity here and is written ``<paintings by material or technique>``, would stand
+    before every concept, and a place would be told apart by a region nobody can open.
+    """
+    known, given = [], []
     for parent, fallback in parents.items():
         row = rows.get(parent)
-        label = resolve_label(row.labels, row.default_label, chain) if row else fallback
-        if label:
-            labels.append(label)
+        if row is not None:
+            known.append(resolve_label(row.labels, row.default_label, chain))
+        elif fallback:
+            given.append(fallback)
+    labels = [label for label in known if label] or given
     return min(labels) if labels else None

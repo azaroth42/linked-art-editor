@@ -13,10 +13,12 @@ from lae.autocomplete.facts import NOT_AT_START
 from lae.search.autocomplete import AUTOCOMPLETE_CODES, Hit, display_order, requested_types
 from lae.search.common import (
     SEARCH_CODES,
+    LabelRow,
     class_iris,
     collect_context,
     like_escape,
     normalize_query,
+    parent_label,
     query_words,
     rank_key,
     with_locale,
@@ -108,6 +110,24 @@ def test_collect_context() -> None:
     assert found["urn:place"].parents == {"urn:nl": "Netherlands"}
     assert found["urn:type"].parents == {}
     assert set(found) == {"urn:p", "urn:place", "urn:type"}
+
+
+def test_parent_label_prefers_parents_that_are_entities_here() -> None:
+    """Of several parents the first in the alphabet, but one with a row before one that the
+    document only names: ``<`` sorts before every letter, and so did every AAT guide term."""
+    rows = {
+        "urn:surrey": LabelRow("urn:surrey", "Place", {"fr": "Comté"}, "Surrey", "tgn", 0),
+        "urn:jamaica": LabelRow("urn:jamaica", "Place", {}, "Jamaica", "tgn", 0),
+    }
+    both = {"urn:surrey": "stale", "urn:guide": "<a guide term>", "urn:kingston": "Kingston"}
+    assert parent_label(both, rows, ["en"]) == "Surrey"
+    assert parent_label(both, rows, ["fr"]) == "Comté"
+    assert parent_label({**both, "urn:jamaica": None}, rows, ["en"]) == "Jamaica"
+    # No parent has a row: the labels the document gives, the first of them.
+    named = {"urn:guide": "<a guide term>", "urn:kingston": "Kingston", "urn:bare": None}
+    assert parent_label(named, rows, ["en"]) == "<a guide term>"
+    assert parent_label({"urn:bare": None}, rows, ["en"]) is None
+    assert parent_label({}, rows, ["en"]) is None
 
 
 def test_requested_types() -> None:
