@@ -4142,3 +4142,32 @@ The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend s
 and the e2e tests were left to CI. Its `frontend` job failed on this branch while it held `main`
 between `0224e3f` and `8ebe8ca` (three tests of `src/search/SearchPage.test.tsx`, fixed on `main`
 by #353); `backend` and `e2e` passed on the review's code.
+
+## Issue #360
+
+The card's texts in the user's language, and links to authority records (owner question B53;
+ADR-0077 items 8 and 9). Measured by reading the UAT database (a sample of 3M LUX records with the
+AAT, ULAN and TGN sidecars), 2026-12-24.
+
+1. **Languages known only by `equivalent`.** Of 34,077 names with a stated language (1 % sample of
+   the records), 16,262 have a `notation`, 15,983 have none but an `equivalent`, and 1,832 have
+   neither (in a smaller sample, the concept "und"). `language_tag` reads the `notation` and the
+   concept's own id, so the second group is in `entity_labels.labels` under `und`, one name for all
+   of those languages. `is_primary_name` has the same gap: a loaded record's Primary Name type is a
+   record here with `equivalent` aat:300404670, so the first name of a language stands for the
+   primary one. The card corrects both when it reads. Doing so in the shared functions changes
+   what publish, the bulk load, autocomplete, `lae relabel` and the browser's copies
+   (`crdt/derivedLabel.ts`, `crdt/langtags.ts`) produce (contracts 1.19a and 1.19b), and needs the
+   rows computed again. *Default: not done.*
+2. **What the order changes.** For 352 entities (up to 70 each of six classes), the name on the card
+   differs from the one before for 18 with an English browser, 92 with a French and 91 with a German
+   one. With French or German most are a name without a language in place of the English one ("Hazard,
+   Paul, 1878-1944" for "Paul Hazard"). With English some are better ("Dubrovka" for the name in
+   Cyrillic) and some worse: a name without a language wins over the main name in a language the user
+   did not ask for. In a sample, 17 % of ULAN and 2.5 % of TGN entities get another name for an
+   English-speaking user for that reason, in ULAN mostly the same words in the other order ("Beate
+   Knapp" for "Knapp, Beate"). *Default: the owner's order as given, on the card only.*
+3. **Time.** The endpoint's function on those 352 entities, on a busy machine (load average 15): p50
+   0.8 ms before and after, p95 1.2 ms before and 2.4 ms after; on the 30 records with the most names
+   of a sample, p50 1.1 and 3.6 ms, p95 1.3 and 5.2 ms. The difference is reading the names of the
+   records. Without HTTP and authentication, which did not change.

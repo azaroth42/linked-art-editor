@@ -307,6 +307,18 @@ about 170). Two defaults:
 2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
    10 seconds; with people typing, every few minutes. Default: leave it.
 
+**B53. The language order of names** (issue #360, detail: `questions.md` "Issue #360"; ADR-0077).
+The reference card now follows your order: the user's language, no language, English. Two questions:
+1. Should the rest of the product (form, search, reader, grid) use the same order? They use the
+   user's languages, English, then the record's main name. Default: only the card, so it may show
+   another name than the form. The order can also pick a lesser name: for an English-speaking user,
+   *Paracryphiaceae* (names in German, Chinese and others) becomes "angiosperms", because that name
+   has no language. An alternative is to use the main name when it is in no language the user reads.
+2. In loaded records, about half of the names with a stated language are stored as "no language",
+   because the language is known only through the `equivalent` of our own language record. The card
+   reads it correctly; everything else does not until the loader and publish do and the label rows
+   are computed again. Default: not done; a separate issue if you agree.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

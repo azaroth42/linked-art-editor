@@ -39,9 +39,11 @@ function CardLink({ href, children }: { href: string; children: ReactNode }) {
 /**
  * The core details of a referenced entity: name, class, types, what tells it apart (life dates,
  * the place or concept it is under), identifiers, a description, a small image, its address and
- * where it is from; then the way to the whole of it. A record here opens in the editor, and on
- * its public page once it is published; anything else at its own address. All of them open in a
- * new tab, so that the form stays where it is.
+ * where it is from; its records in the AAT, ULAN, TGN, LCSH and LCNAF; then the way to the whole of
+ * it. A record here opens in the editor, and on
+ * its public page once it is published; anything else at its own address (once: a term of an
+ * authority is already among those records). All of them open in a new tab, so that the form stays
+ * where it is.
  */
 export function ReferenceCard({ uri, name }: { uri: string; name: string }) {
   const { t } = useTranslation("editor");
@@ -90,7 +92,13 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
   const identifiers = card.identifiers ?? [];
   const image = card.image ?? null;
   const recordId = card.record_id ?? null;
-  const outside = recordId === null && card.kind !== "deleted" && httpUrl(card.uri) !== null;
+  // The server gives only addresses in the five authorities; nothing else becomes a link here.
+  const equivalents = (card.equivalents ?? []).filter(({ uri }) => httpUrl(uri) !== null);
+  const outside =
+    recordId === null &&
+    card.kind !== "deleted" &&
+    httpUrl(card.uri) !== null &&
+    !equivalents.some(({ uri }) => uri === card.uri);
 
   return (
     <>
@@ -138,19 +146,32 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
             </Row>
           );
         })}
+        {equivalents.length > 0 && (
+          <Row term={t("widgets.card.equivalents")}>
+            <span className="flex flex-wrap gap-x-4">
+              {equivalents.map(({ authority, identifier, uri }) => (
+                <CardLink key={uri} href={uri}>
+                  {t(`widgets.card.authority.${authority}`, { id: identifier })}
+                </CardLink>
+              ))}
+            </span>
+          </Row>
+        )}
         <Row term={t("widgets.card.address")}>
           <span className={`${RECORD_ADDRESS} whitespace-normal`}>{card.uri}</span>
         </Row>
       </dl>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-2">
-        {recordId !== null && (
-          <CardLink href={editorPath(recordId)}>{t("widgets.card.open_record")}</CardLink>
-        )}
-        {card.kind === "record" && recordId !== null && (
-          <CardLink href={publicRecordPath(recordId)}>{t("widgets.card.public_page")}</CardLink>
-        )}
-        {outside && <CardLink href={card.uri}>{t("widgets.card.open_address")}</CardLink>}
-      </div>
+      {(recordId !== null || outside) && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-2">
+          {recordId !== null && (
+            <CardLink href={editorPath(recordId)}>{t("widgets.card.open_record")}</CardLink>
+          )}
+          {card.kind === "record" && recordId !== null && (
+            <CardLink href={publicRecordPath(recordId)}>{t("widgets.card.public_page")}</CardLink>
+          )}
+          {outside && <CardLink href={card.uri}>{t("widgets.card.open_address")}</CardLink>}
+        </div>
+      )}
     </>
   );
 }

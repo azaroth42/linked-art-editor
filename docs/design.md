@@ -93,10 +93,11 @@ Every value of a property is shown, in the record's order, whatever is known abo
 
 ### The card of a reference
 
-`widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, address, and the links to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.
+`widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, its records in AAT, ULAN, TGN, LCSH and LCNAF (`STANDALONE_LINK`, "AAT 300404670"), address, and the links to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.
 
 - It is a non-modal dialog: Escape, a click elsewhere, or Tab out of it closes it, and only one is open. Escape returns the focus to the button.
 - It is placed below the button, or above when there is no room, and always inside the window (`cardPosition.ts`).
+- Its texts are in the reader's language, else in no language, else in English. The rule for titles above does not have the middle step (owner question B53), so a card may name an entity otherwise than the form does.
 - It says so while it loads, and offers "Try again" when that fails. An address nothing here knows still has a card.
 
 ## Adding a screen
