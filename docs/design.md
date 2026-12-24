@@ -71,6 +71,8 @@ A record is headed by its label in the serif: the `<h1>` of the editor and of th
 
 In the editor, the bar with the connection state and the record's actions (`TOOLBAR`) stays at the top of the window on wide screens. Focused fields are kept clear of it by `scroll-padding` in `index.css`.
 
+Every record form starts with the same sections: Names and Identifiers, Statements, Classifications, the event the entity began with, Images and Web Pages; then what is particular to the class, and "Add details" sections last (ADR-0076). On an object, the Provenance panel follows the form.
+
 In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
 
 ## Adding a screen

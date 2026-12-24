@@ -41,14 +41,8 @@ test("a web page and an image are added by keyboard and published", async ({ bro
   const digital = form.locator('[data-section="digital"]');
   await expect(digital.getByRole("heading", { name: "Images and Web Pages" })).toBeVisible();
 
-  // The whole section waits behind "Add details".
-  const details = digital.getByRole("button", { name: "Add details" });
-  await tabTo(page, details);
-  await page.keyboard.press("Enter");
-  await expect(digital.getByRole("button", { name: "Hide details" })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  // A common section (ADR-0076): nothing in it waits behind "Add details".
+  await expect(digital.getByRole("button", { name: "Add details" })).toHaveCount(0);
 
   // A web page: "Add" moves the focus to its web address.
   const addPage = digital.getByRole("button", { name: "Add to Web Pages and Documents" });
@@ -155,4 +149,39 @@ test("every section behind Add details passes axe, with an event entry open", as
   await expect(form.getByRole("group", { name: "Destruction", exact: true })).toBeVisible();
   await expectNoAxeViolations(page);
   await context.close();
+});
+
+test("an object's form starts with the common sections and ends with its provenance", async ({
+  browser,
+}) => {
+  const id = await createRecord(browser, `Section order ${String(Date.now())}`);
+  const page = await (await browser.newContext()).newPage();
+  await openEditor(page, id);
+  const form = page.getByTestId("profile-form");
+  // ADR-0076; `backend/tests/profiles/test_section_order.py` checks every profile.
+  await expect(form.getByRole("heading", { level: 2 })).toHaveText([
+    "Names and Identifiers",
+    "Statements",
+    "Classifications",
+    "Production",
+    "Images and Web Pages",
+    "Discovery",
+    "Physical Description",
+    "Visual Content",
+    "Relationships",
+    "Events",
+    "Ownership and Location",
+  ]);
+  // The first control of the form is in the title.
+  const first = form.locator("input, select, textarea, button").first();
+  await expect(first).toBeVisible();
+  expect(
+    await first.evaluate((element) => element.closest("[data-slot]")?.getAttribute("data-slot")),
+  ).toBe("title");
+  // The Provenance panel follows the whole form.
+  const panel = page.getByTestId("object-provenance");
+  await expect(panel).toBeVisible();
+  const formBox = await form.boundingBox();
+  const panelBox = await panel.boundingBox();
+  expect(panelBox?.y).toBeGreaterThanOrEqual((formBox?.y ?? 0) + (formBox?.height ?? 0));
 });

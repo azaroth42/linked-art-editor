@@ -428,16 +428,6 @@ export function EditorPage() {
                   {refusal}
                 </p>
               )}
-              {recordClass === "HumanMadeObject" && (
-                <ObjectProvenancePanel
-                  recordId={id}
-                  recordUri={recordUri}
-                  label={typeof jsonld?._label === "string" ? jsonld._label : null}
-                  expanded={provenanceOpen}
-                  onToggle={setProvenanceOpen}
-                  mayEdit={mayEdit}
-                />
-              )}
               <BacklinksPanel
                 recordId={id}
                 expanded={backlinksOpen}
@@ -502,6 +492,17 @@ export function EditorPage() {
                     />
                   </CommentAnchorContext.Provider>
                 </div>
+              )}
+              {/* Last on purpose: provenance is rare on objects (ADR-0076). */}
+              {recordClass === "HumanMadeObject" && (
+                <ObjectProvenancePanel
+                  recordId={id}
+                  recordUri={recordUri}
+                  label={typeof jsonld?._label === "string" ? jsonld._label : null}
+                  expanded={provenanceOpen}
+                  onToggle={setProvenanceOpen}
+                  mayEdit={mayEdit}
+                />
               )}
               {publishing && (
                 <PublishDialog
