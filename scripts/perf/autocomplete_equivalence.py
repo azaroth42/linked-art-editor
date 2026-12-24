@@ -11,7 +11,8 @@ names (``autocomplete_entities.names``) what each endpoint's rules say about it:
 2. ``order``: a tie at the last place, or an order that folding changes;
 3. ``no_long_word``: several words, none of three letters, find only the start of a name;
 4. ``cut``: words after the 64th of a name, short words after its 256th character;
-5. ``parent_label``: a parent without an ``entity_labels`` row shows its ``_label``;
+5. ``parent_label``: a parent without an ``entity_labels`` row shows its ``_label``, also where
+   another parent has a row (of several, the first in alphabetical order is shown);
 6. ``old_index``: the old request failed, or its index lacks the record.
 
 Anything else is ``unexplained``, and the exit code is 1. Local only.
@@ -74,10 +75,22 @@ def uncut_match(names: list[str], words: list[str]) -> bool:
     return False
 
 
+def unaccented(words: list[str]) -> list[str]:
+    decomposed = (unicodedata.normalize("NFD", word) for word in words)
+    return ["".join(c for c in word if not unicodedata.combining(c)) for word in decomposed]
+
+
 def old_rank(names: list[str], q: str) -> int | None:
-    """The rank of the old endpoint: each typed word starts a word of the name as written."""
-    typed, prefix = query_words(q), q.lower()
-    ranks = [rank_key(name, prefix) for name in names if starts_words(typed, query_words(name))]
+    """The rank of the old endpoint: each typed word starts a word of the name as written.
+
+    QLever finds the words with a beginning by their place in a vocabulary sorted without regard
+    to accents (``nicolá*`` finds ``Nicola``), so they are compared without them."""
+    typed, prefix = unaccented(query_words(q)), q.lower()
+    ranks = [
+        rank_key(name, prefix)
+        for name in names
+        if starts_words(typed, unaccented(query_words(name)))
+    ]
     return min(ranks, default=None)
 
 
@@ -111,7 +124,13 @@ class Comparison:
             worst = (
                 max(new_rank(self.names[u], self.words) or 0 for u in self.new) if self.new else -1
             )
-            return "order" if len(self.new) >= LIMIT and rank >= worst else UNEXPLAINED
+            if len(self.new) < LIMIT or rank < worst:
+                return UNEXPLAINED
+            # Something the old endpoint did not find, or put no higher, took its place.
+            before = old_rank(names, self.q)
+            others = [old_rank(self.names[u], self.q) for u in self.new.keys() - self.old.keys()]
+            ahead = [other is None or before is None or other >= before for other in others]
+            return "order" if any(ahead) else UNEXPLAINED
         if uncut_match(names, self.words):
             if len(self.words) > 1 and all(len(word) < 3 for word in self.words):
                 return "no_long_word"
@@ -135,7 +154,9 @@ class Comparison:
             return "order"
         return "old_index"
 
-    def differences(self, parents: dict[str, dict[str, str | None]]) -> list[dict[str, Any]]:
+    def differences(self, unlabelled: dict[str, set[str]]) -> list[dict[str, Any]]:
+        """Every difference; ``unlabelled``: entity → what its document calls those of its
+        parents that have no ``entity_labels`` row."""
         if self.new_status != 200:
             return [{"kind": "failed", "class": UNEXPLAINED, "status": self.new_status}]
         found = []
@@ -147,8 +168,7 @@ class Comparison:
         for uri in self.new.keys() & self.old.keys():
             before, after = self.old[uri], self.new[uri]
             if before["context"] != after["context"]:
-                given = parents.get(uri, {})
-                known = before["context"] is None and after["context"] in given.values()
+                known = after["context"] in unlabelled.get(uri, set())
                 found.append(
                     {
                         "kind": "context",
@@ -167,13 +187,34 @@ class Comparison:
 
 
 async def ask(client: Client, typed: Typed) -> tuple[int | None, list[dict[str, Any]]]:
-    try:
-        async with asyncio.timeout(60):
-            status, body = await client.get(target_of(typed))
-    except (OSError, EOFError, TimeoutError):
-        client.close()
-        return None, []
-    return status, json.loads(body) if status == 200 else []
+    for _ in range(2):  # a server closes a connection that was idle while the other one worked
+        try:
+            async with asyncio.timeout(60):
+                status, body = await client.get(target_of(typed))
+        except (OSError, EOFError, TimeoutError):
+            client.close()
+            continue
+        return status, json.loads(body) if status == 200 else []
+    return None, []
+
+
+async def read_names(
+    conn: asyncpg.Connection, uris: set[str]
+) -> tuple[dict[str, list[str]], dict[str, set[str]]]:
+    """The names of ``uris``, and the labels of their parents without ``entity_labels`` row."""
+    rows = await conn.fetch(
+        "SELECT uri, names FROM autocomplete_entities WHERE uri = ANY($1::text[])", list(uris)
+    )
+    found = await conn.fetch(
+        "SELECT a.uri, p.value FROM autocomplete_entities a, jsonb_each_text(a.parents) p "
+        "WHERE a.uri = ANY($1::text[]) AND p.value IS NOT NULL "
+        "AND NOT EXISTS (SELECT FROM entity_labels e WHERE e.uri = p.key)",
+        list(uris),
+    )
+    unlabelled: dict[str, set[str]] = {}
+    for uri, label in found:
+        unlabelled.setdefault(uri, set()).add(label)
+    return {row["uri"]: row["names"] for row in rows}, unlabelled
 
 
 async def run(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -192,14 +233,8 @@ async def run(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str, 
         for typed in inputs:
             before, after = await ask(old, typed), await ask(new, typed)
             uris = {hit["id"] for hit in (*before[1], *after[1])}
-            rows = await conn.fetch(
-                "SELECT uri, names, parents::text AS parents FROM autocomplete_entities "
-                "WHERE uri = ANY($1::text[])",
-                list(uris),
-            )
-            names = {row["uri"]: row["names"] for row in rows}
-            parents = {row["uri"]: json.loads(row["parents"]) for row in rows if row["parents"]}
-            found = Comparison(typed, before, after, names).differences(parents)
+            names, unlabelled = await read_names(conn, uris)
+            found = Comparison(typed, before, after, names).differences(unlabelled)
             same += not found
             failed += before[0] != 200
             answers += len(after[1])

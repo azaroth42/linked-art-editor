@@ -538,7 +538,9 @@ on during all of them. A build that was interrupted is run again; it continues. 
 transactions that were open when it creates an index, so do not run it next to `pg_dump` or
 another long transaction.
 
-**Size.** @@SIZE@@
+**Size.** With 5.3M records and AAT, ULAN and TGN in full (8.8M entities), the tables and their
+indexes take 20.5 GB, and `build` from nothing took 8 minutes on the development Mac
+(`docs/perf/autocomplete-postgres.md`).
 
 **Upgrading a database that has data** (the release with migration `0020`):
 

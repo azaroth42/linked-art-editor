@@ -3535,3 +3535,14 @@ owner (owner-questions B48); none blocks the implementation.
    contract does not change it. A parameter for local records only would fix it.
 5. **For information: Value Set pickers and the gazetteer** still compare accents as typed, so
    `Lodz` finds Łódź in one field and not in another.
+6. **Measured at full size** (`docs/perf/autocomplete-postgres.md`): one word p95 84 ms with 100
+   clients and one process, so the gate is met. Several words 173 ms (two processes: 114). Missed:
+   every word cut short, where §8.1 asks for less than 50 ms with 1 and 10 clients, has p95 77 and
+   90 ms (all classes: 218 and 391), because of inputs such as `joh b`. Default: accept.
+7. **A parent that is not an entity here may be shown before one that is.** Of several parents the
+   first in alphabetical order is the context, and a parent without a row now counts with the
+   `_label` in the document: "Kingston, Kingston" where it was "Kingston, Surrey County". The
+   contract allows it (§8.2 class 5). Preferring parents that have a row would restore the old
+   context. Default: as the contract says.
+8. **Not verified:** the latency during a sidecar load, a rebuild or many publishes; the deployment
+   host; 10M records.
