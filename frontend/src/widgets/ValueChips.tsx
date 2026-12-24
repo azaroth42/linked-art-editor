@@ -12,12 +12,18 @@ interface ValueChipsProps {
   onRemove: (value: PickerValue) => void;
 }
 
+/** What describes a chip to assistive technology, whose name is only "Remove …". */
+function describing(value: PickerValue): string {
+  return [value.note ?? "", value.scopeNote].filter((text) => text !== "").join(". ");
+}
+
 /**
  * The values of a card as removable chips. Each chip is a button: activating it (click, `Enter`,
  * `Space`) or pressing `Delete` or `Backspace` while it has the focus removes the value, and the
  * focus moves to the next chip (or the previous one). Arrow keys move between chips. A chip
  * shows its term's scope note on hover (`title`) and to assistive technology
- * (`aria-describedby`), and a "deprecated" badge when the Value Set deprecates the term.
+ * (`aria-describedby`), and a badge when the Value Set deprecates the term or nothing is
+ * known about it.
  */
 export function ValueChips({ label, values, disabled, onRemove }: ValueChipsProps) {
   const { t } = useTranslation("editor");
@@ -73,19 +79,20 @@ export function ValueChips({ label, values, disabled, onRemove }: ValueChipsProp
                 value.deprecated ? "widgets.value_set.remove_deprecated" : "widgets.remove",
                 { name: value.name },
               )}
-              aria-describedby={value.scopeNote === "" ? undefined : noteId}
+              aria-describedby={describing(value) === "" ? undefined : noteId}
               onClick={() => remove(value, index)}
               onKeyDown={(event) => onKeyDown(event, value, index)}
             >
-              <span>{value.name}</span>
+              <span className="min-w-0 wrap-anywhere text-start">{value.name}</span>
+              {typeof value.note === "string" && <span className={BADGE}>{value.note}</span>}
               {value.deprecated && (
                 <span className={BADGE}>{t("widgets.value_set.deprecated")}</span>
               )}
               <span aria-hidden="true">{t("widgets.value_set.remove_mark")}</span>
             </button>
-            {value.scopeNote !== "" && (
+            {describing(value) !== "" && (
               <span id={noteId} hidden>
-                {value.scopeNote}
+                {describing(value)}
               </span>
             )}
           </li>

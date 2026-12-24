@@ -232,8 +232,12 @@ describe("ExhibitionWidget (issue #208)", () => {
       { id: MANET, type: "Person", _label: "Manet" },
       { id: ELSEWHERE, type: "PropositionalObject" },
     ]);
-    // A record elsewhere has no editor link.
-    expect(within(concept).queryByRole("link")).toBeNull();
+    // A record elsewhere has no editor link, only its own address.
+    expect(
+      within(concept)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([ELSEWHERE]);
   });
 
   it("lists the venues of an exhibition at several venues and adds one", async () => {

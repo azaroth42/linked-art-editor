@@ -21,6 +21,8 @@ interface Pill {
   label: string;
   scopeNote: string;
   deprecated: boolean;
+  /** As `PickerValue.note`. */
+  note?: string | null;
   pressed: PickerValue[];
 }
 
@@ -54,6 +56,7 @@ export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: T
         label: value.name,
         scopeNote: value.scopeNote,
         deprecated: value.deprecated,
+        note: value.note ?? null,
         pressed: values.filter((other) => other.id === value.id),
       })),
   ];
@@ -112,7 +115,10 @@ export function TermPills({ label, terms, values, disabled, onAdd, onRemove }: T
               onClick={() => toggle(pill)}
               onKeyDown={(event) => onKeyDown(event, pill, index)}
             >
-              <span>{pill.label}</span>
+              <span className="min-w-0 wrap-anywhere text-start">{pill.label}</span>
+              {typeof pill.note === "string" && (
+                <span className={`${BADGE} ms-1`}>{pill.note}</span>
+              )}
               {pill.deprecated && (
                 <>
                   {" "}

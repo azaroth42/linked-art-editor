@@ -2,7 +2,7 @@
  * Compound edits the widgets make, each one Yjs transaction with the editor's local origin (so
  * one undo step), built from the `paths.ts` operations.
  */
-import * as Y from "yjs";
+import type * as Y from "yjs";
 
 import {
   addReference,
@@ -14,6 +14,7 @@ import {
   valueToJson,
   type YMap,
 } from "../crdt/paths.ts";
+import { decodePlain, VALUE_KEY } from "../crdt/rules.ts";
 import { readReference, type Reference } from "./vocab.ts";
 
 /** A reference to write: `_label` only when given (references picked in this session). */
@@ -23,22 +24,41 @@ export interface NewReference {
   label?: string | null;
 }
 
+/** One value of a property that should hold references. */
+export interface HeldValue {
+  /** The entry key, or `null` for a single value. */
+  key: string | null;
+  json: unknown;
+  /** The value read as a reference; `null` if it is not one (a string, an object without `id`). */
+  reference: Reference | null;
+}
+
+/** Every value at `path` from `base`, in order, whether or not it can be read as a reference. */
+export function valuesAt(doc: Y.Doc, path: string, base: YMap | null): HeldValue[] {
+  const held = (key: string | null, value: unknown): HeldValue => {
+    const json = valueToJson(value);
+    return { key, json, reference: readReference(json) };
+  };
+  const entries = listEntries(doc, path, { base });
+  if (entries.length > 0) {
+    return entries.map(([key, map]) =>
+      held(key, map.has(VALUE_KEY) ? decodePlain(map.get(VALUE_KEY)) : map),
+    );
+  }
+  return getPath(doc, path, { base })
+    .slice(0, 1)
+    .map((value) => held(null, value));
+}
+
 /** The references at `path` from `base`, with their entry keys (`null` for a single value). */
 export function referencesAt(
   doc: Y.Doc,
   path: string,
   base: YMap | null,
 ): { key: string | null; reference: Reference }[] {
-  const entries = listEntries(doc, path, { base });
-  if (entries.length > 0) {
-    return entries.flatMap(([key, map]) => {
-      const reference = readReference(valueToJson(map));
-      return reference === null ? [] : [{ key, reference }];
-    });
-  }
-  const single = getPath(doc, path, { base })[0];
-  const reference = single instanceof Y.Map ? readReference(valueToJson(single)) : null;
-  return reference === null ? [] : [{ key: null, reference }];
+  return valuesAt(doc, path, base).flatMap(({ key, reference }) =>
+    reference === null ? [] : [{ key, reference }],
+  );
 }
 
 /**
@@ -73,6 +93,15 @@ export function replaceReferences(
   }, origin);
 }
 
+/** Whether `value` is the first reference of `values`: the one a field for one address shows. */
+export function isFirstReference(
+  value: HeldValue,
+  _position: number,
+  values: readonly HeldValue[],
+): boolean {
+  return values.find(({ reference }) => reference !== null) === value;
+}
+
 /** Remove one reference found by {@link referencesAt}: an array entry, or the single value. */
 export function removeReference(
   doc: Y.Doc,
@@ -104,6 +133,33 @@ export function setReference(
     object._label = reference.label;
   }
   setObject(doc, path, object, { base, origin });
+}
+
+/**
+ * Put `next` where the value with entry `key` is, or only remove that value (`next` `null`), or
+ * only add `next` at the end (`key` `undefined`: there is nothing to replace). Every other value
+ * of the property stays, where it is. One transaction with `origin`.
+ */
+export function replaceOneReference(
+  doc: Y.Doc,
+  property: string,
+  key: string | null | undefined,
+  next: NewReference | null,
+  options: { base: YMap | null; origin: object },
+): void {
+  const { base, origin } = options;
+  doc.transact(() => {
+    let beforeKey: string | null = null;
+    if (key !== undefined) {
+      const keys = valuesAt(doc, property, base).map((value) => value.key);
+      beforeKey = keys[keys.indexOf(key) + 1] ?? null;
+      removeReference(doc, property, key, { base, origin });
+    }
+    if (next !== null) {
+      const { id, type, label = null } = next;
+      addReference(doc, property, id, { base, origin, type, label, beforeKey });
+    }
+  }, origin);
 }
 
 /**

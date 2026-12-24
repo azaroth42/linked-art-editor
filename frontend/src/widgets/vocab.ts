@@ -96,6 +96,8 @@ export interface Reference {
   label: string | null;
   /** `id`s of the reference's own `classified_as` (inline metatypes, ADR-0032). */
   metatypes: string[];
+  /** For a thing described in place, without a `_label`: the text of its first name. */
+  embeddedName?: string;
 }
 
 function asArray(value: unknown): unknown[] {
@@ -103,6 +105,13 @@ function asArray(value: unknown): unknown[] {
     return [];
   }
   return Array.isArray(value) ? value : [value];
+}
+
+/** The first non-blank `content` of `identified_by`, if any. */
+function firstName(identifiedBy: unknown): string | undefined {
+  return asArray(identifiedBy)
+    .map((entry) => (entry as { content?: unknown } | null)?.content)
+    .find((content): content is string => typeof content === "string" && content.trim() !== "");
 }
 
 /** Read a reference (`{id, type, _label, classified_as}`) from JSON; `null` if it has no `id`. */
@@ -114,7 +123,7 @@ export function readReference(json: unknown): Reference | null {
   if (typeof object.id !== "string") {
     return null;
   }
-  return {
+  const reference: Reference = {
     id: object.id,
     type: typeof object.type === "string" ? object.type : null,
     label: typeof object._label === "string" ? object._label : null,
@@ -122,6 +131,8 @@ export function readReference(json: unknown): Reference | null {
       .map((entry) => readReference(entry)?.id)
       .filter((id): id is string => id !== undefined),
   };
+  const embeddedName = reference.label === null ? firstName(object.identified_by) : undefined;
+  return embeddedName === undefined ? reference : { ...reference, embeddedName };
 }
 
 /** The label to show for `reference` (see the module comment). */

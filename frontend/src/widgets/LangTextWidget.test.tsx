@@ -111,7 +111,7 @@ describe("LangTextWidget", () => {
     await user.selectOptions(select, ALTERNATE_TITLE);
     expect(
       (projected(doc).identified_by as { classified_as: object[] }[])[0]?.classified_as,
-    ).toEqual([OTHER_TYPE, { id: ALTERNATE_TITLE, type: "Type" }]);
+    ).toEqual([{ id: ALTERNATE_TITLE, type: "Type" }, OTHER_TYPE]);
   });
 
   it("adds a name with the default type and removes one, leaving identifiers alone", async () => {

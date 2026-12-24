@@ -4,12 +4,13 @@ import { useTranslation } from "react-i18next";
 import { addReference } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { intlLocale } from "../i18n/formatters.ts";
-import { referencesAt, removeReference } from "./edits.ts";
+import { removeReference, valuesAt } from "./edits.ts";
 import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
+import { ReferenceList } from "./ReferenceList.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { FIELD, HELP, LABEL, ROW, SELECT, REMOVE_BUTTON, SMALL_BUTTON } from "./styles.ts";
-import { referenceLabel } from "./vocab.ts";
+import { FIELD, HELP, LABEL, ROW, SELECT, SMALL_BUTTON } from "./styles.ts";
+import type { Reference } from "./vocab.ts";
 
 /**
  * `language` (issue #204): the languages of a text, `language` references to `Language`
@@ -28,15 +29,15 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
   const [choice, setChoice] = useState("");
   const { json } = useYPath(env.doc, slot.path, { base });
   // `json` changes whenever the references do.
-  const references = useMemo(
-    () => (json.length === 0 ? [] : referencesAt(env.doc, slot.path, base)),
+  const values = useMemo(
+    () => (json.length === 0 ? [] : valuesAt(env.doc, slot.path, base)),
     [env.doc, slot.path, base, json],
   );
   const names = useMemo(
     () => new Intl.DisplayNames([intlLocale(language)], { type: "language" }),
     [language],
   );
-  const present = new Set(references.map(({ reference }) => reference.id));
+  const present = new Set(values.map(({ reference }) => reference?.id));
   const options = useMemo(
     () =>
       [...LANGUAGE_URIS.entries()]
@@ -44,9 +45,9 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
         .sort((a, b) => a.name.localeCompare(b.name, intlLocale(language))),
     [names, language],
   );
-  const nameOf = (id: string, fallback: () => string): string => {
-    const tag = LANGUAGE_TAGS.get(id);
-    return tag === undefined ? fallback() : (names.of(tag) ?? tag);
+  const nameFor = (reference: Reference): string | null => {
+    const tag = LANGUAGE_TAGS.get(reference.id);
+    return tag === undefined ? null : (names.of(tag) ?? tag);
   };
 
   const add = () => {
@@ -59,31 +60,17 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
 
   return (
     <SlotFieldset label={label} help={help} required={slot.required}>
-      {references.length === 0 ? (
+      {values.length === 0 ? (
         <p className={HELP}>{t("widgets.empty")}</p>
       ) : (
-        <ul className="flex flex-col gap-1">
-          {references.map(({ key, reference }) => {
-            const name = nameOf(reference.id, () =>
-              referenceLabel(reference, env.bundle, env.refLabels, language),
-            );
-            return (
-              <li key={key ?? reference.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-ink">{name}</span>
-                <button
-                  type="button"
-                  className={REMOVE_BUTTON}
-                  disabled={env.disabled}
-                  onClick={() =>
-                    removeReference(env.doc, slot.path, key, { base, origin: env.origin })
-                  }
-                >
-                  {t("widgets.remove", { name })}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <ReferenceList
+          label={t("widgets.reference.values", { label })}
+          values={values}
+          disabled={env.disabled}
+          onRemove={(key) => removeReference(env.doc, slot.path, key, { base, origin: env.origin })}
+          nameFor={nameFor}
+          showClass={false}
+        />
       )}
       <div className={ROW}>
         <div className={FIELD}>

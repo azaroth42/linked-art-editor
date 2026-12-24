@@ -16,6 +16,9 @@ import { useWidgetEnv } from "./environment.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import type { Reference } from "./vocab.ts";
 
+/** What the assignment is, not what was measured: not listed (see below). */
+const IMPLIED: ReadonlySet<string> = new Set([MEASURING]);
+
 interface PartMeasuredSelectProps {
   /** The `Dimension` node. */
   entry: YMap;
@@ -50,7 +53,13 @@ export function PartMeasuredSelect({
   const claim = (reference: Reference) =>
     reference.id !== MEASURING &&
     (claimsAll || (vocabulary !== null && claims(vocabulary, reference)));
-  const common = { vocabulary, property: "classified_as", referenceType: "Type", claim };
+  const common = {
+    vocabulary,
+    property: "classified_as",
+    referenceType: "Type",
+    claim,
+    implied: IMPLIED,
+  };
   if (assignments.length <= 1) {
     return (
       <TermSelect

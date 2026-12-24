@@ -73,6 +73,10 @@ In the editor, the bar with the connection state and the record's actions (`TOOL
 
 In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
 
+## References in a form
+
+Every value of a property is shown, in the record's order, whatever is known about it (issue #346). `widgets/ReferenceList.tsx` gives each reference a boxed row (`REFERENCE`): its label, its class and, under them, its own address as a link. Without a label the address stands in its place, with a neutral badge: "Not known here" (the server has no entry for it), "No published record" (an address of this installation without one) or "Described in this record" (never with its internal address). Classification chips carry the same badges. A control that shows one value of several (a select, a web address field) lists the others under it (`widgets/OtherReferences.tsx`), and changes only the one it shows.
+
 ## Adding a screen
 
 1. Start with `PAGE_HEADING`, then `CARD`s. Inside a card use `SECTION_HEADING` (a part of the form or page) or `PANEL_HEADING` (a tool or side panel).
