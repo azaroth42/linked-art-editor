@@ -26,7 +26,8 @@ Looking for the rule turned up two more cases with ordinary clocks, both on `mai
 - **Open a draft with such a row as an error:** simpler, but it would take the co-editors' work away with it.
 
 ## Consequences
-- The walk costs about 1 µs for a keystroke and 3 ms for an update that holds the whole largest record. Encoding the shadow costs about 2 µs on a small record and 0.15 ms on the largest. Together that is about 1 % of the check.
+- Measured for one-character updates in the workload of the benchmark: the walk takes 2 µs on a small record and 9 µs on the largest. Encoding the shadow takes 7 to 9 µs and 0.14 ms (25 to 30 µs and 0.15 ms inside a room on a busy machine). On the largest record both together add 1.3 % to the check. On a small record they add about a quarter, because the check itself takes only 35 to 40 µs there; its limit is 500 µs. An update that holds the whole largest record takes 3 to 5 ms to walk.
+- Loading a draft walks its state and rows as well: about 9 ms for 5,000 one-character rows, and 1 ms for every 1,000 structs in the state. In the load benchmark (T5), where the state grows to 60,000 inserts, loads took 30 to 45 ms longer than on `main` (median 101 to 112 against 70 to 72 ms on the small record, 139 to 150 against 103 to 109 ms on the largest; limit 250 ms at p95).
 - When Yjs or yrs adds a content type, the walk refuses it until it is taught to read it. `scripts/crdt/yjs_updates.mjs` writes the updates that show this.
 - Any client that is not Yjs or yrs has to keep to these shapes.
 - One crash is still possible: about 50,000 shared types nested in each other, then a delete of the outermost. They can be built up over many updates, so a check of single updates cannot rule it out (`docs/questions.md`, "Issue #345" item 2).
