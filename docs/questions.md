@@ -3964,3 +3964,172 @@ single runs. They compare designs; they are not what an idle machine would show.
    writes; with the old way of reading, the prototype was still 6.2 s behind at 500/s. So updates
    that a client sent behind a refused one may have been read already. They are dropped, and the
    result is the same as today, when they stay unread.
+
+### Review of PR #342 (Fable 5.2, 2026-12-24)
+
+Verdict: **merge, after the orchestrator has read one change in `backend/src`** (finding 1; 32
+lines added and 6 removed in `lae/crdt/rooms.py`). The design holds against contract 1.8d: all 17 invariants and every
+row of §4 were checked in the code and attacked; nothing was found that loses, reorders or shows an
+update that was not stored. No owner decision is needed for the merge. Finding 2 is not from this
+PR, is the same on `main`, and should be raised to the owner on its own.
+
+**Findings.**
+
+1. *(low, `backend/src`; fixed)* **A writer task cancelled before its first step settled
+   nothing.** `Room._drain` settles what waits in its last lines. A task that is cancelled before
+   it has run executes no line of its coroutine, so its updates were never settled, and the room
+   kept the finished task as its writer: every later update of that room waited for ever too
+   (sockets stayed open, the RPC hung). Reproduced with the real manager. Nothing in the product
+   cancels that task, and at the end of the process everything is cancelled together, so this was
+   not reachable; but invariant 13 says "whatever happens", and a room that neither stores nor
+   refuses is the worst way to fail. Now the task has a done callback (`Room._writer_ended`) that
+   closes the room and settles what is left with `RoomClosedError` (nothing was attempted) when
+   `_drain` did not get to it; `_drain`'s last step is a method of its own (`_leave`) that takes the
+   waiting updates one by one, so the callback can also finish it if it raised half-way. Cancelling
+   the writer at 43 other points of a batch (after 1 to 150 turns of the event loop, 14 updates of
+   a socket and an RPC user waiting) always settled every update once, stored a prefix per user,
+   and the reopened room replayed exactly the rows.
+2. *(medium, not from this PR; issue #345)* **Two crafted updates make a draft impossible to
+   open, on `main` as well.** `is_integrated` asks yrs what of an update the document lacks, and yrs
+   gets that wrong for clocks of 2^31 and more: a struct more than 2^31 ahead of its client's clock
+   is integrated with a gap, at 2^32 − 1 the state vector wraps to 0, and clocks of 2^32 and more
+   are read modulo 2^32 (Yjs keeps all of these pending for ever). So the server accepts and shows
+   what no browser shows. Worse: a struct at clock 2^32 − 1 followed by one at clock 0 for the same
+   made-up client both pass the check and are committed; the live `Doc` then panics while it tells
+   its update observer (the shadow has none, so the check cannot see it), and from then on
+   `Doc.get_update()` panics for that document: the compaction check at load raises out of
+   `InMemoryRoomManager.open`, so the draft cannot be opened, validated or published. Discarding it
+   works, and a new draft opens. The sender needs `edit_draft` on that record; no browser makes
+   such bytes. With batching nothing changes in kind: the same update is accepted or refused alone
+   by the same function; other users' updates in the same batch get `RoomFailedError` (stored and
+   replayed; their sockets reconnect), where on `main` their sockets were closed at the same
+   moment. It does not have to be fixed before this merges, but it should be before Step 3.6. The
+   fix is to refuse an update with a clock of 2^31 or more, read from the bytes; that needs a walk
+   over the structs (the state vector cannot tell), so it was not done in the review. Details and
+   the table of cases are in the issue.
+3. *(low, tests; fixed)* **Three mutations of the core were caught by no test of the behaviour.** 63 were run: the 25 of
+   contract §6 and 38 of the review, each against `test_batching.py` and the review's traffic tests
+   and, if nothing failed, against all of `tests/crdt` and `tests/publish/test_concurrency.py`.
+   All 25 of the contract die in `test_batching.py`, as the PR says. Of the review's, three
+   survived and now have a test: dropped updates costing their user a turn (deviation 2 had no
+   test) → `test_dropped_updates_do_not_cost_their_user_a_turn`; `Room.attend` not raising what its
+   socket's update met, so that a failed batch of socket updates alone left the other sockets in a
+   closed room until the next sweep → `test_a_failed_batch_of_sockets_alone_retires_the_room`; no
+   yield after a slow check → `test_the_writer_yields_after_a_slow_check`. Four survivors are
+   equivalent and stay: an update enqueued for a socket that closed while its reader waited (it is
+   dropped unchecked either way), the refused member settled before the accepted ones (no `await`
+   lies between), `_settle` without its "already settled" guard, and `Room.write` without its
+   early `RoomClosedError` (the writer answers the same).
+4. *(note, tests)* **The frozen check clock hides nothing in the product.** `test_batching.py`
+   freezes the clock that times the checks, so in those tests the writer never yields inside a
+   batch and a batch never ends on `BATCH_CHECK_SECONDS`. With a clock that makes every check take
+   3 ms, 55 of its 57 tests pass unchanged; the two that fail count batches
+   (`test_waiting_updates_are_written_in_one_transaction`, `test_cancelled_writers_are_still_written`),
+   which is what the frozen clock is for. The review's traffic tests run with the real clock and
+   with the slow one.
+5. *(note)* **What the answer to a step 1 proves, and what it does not.** It proves that every
+   update the socket sent before it was either stored and applied, or the socket is being closed
+   (then there is no answer). It does not cover an update that was dropped without closing: one
+   that is incomplete before the client's own step 2 (contract 1.8b §2.3), one sent by a read-only
+   socket, one dropped for maintenance. That is as on `main`. `RecordSession.whenSaved` asks only
+   when the provider is synced, so the first case needs a step 1 sent between a live edit and the
+   client's step 2 of the same connection; not changed here.
+6. *(note)* `InMemoryRoomManager.apply_update` retries once after `RoomClosedError`, also when the
+   room was closed by a discard: the update is then written to a new draft at the next epoch. As on
+   `main`; with a queue more callers can be waiting when it happens. Contract §7 item 7 tells Step
+   3.6 to compare the epoch first.
+
+**The six deviations of the PR.** All accepted. 1 (an update that would take a batch over 1 MiB
+waits for the next one): the statement stays at 1 MiB unless one update is larger; that one is the
+first of its batch and is always taken, so nothing starves or loops (five updates of twice the
+bound are written in five batches). 2 (dropped updates cost no turn): fairer than the contract's
+wording, now with a test. 3 (the counters include the batch being written): what an operator
+wants. 4, 5, 6: scaffolding, a real bug in a test helper, and wording.
+
+**What was checked, and how.**
+
+- *The order.* `_collect` checks each member alone on the shadow after the members before it;
+  `_write_batch` commits them in one transaction of two statements, calls `_persisted` once, then
+  applies and appends to the lineage member by member without an `await` up to `last_update_id`,
+  then settles. A refusal ends the batch, the shadow is rebuilt from the lineage and the accepted
+  members, and the refused sender is settled after the commit (`1011` if the commit fails). The
+  only `await` inside a batch before the commit is the yield after a slow check; there the lock is
+  held, the `Doc` is untouched and a snapshot is whole. `closed` changes only under the lock or in
+  the writer itself.
+- *One lineage.* Every `Doc(`, `apply_update`, `get_update` and `merge_updates` under `backend/src`
+  was read again: the live apply is in `_write_batch` only, the shadow in `_check`, and nothing in
+  the write path merges or rebuilds except the replay after a refusal.
+- *The statement.* The ids are drawn over the input in order inside the materialized `members`,
+  so id and bytes are paired before anything is inserted; `last_update_id` is a scalar subquery and
+  is not drawn again when the `UPDATE` waited for the row (tested by the PR). A room has one batch
+  in its transaction at a time (the room lock), a retirement and its compaction wait for that lock,
+  and a load takes the draft row `FOR UPDATE`, which a batch in flight holds. The ids of a batch
+  are drawn before the draft row's lock is taken, so two writers of one draft could commit ids out
+  of order; that needs two `crdt-ws` processes on one database, which loses updates whatever the
+  order of the ids (`lae.crdt.instance`).
+- *Sockets.* 150 seeds of random traffic on three sockets of two users, each with the real and the
+  slow clock (`test_batching_traffic.py`, 452 tests): updates, step 1s and awareness mixed,
+  `BATCH_UPDATES` from 1, 2, 5, 128 and `CONNECTION_UPDATES` from 1, 2, 7, 64. Every answer to a
+  step 1 held every update its socket had sent before, stored and applied when the answer was made;
+  every socket's rows were in the order it sent them. With one refused update per run: what its
+  socket sent before is stored, nothing it sent after, no step 1 behind it is answered, the same
+  user's other socket loses nothing. Ejection while the writer is inside a batch, and a retirement
+  between the updates and the step 1.
+- *Fuzz with other seeds* (first seed 342179, `-n 6`, 13 minutes at a load average of 15 to 32):
+  40 mixed runs of 500 updates, 150 crafted-heavy runs of 60 and 30 honest runs of 500 (18,204
+  accepted writes, 1,208 retirements, 3,907 unloads, 30 drafts frozen), and 100 burst runs of 500:
+  2,685 bursts, 51,181 updates enqueued, 17,575 written in 10,468 batches, 60 % of them in batches
+  of two or more, 153 failed batches, 1,215 retirements, 3,811 cancelled callers. **0 failures in
+  320 runs.**
+- *Suites.* On the branch merged with `main` (`5d96c3c`), with the changes of the review:
+  `tests/crdt`, `tests/publish/test_concurrency.py` and `tests/api/test_metrics.py`, `-n 6`: 652
+  passed, 6 skipped (the benchmarks); the real `y-websocket` test and the offline-edit test of
+  `tests/crdt/test_server.py` are among them (`frontend/node_modules` installed); `ruff`,
+  `ruff format --check`, `mypy src` clean.
+
+**Measured** (`scripts/load/room_updates.py`, real `lae crdt-ws` from the branch with the review's
+change and from `main` at `871674d` on a database of its own; three runs per line, medians, ms;
+load average 3.7 to 6.8 during the runs, read before and after each). Every run ended with all
+documents equal and complete, and the generator was never more than 6 ms late.
+
+| Line | Branch | `main`, alternating | Limit |
+| :-- | :-- | :-- | :-- |
+| R1, small, 5/s, 20 s | delay p50 5.4 (4.9 to 5.7), p95 6.9 | p50 6.6 (5.1 to 6.8), p95 8.2 | p50 ≤ `main` + 1 = 7.6; p95 ≤ 30 |
+| R4, small, 500/s, 8 s | convergence 3.2 (2.9 to 3.2), p95 3.1 | | ≤ 500; p95 ≤ 250 |
+| R6, small, a person at 5/s beside 495/s | the person's p95 3.6 (3.2 to 8.0) | | ≤ 100 |
+| R6, institutional, the same | the person's p95 8.5 (7.7 to 19.3) | | ≤ 200 |
+| R8, largest, a person at 5/s beside 195/s | the person's p95 86.2 (86.0 to 88.1); the agent ends 6.7 s behind | | ≤ 300 |
+| R9, largest, 50/s, 10 s, first three runs | convergence 19.9 (18.8 to 21.4) | 21.3 (20.9 to 21.4) | ≤ `main` + 20 % = 25.5 |
+| R9 again | 20.4 (19.9 to 21.1) | 21.4 (21.0 to 21.6) | ≤ 25.6 |
+
+All met. An earlier attempt at R1 and R4 with the load average at 5 to 13 met them as well.
+
+*R9's margin is real.* The convergence there is one check of the largest record (about 20 ms).
+The branch was below `main` in four of six alternating pairs here (0.1 and 0.4 ms above it in the
+other two) and in all three of the implementer's; about half of its batches hold two updates (275 to 287 batches for 500 updates),
+which saves a commit. The line is 5 ms away.
+
+*T1's margin is thin, and it is not this PR's.* `LAE_BENCH=1`, load average 4.1 to 5.8, the check
+alone, branch twice / `main`: small record p50 0.396 and 0.362 / 0.397 and 0.401 ms (limit 0.5);
+largest p50 11.72 and 11.69 / 11.55 ms (limit 12), p95 12.30 and 12.29 / 12.19 ms (limit 20). T2:
+94 to 98 % and 70 to 74 % of the unchecked rate (limits 90 and 50). The check is the same code on both
+and costs the same; on the largest record its median is within 4 % of the limit on `main` too, so
+T1 can fail on a slower or busier machine whatever this PR does.
+
+*Where the gain shows depends on the machine.* At a load average of 3.7 to 4.9, `main` also keeps
+up with 1,000 updates a second on a small record (8 s, two runs each, alternating): convergence
+2.3 and 6.7 ms against 1.7 and 1.7 ms; what differs is the delay, p95 53 and 34 ms on `main`
+against at most 2.8 ms. (The implementer measured `main` 6.4 and 2.6 s behind at that rate with
+the load at 5.5 to 10.8.) At 2,000/s for 6 s (load 4.4 to 5.6) `main` ended 0.78 and 0.88 s
+behind with a delay of 1.1 s (p50) and 2.5 s (p95); the branch converged in 1.8 and 1.9 ms with a
+delay of 1.8 ms (p50) and 97 to 138 ms (p95, from its two retirements at the row bound in 6 s).
+`docs/spikes/P1-exit-measurements.md` §3 says so now.
+
+**Not verified.** A kill before the commit has no test of its own (the transaction makes it "none
+of the batch"; the kill between commit and apply has one). The freeze bound was read, not tested
+with a batch (the tests of #226 cover it for single writes, and the function is shared). No browser
+was used: the Publish dialog's reliance on the step 1 answer was checked on the server side only.
+The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend suite, the frontend
+and the e2e tests were left to CI, whose `frontend` job fails on `main` since `0224e3f` (three tests
+of `src/search/SearchPage.test.tsx`), so it fails on this branch too since `main` was merged into
+it; that is not from this PR.

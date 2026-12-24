@@ -259,6 +259,14 @@ take. At 1,000/s for 8 s (two runs each, alternating, load 5.5 to 10.8):
 | `main` | 6.4 s, 2.6 s | 9.1 s, 5.3 s |
 | since #179 | 4.7 ms, 1.7 ms | 21.6 ms, 2.3 ms |
 
+The review of PR #342 measured again with the machine quieter (load 3.7 to 5.6, two runs each,
+alternating with `main` at `871674d`). There `main` keeps up with 1,000/s as well (convergence 2.3
+and 6.7 ms against 1.7 and 1.7 ms) and differs in the delay only (p95 53 and 34 ms against at most
+2.8 ms). At 2,000/s for 6 s `main` ended 0.78 and 0.88 s behind, with a delay of 1.1 s (p50) and
+2.5 s (p95); since #179 the room converged in 1.8 and 1.9 ms, with a delay of 1.8 ms (p50) and 97
+to 138 ms (p95: it retired twice at the row bound in those 6 s). So the rate at which single
+commits fall behind depends on how busy the machine is, between 500/s and 2,000/s here.
+
 On the largest record the check stays the limit, as the contract says: the agent of R8 sends 195/s
 and is 6.6 s behind after 8 s, while the person beside it waits less than 0.1 s.
 
