@@ -15,15 +15,13 @@ import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { gridPathForSearch } from "../grid/gridParams.ts";
 import { ERROR, HELP, INPUT, LABEL, SMALL_BUTTON } from "../widgets/styles.ts";
 import { DateRangeFilter } from "./DateRangeFilter.tsx";
-import { FacetGroup } from "./FacetGroup.tsx";
+import { FacetRail } from "./FacetRail.tsx";
 import {
   DATE_FROM_PARAM,
   DATE_TO_PARAM,
   hasFilters,
-  isFacetSelected,
   Q_PARAM,
   STATUS_PARAM,
-  toggleFacet,
   withDates,
   withoutFilters,
   withPage,
@@ -36,12 +34,12 @@ import { SearchResultList } from "./SearchResultList.tsx";
  *
  * The URL query is the search (`searchParams.ts`): the query box sets `q`, the facet rail ticks
  * values (`class`, `facet.<name>`; values of one facet are alternatives, facets combine), the
- * date range sets two years, and the pager sets `page`. Each facet's counts leave out its own
- * filter, so the other values of a ticked group keep their counts. Results link to the editor.
+ * date range sets two years, and the pager sets `page`. The results and their total show as soon
+ * as they arrive; the counts are a request of their own (`FacetRail`). Results link to the editor.
  * "Open in Grid" opens the Grid view (Step 2.8) on the same search (`gridParams.ts`).
  */
 export function SearchPage() {
-  const { t } = useTranslation("search");
+  const { t } = useTranslation(["search", "common"]);
   useDocumentTitle(t("title"));
   const errorMessage = useErrorMessage();
   const [params, setParams] = useSearchParams();
@@ -99,16 +97,11 @@ export function SearchPage() {
               {t("clear")}
             </button>
           )}
-          {result?.facets
-            .filter((facet) => facet.values.length > 0)
-            .map((facet) => (
-              <FacetGroup
-                key={facet.name}
-                facet={facet}
-                isSelected={(value) => isFacetSelected(params, facet.name, value)}
-                onToggle={(value, on) => setParams(toggleFacet(params, facet.name, value, on))}
-              />
-            ))}
+          <FacetRail
+            params={params}
+            pageFacets={result?.facets ?? []}
+            onChange={(next) => setParams(next)}
+          />
           <DateRangeFilter
             key={`${params.get(DATE_FROM_PARAM) ?? ""}/${params.get(DATE_TO_PARAM) ?? ""}`}
             from={params.get(DATE_FROM_PARAM) ?? ""}
@@ -132,7 +125,12 @@ export function SearchPage() {
           {statusFiltered && <p className={HELP}>{t("status_note")}</p>}
           {search.isPending && <p className="text-ink-muted">{t("loading")}</p>}
           {search.isError && (
-            <p className={ERROR}>{errorMessage(search.error) ?? t("unavailable")}</p>
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              <p className={ERROR}>{errorMessage(search.error) ?? t("unavailable")}</p>
+              <button type="button" className={SMALL_BUTTON} onClick={() => void search.refetch()}>
+                {t("common:action.retry")}
+              </button>
+            </div>
           )}
           {result !== undefined && <SearchResultList hits={result.results} />}
           {result !== undefined && pages > 1 && (

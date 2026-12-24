@@ -34,7 +34,8 @@ Generated from the phase guides by `scripts/gen_api_index.py` (kept in the scrat
 | `GET /api/records/{id}` | Phase 1 Step 1.6, Phase 1 Step 1.17, Step 1.19a (`X-Label-Language` header) |
 | `GET /api/search/autocomplete?q=&types=Person,Group&limit=20&locale=` | Phase 1 Step 1.13; issue #304 (PostgreSQL) |
 | `GET /api/search/autocomplete` | Phase 3 Step 3.2 |
-| `GET /api/search?q=&class=&facet.<name>=&page=` | Phase 2 Step 2.7 |
+| `GET /api/search/facets?q=&class=&facet.<name>=` | issue #305 (contract 2.20d): the facet counts and `missing` |
+| `GET /api/search?q=&class=&facet.<name>=&page=` | Phase 2 Step 2.7; issue #305 (page and total only) |
 | `GET /api/smart-sets/{id}/sparql` | Phase 4 Step 4.6 |
 | `GET /api/smart-sets/{id}` | Phase 4 Step 4.6 |
 | `GET /api/sparql/completions` | Phase 4 Step 4.7 |

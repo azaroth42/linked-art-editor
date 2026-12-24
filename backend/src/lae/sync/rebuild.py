@@ -16,7 +16,7 @@ failure before the swap leaves everything live as it was (item 5).
 
 **The build.** Green is built from ``lae bootstrap export-nt`` alone (its settled watermark
 ``W``, published records only, the live sidecar graphs) into ``<LAE_QLEVER_DATA_DIR>/r<UTC
-timestamp>`` with ``deploy/Qleverfile`` (text index included), name ``lae-r<timestamp>``, and
+timestamp>`` with ``deploy/Qleverfile``, name ``lae-r<timestamp>``, and
 started with ``--persist-updates`` on the rebuild port the active index does not use. The
 export file is removed once ``qlever index`` succeeded and ``starting`` is recorded (a run
 that resumes in ``building`` needs it).
@@ -1086,17 +1086,6 @@ async def replay_into_green(
 
 
 ASK_QUERY: Final = "ASK {}"
-TEXT_QUERY: Final = (
-    "PREFIX ql: <http://qlever.cs.uni-freiburg.de/builtin-functions/>\n"
-    'SELECT ?s WHERE { ?t ql:contains-word "laertes" . ?t ql:contains-entity ?s } LIMIT 1'
-)
-"""The text-index check. ``ql:contains-word`` is paired with ``ql:contains-entity``: QLever
-0.6.0 answers a lone ``?t ql:contains-word "w"`` for a word the index lacks with HTTP 500 (an
-assertion in ``IdTable.h``), found by the integration test; with the entity it answers empty.
-It shows that text queries answer, not that a text index exists: a server started without ``-t``
-answers it empty too. The start shows that: ``qlever start`` passes ``-t`` (``deploy/Qleverfile``)
-and the server then refuses to start without the text index files (``docs/questions.md``, Step
-2.18 item 14)."""
 COUNT_QUERY: Final = "SELECT (COUNT(*) AS ?c) WHERE { ?s ?p ?o }"
 
 
@@ -1139,10 +1128,9 @@ async def check_loaded(green: QLeverClient, state: RebuildState) -> None:
 async def check_green(green: QLeverClient, state: RebuildState) -> None:
     """The green checks of item 11 (``/ping`` is ``IndexControl.serving``, made just before).
 
-    ``ASK {}``; a ``ql:contains-word`` query answers without error (the text index exists); the
-    index has the export's search version, and a prefix range over the search words answers
-    (contract 2.20d §3.3; the number of records is ``check_loaded``'s); the index holds more than
-    that version if the export had records; ``PROBE_UPDATE`` acknowledged. Raises
+    ``ASK {}``; the index has the export's search version, and a prefix range over the search
+    words answers (contract 2.20d §3.3; the number of records is ``check_loaded``'s); the index
+    holds more than that version if the export had records; ``PROBE_UPDATE`` acknowledged. Raises
     ``RebuildError`` (``GREEN_NOT_READY`` with the check, ``PROBE_REFUSED``).
     """
 
@@ -1150,7 +1138,6 @@ async def check_green(green: QLeverClient, state: RebuildState) -> None:
         return await _ask_green(green, check, sparql)
 
     await ask("ask", ASK_QUERY)
-    await ask("text", TEXT_QUERY)
     try:
         version = await read_search_version(green)
     except QLeverError as error:

@@ -37,7 +37,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lae.db.models import SyncState
 from lae.logging import get_logger
 from lae.settings import Settings
-from lae.sync.qlever_client import DEFAULT_TIMEOUT_S, QLeverClient
+from lae.sync.qlever_client import DEFAULT_TIMEOUT_S, QLeverClient, QueryTransport
+from lae.sync.search_graph import SearchVersions
 
 ACTIVE_KEY: Final = "qlever_active"
 PREVIOUS_KEY: Final = "qlever_previous"
@@ -184,6 +185,7 @@ def client_for(
     http_client: httpx.AsyncClient | None = None,
     timeout: float = DEFAULT_TIMEOUT_S,
     query_timeout: float | None = None,
+    transport: QueryTransport | None = None,
 ) -> QLeverClient:
     """A client of ``index`` with the installation's access token."""
     return QLeverClient(
@@ -193,6 +195,7 @@ def client_for(
         http_client=http_client,
         timeout=timeout,
         query_timeout=query_timeout,
+        transport=transport,
     )
 
 
@@ -232,12 +235,18 @@ class IndexClients:
     ``client(index)`` is the client of the index a reader resolved (the referrer check binds its
     index query to the index of the mark it read, contract §2.6); ``current(session)`` resolves
     the active index now. ``make`` replaces ``client_for`` (tests).
+
+    ``current_search(session)`` is for a query over the search triples (batch selection): the
+    client that carries it, over ``search_transport``, with the index's generation;
+    ``search_versions`` says whether that index can answer it (ADR-0074).
     """
 
     settings: Settings
     http_client: httpx.AsyncClient | None = None
     timeout: float = DEFAULT_TIMEOUT_S
     make: ClientMaker | None = None
+    search_transport: QueryTransport | None = None
+    search_versions: SearchVersions = field(default_factory=SearchVersions)
 
     def client(self, index: ActiveIndex) -> QLeverClient | None:
         """The client of ``index``; ``None`` when it has no URL (no QLever)."""
@@ -251,11 +260,29 @@ class IndexClients:
         """The index a stored ``qlever_active`` value names (``ActiveIndexError``)."""
         return index_of(value, self.settings)
 
-    async def current(self, session: AsyncSession) -> QLeverClient | None:
-        """The client of the active index now (``ActiveIndexError`` if the row does not parse)."""
+    async def _active(self, session: AsyncSession) -> ActiveIndex:
         try:
-            index = await read_active_session(session, self.settings)
+            return await read_active_session(session, self.settings)
         except ActiveIndexError as error:
             logger.error("qlever_active_unreadable", error=str(error)[:500])
             raise
-        return self.client(index)
+
+    async def current(self, session: AsyncSession) -> QLeverClient | None:
+        """The client of the active index now (``ActiveIndexError`` if the row does not parse)."""
+        return self.client(await self._active(session))
+
+    async def current_search(self, session: AsyncSession) -> tuple[QLeverClient, int] | None:
+        """As ``current``, for a query over the search triples, with the index's generation."""
+        index = await self._active(session)
+        if not index.configured:
+            return None
+        if self.make is not None:
+            return self.make(index), index.generation
+        client = client_for(
+            index,
+            self.settings,
+            http_client=self.http_client,
+            timeout=self.timeout,
+            transport=self.search_transport,
+        )
+        return client, index.generation

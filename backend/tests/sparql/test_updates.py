@@ -12,8 +12,9 @@ from lae.corpus import iter_corpus
 from lae.rdf.canonical import canonical_ntriples
 from lae.rdf.diff import diff_triples
 from lae.rdf.expand import expand_to_ntriples, owned_subjects
-from lae.sparql.updates import build_delete_where_subjects, build_update
+from lae.sparql.updates import build_update
 from tests.rdf.node_iris import assign_node_iris
+from tests.sparql.support import retraction
 
 S = "https://example.org/id/1"
 A = f'<{S}> <https://example.org/p> "one" .'
@@ -149,22 +150,7 @@ def test_applying_corpus_diffs_yields_exactly_the_new_triples() -> None:
     assert checked > 100
 
 
-def test_build_delete_where_subjects_text() -> None:
-    assert build_delete_where_subjects([f"{S}/node/x", S, S]) == (
-        f"DELETE WHERE {{ <{S}> ?p ?o }} ;\nDELETE WHERE {{ <{S}/node/x> ?p ?o }}"
-    )
-    assert build_delete_where_subjects([]) == ""
-
-
-def test_build_delete_where_subjects_removes_only_those_subjects() -> None:
-    other = '<https://example.org/id/2> <https://example.org/p> "keep" .'
-    incoming = f"<https://example.org/id/2> <https://example.org/p> <{S}> ."
-    store = store_with({A, B, C, D, other, incoming})
-    store.update(build_delete_where_subjects([S, f"{S}/node/x"]))
-    assert triples_in(store) == triples_of({other, incoming})
-
-
-def test_delete_where_over_owned_subjects_then_insert_resyncs_a_record() -> None:
+def test_retracting_owned_subjects_then_insert_resyncs_a_record() -> None:
     """ADR-0007: whatever stale triples the owned subjects had, the record ends up exact."""
     doc = record("Night Watch")
     record_uri = doc["id"]
@@ -175,15 +161,6 @@ def test_delete_where_over_owned_subjects_then_insert_resyncs_a_record() -> None
     }
     bystander = '<http://vocab.getty.edu/aat/300033618> <https://example.org/p> "Painting" .'
     store = store_with(new | stale | {bystander})
-    store.update(build_delete_where_subjects(owned_subjects(doc, record_uri)))
+    store.update(retraction(owned_subjects(doc, record_uri)))
     store.update(build_update([], new))
     assert triples_in(store) == triples_of(new | {bystander})
-
-
-@pytest.mark.parametrize(
-    "subject",
-    ["", "https://x/a> ?p ?o } ; DROP ALL ; DELETE WHERE { <b", "https://x/a b", "https://x/a\nb"],
-)
-def test_build_delete_where_subjects_refuses_bad_iris(subject: str) -> None:
-    with pytest.raises(ValueError):
-        build_delete_where_subjects([S, subject])

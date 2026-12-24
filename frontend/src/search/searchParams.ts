@@ -93,6 +93,12 @@ export function isFacetSelected(params: URLSearchParams, facet: string, value: s
   return params.getAll(facetParam(facet)).includes(facetParamValue(facet, value));
 }
 
+/** The ticked values of `facet` in `params`, each once. */
+export function tickedValues(params: URLSearchParams, facet: string): string[] {
+  const values = [...new Set(params.getAll(facetParam(facet)))];
+  return facet === "has_iiif" ? values.filter((value) => value === "true") : values;
+}
+
 /** `params` with every filter removed; the text query is kept. */
 export function withoutFilters(params: URLSearchParams): URLSearchParams {
   const q = params.get("q");

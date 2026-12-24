@@ -124,15 +124,3 @@ def build_graph_insert(graph: str, lines: Iterable[str]) -> str:
 def build_drop_graph(graph: str) -> str:
     """Return ``DROP SILENT GRAPH <graph>`` (no error if the graph has no triples)."""
     return f"DROP SILENT GRAPH {iri(graph)}"
-
-
-def build_delete_where_subjects(subjects: Iterable[str]) -> str:
-    """Return one ``DELETE WHERE { <s> ?p ?o }`` per subject, sorted and joined by ``;``.
-
-    Used instead of a computed diff when the triples in QLever cannot be reproduced exactly
-    (ADR-0007). Pass only ``owned_subjects`` of the record: everything about each subject goes.
-    Raises ``ValueError`` for a subject that is not a writable IRI.
-    """
-    return _SEPARATOR.join(
-        f"DELETE WHERE {{ {iri(subject)} ?p ?o }}" for subject in sorted(set(subjects))
-    )

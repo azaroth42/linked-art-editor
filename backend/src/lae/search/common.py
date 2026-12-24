@@ -37,7 +37,8 @@ MAX_QUERY_LENGTH: Final = 200
 """Longest ``q`` accepted; nobody types more into an autocomplete field."""
 
 QLEVER_TIMEOUT_S: Final = 10.0
-"""Time one QLever query may take before the request fails with ``LAE-SEARCH-003``."""
+"""Time one QLever query may take before the request fails (``LAE-SEARCH-003`` of the gazetteer,
+``LAE-SEARCH-008`` of faceted search)."""
 
 QLEVER_QUERY_TIMEOUT_S: Final = 9.5
 """QLever's own limit for the same query (its ``timeout`` parameter): just under
@@ -64,11 +65,8 @@ PREFIXES: Final = (
     "PREFIX ql: <http://qlever.cs.uni-freiburg.de/builtin-functions/>\n"
 )
 
-NODE_IRI_PATTERN: Final = "/node/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-"""Ends every internal and derived node IRI (``<record_uri>/node/<uuid>``, ``lae.ids``)."""
-
 _WORD: Final = re.compile(r"[^\W_]+")
-"""A run of letters and digits: what QLever's text index treats as one word."""
+"""A run of letters and digits: what QLever's text index treated as one word."""
 
 _LIKE_SPECIAL: Final = re.compile(r"([\\%_])")
 
@@ -79,7 +77,9 @@ def normalize_query(q: str) -> str:
 
 
 def query_words(q: str) -> list[str]:
-    """The words of ``q`` as QLever's text index splits them, lower case."""
+    """The words of ``q`` as QLever's text index split them, lower case. No search uses it since
+    ADR-0073 and ADR-0074 (``lae.autocomplete.fold``); the scripts that compare with the old ones do
+    (``scripts/perf/*_equivalence.py``)."""
     return _WORD.findall(q.lower())
 
 

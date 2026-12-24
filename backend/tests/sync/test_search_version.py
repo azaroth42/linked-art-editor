@@ -10,7 +10,14 @@ import pytest
 from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS, SEARCH_VERSION
 from lae.sync import worker
 from lae.sync.qlever_client import QLeverError
-from lae.sync.search_graph import ANY_TRIPLE_QUERY, VERSION_QUERY, VERSION_UPDATE
+from lae.sync.search_graph import (
+    ANY_TRIPLE_QUERY,
+    VERSION_QUERY,
+    VERSION_UPDATE,
+    SearchVersions,
+    read_search_version,
+    writes_search,
+)
 from lae.sync.worker import PROBE_UPDATE, catch_up, process_batch, replay
 from tests.sync.conftest import (
     RecordingClient,
@@ -55,6 +62,19 @@ def store_with(
 def version_of(store: pyoxigraph.Store) -> list[str]:
     predicate = pyoxigraph.NamedNode(f"{SEARCH_NS}version")
     return [q.object.value for q in store.quads_for_pattern(None, predicate, None, SEARCH)]
+
+
+async def test_an_index_with_two_versions_has_neither() -> None:
+    """Two versions, which this code never writes, are not the current one: the worker writes no
+    search triples into such an index, and search does not answer from it."""
+    store = store_with(version=SEARCH_VERSION)
+    for quad in store_with(version="0.9"):
+        store.add(quad)
+    client = RecordingClient(store)
+    assert await read_search_version(client) == f"0.9, {SEARCH_VERSION}"
+    assert not await writes_search(client)
+    assert not await SearchVersions().is_current(client, 1)
+    assert client.sent == []
 
 
 @pytest.mark.parametrize(

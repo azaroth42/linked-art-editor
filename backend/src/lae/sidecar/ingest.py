@@ -23,9 +23,8 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
    export-nt``).
 3. **Graph.** With QLever, the staging graph is emptied (``DROP SILENT GRAPH``) and filled with
    ``INSERT DATA { GRAPH <staging> { ... } }`` updates of ``QLEVER_CHUNK`` triples as batches
-   come in. QLever's text index, which search uses, does not see these literals (Spike S1) until
-   the next index build. With ``no_graph`` (``lae sidecar load --no-graph``, issue #311), or
-   without any QLever, no request is made and the graph is left to the next index build
+   come in. With ``no_graph`` (``lae sidecar load --no-graph``, issue #311), or without any
+   QLever, no request is made and the graph is left to the next index build
    (``manifest.graph_built`` is false), which reads the file of step 2. ``no_graph`` is the only
    way to leave a QLever out: after a blue/green rebuild the active index is the one in
    ``sync_state.qlever_active``, whether ``LAE_QLEVER_URL`` is set or not.

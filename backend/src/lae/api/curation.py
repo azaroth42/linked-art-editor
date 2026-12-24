@@ -40,6 +40,7 @@ from lae.curation.referrers import QUERY_TIMEOUT_S
 from lae.db.models import Record
 from lae.logging import bind_log_context, get_logger
 from lae.ops.maintenance import MaintenanceGate
+from lae.search.facets import SearchState, get_search_state
 from lae.settings import Settings
 from lae.sparql.backlinks import (
     DEFAULT_LIMIT_PER_PREDICATE,
@@ -59,10 +60,18 @@ router = APIRouter(prefix="/api/records", tags=["curation"])
 def get_qlever(
     settings: Annotated[Settings, Depends(get_app_settings)],
     http: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    search: Annotated[SearchState, Depends(get_search_state)],
 ) -> IndexClients | None:
     """FastAPI dependency: the client factory of the referrer check and the panel (the active
-    index is read per request; without it and without ``LAE_QLEVER_URL`` there is no QLever)."""
-    return IndexClients(settings, http_client=http, timeout=QUERY_TIMEOUT_S)
+    index is read per request; without it and without ``LAE_QLEVER_URL`` there is no QLever).
+    Batch selection by a search shares faceted search's client and what it knows of the index."""
+    return IndexClients(
+        settings,
+        http_client=http,
+        timeout=QUERY_TIMEOUT_S,
+        search_transport=search.transport,
+        search_versions=search.versions,
+    )
 
 
 @router.delete(
