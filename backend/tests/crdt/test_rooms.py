@@ -413,7 +413,7 @@ async def test_an_update_that_cannot_be_persisted_is_not_applied(
         async def failing(*args: Any, **kwargs: Any) -> int:
             raise OSError("database unreachable")
 
-        monkeypatch.setattr(store, "append_update", failing)
+        monkeypatch.setattr(store, "append_updates", failing)
         with pytest.raises(RoomFailedError) as failure:
             await manager.apply_update(
                 record_id, change(replica_of(room.ydoc), add_name("Lost")), None
@@ -441,7 +441,7 @@ async def test_a_commit_whose_answer_was_lost_is_not_compacted_away(
     """
     record_id, _ = await create_record(db_engine)
     sessions = sessions_of(db_engine)
-    real_append = store.append_update
+    real_append = store.append_updates
     async with manager_for(db_engine, retire_rows=2) as manager:
         room = await manager.open(record_id)
 
@@ -450,7 +450,7 @@ async def test_a_commit_whose_answer_was_lost_is_not_compacted_away(
                 await real_append(other, *args)
             raise OSError("connection lost after the commit")
 
-        monkeypatch.setattr(store, "append_update", commits_then_breaks)
+        monkeypatch.setattr(store, "append_updates", commits_then_breaks)
         with pytest.raises(RoomFailedError):
             await room.write(change(replica_of(room.ydoc), add_name("Committed")), None)
         monkeypatch.undo()
@@ -2272,7 +2272,7 @@ async def test_the_lineage_grows_only_after_the_apply(
             raise OSError("database unreachable")
 
         lineage = list(room._lineage)
-        monkeypatch.setattr(store, "append_update", failing)
+        monkeypatch.setattr(store, "append_updates", failing)
         with pytest.raises(RoomFailedError):
             await room.write(change(replica, add_name("Lost")), None)
         monkeypatch.undo()

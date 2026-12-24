@@ -46,11 +46,23 @@ every write, compactions included, and each time the room leaves memory a ``Doc`
 verified compaction changes nothing for a draft no crafted update reached, i.e. that
 ``model_differs_after_compaction`` is bounded to crafted updates (contract 1.8c §10.1 item 2).
 
+*Bursts* (issue #179, contract 1.8d §6 test 28; ``test_bursts_match_their_updates_one_by_one``):
+2 to 40 updates of 1 to 4 users are enqueued before the writer runs, honest, mutated, crafted,
+unprojectable and incomplete ones mixed (or honest ones only), with ``BATCH_UPDATES`` drawn from
+1, 2, 7 and 128; now and then callers are cancelled, the room is closed underneath, or a
+transaction fails, before its commit or after it. After every burst every member is settled, the
+updates that were committed are exactly the ones the lineage gained, in the order of their ids,
+each user's in the order they were enqueued, a failed batch is stored whole or not at all, and all
+of the above holds, the stored rows included. *Differential:* the same updates written one at a
+time into a second room, which starts from the same lineage, are all accepted and give the same
+projection and state vector.
+
 CI runs a few short runs. Locally, scale it (never in CI; it is the evidence of the PR):
 
     LAE_ROOM_FUZZ_RUNS=500 LAE_ROOM_FUZZ_UPDATES=500 \\
     LAE_ROOM_FUZZ_CRAFTED_RUNS=1500 LAE_ROOM_FUZZ_CRAFTED_UPDATES=60 \\
     LAE_ROOM_FUZZ_HONEST_RUNS=300 \\
+    LAE_ROOM_FUZZ_BURST_RUNS=300 LAE_ROOM_FUZZ_BURST_UPDATES=500 \\
         uv run pytest -n 4 tests/crdt/test_room_fuzz.py
 
 ``LAE_ROOM_FUZZ_REPORT=<path>`` appends one JSON line of statistics per run.
@@ -62,12 +74,13 @@ those runs are expected to fail.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import random
 from collections import Counter
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pycrdt
 import pytest
@@ -81,7 +94,11 @@ from lae.crdt.rooms import (
     IncompleteUpdateError,
     InMemoryRoomManager,
     InvalidUpdateError,
+    PendingWrite,
     Room,
+    RoomClosedError,
+    RoomError,
+    RoomFailedError,
     UnprojectableUpdateError,
     replay,
 )
@@ -112,6 +129,8 @@ UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_UPDATES", "120"))
 CRAFTED_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_RUNS", "2"))
 CRAFTED_UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_UPDATES", "60"))
 HONEST_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_HONEST_RUNS", "2"))
+BURST_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_BURST_RUNS", "4"))
+BURST_UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_BURST_UPDATES", "120"))
 FIRST_SEED = int(os.environ.get("LAE_ROOM_FUZZ_SEED", "0"))
 ACCEPT_INCOMPLETE = os.environ.get("LAE_ROOM_FUZZ_ACCEPT_INCOMPLETE") == "1"
 OLD_REBUILD = os.environ.get("LAE_ROOM_FUZZ_OLD_REBUILD") == "1"
@@ -123,6 +142,9 @@ MIXED_CRAFTED_SHARE = 0.10
 HEAVY_CRAFTED_SHARE = 0.50
 CRAFTED_SEED_OFFSET = 1_000_000
 HONEST_SEED_OFFSET = 2_000_000
+BURST_SEED_OFFSET = 3_000_000
+BATCH_LIMITS = [1, 2, 7, 128]
+USERS = 4
 
 
 class AcceptingIncomplete(Room):
@@ -566,3 +588,287 @@ async def test_the_room_matches_its_lineage_under_fuzzed_traffic(
     else:
         seed = CRAFTED_SEED_OFFSET + FIRST_SEED + run
         await fuzz_run(db_engine, seed, CRAFTED_UPDATES, HEAVY_CRAFTED_SHARE)
+
+
+# -- bursts (issue #179) -----------------------------------------------------------------------
+
+
+class RecordingRoom(Room):
+    """Keeps every member of its queue, so that cancelled callers' ones can be followed too."""
+
+    def _enqueue(self, *args: Any) -> PendingWrite:
+        member = super()._enqueue(*args)
+        self.__dict__.setdefault("members", []).append(member)
+        return member
+
+
+class Transactions:
+    """``store.append_updates`` for the fuzzed draft: records what was committed and fails the
+    ``fail_at``-th batch of a burst, before the commit or (``lost``) after it."""
+
+    def __init__(self, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.real = store.append_updates
+        self.engine = engine
+        self.record_id: UUID | None = None
+        self.batches: list[list[bytes]] = []
+        self.committed: list[tuple[int, bytes]] = []
+        self.fail_at = 0
+        self.lost = False
+        monkeypatch.setattr(store, "append_updates", self)
+
+    def start(self, record_id: UUID | None, fail_at: int, lost: bool) -> None:
+        self.record_id, self.fail_at, self.lost = record_id, fail_at, lost
+        self.batches, self.committed = [], []
+
+    async def __call__(self, session: Any, record_id: UUID, *args: Any) -> list[int] | None:
+        if record_id != self.record_id:  # the second room
+            return await self.real(session, record_id, *args)
+        updates = list(args[1])
+        self.batches.append(updates)
+        failing = len(self.batches) == self.fail_at
+        if failing and not self.lost:
+            await self.real(session, record_id, *args)  # rolled back
+            raise OSError("connection lost before the commit")
+        if failing:
+            async with sessions_of(self.engine)() as other, other.begin():
+                ids = await self.real(other, record_id, *args)
+        else:
+            ids = await self.real(session, record_id, *args)
+        assert ids is not None
+        self.committed += zip(ids, updates, strict=True)
+        if failing:
+            raise OSError("connection lost after the commit")
+        return ids
+
+
+class OneByOne:
+    """The second room: the lineage of the first as it was opened, then every update alone."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self.manager = InMemoryRoomManager(sessions_of(engine))
+        self.engine = engine
+        self.room: Room | None = None
+
+    async def restart(self, first: Room) -> None:
+        await crash(self.manager)
+        state, *rows = first._lineage
+        self.room = await self.manager.open(await create_draft_from_state(self.engine, state))
+        for row in rows:
+            await self.room.write(row, None)
+
+    async def follow(self, updates: list[bytes], shown: tuple[object, dict[int, int]]) -> None:
+        assert self.room is not None
+        for update in updates:
+            await self.room.write(update, None)  # raises if it is not accepted
+        doc = self.room.ydoc
+        assert (projection_or_code(doc), state_vector(doc)) == shown, "one by one"
+
+
+async def burst_run(
+    engine: AsyncEngine,
+    seed: int,
+    updates: int,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    honest: bool,
+) -> None:
+    rng = random.Random(seed)
+    transactions = Transactions(engine, monkeypatch)
+    monkeypatch.setattr(InMemoryRoomManager, "room_class", RecordingRoom)
+    fuzz = Run(engine, rng)
+    fuzz.honest = honest
+    room = await fuzz.start()
+    second = OneByOne(engine)
+    await second.restart(room)
+    users: list[UUID | None] = [None, *(uuid4() for _ in range(USERS - 1))]
+    replicas = [copy_of(BASE) for _ in users]
+    order_items: list[tuple[int, int]] = []
+    behind: set[int] = set()  # users whose server copy misses something: they reconnect
+    stats = fuzz.stats
+
+    def item(u: int, live: Doc[Any]) -> tuple[str, bytes]:
+        """One update of user ``u``: its kind and bytes (empty if there is nothing to send)."""
+        choice = rng.random()
+        if u in behind:
+            behind.remove(u)
+            return "honest", replicas[u].get_update(live.get_state())
+        if not honest and choice < 0.15:  # a client id of its own: its first clocks
+            return Hostile(rng).update(live, order_items)
+        if choice < 0.25:  # the replica's sync step 2: also what earlier bursts lost
+            return "honest", replicas[u].get_update(live.get_state())
+        update, order_item = edit(rng, replicas[u])
+        if order_item is not None:
+            order_items.append(order_item)
+        if choice < 0.30:
+            return "withheld", EMPTY_UPDATE  # the user's next edits may be incomplete
+        if not honest and choice < 0.36:
+            return "mutated", mutate(rng, update)
+        return "honest", update
+
+    try:
+        while stats["enqueued"] < updates:
+            assert fuzz.room is not None and fuzz.manager is not None
+            room = fuzz.room
+            monkeypatch.setattr(rooms, "BATCH_UPDATES", rng.choice(BATCH_LIMITS))
+            fail_at = rng.randint(1, 3) if rng.random() < 0.08 else 0
+            transactions.start(fuzz.record_id, fail_at, rng.random() < 0.5)
+            active = rng.sample(range(USERS), rng.randint(1, USERS))
+            sent: list[tuple[int, str, bytes]] = []
+            for _ in range(rng.randint(2, 40)):
+                u = rng.choice(active)
+                kind, update = item(u, room.ydoc)
+                if update and update != EMPTY_UPDATE:
+                    sent.append((u, kind, update))
+            members: list[PendingWrite] = room.__dict__.setdefault("members", [])
+            members.clear()
+            lineage = len(room._lineage)
+            tasks = [asyncio.create_task(room.write(update, users[u])) for u, _kind, update in sent]
+            await asyncio.sleep(0)  # all are enqueued, or refused as not an update
+            enqueued = list(members)
+            assert len(transactions.batches) == 0
+            stats["bursts"] += 1
+            stats["enqueued"] += len(enqueued)
+            if rng.random() < 0.15:
+                for task in rng.sample(tasks, len(tasks) // 2):
+                    if task.cancel():
+                        stats["cancelled"] += 1
+            closing: asyncio.Task[None] | None = None
+            if rng.random() < 0.08:
+                for _ in range(rng.randrange(6)):
+                    await asyncio.sleep(0)
+                assert fuzz.record_id is not None
+                closing = asyncio.create_task(fuzz.manager.close(fuzz.record_id, discard=False))
+                stats["closed_underneath"] += 1
+            results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 60)
+            # Cancelled callers do not wait for their members; the futures do.
+            await asyncio.wait_for(
+                asyncio.gather(*(m.future for m in enqueued), return_exceptions=True), 60
+            )
+            if closing is not None:
+                await closing
+            await settle(fuzz.manager)
+            assert not room.unsettled() and not room.lock.locked()
+
+            # What each member was told is what happened to it.
+            failed = any(isinstance(m.future.exception(), RoomFailedError) for m in enqueued)
+            told: list[tuple[int, PendingWrite]] = []
+            for member in enqueued:
+                error = member.future.exception()
+                if error is None:
+                    told.append((member.future.result(), member))
+                    continue
+                assert isinstance(error, RoomError), error
+                stats[type(error).__name__] += 1
+                if isinstance(error, RoomClosedError):
+                    assert room.closed
+            for (_u, _kind, update), result in zip(sent, results, strict=True):
+                if isinstance(result, InvalidUpdateError):
+                    stats["invalid"] += 1
+                elif isinstance(result, int):
+                    assert (result, update) in transactions.committed
+            told.sort(key=lambda pair: pair[0])
+            committed = transactions.committed
+            assert [i for i, _ in committed] == sorted({i for i, _ in committed}), "ids"
+            applied = committed if not failed else committed[: len(told)]
+            assert [(i, m.update) for i, m in told] == applied, "told and committed differ"
+            assert room._lineage[lineage:] == [update for _id, update in applied], "lineage"
+            for user in users:  # each user's in the order they were enqueued
+                ids = [i for i, m in told if m.user_id == user]
+                in_order = [
+                    m for m in enqueued if m.user_id == user and m.future.exception() is None
+                ]
+                assert ids == [m.future.result() for m in in_order], "order per user"
+            if failed:  # the last batch alone, stored whole or not at all
+                assert fail_at and room.closed
+                lost = transactions.batches[-1] if transactions.lost else []
+                assert [update for _id, update in committed[len(told) :]] == lost
+                stats["failed_batches"] += 1
+            else:
+                assert not any(room._checked), "_checked"
+
+            # The model, the second room, the rows.
+            kinds = {update: kind for _u, kind, update in sent}
+            for _id, update in committed:
+                fuzz.model.apply_update(update)
+                stats["accepted"] += 1
+                stats[f"{kinds[update]}_accepted"] += 1
+                if kinds[update] != "honest":
+                    fuzz.crafted_in_model = True
+            for batch in transactions.batches:
+                stats["batches"] += 1
+                stats["written"] += len(batch)
+                stats["in_batches_of_two_or_more"] += len(batch) if len(batch) > 1 else 0
+                stats["largest_batch"] = max(stats["largest_batch"], len(batch))
+            model = projection_or_code(fuzz.model), state_vector(fuzz.model)
+            frozen = stats["frozen"]
+            if not failed:
+                before = fuzz.shown()
+                await second.follow([update for _id, update in committed], before)
+                await fuzz.check("burst", retired=room.closed)
+                if room.closed:
+                    stats["retirements"] += 1
+                    await fuzz.reopen(before, "retirement")
+                else:
+                    fuzz.count_merged(await assert_one_lineage(room, engine))
+                    if rng.random() < 0.05:
+                        await fuzz.reload()
+            else:
+                await second.follow(
+                    [update for _id, update in committed],
+                    (projection_or_code(replay([*room._lineage, *lost])), model[1]),
+                )
+                await crash(fuzz.manager)
+                reopened = await fuzz.open()  # serves what was committed, applied or not
+                if reopened.frozen:
+                    stats["frozen"] += 1
+                    await crash(fuzz.manager)
+                    await fuzz.start()
+                else:
+                    assert fuzz.shown()[1] == model[1], "after a failed batch"
+                    fuzz.count_merged(await assert_one_lineage(reopened, engine))
+                    await fuzz.check("failed batch")
+            assert fuzz.room is not None
+            if stats["frozen"] > frozen:  # a new draft: new replicas
+                replicas = [copy_of(BASE) for _ in users]
+                order_items.clear()
+            if fuzz.room is not room:
+                await second.restart(fuzz.room)
+            refused = {
+                m.user_id
+                for m in enqueued
+                if isinstance(m.future.exception(), UnprojectableUpdateError)
+                and kinds[m.update] == "honest"
+            }
+            unsaved = {
+                m.user_id
+                for m in enqueued
+                if m.future.exception() is not None and kinds[m.update] == "honest"
+            }
+            for u, user in enumerate(users):
+                live = fuzz.room.ydoc
+                if user in unsaved and rng.random() < 0.8:
+                    behind.add(u)
+                if user in refused:  # the editor discards its copy after a 4422
+                    replicas[u] = copy_of(live.get_update())
+                    stats["resets"] += 1
+                elif rng.random() < 0.5:  # it receives the broadcasts
+                    replicas[u].apply_update(live.get_update(replicas[u].get_state()))
+        if honest:
+            assert not stats["model_differs_after_compaction"] and not stats["rebuild_differs"]
+        assert stats["accepted"] > 0
+    finally:
+        result = dict(sorted(stats.items()))
+        print(f"burst seed {seed}: retire_rows={fuzz.retire_rows} {result}")
+        report(seed, fuzz.retire_rows, {"burst": 1, "honest_run": int(honest), **result})
+        await fuzz.close()
+        await crash(second.manager)
+
+
+@pytest.mark.parametrize("run", range(BURST_RUNS))
+async def test_bursts_match_their_updates_one_by_one(
+    db_engine: AsyncEngine, run: int, old_rebuild: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every fourth run is honest: no crafted and no mutated update, and the model must agree
+    across every compaction."""
+    seed = BURST_SEED_OFFSET + FIRST_SEED + run
+    await burst_run(db_engine, seed, BURST_UPDATES, monkeypatch, honest=run % 4 == 3)

@@ -298,7 +298,7 @@ left as is. Also: an index built before the fix keeps wrapped values until its n
 audit reports them).
 
 **B50. Batched writes in a room** (issue #179, detail: `questions.md` "Issue #179"; contract 1.8d,
-ADR-0075; not built yet). Rooms will take 500 small updates a second without falling behind (today
+ADR-0075). Rooms take 500 small updates a second without falling behind (before
 about 170). Two defaults:
 1. On large records the readability check of every single update stays the limit, about 125 updates
    a second on the largest record and an idle machine. Checking once per batch would lift that, but

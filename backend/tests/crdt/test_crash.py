@@ -2,7 +2,8 @@
 
 ``crash_server.py`` is the ``crdt-ws`` application in its own process. It is told to send itself
 ``SIGKILL`` after the second update is committed to ``crdt_updates`` and before that update is
-applied or broadcast. A second process started afterwards must serve the update.
+applied or broadcast. A second process started afterwards must serve the update. The same for a
+batch of updates (issue #179), which must survive whole.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ CRASH_SERVER = Path(__file__).with_name("crash_server.py")
 
 @asynccontextmanager
 async def crdt_process(
-    db_url: str, port: int, die_at: int
+    db_url: str, port: int, die_at: int, hold: int = 0
 ) -> AsyncIterator[asyncio.subprocess.Process]:
     """Run ``crash_server.py`` until the block ends (or it kills itself)."""
     env = {
@@ -53,6 +54,7 @@ async def crdt_process(
         str(CRASH_SERVER),
         str(port),
         str(die_at),
+        str(hold),
         env=env,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -143,3 +145,39 @@ async def test_update_persisted_before_a_kill_survives_the_restart(
         async with YClient(url) as check:
             await check.wait_synced()
             assert names(check) == ["First name", "Broadcast normally", "Persisted, then killed"]
+
+
+async def test_a_batch_persisted_before_a_kill_survives_whole(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract 1.8d §3 item 8: every row of the batch is served after the restart, and no peer
+    had received any of them."""
+    record_id, _ = await create_record(db_engine)
+    user_id = await create_user(db_engine, "Editor")
+    token, _ = await create_token(db_engine, user_id, "edit_draft")
+    port = free_port()
+    url = f"ws://127.0.0.1:{port}/ws/rooms/{record_id}?token={token}&epoch=0"
+    writer, peer = YClient(url), YClient(url)
+    batch = [f"Batch {number}" for number in range(12)]
+
+    async with crdt_process(db_url, port, die_at=2, hold=len(batch)) as process:
+        await writer.connect()
+        await peer.connect()
+        await writer.wait_synced()
+        await peer.wait_synced()
+        for content in ["Held", *batch]:  # a frame each, without waiting
+            add_name(content)(writer.doc)
+        returncode = await asyncio.wait_for(process.wait(), 20)
+        assert returncode == -signal.SIGKILL
+        await writer.wait_closed(10)
+        await peer.wait_closed(10)
+        await writer.close()
+        await peer.close()
+
+    assert await update_count(db_engine, record_id) == 1 + len(batch)
+    received = names(peer)  # the first batch at most: it was applied just before the kill
+    assert received in (["First name"], ["First name", "Held"])
+
+    async with crdt_process(db_url, port, die_at=0), YClient(url) as newcomer:
+        await newcomer.wait_synced()
+        assert names(newcomer) == ["First name", "Held", *batch]

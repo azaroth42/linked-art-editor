@@ -7,6 +7,9 @@ Gauges, refreshed when scraped (an unavailable source gives ``NaN``):
 - ``lae_qlever_delta_triples``: from QLever's ``/metrics`` (``lae.ops.health``);
 - ``lae_rooms_open``, ``lae_ws_connections``: from ``crdt-ws`` (``GET /internal/system/stats``;
   the second counts room sockets and ``/ws/system`` sockets);
+- ``lae_crdt_updates_written``, ``lae_crdt_batches_written`` (totals since ``crdt-ws`` started),
+  ``lae_crdt_updates_waiting``, ``lae_crdt_oldest_waiting_seconds``: the rooms' batched writes,
+  from the same answer (issue #179). A room whose oldest update waits for seconds is behind;
 - ``lae_maintenance_mode`` (0 or 1), ``lae_publish_in_flight`` (requests of this process past
   the maintenance gate: publish and every other gated record write, ``lae.ops.maintenance``).
 
@@ -86,6 +89,18 @@ class ApiMetrics:
         self.ws_connections = gauge(
             "lae_ws_connections", "WebSockets served by crdt-ws (rooms and /ws/system)."
         )
+        self.crdt_updates_written = gauge(
+            "lae_crdt_updates_written", "Updates crdt-ws rooms have written since it started."
+        )
+        self.crdt_batches_written = gauge(
+            "lae_crdt_batches_written", "Transactions those updates were written in."
+        )
+        self.crdt_updates_waiting = gauge(
+            "lae_crdt_updates_waiting", "Updates waiting in crdt-ws rooms to be written."
+        )
+        self.crdt_oldest_waiting = gauge(
+            "lae_crdt_oldest_waiting_seconds", "How long the oldest of them has waited."
+        )
         self.maintenance = gauge("lae_maintenance_mode", "1 while maintenance mode is on.")
         self.publish_in_flight = gauge(
             "lae_publish_in_flight", "Record-writing requests of this process past the gate."
@@ -124,11 +139,22 @@ class ApiMetrics:
                 stats = await CrdtWsClient.from_settings(settings, http).system_stats()
             except Exception as exc:
                 logger.warning("metrics_crdt_ws_unreadable", error=type(exc).__name__)
-                self.rooms_open.set(math.nan)
-                self.ws_connections.set(math.nan)
+                for item in (
+                    self.rooms_open,
+                    self.ws_connections,
+                    self.crdt_updates_written,
+                    self.crdt_batches_written,
+                    self.crdt_updates_waiting,
+                    self.crdt_oldest_waiting,
+                ):
+                    item.set(math.nan)
                 return
             self.rooms_open.set(stats.rooms_open)
             self.ws_connections.set(stats.room_sockets + stats.system_sockets)
+            self.crdt_updates_written.set(stats.updates_written)
+            self.crdt_batches_written.set(stats.batches_written)
+            self.crdt_updates_waiting.set(stats.updates_waiting)
+            self.crdt_oldest_waiting.set(stats.oldest_waiting_seconds)
 
         async def maintenance() -> None:
             try:

@@ -8,10 +8,11 @@ Rules (decisions B5, B6; ADR-0027):
 
 - One ``crdt_drafts`` row per record is the draft. Its ``draft_epoch`` equals
   ``records.draft_epoch`` for as long as the draft is current.
-- ``append_update`` and ``compact`` only touch a draft whose epoch still matches and report
-  ``False`` / ``None`` otherwise. A room that gets that answer has been superseded (its draft
-  was published or discarded by another transaction) and must close without writing anything.
-  Both lock the ``crdt_drafts`` row, so they queue behind a publish that is deleting it.
+- ``append_updates`` (``append_update`` is a call of it) and ``compact`` only touch a draft
+  whose epoch still matches and report ``None`` / ``False`` otherwise. A room that gets that
+  answer has been superseded (its draft was published or discarded by another transaction) and
+  must close without writing anything. Both lock the ``crdt_drafts`` row, so they queue behind
+  a publish that is deleting it.
 - **Deleting a draft ends its epoch.** ``delete_draft`` removes the rows and makes sure
   ``records.draft_epoch`` is greater than the deleted draft's epoch. The publish transaction
   (Step 1.10), the reaper (Step 1.15) and discard must delete drafts through it (or through
@@ -19,41 +20,54 @@ Rules (decisions B5, B6; ADR-0027):
   client still holds an older document for would be merged with that document on reconnect;
   two hydrations of one record must never be merged (``lae.projection.hydrate``).
 - **Lock order: the ``records`` row first, then the ``crdt_drafts`` row.** ``load_record`` (for
-  a room being loaded), ``append_update`` and ``delete_draft`` all take a lock on the record's
+  a room being loaded), ``append_updates`` and ``delete_draft`` all take a lock on the record's
   row before they touch its draft, and the publish transaction (Step 1.10) locks ``records``
   ``FOR UPDATE`` first as well. With one order there is no deadlock between a write, a load and
   a publish; a write that arrives during a publish waits for it and then finds its draft gone.
-- **``crdt_drafts.last_update_id`` is the draft's version.** ``append_update`` sets it to the id
-  of the row it inserts, in the same statement; compaction leaves it alone. Unlike
+- **``crdt_drafts.last_update_id`` is the draft's version.** ``append_updates`` sets it to the
+  highest id it inserts, in the same statement; compaction leaves it alone. Unlike
   ``max(crdt_updates.id)`` it survives compaction, so "has the draft changed since this
   snapshot" is ``draft_unchanged`` (publish asks that inside its transaction).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import (
-    BigInteger,
-    Interval,
-    LargeBinary,
-    any_,
-    case,
-    delete,
-    func,
-    insert,
-    literal,
-    select,
-    update,
-)
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import Interval, delete, func, insert, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.types import Integer, Uuid
 
 from lae.db.models import CrdtDraft, CrdtUpdate, Record, RecordStatus
+
+APPEND_UPDATES: Final = text(
+    """
+    WITH members AS MATERIALIZED (
+      SELECT nextval((SELECT CAST(pg_get_serial_sequence('crdt_updates', 'id') AS regclass))) AS id,
+        s.data
+      FROM (SELECT m.data FROM unnest(CAST(:updates AS bytea[])) WITH ORDINALITY AS m(data, n)
+            ORDER BY m.n) s),
+    touched AS (
+      UPDATE crdt_drafts d SET last_activity_at = now(),
+        last_update_id = (SELECT max(id) FROM members),
+        contributors = d.contributors || ARRAY(
+          SELECT x.u FROM unnest(CAST(:user_ids AS uuid[])) WITH ORDINALITY AS x(u, n)
+          WHERE x.u <> ALL (d.contributors) ORDER BY x.n)
+      WHERE d.record_id = :record_id AND d.draft_epoch = :draft_epoch
+      RETURNING d.record_id)
+    INSERT INTO crdt_updates (id, record_id, draft_epoch, update)
+    SELECT members.id, touched.record_id, :draft_epoch, members.data FROM touched, members
+    RETURNING id
+    """
+)
+"""The second statement of ``append_updates``. ``members`` draws the ids over the sorted input, so
+the k-th update gets the k-th smallest of them. It is evaluated once: ``last_update_id`` is a
+scalar subquery, which PostgreSQL does not evaluate again when the ``UPDATE`` had to wait for
+another writer of the draft row and rechecks it, while ``contributors`` is then computed from the
+row as that writer left it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +205,44 @@ async def insert_draft(
     )
 
 
+async def append_updates(
+    session: AsyncSession,
+    record_id: UUID,
+    draft_epoch: int,
+    updates: Sequence[bytes],
+    user_ids: Sequence[UUID],
+) -> list[int] | None:
+    """Append the updates to the draft's log in this order; their ids, ascending, or None if the
+    draft is gone (then nothing was written).
+
+    ``user_ids`` are the distinct users the updates came from, in order of first appearance,
+    without ``None``; it may be empty. ``updates`` may not (``ValueError``).
+
+    Two statements, however many updates (contract 1.8d §2.2). The first locks the ``records``
+    row ``FOR KEY SHARE``, the lock the foreign key of ``crdt_updates`` needs anyway, taken first
+    to keep the lock order (a publish holding the row ``FOR UPDATE`` makes this wait here, holding
+    nothing). The second (``APPEND_UPDATES``) locks the draft row, sets ``last_activity_at`` and
+    ``last_update_id`` (the highest new id), adds the users ``contributors`` lacks and inserts one
+    ``crdt_updates`` row per update, all only if the draft row still has ``draft_epoch``. Ids may
+    have gaps. The caller commits **before** it applies or broadcasts any of them (B5).
+    """
+    if not updates:
+        raise ValueError("no updates to append")
+    await session.execute(
+        select(Record.id).where(Record.id == record_id).with_for_update(read=True, key_share=True)
+    )
+    ids = await session.scalars(
+        APPEND_UPDATES,
+        {
+            "updates": list(updates),
+            "user_ids": list(user_ids),
+            "record_id": record_id,
+            "draft_epoch": draft_epoch,
+        },
+    )
+    return sorted(ids) or None  # RETURNING promises no order
+
+
 async def append_update(
     session: AsyncSession,
     record_id: UUID,
@@ -198,53 +250,10 @@ async def append_update(
     update_bytes: bytes,
     user_id: UUID | None,
 ) -> int | None:
-    """Append one update to the draft's log; return its id, or ``None`` if the draft is gone.
-
-    Two statements. The first locks the ``records`` row ``FOR KEY SHARE``, the lock the foreign
-    key of ``crdt_updates`` needs anyway, taken first to keep the lock order (a publish holding
-    the row ``FOR UPDATE`` makes this wait here, holding nothing). The second locks the draft
-    row, sets ``last_activity_at`` and ``last_update_id``, adds ``user_id`` to ``contributors``
-    and inserts the ``crdt_updates`` row, all only if the draft row still has ``draft_epoch``.
-    The caller commits **before** it applies or broadcasts the update (B5).
-    """
-    await session.execute(
-        select(Record.id).where(Record.id == record_id).with_for_update(read=True, key_share=True)
-    )
-    values: dict[str, Any] = {
-        "last_activity_at": func.now(),
-        # The id the insert below uses, so that the draft row names its last update.
-        "last_update_id": func.nextval(
-            func.pg_get_serial_sequence(CrdtUpdate.__tablename__, "id"), type_=BigInteger
-        ),
-    }
-    if user_id is not None:
-        user = literal(user_id, Uuid)
-        values["contributors"] = case(
-            (user == any_(CrdtDraft.contributors), CrdtDraft.contributors),
-            else_=func.array_append(CrdtDraft.contributors, user, type_=ARRAY(Uuid)),
-        )
-    touched = (
-        update(CrdtDraft)
-        .where(CrdtDraft.record_id == record_id, CrdtDraft.draft_epoch == draft_epoch)
-        .values(**values)
-        .returning(CrdtDraft.record_id, CrdtDraft.last_update_id)
-        .cte("touched")
-    )
-    statement = (
-        insert(CrdtUpdate)
-        .from_select(
-            ["id", "record_id", "draft_epoch", "update"],
-            select(
-                touched.c.last_update_id,
-                touched.c.record_id,
-                literal(draft_epoch, Integer),
-                literal(update_bytes, LargeBinary),
-            ),
-        )
-        .returning(CrdtUpdate.id)
-    )
-    update_id: int | None = await session.scalar(statement)
-    return update_id
+    """``append_updates`` with one update; its id, or ``None`` if the draft is gone."""
+    users = [] if user_id is None else [user_id]
+    ids = await append_updates(session, record_id, draft_epoch, [update_bytes], users)
+    return None if ids is None else ids[0]
 
 
 async def compact(
@@ -293,10 +302,10 @@ async def delete_draft(
 
     With ``idle_for`` the draft is deleted only if its ``last_activity_at`` is longer ago than
     that on the database's clock (the draft reaper, decision B7). The statement that locks the
-    draft row evaluates the condition, so it queues behind an ``append_update`` or an extend in
+    draft row evaluates the condition, so it queues behind an ``append_updates`` or an extend in
     flight and then sees the activity that one recorded. An edit therefore either commits first
     and keeps the draft, or comes after the delete and finds its draft gone
-    (``append_update`` returns ``None``); none is deleted with the draft.
+    (``append_updates`` returns ``None``); none is deleted with the draft.
 
     The publish transaction (Step 1.10) increments ``records.draft_epoch`` itself and then calls
     this; in that order the epoch goes up by exactly one. ``records.updated_at`` is not touched.

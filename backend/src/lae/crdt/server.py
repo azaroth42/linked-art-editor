@@ -46,7 +46,8 @@ resync`` (reconnect and resync) or ``1011 persist-failed`` (likewise). ``y-webso
 
 ``4422 unprojectable-update`` (issue #215, ADR-0047): the socket sent an update that would leave
 the draft unprojectable (``lae.crdt.projectable``). Nothing of it was persisted, applied or sent
-to anyone; only that socket is closed, and frames it sent after the refused one are not read.
+to anyone; only that socket is closed, and frames it sent after the refused one are not read,
+or dropped if they were read already. The close comes after everything it sent before is stored.
 The client's document already contains the update, so the editor discards its local copy of the
 draft epoch and reloads from the server.
 
@@ -76,8 +77,9 @@ endpoint answers 401 ``LAE-CRDT-001``; a server without ``LAE_INTERNAL_TOKEN`` r
 - ``POST /internal/users/{id}/eject`` → ``{closed}``
 - ``POST /internal/system/broadcast`` body ``{type, payload}`` → ``{delivered}``: send a message
   to every ``/ws/system`` socket (``lae.crdt.system``; Step 2.17)
-- ``GET  /internal/system/stats`` → ``{rooms_open, room_sockets, system_sockets}`` (for
-  ``api``'s ``GET /metrics``)
+- ``GET  /internal/system/stats`` → ``SystemStats``: ``{rooms_open, room_sockets, system_sockets,
+  updates_written, batches_written, updates_waiting, oldest_waiting_seconds}`` (for ``api``'s
+  ``GET /metrics``; the last four are the rooms' batched writes, ``lae.crdt.rooms`` invariant 12)
 
 Maintenance mode (Step 2.17, ``lae.ops.maintenance``)
 -----------------------------------------------------
@@ -601,6 +603,15 @@ class SystemStats(BaseModel):
     rooms_open: int
     room_sockets: int
     system_sockets: int
+    # The defaults let a newer ``api`` read the answer of an older ``crdt-ws``.
+    updates_written: int = 0
+    """Updates the rooms have committed and applied since the process started."""
+    batches_written: int = 0
+    """The transactions that took (``lae.crdt.rooms`` invariant 12)."""
+    updates_waiting: int = 0
+    """Updates in the rooms' queues and in batches not finished yet."""
+    oldest_waiting_seconds: float = 0.0
+    """How long the oldest of them has waited; 0 if nothing waits."""
 
 
 @internal_router.post("/system/broadcast")
@@ -617,12 +628,17 @@ async def broadcast(body: SystemMessage, rooms: Rooms, request: Request) -> Deli
 
 @internal_router.get("/system/stats")
 async def system_stats(rooms: Rooms, request: Request) -> SystemStats:
-    """Rooms in memory and sockets served (rooms and ``/ws/system``)."""
+    """Rooms in memory, sockets served (rooms and ``/ws/system``), updates written and waiting."""
     channel: SystemChannel = request.app.state.system_channel
+    waiting, oldest = rooms.backlog()
     return SystemStats(
         rooms_open=len(await rooms.list_rooms()),
         room_sockets=rooms.socket_count(),
         system_sockets=len(channel),
+        updates_written=rooms.counters.updates_written,
+        batches_written=rooms.counters.batches_written,
+        updates_waiting=waiting,
+        oldest_waiting_seconds=oldest,
     )
 
 
