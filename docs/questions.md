@@ -4130,6 +4130,6 @@ of the batch"; the kill between commit and apply has one). The freeze bound was 
 with a batch (the tests of #226 cover it for single writes, and the function is shared). No browser
 was used: the Publish dialog's reliance on the step 1 answer was checked on the server side only.
 The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend suite, the frontend
-and the e2e tests were left to CI, whose `frontend` job fails on `main` since `0224e3f` (three tests
-of `src/search/SearchPage.test.tsx`), so it fails on this branch too since `main` was merged into
-it; that is not from this PR.
+and the e2e tests were left to CI. Its `frontend` job failed on this branch while it held `main`
+between `0224e3f` and `8ebe8ca` (three tests of `src/search/SearchPage.test.tsx`, fixed on `main`
+by #353); `backend` and `e2e` passed on the review's code.
