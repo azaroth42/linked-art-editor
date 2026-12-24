@@ -420,7 +420,7 @@ start on the free rebuild port; checks (a triple count, a text query, an update 
 acknowledge); replay of the events published since the export; then the swap. Until the swap
 nothing the live system reads changes, and a failure leaves the current index live and removes
 the new one. Sidecar loads and unloads are refused (409 `LAE-SIDECAR-015`) while a rebuild runs.
-After the swap the sync worker, autocomplete, backlinks, delete protection and `/sparql` use the
+After the swap the sync worker, search, backlinks, delete protection and `/sparql` use the
 new index within a second.
 
 **Load on the host.** The export workers and `qlever index` run at a CPU priority 10 `nice` levels
@@ -462,8 +462,8 @@ is in the control group of `lae-scheduler.service`, and systemd's default
 (`KillMode=control-group`) stops it together with the scheduler: after a rebuild has swapped,
 `systemctl restart lae-scheduler` (every deploy) also stops the active QLever. Nothing is lost
 (its updates are on disk; the sync worker waits), and the next `rebuild_if_needed` run starts it
-again, but until then (up to 10 minutes, plus the time the index takes to load) search,
-autocomplete and delete checks fail and `/health/ready` reports `qlever`. This has not been
+again, but until then (up to 10 minutes, plus the time the index takes to load) search
+and delete checks fail and `/health/ready` reports `qlever`. This has not been
 tried on a systemd host. Until it is settled (`docs/questions.md`, Step 2.18 item 17), either
 add `KillMode=process` to the unit with a drop-in (systemd then stops only the scheduler itself;
 the scheduler ends the `qlever index` it started, but any other child is left to finish), or
@@ -510,12 +510,53 @@ plan for that outage at each restart of the unit.
 `lae relabel` has no language option: it relabels under the value the installation is
 configured with. It may be repeated at any time and changes nothing the second time; switching
 back and running it again restores the previous default labels. It changes only
-`entity_labels.default_label` (what reference labels, autocomplete, the drafts list and the
+`entity_labels.default_label` (what reference labels, suggestions, the drafts list and the
 vocabulary bundle show; running `api` processes pick up the new bundle without a restart). The
 Public Reader title follows the setting by itself. **Published records keep their stored
 `_label`** (in the raw JSON-LD, the revisions, and `rdfs:label` in QLever) until they are next
 published. AAT rows take the AAT label in the new language when they have one, else the English
 preferred name (the Phase 1 AAT CSV is English only, so they stay English).
+
+### Names index of autocomplete
+
+Suggestions come from three PostgreSQL tables (`autocomplete_entities`, `autocomplete_names`,
+`autocomplete_words`; ADR-0073), not from QLever: they work while QLever is down or being rebuilt.
+Every publish, load, delete and merge keeps them right by itself. There is a command for the rest;
+run it as the other `lae` commands, with the environment of `/etc/lae/lae.env`:
+
+| Command | What it does |
+| :-- | :-- |
+| `lae autocomplete status` | state, how many entities are indexed, pending or missing, indexes, sizes |
+| `lae autocomplete build` | adds what is missing. Suggestions keep working, except when there is so much to do that it rebuilds the indexes (100,000 or more entities, and as many as there are already); it then says so |
+| `lae autocomplete build --rebuild-indexes` | the fast way for a large sidecar load; suggestions answer 503 `LAE-SEARCH-005` until it ends |
+| `lae autocomplete build --full` | empties the tables first; needed, and done by itself, after an upgrade that changes the folding rules (`FOLD_VERSION`) |
+| `lae autocomplete audit [--all] [--repair]` | compares the tables with the records and labels (10,000 at random, or all) |
+| `lae autocomplete repair --since TIME` | writes the names of every record published since `TIME` again |
+
+Each prints JSON (`status` with `--json`) and exits 1 when something is left undone. Publishing goes
+on during all of them. A build that was interrupted is run again; it continues. A rebuild waits for
+transactions that were open when it creates an index, so do not run it next to `pg_dump` or
+another long transaction.
+
+**Size.** @@SIZE@@
+
+**Upgrading a database that has data** (the release with migration `0020`):
+
+1. `lae migrate` (instant).
+2. `lae autocomplete build`, while the old processes still serve. Note the `started_at` it prints.
+   For each sidecar dataset it reads the file the dataset was loaded from again
+   (`sidecar_datasets.manifest`, key `source`), because the database has one label per language
+   only. If the file is gone, those entities are found by their labels only, without years or
+   parents, and the command exits 1. Put the file back and run `lae autocomplete build --full`.
+3. Restart every process with the new code.
+4. `lae autocomplete repair --since <started_at>`, for what the old processes published meanwhile.
+
+Stopping all processes first, then steps 1, 2 and 3, is as good and needs no step 4.
+
+**Jobs** of `lae scheduler`: `autocomplete_index` (every 10 minutes, at most 5) indexes what a large
+sidecar load left; `autocomplete_audit` (daily, 04:30 UTC) adds what is missing and checks 10,000
+entities. It logs the error `autocomplete_audit_failed` when something differs: run `lae
+autocomplete audit --all --repair`.
 
 ## Backups (pgBackRest)
 

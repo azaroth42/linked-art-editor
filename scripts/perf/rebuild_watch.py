@@ -10,7 +10,7 @@ Request kinds, each in its own loop of ``--clients`` clients (a client sends its
 
 - ``id``: ``GET /id/{uuid}`` (JSON-LD) of a random published record (Postgres);
 - ``search``: ``GET /api/search?q=<word>`` (QLever, the active index);
-- ``autocomplete``: ``GET /api/search/autocomplete?q=<prefix>`` (QLever and the overlay);
+- ``autocomplete``: ``GET /api/search/autocomplete?q=<prefix>`` (PostgreSQL only since issue #304);
 
 With ``--narrow`` the searches are two consecutive words of one label (the second cut to a
 prefix of 3+ characters) and the autocomplete prefixes have 4+ characters: queries the index

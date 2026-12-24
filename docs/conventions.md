@@ -33,7 +33,7 @@ Processes (Procfile entries, systemd unit names, and `lae` CLI sub-commands are 
 
 ## 3. Migrations
 
-- Numbered by phase: Phase 0–1 use `0001`–`0009`, Phase 2 `0010`–`0019`, Phase 3 `0020`–`0029`, Phase 4 `0030`–`0039`. Within a phase, take the next free number.
+- Numbered by phase: Phase 0–1 use `0001`–`0009`, Phase 2 `0010`–`0020`, Phase 3 `0021`–`0029`, Phase 4 `0030`–`0039`. Within a phase, take the next free number. (`0020` is Phase 2's, issue #304, so the migrations the Phase 3 guide names move up by one: its `0020` is `0021`, and so on.)
 - Every migration has a working `downgrade`. CI runs `upgrade head`, `downgrade base`, `upgrade head`.
 - Never edit a migration that is on `main`. Add a new one.
 
