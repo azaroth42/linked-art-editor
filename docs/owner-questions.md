@@ -307,6 +307,15 @@ about 170). Two defaults:
 2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
    10 seconds; with people typing, every few minutes. Default: leave it.
 
+**B51. Drafts that already hold a harmful change** (issue #345, detail: `questions.md`
+"Issue #345"; ADR-0078). The server now refuses changes that made a draft impossible to open. A
+draft that stored one earlier opens read-only, without that change; you publish or discard it. It
+keeps everybody else's work, except work that was built on the harmful change (a value set over
+it, text typed next to it): that is left out as well, and the editor does not say which. The
+alternative is to refuse to open such a draft at all, so that it can only be discarded. If a
+draft cannot be read at all, the editor says so and offers to discard it. No draft like this is
+known to exist. Default: as described (read-only).
+
 **B53. The language order of names** (issue #360, detail: `questions.md` "Issue #360"; ADR-0077).
 The reference card now follows your order: the user's language, no language, English. Two questions:
 1. Should the rest of the product (form, search, reader, grid) use the same order? They use the

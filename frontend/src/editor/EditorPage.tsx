@@ -28,6 +28,7 @@ import type { JsonObject } from "../crdt/rules.ts";
 import {
   CLOSE_STALE_EPOCH,
   CLOSE_UNPROJECTABLE_UPDATE,
+  CLOSE_UNREADABLE_DRAFT,
   EditsNotSavedError,
   useRecordDoc,
 } from "../crdt/useRecordDoc.ts";
@@ -61,7 +62,15 @@ import { WatchButton } from "./WatchButton.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
 /** Final close codes the page explains (ADR-0027); others get a generic message. */
-const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECTABLE_UPDATE]);
+const KNOWN_CLOSE_CODES = new Set([
+  4400,
+  4401,
+  4403,
+  4404,
+  4410,
+  CLOSE_UNPROJECTABLE_UPDATE,
+  CLOSE_UNREADABLE_DRAFT,
+]);
 
 /**
  * `/edit/:id`: the record editor. Step 1.17 connects it to the live draft (`useRecordDoc`):
@@ -402,7 +411,7 @@ export function EditorPage() {
                       <DiscardButton
                         recordId={id}
                         draftEpoch={epoch}
-                        disabled={!usable || ending}
+                        disabled={(!usable && live.closeCode !== CLOSE_UNREADABLE_DRAFT) || ending}
                         onStart={() => setEndingEpoch(epoch)}
                         onDiscarded={onDiscarded}
                         onFailed={() => setEndingEpoch(null)}
