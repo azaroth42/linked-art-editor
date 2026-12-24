@@ -112,6 +112,7 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
       name: term !== null && value.label === null ? termLabel(term, language) : name,
       scopeNote: localized(term?.scope_note ?? null, language),
       deprecated: term?.deprecated ?? false,
+      embedded: status === "embedded",
       note: status === "named" || status === "unsettled" ? null : t(`widgets.reference.${status}`),
     };
   };

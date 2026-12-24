@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { PickerValue } from "./pickerTerms.ts";
+import { ReferenceCardButton } from "./ReferenceCardButton.tsx";
 import { BADGE, CHIP, HELP } from "./styles.ts";
 
 interface ValueChipsProps {
@@ -23,14 +24,14 @@ function describing(value: PickerValue): string {
  * focus moves to the next chip (or the previous one). Arrow keys move between chips. A chip
  * shows its term's scope note on hover (`title`) and to assistive technology
  * (`aria-describedby`), and a badge when the Value Set deprecates the term or nothing is
- * known about it.
+ * known about it. Beside it a control opens a card about the term ({@link ReferenceCardButton}).
  */
 export function ValueChips({ label, values, disabled, onRemove }: ValueChipsProps) {
   const { t } = useTranslation("editor");
   const idPrefix = useId();
   const list = useRef<HTMLUListElement>(null);
 
-  const chips = () => [...(list.current?.querySelectorAll("button") ?? [])];
+  const chips = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-chip]") ?? [])];
   const focusChip = (index: number) => {
     const all = chips();
     all[Math.max(0, Math.min(index, all.length - 1))]?.focus();
@@ -69,9 +70,10 @@ export function ValueChips({ label, values, disabled, onRemove }: ValueChipsProp
       {values.map((value, index) => {
         const noteId = `${idPrefix}-${String(index)}`;
         return (
-          <li key={value.key ?? value.id}>
+          <li key={value.key ?? value.id} className="inline-flex items-center gap-0.5">
             <button
               type="button"
+              data-chip
               className={CHIP}
               disabled={disabled}
               title={value.scopeNote === "" ? undefined : value.scopeNote}
@@ -95,6 +97,7 @@ export function ValueChips({ label, values, disabled, onRemove }: ValueChipsProp
                 {describing(value)}
               </span>
             )}
+            {value.embedded !== true && <ReferenceCardButton uri={value.id} name={value.name} />}
           </li>
         );
       })}
