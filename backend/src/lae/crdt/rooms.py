@@ -777,6 +777,7 @@ class Room(YRoom):
         self._waiting.setdefault(user_id, deque()).append(member)
         if self._writer is None:
             self._writer = asyncio.create_task(self._drain(), name=f"room-writer-{self.record_id}")
+            self._writer.add_done_callback(self._writer_ended)
         return member
 
     def _peek(self) -> PendingWrite | None:
@@ -833,14 +834,39 @@ class Room(YRoom):
                 fatal = exc
             self._fail_batch(exc)
         # No await from here on: nothing can be enqueued between "nothing waits" and "no writer".
-        waiting = [member for queue in self._waiting.values() for member in queue]
-        self._waiting.clear()
-        for member in waiting:  # only in a closed room: nothing was attempted for them
-            error = DraftSupersededError if self.superseded else RoomClosedError
-            self._settle(member, error(str(self.record_id)))
-        self._writer = None
+        self._leave()
         if fatal is not None:
             raise fatal
+
+    def _leave(self) -> None:
+        """The writer's last step: settle what still waits, then there is no writer.
+
+        Something waits here only in a closed room; nothing was attempted for it.
+        """
+        error = DraftSupersededError if self.superseded else RoomClosedError
+        while self._waiting:  # taken one by one: an error here leaves the rest to be found
+            user_id, queue = next(iter(self._waiting.items()))
+            while queue:
+                self._settle(queue.popleft(), error(str(self.record_id)))
+            del self._waiting[user_id]
+        self._writer = None
+
+    def _writer_ended(self, writer: asyncio.Task[None]) -> None:
+        """Called when a writer task is done. ``_drain`` ends with ``_leave``, so there is nothing
+        to do, unless the task was cancelled before its first step (no line of ``_drain`` ran) or
+        ``_leave`` itself raised: its updates would wait for ever, and so would every later one,
+        because the room would still have a writer (invariant 12)."""
+        if self._writer is not writer:
+            return
+        self.closed = True
+        cause = None if writer.cancelled() else writer.exception()
+        logger.error(
+            "room_writer_failed",
+            record_id=str(self.record_id),
+            error="cancelled before its first step" if cause is None else repr(cause),
+        )
+        self._fail_batch(None)
+        self._leave()
 
     async def _collect(self) -> tuple[PendingWrite, RoomError] | None:
         """Check waiting members one by one on the shadow and gather the accepted ones in

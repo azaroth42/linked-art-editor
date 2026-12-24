@@ -666,6 +666,25 @@ async def test_a_failed_batch_fails_its_members_and_closes_the_room(
         assert names(project(reopened.ydoc)) == ["First name", "held1", "Retried1"]
 
 
+async def test_a_failed_batch_of_sockets_alone_retires_the_room(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No RPC writer is there to retire the room: the socket whose update failed does it
+    (``Room.attend`` raises what its update met), so a socket that sent nothing is not left in a
+    closed room, where it would see no further edit."""
+    record_id, _ = await create_record(db_engine)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        member, peer = connection(), connection()
+        async with serving(manager, room, member, peer):
+            GatedAppend(db_engine, monkeypatch, fail=1)
+            feed(member, create_update_message(Author(room, "N").update()))
+            await eventually(lambda: peer.close_code is not None, what="the room is retired")
+            assert (member.close_code, member.close_reason) == (1011, "persist-failed")
+            assert (peer.close_code, peer.close_reason) == (CLOSE_ROOM_CLOSED, "room-closed")
+            assert room.closed and await manager.get(record_id) is None
+
+
 async def test_a_batch_whose_acknowledgement_was_lost_is_replayed(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1027,6 +1046,36 @@ async def test_one_user_cannot_starve_another(
         assert order == [["A0", "B0"], ["C0", "A1"], ["B1", "C1"], ["A2", "A3"]]
 
 
+async def test_dropped_updates_do_not_cost_their_user_a_turn(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a closed socket left in the queue is discarded while the writer looks for the next
+    update; its user's other socket still has the turn (PR #342, deviation 2)."""
+    monkeypatch.setattr(rooms, "BATCH_UPDATES", 1)
+    record_id, _ = await create_record(db_engine)
+    manager = manager_for(db_engine)
+    (gate,) = holding(manager, 1)
+    async with manager:
+        room = await manager.open(record_id)
+        user = uuid7()
+        closed, open_tab, other = connection(user), connection(user), connection()
+        async with serving(manager, room, closed, open_tab, other):
+            appended = GatedAppend(db_engine, monkeypatch)
+            first = await hold_first(room, gate)
+            feed(closed, *frames_of(Author(room, "Gone").updates(3)))
+            await eventually(lambda: closed.waiting == 3)
+            mine, theirs = Author(room, "Mine").update(), Author(room, "Theirs").update()
+            feed(open_tab, create_update_message(mine))
+            await eventually(lambda: open_tab.waiting == 1)
+            feed(other, create_update_message(theirs))
+            await eventually(lambda: other.waiting == 1)
+            closed.close(CLOSE_EJECTED, "ejected")
+            gate.proceed.set()
+            await outcomes([first])
+            await eventually(lambda: not room.unsettled())
+            assert appended.batches[1:] == [[mine], [theirs]]  # the user who waited first
+
+
 async def batch_sizes(
     engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
@@ -1086,6 +1135,43 @@ async def test_a_batch_stops_at_its_limits(
             db_engine, monkeypatch, lambda room: statement_inserts(room, 7), slow_checks
         )
         assert sizes == [3, 3, 1]  # 25 ms are reached with the third check of 10
+
+
+@pytest.mark.parametrize("slow", [True, False])
+async def test_the_writer_yields_after_a_slow_check(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, slow: bool
+) -> None:
+    """Contract 1.8d §2.3 step 1: after a check of more than 2 ms the event loop gets a turn
+    before the next one, so that other rooms wait for one check at most; the batch stays one."""
+    now, turn, done = 0.0, 0, False
+    turns: list[int] = []
+
+    def checks(base: type[Room]) -> type[Room]:
+        class Timed(base):  # type: ignore[valid-type, misc]
+            def _check(self, update: bytes) -> None:
+                nonlocal now
+                now += 0.003 if slow else 0.001
+                turns.append(turn)
+                super()._check(update)
+
+        return Timed
+
+    async def count_turns() -> None:
+        nonlocal turn
+        while not done:
+            turn += 1
+            await asyncio.sleep(0)
+
+    counting = asyncio.create_task(count_turns())
+    with monkeypatch.context() as patched:
+        patched.setattr(rooms, "_clock", lambda: now)
+        sizes = await batch_sizes(
+            db_engine, monkeypatch, lambda room: statement_inserts(room, 6), checks
+        )
+    done = True
+    await counting
+    assert sizes == [6]
+    assert len(set(turns[1:])) == (6 if slow else 1)  # turns[0] is the held update's check
 
 
 @pytest.mark.parametrize("bound", ["rows", "bytes"])
@@ -1477,6 +1563,65 @@ async def test_an_unexpected_error_in_the_writer_settles_everyone(
         await settle(manager)
         stored = where in ("_extend_lineage", "_persisted")
         assert len(names((await manager.snapshot(record_id)).jsonld)) == (5 if stored else 2)
+
+
+@pytest.mark.parametrize("how", ["cancelled before it starts", "its last step raises"])
+async def test_a_writer_that_ends_without_settling_leaves_nobody_waiting(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """Invariant 13, "whatever happens" (review of PR #342): a task cancelled before its first
+    step runs no line of ``_drain``. Its updates, and every later one of the room, waited for
+    ever, because the room still had a writer."""
+    record_id, _ = await create_record(db_engine)
+    complaints: list[dict[str, Any]] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda loop, context: complaints.append(context)
+    )
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        socket = connection()
+        async with serving(manager, room, socket) as (served,):
+            authors = [Author(room, name) for name in "ABC"]
+            if how == "its last step raises":
+                real, calls = room._settle, 0
+
+                def settle_fails_once(member: Any, result: Any) -> None:
+                    nonlocal calls
+                    calls += 1
+                    real(member, result)
+                    if calls == 1:
+                        raise Panic("unexpected")
+
+                monkeypatch.setattr(room, "_settle", settle_fails_once)
+                room.closed = True  # what waits is settled by the writer's last step
+            with room_logs(monkeypatch) as logs:
+                # As the reader and ``Room.write`` do, without a turn of the loop in between.
+                members = [room._enqueue(authors[0].update(), socket.user_id, socket)]
+                members += [room._enqueue(a.update(), a.user_id, None) for a in authors[1:]]
+                futures = [member.future for member in members[1:]]
+                writer = room._writer
+                assert writer is not None and not writer.done() and socket.waiting == 1
+                if how == "cancelled before it starts":
+                    writer.cancel()
+                results = await asyncio.wait_for(
+                    asyncio.gather(*futures, return_exceptions=True), 10
+                )
+                await asyncio.wait_for(asyncio.shield(served), 10)
+            assert [type(result) for result in results] == [RoomClosedError] * 2
+            assert (socket.close_code, socket.close_reason) == (CLOSE_ROOM_CLOSED, "room-closed")
+            assert room.closed and room._writer is None and not room.unsettled()
+            assert [e["log_level"] for e in events(logs, "room_writer_failed")] == ["error"]
+            assert await update_count(db_engine, record_id) == 0  # nothing was attempted
+            with pytest.raises(RoomClosedError):  # a later write does not wait for a writer
+                await asyncio.wait_for(room.write(authors[1].update(), None), 10)
+        # The room is rebuilt, and what the writers still hold is written there.
+        await settle(manager)
+        await manager.apply_update(record_id, authors[2].replica.get_update(), authors[2].user_id)
+        assert "C1" in names((await manager.snapshot(record_id)).jsonld)
+    del writer
+    gc.collect()
+    await loop_turns()
+    assert complaints == []  # the writer's exception was read, and logged
 
 
 async def test_maintenance_with_frames_read_ahead(db_engine: AsyncEngine) -> None:
