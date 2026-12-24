@@ -2,11 +2,19 @@
   "page": {
     "title": "Edit record",
     "title_of": "Edit: {label}",
+    "title_of_class": "Edit: {label} ({class})",
+    "heading_class": ", {class}",
     "editing": "Editing",
     "untitled": "Untitled record",
     "record_id": "Record {id}",
     "history_link": "Revision history",
     "load_error": "This record cannot be opened right now."
+  },
+  "areas": {
+    "checks": "Checks and diagram",
+    "context": "References and comments",
+    "fields": "Entry fields",
+    "skip_to_fields": "Go to the entry fields"
   },
   "history": {
     "title": "Revision history",
@@ -337,10 +345,10 @@
     }
   },
   "classes": {
-    "HumanMadeObject": "Object",
-    "DigitalObject": "Digital object",
-    "LinguisticObject": "Text",
-    "VisualItem": "Visual work",
+    "HumanMadeObject": "Human-Made Object",
+    "DigitalObject": "Digital Object",
+    "LinguisticObject": "Linguistic Object",
+    "VisualItem": "Visual Item",
     "Set": "Set",
     "Person": "Person",
     "Group": "Group",
@@ -348,12 +356,12 @@
     "Type": "Concept",
     "Language": "Language",
     "Material": "Material",
-    "MeasurementUnit": "Measurement unit",
+    "MeasurementUnit": "Measurement Unit",
     "Currency": "Currency",
     "Period": "Period",
     "Event": "Event",
     "Activity": "Activity",
-    "PropositionalObject": "Abstract work"
+    "PropositionalObject": "Propositional Object"
   },
   "raw_inspector": {
     "show": "Show JSON-LD",

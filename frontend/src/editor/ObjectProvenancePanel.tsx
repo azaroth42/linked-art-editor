@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { type BacklinkItem, type BacklinkPredicate, useBacklinks } from "../api/hooks/curation.ts";
 import { useCreateRecordWith } from "../api/hooks/editing.ts";
 import { DisclosureIcon } from "../app/DisclosureIcon.tsx";
-import { CARD, PANEL_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import { SECONDARY_BUTTON, SECTION_HEADING, SHEET_PART, STANDALONE_LINK } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { provenanceEventFor } from "../widgets/provenance.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
@@ -99,12 +99,8 @@ export function ObjectProvenancePanel({
   };
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className={`${CARD} w-full`}
-      data-testid="object-provenance"
-    >
-      <h2 id={headingId} className={PANEL_HEADING}>
+    <section aria-labelledby={headingId} className={SHEET_PART} data-testid="object-provenance">
+      <h3 id={headingId} className={SECTION_HEADING}>
         <button
           type="button"
           className="inline-flex min-h-6 min-w-6 items-center gap-2 rounded-control text-start hover:text-accent"
@@ -115,7 +111,7 @@ export function ObjectProvenancePanel({
           <DisclosureIcon open={expanded} />
           {t("object_provenance.title")}
         </button>
-      </h2>
+      </h3>
       {mayEdit && (
         <div className="mt-2 flex flex-col items-start gap-1">
           <button

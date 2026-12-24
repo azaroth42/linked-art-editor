@@ -106,7 +106,7 @@ class: HumanMadeObject        # a Linked Art record class; equals the file name 
 version: 1                    # integer, bump on slot changes
 sections:
   - id: identification        # lower snake_case, unique in the profile
-    label: {en: Identification}
+    label: {en: Names and Identifiers}
     advanced: false           # optional, default false: whole section behind "Add details"
     slots:
       - id: title             # lower snake_case, unique across the whole profile
@@ -125,9 +125,23 @@ grid_columns:                 # optional; default is every non-advanced slot in 
 
 `entity_ref` slots must list `allowed_classes` (record classes a reference may point at; autocomplete `types` and drag-and-drop targeting use it). `PropositionalObject`, an abstract work such as the concept of an exhibition, is a record class since issue #208 (ADR-0066; before, issue #205 allowed it only as a link to a pasted URL). No other widget takes `allowed_classes`. "Create new …" is offered only for the allowed classes that have a UI Profile here (`GET /api/profiles`); a pasted `http(s)` URL is offered as "Link to … as <class>" for every allowed class (ADR-0043). For an `entity_ref` slot `multiple: false` means the property holds one reference object (`part_of` and `current_location` of an object), so it must match the model: `backend/tests/profiles/test_schema_coverage.py` checks it for top-level properties.
 
+### Common sections first
+
+Every profile starts with the same visible sections, in this order (ADR-0076), so that what every record can have is always in the same place:
+
+| | Section id | Label | Slots |
+| :-- | :-- | :-- | :-- |
+| 1 | `identification` | Names and Identifiers | the name or title first, then `identified_by[Identifier]` |
+| 2 | `about` | Statements | `referred_to_by[LinguisticObject]` |
+| 3 | `classification` | Classifications | every `classified_as` slot |
+| 4 | the class's own | its own, for example Production, Authorship, Life, Extent | the event the entity began with; for an activity or a period, its date and place. Left out where the class has no visible one (Place, Type) |
+| 5 | `digital` | Images and Web Pages ("Web Pages" for a VisualItem) | `representation[VisualItem]`, `subject_of[LinguisticObject]` |
+
+Then come the other sections of the class, and the `advanced` ones last; in `HumanMadeObject` the very last is Ownership and Location. `backend/tests/profiles/test_section_order.py` enforces this; a new profile names its beginning event there.
+
 ### Every property of the model has a slot
 
-Every top-level property that the vendored JSON Schema (`schema/`, `lae.validation.schema_map`) allows on a profiled class is the first key of some slot path, except `@context`, `id`, `type` and `_label`, which the system writes (owner decision on issue #175, ADR-0043). `backend/tests/profiles/test_schema_coverage.py` fails when a schema property has no slot; its `NOT_SLOTS` is the documented allow-list. The core slots are in ordinary sections; the others are in `advanced` sections behind "Add details". A new profile must cover its class in the same way. `Activity` is validated by two schemas, `provenance.json` for a provenance event (typed Provenance Activity, aat:300055863) and `event.json` for any other activity; its one profile covers the properties of both (issue #209, ADR-0064); its Exhibition section serves exhibitions (issue #208, ADR-0066).
+Every top-level property that the vendored JSON Schema (`schema/`, `lae.validation.schema_map`) allows on a profiled class is the first key of some slot path, except `@context`, `id`, `type` and `_label`, which the system writes (owner decision on issue #175, ADR-0043). `backend/tests/profiles/test_schema_coverage.py` fails when a schema property has no slot; its `NOT_SLOTS` is the documented allow-list. The core slots and the common sections are ordinary; the others are in `advanced` sections behind "Add details". A new profile must cover its class in the same way. `Activity` is validated by two schemas, `provenance.json` for a provenance event (typed Provenance Activity, aat:300055863) and `event.json` for any other activity; its one profile covers the properties of both (issue #209, ADR-0064); its Exhibition section serves exhibitions (issue #208, ADR-0066).
 
 ### What a slot path points at, per widget
 

@@ -186,7 +186,7 @@ describe("EntityRefAutocomplete", () => {
     const input = await screen.findByRole("combobox", { name: "Search to add to Same As" });
     await user.type(input, "https://www.wikidata.org/entity/Q12418");
     const option = await screen.findByRole("option", {
-      name: "Link to https://www.wikidata.org/entity/Q12418 as Object",
+      name: "Link to https://www.wikidata.org/entity/Q12418 as Human-Made Object",
     });
     expect(option).toBeTruthy();
     await user.keyboard("{ArrowDown}{Enter}");
@@ -216,7 +216,9 @@ describe("EntityRefAutocomplete", () => {
       name: "Search to add to Part of Abstract Work",
     });
     await user.type(input, "Night Watch series");
-    expect(await screen.findByRole("option", { name: /Create new Abstract work/ })).toBeTruthy();
+    expect(
+      await screen.findByRole("option", { name: /Create new Propositional Object/ }),
+    ).toBeTruthy();
     await waitFor(() => {
       const searched = requests.filter((request) => request.url.includes("autocomplete"));
       expect(searched.length).toBeGreaterThan(0);

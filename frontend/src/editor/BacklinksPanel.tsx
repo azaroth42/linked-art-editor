@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { type BacklinkItem, useBacklinks } from "../api/hooks/curation.ts";
 import { DisclosureIcon } from "../app/DisclosureIcon.tsx";
-import { CARD, PANEL_HEADING, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import { SECONDARY_BUTTON, STANDALONE_LINK, TOOL_PART, TOOL_PART_HEADING } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { ERROR, HELP } from "../widgets/styles.ts";
 import { editorFocusPath, editorPath } from "./links.ts";
@@ -40,8 +40,8 @@ export function BacklinksPanel({ recordId, expanded, onToggle, reloadKey }: Back
 
   const data = backlinks.data;
   return (
-    <section aria-labelledby={headingId} className={`${CARD} w-full`} data-testid="backlinks">
-      <h2 id={headingId} className={PANEL_HEADING}>
+    <section aria-labelledby={headingId} className={TOOL_PART} data-testid="backlinks">
+      <h3 id={headingId} className={TOOL_PART_HEADING}>
         <button
           type="button"
           className="inline-flex min-h-6 min-w-6 items-center gap-2 rounded-control text-start hover:text-accent"
@@ -57,7 +57,7 @@ export function BacklinksPanel({ recordId, expanded, onToggle, reloadKey }: Back
             </span>
           )}
         </button>
-      </h2>
+      </h3>
       <div id={bodyId} hidden={!expanded} className="mt-2 flex flex-col gap-3">
         {expanded && (
           <>
@@ -78,12 +78,12 @@ export function BacklinksPanel({ recordId, expanded, onToggle, reloadKey }: Back
             {data !== undefined && data.total === 0 && <p>{t("backlinks.none")}</p>}
             {data?.predicates.map((group) => (
               <div key={group.predicate} className="flex flex-col gap-1">
-                <h3 className="font-semibold text-ink" title={group.predicate}>
+                <h4 className="font-semibold text-ink" title={group.predicate}>
                   {t("backlinks.predicate", {
                     term: group.term ?? group.predicate,
                     count: group.count,
                   })}
-                </h3>
+                </h4>
                 <ul className="flex flex-col gap-1 ps-4">
                   {group.items.map((item) => (
                     <BacklinkEntry key={item.uri} item={item} />

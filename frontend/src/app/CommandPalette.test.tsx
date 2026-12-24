@@ -175,7 +175,7 @@ describe("CommandPalette", () => {
     await user.keyboard("{Enter}"); // "New record" is first
     await within(dialog).findByRole("heading", { name: "New record" });
     await within(dialog).findByRole("option", { name: "Person" });
-    expect(optionNames(dialog)).toEqual(["Object", "Person"]);
+    expect(optionNames(dialog)).toEqual(["Human-Made Object", "Person"]);
     // Escape goes back to the actions, not out of the palette.
     await user.keyboard("{Escape}");
     await within(dialog).findByRole("heading", { name: "Go to" });
@@ -240,14 +240,16 @@ describe("CommandPalette", () => {
       renderApp(withTemplates);
       const dialog = await openNewRecord(user);
       expect(optionNames(dialog)).toEqual([
-        "Object",
+        "Human-Made Object",
         "Person",
-        "Object and its visual contentVisual work + Object",
-        "PaintingObject",
+        "Object and its visual contentVisual Item + Human-Made Object",
+        "PaintingHuman-Made Object",
       ]);
       expect(within(dialog).getByRole("group", { name: "Templates" })).toBeDefined();
       await user.type(within(dialog).getByRole("combobox"), "visual");
-      expect(optionNames(dialog)).toEqual(["Object and its visual contentVisual work + Object"]);
+      expect(optionNames(dialog)).toEqual([
+        "Object and its visual contentVisual Item + Human-Made Object",
+      ]);
     });
 
     it("creates a one-record template at once and opens it", async () => {

@@ -268,10 +268,6 @@ test("a IIIF manifest and a IIIF image service get their standards", async ({ br
   });
   await openEditor(page, id);
   const form = page.getByTestId("profile-form");
-  await form
-    .locator('[data-section="digital"]')
-    .getByRole("button", { name: "Add details" })
-    .click();
 
   // A manifest's address typed into a web page entry: the lookup completes its standard.
   const pages = form.getByRole("group", { name: "Web Pages and Documents", exact: true });

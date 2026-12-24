@@ -8,7 +8,7 @@ version: 1
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -32,6 +32,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Descriptions of the image, rights statements and other statements, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: type_of_work
         label:
           en: Type and Style
@@ -40,6 +59,57 @@ sections:
         path: classified_as
         widget: classification
         value_set: vocab:type_of_work
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Creation
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: Who created the image or design, each with a role such as artist or designer.
+        path: created_by
+        widget: production
+        value_set: vocab:production_roles
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_date
+        label:
+          en: Creation Date
+        help_text:
+          en: "When the image was created, as an EDTF date such as 1881 or 1921/1922"
+        path: created_by.timespan
+        widget: edtf
+        multiple: false
+        required: false
+        advanced: false
+      - id: creation_place
+        label:
+          en: Creation Place
+        help_text:
+          en: Where the image was created.
+        path: created_by.took_place_at
+        widget: entity_ref
+        allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Web Pages
+    slots:
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the image, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -112,42 +182,6 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: creation
-    label:
-      en: Creation
-    slots:
-      - id: created_by
-        label:
-          en: Creation
-        help_text:
-          en: Who created the image or design, each with a role such as artist or designer.
-        path: created_by
-        widget: production
-        value_set: vocab:production_roles
-        multiple: false
-        required: false
-        advanced: false
-      - id: creation_date
-        label:
-          en: Creation Date
-        help_text:
-          en: "When the image was created, as an EDTF date such as 1881 or 1921/1922"
-        path: created_by.timespan
-        widget: edtf
-        multiple: false
-        required: false
-        advanced: false
-      - id: creation_place
-        label:
-          en: Creation Place
-        help_text:
-          en: Where the image was created.
-        path: created_by.took_place_at
-        widget: entity_ref
-        allowed_classes: [Place]
-        multiple: true
-        required: false
-        advanced: false
   - id: rights
     label:
       en: Rights
@@ -160,37 +194,6 @@ sections:
         path: subject_to[Right]
         widget: event
         value_set: vocab:right_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: about
-    label:
-      en: Description
-    slots:
-      - id: description
-        label:
-          en: Description
-        help_text:
-          en: Descriptions of the image, rights statements and other statements, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Web Pages
-    advanced: true
-    slots:
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages and other online documents about the image, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false

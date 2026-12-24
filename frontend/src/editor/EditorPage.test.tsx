@@ -154,41 +154,58 @@ describe("EditorPage heading (#314)", () => {
   it("is the record's label in the reader's language, with the class and the id", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-CA"]);
     renderEditor("en");
-    const heading = await screen.findByRole("heading", { level: 1, name: "La Ronde de nuit" });
-    expect(heading.getAttribute("lang")).toBe("fr");
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "La Ronde de nuit, Human-Made Object",
+    });
+    expect(within(heading).getByText("La Ronde de nuit").getAttribute("lang")).toBe("fr");
     expect(heading.getAttribute("title")).toBe("La Ronde de nuit");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const group = heading.closest("hgroup") as HTMLElement;
     expect(within(group).getByText("Editing")).toBeTruthy();
-    expect(within(group).getByText("Object")).toBeTruthy();
+    expect(within(group).getByText("Human-Made Object")).toBeTruthy();
     expect(within(group).getByText(`Record ${ID}`)).toBeTruthy();
-    await waitFor(() => expect(document.title).toBe("Edit: La Ronde de nuit – Laertes"));
+    await waitFor(() =>
+      expect(document.title).toBe("Edit: La Ronde de nuit (Human-Made Object) – Laertes"),
+    );
   });
 
   it("follows the draft as the title is edited", async () => {
     const doc = renderEditor("en");
-    await screen.findByRole("heading", { level: 1, name: "The Night Watch" });
+    await screen.findByRole("heading", { level: 1, name: "The Night Watch, Human-Made Object" });
     act(() => {
       const contents = getPath(doc, "identified_by.content") as Y.Text[];
       contents[0]?.insert("The Night Watch".length, " (copy)");
     });
-    await screen.findByRole("heading", { level: 1, name: "The Night Watch (copy)" });
-    await waitFor(() => expect(document.title).toBe("Edit: The Night Watch (copy) – Laertes"));
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "The Night Watch (copy), Human-Made Object",
+    });
+    await waitFor(() =>
+      expect(document.title).toBe("Edit: The Night Watch (copy) (Human-Made Object) – Laertes"),
+    );
   });
 
   it("falls back to the stored label of a record without names", async () => {
     renderEditor("en", { ...RECORD, identified_by: [] });
-    await screen.findByRole("heading", { level: 1, name: "Stored label" });
+    await screen.findByRole("heading", { level: 1, name: "Stored label, Human-Made Object" });
     // The live draft has been read by now, too.
     expect(await rawLabel()).toBe("Stored label");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Stored label");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Stored label, Human-Made Object",
+    );
   });
 
   it("says Untitled record when there is no label yet", async () => {
     renderEditor("en", { "@context": CONTEXT, id: RECORD_URI, type: "HumanMadeObject" });
-    const heading = await screen.findByRole("heading", { level: 1, name: "Untitled record" });
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Untitled record, Human-Made Object",
+    });
     expect(heading.hasAttribute("title")).toBe(false);
-    await waitFor(() => expect(document.title).toBe("Edit: Untitled record – Laertes"));
+    await waitFor(() =>
+      expect(document.title).toBe("Edit: Untitled record (Human-Made Object) – Laertes"),
+    );
   });
 });
 

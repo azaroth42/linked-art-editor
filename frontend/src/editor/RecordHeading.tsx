@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
-import { BADGE_NEUTRAL, PAGE_HEADING, RECORD_ADDRESS } from "../app/styles.ts";
+import { CLASS_LABEL, PAGE_HEADING, RECORD_ADDRESS } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { displayLabel, localeChain } from "../crdt/displayLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
@@ -10,7 +10,8 @@ import { useYPath } from "../crdt/useYPath.ts";
 
 /**
  * The heading of the editor page: the record's label as the `<h1>`, with "Editing" and the class
- * above it and the record id below, and the document title "Edit: <label>".
+ * above it and the record id below, and the document title "Edit: <label> (<class>)". The class is
+ * also in the `<h1>` for screen readers, which move from heading to heading.
  *
  * The label is chosen as in search results and the Public Reader ({@link displayLabel}) and
  * follows the names of the live draft (the root `_label` is only ever derived from them, so the
@@ -41,18 +42,24 @@ export function RecordHeading({
   const label = loaded && source !== null ? displayLabel(source, labelLanguage, chain) : null;
   const recordClass = typeof jsonld?.type === "string" ? jsonld.type : null;
   const text = label?.text ?? t(loaded ? "page.untitled" : "page.title");
-  useDocumentTitle(loaded ? t("page.title_of", { label: text }) : text);
+  const className =
+    loaded && recordClass !== null
+      ? t(`classes.${recordClass}`, { defaultValue: recordClass })
+      : null;
+  let title = text;
+  if (className !== null) {
+    title = t("page.title_of_class", { label: text, class: className });
+  } else if (loaded) {
+    title = t("page.title_of", { label: text });
+  }
+  useDocumentTitle(title);
 
   return (
     <hgroup className="flex max-w-full min-w-0 flex-col gap-1.5">
       {loaded && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+        <p className="flex flex-wrap items-center gap-2 text-ink-muted">
           {t("page.editing")}
-          {recordClass !== null && (
-            <span className={BADGE_NEUTRAL}>
-              {t(`classes.${recordClass}`, { defaultValue: recordClass })}
-            </span>
-          )}
+          {className !== null && <span className={CLASS_LABEL}>{className}</span>}
         </p>
       )}
       <h1
@@ -60,9 +67,11 @@ export function RecordHeading({
           loaded && label === null ? "text-ink-subtle italic" : "text-ink"
         }`}
         title={label?.text}
-        lang={label?.language ?? undefined}
       >
-        {text}
+        <span lang={label?.language ?? undefined}>{text}</span>
+        {className !== null && (
+          <span className="sr-only">{t("page.heading_class", { class: className })}</span>
+        )}
       </h1>
       <p className={RECORD_ADDRESS}>{t("page.record_id", { id })}</p>
     </hgroup>
