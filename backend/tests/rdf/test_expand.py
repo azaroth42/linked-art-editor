@@ -794,6 +794,16 @@ def test_an_integer_beyond_the_double_range_is_rejected(value: int) -> None:
         expand_to_ntriples(doc, 1)
 
 
+@pytest.mark.parametrize("value", [10**309, -(10**309), [1, {"deep": [10**309]}]])
+def test_a_huge_integer_in_an_undefined_property_is_dropped_with_it(value: Any) -> None:
+    """Issue #307: it gives no triple, so there is no literal to refuse."""
+    doc = record()
+    expected = expand_to_ntriples(doc, 1)
+    doc["not_in_the_context"] = value
+    doc["produced_by"]["not_in_the_context"] = value
+    assert expand_to_ntriples(doc, 1) == expected
+
+
 def test_numbers_and_booleans_have_canonical_lexical_forms() -> None:
     node = RECORD + "/node/0192f0c1-0000-7000-8000-0000000000c1"
     doc = {

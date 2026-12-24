@@ -26,9 +26,12 @@ data (QLever holds only published records). Order of the checks, each before any
    gets neither, because QLever lets the parameters override the query's clauses.
 5. **Forward** to ``LAE_QLEVER_URL`` (the query endpoint; never ``LAE_QLEVER_UPDATE_URL``, never
    the access token, no cookie or header of the caller but a known ``Accept``) as a form ``POST``
-   with ``query``, the graphs and ``timeout=<sparql_public_timeout_s>s``, under our own timeout of
-   the same length (504 ``LAE-SPARQL-008``). At most ``MAX_CONCURRENT`` queries of this process run
-   at once; the others wait within their timeout. QLever refuses (403) a ``timeout`` above its own
+   with ``query``, the graphs and ``timeout``, under our own timeout of
+   ``sparql_public_timeout_s`` (504 ``LAE-SPARQL-008``). At most ``MAX_CONCURRENT`` queries of this
+   process run at once; the others wait, and **the wait counts**: QLever gets the time that is left
+   as its ``timeout``, so that it does not work on after we have given up. A query that waited and
+   has less than ``MIN_LEFT_S`` left is answered 504 without being sent (with a limit of 1 s, that
+   is every query that had to wait). QLever refuses (403) a ``timeout`` above its own
    ``default-query-timeout`` from a caller without the access token; the proxy then sends the query
    once more without ``timeout``, so that QLever's own limit applies (a ``sparql_public_timeout_s``
    above it cannot lengthen a query, but no longer fails them all).
@@ -77,6 +80,8 @@ from lae.sync.active import read_active_session
 
 MAX_RESPONSE_BYTES: Final = 16 * 1024 * 1024
 MAX_CONCURRENT: Final = 8
+MIN_LEFT_S: Final = 1.0
+"""A query that waited for a slot and has less than this left is not sent to QLever."""
 MAX_DETAIL_CHARS: Final = 1000
 MAX_FORM_FIELDS: Final = 50
 RATE_LIMITER_STATE: Final = "sparql_rate_limiter"
@@ -183,12 +188,13 @@ async def _forward(
     qlever_url: str,
     checked: CheckedQuery,
     accept: str,
-    timeout_s: int,
+    left_s: float,
     graphs: list[str],
 ) -> Response:
     """Send the checked query to QLever's query endpoint; read the bounded answer.
 
-    ``graphs`` are the graphs it may read, unless it names its own.
+    ``left_s`` is the time the query has, for QLever and for us. ``graphs`` are the graphs it may
+    read, unless it names its own.
     """
     headers = {"Accept": accept, "Content-Type": FORM, "Accept-Encoding": "identity"}
 
@@ -198,7 +204,7 @@ async def _forward(
 
     async def ask(data: dict[str, str | list[str]]) -> tuple[int, str, bytes]:
         async with client.stream(
-            "POST", qlever_url, data=data, headers=headers, timeout=float(timeout_s)
+            "POST", qlever_url, data=data, headers=headers, timeout=left_s
         ) as answer:
             body = bytearray()
             async for chunk in answer.aiter_bytes():
@@ -207,7 +213,7 @@ async def _forward(
                     raise Refusal(502, public.RESPONSE_TOO_LARGE, {"max_bytes": MAX_RESPONSE_BYTES})
             return answer.status_code, answer.headers.get("content-type", accept), bytes(body)
 
-    code, media_type, body = await ask({**form, "timeout": f"{timeout_s}s"})
+    code, media_type, body = await ask({**form, "timeout": f"{int(left_s * 1000)}ms"})
     if code == status.HTTP_403_FORBIDDEN:
         # The timeout is above QLever's own and we send no access token (module docstring).
         code, media_type, body = await ask(form)
@@ -302,10 +308,14 @@ async def _answer(
         accept = _accept(request.headers.get("accept"), checked.form)
         try:
             async with asyncio.timeout(timeout_s):
+                left_s = float(timeout_s)
+                must_wait, since = semaphore.locked(), time.monotonic()
                 async with semaphore:
-                    response = await _forward(
-                        client, qlever_url, checked, accept, timeout_s, graphs
-                    )
+                    if must_wait:
+                        left_s -= time.monotonic() - since
+                        if left_s < MIN_LEFT_S:
+                            raise Refusal(504, public.TIMED_OUT, {"seconds": timeout_s})
+                    response = await _forward(client, qlever_url, checked, accept, left_s, graphs)
         except TimeoutError as exc:
             raise Refusal(504, public.TIMED_OUT, {"seconds": timeout_s}) from exc
         except httpx.TimeoutException as exc:

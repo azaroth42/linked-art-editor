@@ -46,11 +46,12 @@ from lae.bootstrap.common import QLEVER_INDEX_WATERMARK
 from lae.bootstrap.export import export_nt
 from lae.bootstrap.index import build_index, stop_command
 from lae.ops.health import qlever_delta_triples
-from lae.rdf.search_form import SEARCH_VERSION, search_triples
+from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS, SEARCH_VERSION, search_triples
 from lae.settings import Settings
 from lae.sidecar.datasets import version_graph
 from lae.sidecar.ingest import ingest
 from lae.sidecar.service import get_dataset
+from lae.sparql import DEFAULT_GRAPH
 from lae.sync import rebuild, worker
 from lae.sync.active import ACTIVE_KEY, IndexClients, client_for, legacy_index, read_active
 from lae.sync.audit import audit_index, found_triples, index_query, search_query, triples_of
@@ -528,6 +529,54 @@ async def test_the_fixture_never_touches_the_owners_servers(
     with pytest.raises(AssertionError):
         rig.control.stop("lae", rig.green_port)  # not a name this fixture or a rebuild gave
     assert rig.control.calls == []
+
+
+async def test_audit_repair_converges(
+    rig: Rig, served: Served, editor: Caller, conn: asyncpg.Connection, db_engine: AsyncEngine
+) -> None:
+    """Contract 2.20d test 17 on QLever: triples taken from and added to both graphs behind the
+    worker's back are put right by ``audit --repair`` and the worker, and nothing else changes."""
+    damaged_id, damaged = await publish_new(
+        served, editor, measured("Damaged Dunlin", 59.4, 2**64 - 1), "HumanMadeObject"
+    )
+    right_id, _ = await publish_new(served, editor, person("Right Redstart"))
+    await rig.build_blue()
+    settings = rig.settings
+    await request_rebuild(conn, trigger="manual", actor=None, reason="audit repair")
+    state = await run_rebuild(settings, rig.control)
+    assert state.phase == RebuildPhase.SWAPPED, state.error
+    index = await read_active(conn, settings)
+    client = client_for(index, settings)
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    ours = {str(damaged_id), str(right_id)}
+
+    async def audited(*, repair: bool = False) -> Any:
+        return await audit_index(sessions, IndexClients(settings), sample=1_000_000, repair=repair)
+
+    try:
+        # No worker runs here: until their events are done the two records are unsynced.
+        target = await resolve_target(conn, settings, None)
+        assert (await process_batch(conn, target)).outcome == "done"
+        before = await audited()
+        assert before.unsynced == 0 and not ours & set(before.records)
+        await client.update(
+            f"DELETE WHERE {{ GRAPH <{DEFAULT_GRAPH}> {{ <{damaged}> ?p ?o }} }} ;\n"
+            f"DELETE WHERE {{ GRAPH <{SEARCH_GRAPH}> {{ <{damaged}> ?p ?o }} }} ;\n"
+            f'INSERT DATA {{ <{damaged}> <{HAS_VALUE}> "stray" . '
+            f'GRAPH <{SEARCH_GRAPH}> {{ <{damaged}> <{SEARCH_NS}word> "stray" }} }}'
+        )
+        version = await conn.fetchval("SELECT version FROM records WHERE id = $1", damaged_id)
+        summary = await audited(repair=True)
+        assert ours & set(summary.records) == ours & set(summary.repaired) == {str(damaged_id)}
+        assert summary.repair_left == [] and str(damaged_id) not in summary.needs_rebuild
+        assert (await process_batch(conn, target)).outcome == "done"
+        after = await audited()
+        assert after.unsynced == 0 and not ours & set(after.records)
+        assert version == await conn.fetchval(
+            "SELECT version FROM records WHERE id = $1", damaged_id
+        )
+    finally:
+        await client.aclose()
 
 
 # -- issue #293: integers QLever cannot hold ------------------------------------------------------

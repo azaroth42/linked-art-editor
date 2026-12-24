@@ -56,7 +56,8 @@ An update that does not integrate completely (it depends on something the room d
 client's sync step 2 it is dropped (the step 2 carries it again); after that step 2 the socket
 is closed with ``4100 resync`` (y-websocket reconnects and its next step 2 carries it); a step 2
 that does not integrate closes it with final ``4422 incomplete-update`` (the editor resets). A
-draft stored before #215 that does not replay completely is frozen: every socket is read-only.
+draft stored before #215 that does not replay completely, or one that cannot be compacted and
+reached the freeze bound (invariant 11), is frozen: every socket is read-only.
 
 Internal RPC ``/internal/...`` (ADR-0011; header ``X-Internal-Token: <LAE_INTERNAL_TOKEN>``)
 -----------------------------------------------------------------------------------------

@@ -33,6 +33,9 @@ STATE_KEY: Final = "autocomplete"
 BUILDING: Final = "building"
 READY: Final = "ready"
 
+STATE_TTL_S: Final = 5.0
+"""Seconds for which an ``api`` process believes the state it read (``lae.search.autocomplete``)."""
+
 INDEX_BATCH: Final = 1_000
 """Entities ``index_pending`` does in one transaction."""
 

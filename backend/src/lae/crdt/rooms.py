@@ -423,9 +423,10 @@ class IncompleteUpdateError(RoomError):
 
 
 class FrozenDraftError(RoomError):
-    """The draft was stored before issue #215 with updates that never integrated completely.
+    """The draft is frozen: its room takes no update; publishing or discarding it ends the epoch.
 
-    Its room takes no update (invariant 9); publishing or discarding it ends the epoch.
+    Either it was stored before issue #215 with updates that do not replay completely (invariant
+    9), or it cannot be compacted and reached the freeze bound (invariant 11, issue #226).
     """
 
 

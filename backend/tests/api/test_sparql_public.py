@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from lae.api import sparql_public
 from lae.db.models import SidecarDataset
 from lae.rdf.search_form import SEARCH_GRAPH
 from lae.sparql import DEFAULT_GRAPH, public
@@ -97,7 +98,7 @@ async def test_get_and_post_forward_only_the_checked_query(db_url: str) -> None:
     for index, request in enumerate(qlever.seen):
         assert request.method == "POST"
         assert str(request.url) == QLEVER_URL  # the query endpoint, never the update one
-        assert qlever.form(index) == {"query": [SELECT], "timeout": ["30s"], **GRAPHS}
+        assert qlever.form(index) == {"query": [SELECT], "timeout": ["30000ms"], **GRAPHS}
         assert ACCESS_TOKEN not in str(request.url) + request.content.decode()
         assert "authorization" not in request.headers
         assert "cookie" not in request.headers
@@ -223,7 +224,59 @@ async def test_our_own_timeout(db_url: str, db_engine: AsyncEngine) -> None:
         "path": "/sparql",
         "params": {"seconds": 1},
     }
-    assert qlever.form() == {"query": [SELECT], "timeout": ["1s"], **GRAPHS}
+    assert qlever.form() == {"query": [SELECT], "timeout": ["1000ms"], **GRAPHS}
+
+
+@pytest.mark.usefixtures("settings_reset")
+async def test_sparql_time_left(
+    db_url: str, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait for a slot counts (contract 2.20d §2.11, test 29): QLever gets the time that is
+    left, and a query with less than ``MIN_LEFT_S`` left is not sent."""
+    monkeypatch.setattr(sparql_public, "MAX_CONCURRENT", 1)
+    monkeypatch.setattr(sparql_public, "MIN_LEFT_S", 2.0)
+    await set_setting(db_engine, "sparql_public_timeout_s", 4)
+    async with proxy(db_url) as (served, qlever):
+        asked = asyncio.Event()
+        free = asyncio.Event()
+
+        async def until_free(request: httpx.Request) -> httpx.Response:
+            asked.set()
+            await free.wait()
+            return await qlever.answer(request)
+
+        qlever.handler = until_free
+
+        async def ask() -> httpx.Response:
+            return await served.client.get("/sparql", params={"query": SELECT})
+
+        async def with_one_waiting(seconds: float) -> tuple[httpx.Response, httpx.Response]:
+            asked.clear()
+            free.clear()
+            first = asyncio.create_task(ask())
+            await asyncio.wait_for(asked.wait(), 10)
+            second = asyncio.create_task(ask())
+            await asyncio.sleep(seconds)
+            free.set()
+            return await first, await second
+
+        first, waited = await with_one_waiting(1.0)
+        assert (first.status_code, waited.status_code) == (200, 200), waited.text
+        times = [int(qlever.form(index)["timeout"][0].removesuffix("ms")) for index in (0, 1)]
+        assert times[0] == 4000
+        assert 2000 <= times[1] <= 3300
+        assert qlever.seen[1].extensions["timeout"]["read"] == pytest.approx(
+            times[1] / 1000, abs=0.01
+        )
+
+        first, late = await with_one_waiting(2.6)
+        assert first.status_code == 200
+        assert (late.status_code, late.json()["code"]) == (504, public.TIMED_OUT)
+        assert late.json()["params"] == {"seconds": 4}
+        assert len(qlever.seen) == 3  # not the late one
+        # Its slot is free again, and a query that need not wait has the whole time.
+        assert (await ask()).status_code == 200
+        assert qlever.form()["timeout"] == ["4000ms"]
 
 
 @pytest.mark.usefixtures("settings_reset")
@@ -340,7 +393,7 @@ async def test_a_timeout_qlever_refuses_is_sent_again_without_it(
     assert response.status_code == 200, response.text
     assert response.json() == RESULT
     assert [qlever.form(index) for index in range(2)] == [
-        {"query": [SELECT], "timeout": ["120s"], **GRAPHS},
+        {"query": [SELECT], "timeout": ["120000ms"], **GRAPHS},
         {"query": [SELECT], **GRAPHS},  # hidden the second time too
     ]
     for request in qlever.seen:
@@ -461,6 +514,6 @@ async def test_a_query_with_its_own_dataset_keeps_it(
     assert response.status_code == 200, response.text
     assert qlever.form() == {
         "query": [query],
-        "timeout": ["30s"],
+        "timeout": ["30000ms"],
         **({} if own else GRAPHS),
     }

@@ -253,6 +253,37 @@ async def unsynced_records(
     return frozenset(row[0] for row in rows), mark
 
 
+_IS_UNSYNCED: Final = text(
+    """
+    SELECT EXISTS (
+      SELECT 1 FROM outbox_events AS e
+      WHERE e.record_id = :id AND (
+        e.id > coalesce(
+          (SELECT CASE WHEN jsonb_typeof(value) = 'number' THEN value::bigint END
+           FROM sync_state WHERE key = :watermark_key),
+          0)
+        OR (e.status <> 'done' AND NOT EXISTS (
+          SELECT 1 FROM outbox_events AS later
+          WHERE later.record_id = e.record_id AND later.id > e.id))
+      )
+    )
+    """
+)
+
+
+async def is_unsynced(session: AsyncSession, record_id: UUID) -> bool:
+    """Whether the record is in ``S`` (step S2) now, in one statement.
+
+    The answer lasts as long as the caller holds the record's row lock: every writer of an event
+    takes it (contract 1.11 item 10).
+    """
+    return bool(
+        await session.scalar(
+            _IS_UNSYNCED, {"id": record_id, "watermark_key": QLEVER_INDEX_WATERMARK}
+        )
+    )
+
+
 def _swapped(before: SyncMark, after: SyncMark) -> bool:
     """S5: the watermark went down, the watermark time changed, or the active index's generation
     changed (a swap or a rollback, Step 2.18); a higher watermark is fine."""

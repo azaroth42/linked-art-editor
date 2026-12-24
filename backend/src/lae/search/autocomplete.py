@@ -53,7 +53,7 @@ from lae.api.records import RECORD_TYPES
 from lae.auth import CurrentUser, current_user
 from lae.autocomplete.facts import CLASS_CODES, NOT_AT_START, class_lexeme, life_dates
 from lae.autocomplete.fold import MAX_KEY_CHARS, fold_words, name_key
-from lae.autocomplete.store import STATE_KEY, driver_connection, index_state
+from lae.autocomplete.store import STATE_KEY, STATE_TTL_S, driver_connection, index_state
 from lae.db.models import SyncState
 from lae.db.session import get_session
 from lae.labels.transclude import resolve_label
@@ -76,8 +76,6 @@ AUTOCOMPLETE_SLOTS: Final = 8
 """Requests of one process that run at the same time."""
 GATE_TIMEOUT_S: Final = 5.0
 """Longest wait for a slot."""
-STATE_TTL_S: Final = 5.0
-"""Seconds for which a process believes the state it read."""
 STATEMENT_TIMEOUT_MS: Final = 2_000
 WORK_MEM: Final = "64MB"
 """``work_mem`` of the search. A short beginning of a word (``joh``, ``com``) is found in tens of
