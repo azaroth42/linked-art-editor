@@ -11,12 +11,14 @@ from typing import Any
 import asyncpg
 import pyoxigraph
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.bootstrap import export as export_module
 from lae.bootstrap.common import BootstrapError, asyncpg_dsn
 from lae.bootstrap.index import read_meta
 from lae.sidecar.datasets import version_graph
 from lae.sidecar.ingest import ingest
+from lae.sidecar.service import get_dataset
 from lae.sync import rebuild
 from lae.sync.qlever_client import QLeverError
 from lae.sync.rebuild import RebuildError, RebuildPhase
@@ -136,11 +138,20 @@ async def test_a_never_published_record_is_not_exported(world: World) -> None:
 
 
 @pytest.mark.usefixtures("clean_sidecars")
-async def test_sidecar_graphs_are_in_green(world: World, tmp_path: Path) -> None:
+async def test_sidecar_graphs_are_in_green(
+    world: World, tmp_path: Path, db_engine: AsyncEngine
+) -> None:
     settings = world.settings.model_copy(update={"sidecar_dir": tmp_path / "sidecars"})
     world.settings = settings
     source = write_jsonl(tmp_path / "ulan.jsonl", ulan_person("500011051", "Rembrandt"))
-    manifest = await ingest("ulan", source, "rb1", settings=settings)
+    # Loaded into PostgreSQL only (issue #311): the rebuild brings it into the index.
+    manifest = await ingest("ulan", source, "rb1", settings=settings, no_graph=True)
+
+    async def in_index() -> bool | None:
+        async with AsyncSession(db_engine) as session:
+            return (await get_dataset(session, "ulan")).in_index
+
+    assert await in_index() is False
     record, _ = await world.publish("Sidecar Sims")
     await world.sync()
     state = await world.rebuild()
@@ -150,6 +161,7 @@ async def test_sidecar_graphs_are_in_green(world: World, tmp_path: Path) -> None
     quads = list(green.quads_for_pattern(None, None, None, graph))
     assert len(quads) == manifest["triples"]
     assert any(q.subject.value == f"{ULAN}500011051" for q in quads)
+    assert await in_index() is True
     await world.assert_exact(green, [record])
 
 

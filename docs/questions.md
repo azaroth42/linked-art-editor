@@ -2624,10 +2624,11 @@ which over-represent large records), not measurements.
    and would need a converter.*
 2. **Full ULAN (~300,000 records, ~250 M triples, a few hours) and TGN (~2.5 M places, several
    hundred million triples, most of a day).** QLever's `INSERT DATA` is not meant for hundreds
-   of millions of triples. *Default: run the full load with `LAE_QLEVER_URL` unset, so it writes
-   only the rows and `<version>.nq.gz` (`graph_built: false`), then rebuild the index
-   (`lae bootstrap export-nt`, which appends every live version's N-Quads, then `build-index`,
-   ADR-0002's blue/green swap). Keep SPARQL Update loads for samples and monthly deltas
+   of millions of triples. *Default: run the full load with `lae sidecar load --no-graph`, so it
+   writes only the rows and `<version>.nq.gz` (`graph_built: false`), then rebuild the index
+   (`lae qlever rebuild`, which copies every live version's N-Quads) and run `lae vocab
+   refresh-membership`. (Corrected by issue #311: unsetting `LAE_QLEVER_URL`, as this said, has no
+   effect once a blue/green rebuild has run.) Keep SPARQL Update loads for samples and monthly deltas
    (`lae sidecar getty-changes` lists what changed).*
 3. **TGN without coordinates.** Getty's TGN Linked Art has no `defined_by` (checked on Amsterdam,
    Leiden, Noord-Holland and the Netherlands), so "Seed from gazetteer" offers GeoNames places

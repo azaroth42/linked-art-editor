@@ -93,6 +93,30 @@ def test_load_list_and_unload(
     assert "sidecar.load" in actions and "sidecar.unload" in actions
 
 
+def test_no_graph_tells_the_operator_that_the_index_lacks_the_dataset(
+    environment: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Nothing listens there: any request would fail the load with LAE-SIDECAR-006.
+    monkeypatch.setenv("LAE_QLEVER_URL", "http://127.0.0.1:1")
+    get_settings.cache_clear()
+    source = write_jsonl(tmp_path / "ulan.jsonl", person("1", "One"))
+    argv = ["sidecar", "load", "ulan", str(source), "--version", "v1"]
+    assert main(argv) == 1
+    assert "LAE-SIDECAR-006" in capsys.readouterr().err
+
+    assert main([*argv, "--no-graph"]) == 0
+    captured = capsys.readouterr()
+    assert '"graph_built": false' in captured.out
+    assert "NOT in the QLever index" in captured.err and "lae qlever rebuild" in captured.err
+
+    assert main(["sidecar", "list"]) == 0
+    ulan = next(row for row in summary(capsys)["datasets"] if row["id"] == "ulan")
+    assert ulan["in_index"] is False
+
+
 def test_geonames_files_convert_to_jsonl(
     environment: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -23,6 +23,7 @@ function dataset(id: string, extra: Partial<SidecarDataset> = {}): SidecarDatase
     loaded_at: null,
     status: "unloaded",
     manifest: {},
+    in_index: null,
     ...extra,
   };
 }
@@ -34,6 +35,7 @@ const DATASETS = [
     entity_count: 52345,
     loaded_at: "2026-12-01T10:00:00Z",
     status: "active",
+    in_index: true,
   }),
   dataset("ulan", {
     status: "failed",
@@ -89,6 +91,22 @@ describe("SidecarsPage", () => {
     expect(screen.getByTestId("sidecar-ulan").textContent).toContain(
       "Loading version 2026-11 failed (LAE-SIDECAR-007).",
     );
+  });
+
+  it("says when a live version waits for the next index rebuild", async () => {
+    renderPage({
+      "GET /api/admin/sidecars": () =>
+        Response.json([
+          dataset("aat", { version: "1", status: "active", in_index: true }),
+          dataset("tgn", { version: "2", status: "active", in_index: false }),
+          dataset("ulan"),
+        ]),
+    });
+    const note = await screen.findByTestId("sidecar-not-in-index-tgn");
+    expect(note.textContent).toBe("Not in the search index yet. The next index rebuild adds it.");
+    expect(screen.getByTestId("sidecar-status-tgn").textContent).toBe("Active");
+    expect(screen.queryByTestId("sidecar-not-in-index-aat")).toBeNull();
+    expect(screen.queryByTestId("sidecar-not-in-index-ulan")).toBeNull();
   });
 
   // jsdom's File cannot go into Node's FormData, so the upload itself is left to the e2e test
