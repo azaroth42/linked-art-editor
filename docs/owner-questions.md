@@ -326,6 +326,18 @@ when the words are in *different* names of it (today: all in one name), so it fi
 counts take about 1 s on the development Mac, above the 500 ms target; with 10 people everything
 is under 0.2 s. *Default: accept both, and show the results before the counts.*
 
+**B48. Autocomplete from PostgreSQL: three choices** (issue #304, detail: `questions.md`
+"Autocomplete from PostgreSQL"; contract 2.20c, ADR-0073). Not built yet.
+1. **The 100 ms target is measured with one typed word**, the mix used so far. In a prototype one API
+   process reached 79 to 101 ms with 100 clients that never pause. Several words took 112 to 121 ms,
+   and about 100 ms with two API processes. *Default: one word is the pass line, with one process;
+   several words are reported. If one word misses it too, you decide whether to run two processes.*
+2. **Accents, apostrophes and special letters are ignored** (`Lodz` finds Łódź), and two or more words
+   of only one or two letters (`la co`) find only names that begin that way. *Default: accept both.*
+3. **Chinese and Japanese names without spaces are found by their beginning only**, as today, and one
+   character is still too short to search. *Default: leave it.* Finding text inside such names is
+   possible later and needs a rebuild of the tables.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

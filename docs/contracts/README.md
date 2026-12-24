@@ -12,3 +12,12 @@ A contract contains, in this order:
 6. **Out of scope / later steps:** what not to build now.
 
 The Opus implementer builds to the contract and stops to report if the contract is wrong. The larger-model reviewer checks the core against it and merges.
+
+## Later than the step contracts
+
+Contracts that change something already built carry the step they belong to plus a letter.
+
+| Contract | Issue | Subject |
+| :-- | :-- | :-- |
+| `1.8c-one-lineage.md` | #226 | one lineage for `crdt-ws` rooms (ADR-0070) |
+| `2.20c-postgres-autocomplete.md` | #304 | autocomplete from PostgreSQL names tables (ADR-0073) |

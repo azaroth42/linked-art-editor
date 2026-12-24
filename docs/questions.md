@@ -3510,3 +3510,28 @@ changed. Two points need the owner's confirmation (owner-questions B47); neither
    Mac (page: 109 ms). QLever is then limited by processor time. Meeting 500 ms needs more cores,
    more than one QLever server, or cached counts. Default: show the page first and accept late
    counts under that load; the 500 ms target is met for the 10 clients that the Step 2.20 gate used.
+
+## Autocomplete from PostgreSQL
+
+Issue #304, contract `docs/contracts/2.20c-postgres-autocomplete.md`, ADR-0073. Items 1 to 3 need the
+owner (owner-questions B48); none blocks the implementation.
+
+1. **What "p95 < 100 ms with 100 clients" is measured with.** A prototype endpoint in the real
+   application, over tables of the full size (ten copies of a 10 % sample), without the context line:
+   one word p95 79 to 101 ms with one API process and 58 to 66 ms with two; several words 112 to 121
+   and 99 to 105 ms; every word cut short 155 to 159 and 115 to 136 ms. The limit is the Python
+   process, about 1,300 requests a second, not PostgreSQL. 100 clients that never pause are far more
+   than 100 people typing. Default: the Step 2.20 mix (one word) is the pass line, with one process.
+2. **Folding.** Case, accents, apostrophes and punctuation are ignored, and ø, ł, đ, ð, þ, æ, œ, ħ, ı
+   and ŧ are read as plain letters. More is found than today. Words of one or two letters are checked
+   but not looked up, which is what makes several words fast (p95 48 instead of 267 ms in the
+   database); so a query of only such words finds only names that begin with it. Default: accept.
+3. **Chinese and Japanese** (2.4 % of the default labels in a sample hold Chinese, Japanese or Korean
+   characters). A run without spaces is one word, found by its beginning, as today. Indexing every
+   position of such a run would find text inside it; the size was not measured. Default: leave it.
+4. **For information: the Go to palette** asks for 10 results of every class and then hides those
+   that are not records here. With the full Getty vocabularies loaded, a common beginning can fill
+   the 10 with Getty terms, and the palette shows few records or none. It is so today, and the
+   contract does not change it. A parameter for local records only would fix it.
+5. **For information: Value Set pickers and the gazetteer** still compare accents as typed, so
+   `Lodz` finds Łódź in one field and not in another.
