@@ -18,7 +18,7 @@ import lae.autocomplete.facts as facts_module
 import lae.autocomplete.store as store_module
 import lae.search.autocomplete as search_module
 from lae.autocomplete import cli, jobs
-from lae.autocomplete.audit import audit, repair_since
+from lae.autocomplete.audit import _pages, audit, check, repair_since
 from lae.autocomplete.build import (
     READ_INDEXES,
     REBUILD_THRESHOLD,
@@ -560,6 +560,47 @@ async def test_pending_alone_is_not_an_error(db_url: str, data: list[str]) -> No
         await conn.execute("UPDATE autocomplete_entities SET pending = true")
     found = await audit(db_url, sample=4)
     assert found["complete"] is True and found["findings"]["pending"] == found["checked"] == 4
+
+
+async def test_a_sample_always_holds_what_it_should(db_url: str, data: list[str]) -> None:
+    """Also of a small table that has been analyzed, of which ``TABLESAMPLE`` often drew nothing
+    (issue #341)."""
+    await build(db_url)
+    async with connect(db_url) as conn:
+        await conn.execute("UPDATE entity_labels SET status = 'draft' WHERE uri = $1", data[0])
+        await conn.execute("ANALYZE entity_labels")
+        published = {
+            row["uri"]
+            for row in await conn.fetch("SELECT uri FROM entity_labels WHERE status = 'published'")
+        }
+        assert len(published) == RECORDS + 3
+        seen: set[str] = set()
+        for _ in range(200):
+            uris = [uri async for page in _pages(conn, 4) for uri in page]
+            assert len(uris) == len(set(uris)) == 4
+            seen.update(uris)
+        assert seen == published  # each is drawn sooner or later, and nothing else
+        for sample, expected in ((1, 1), (4, 4), (1_000, len(published)), (None, len(published))):
+            found = await check(conn, sample=sample)
+            assert found.drawn == found.checked == expected
+
+
+async def test_an_audit_that_checked_nothing_is_not_complete(
+    db_url: str, data: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await build(db_url)
+
+    async def gone(conn: Any, uris: Any, found: Any) -> None:
+        """All that was drawn has been unpublished since."""
+
+    with monkeypatch.context() as patched:
+        patched.setattr("lae.autocomplete.audit.audit_batch", gone)
+        report = await audit(db_url, sample=4)
+    assert (report["drawn"], report["checked"], report["complete"]) == (4, 0, False)
+    async with connect(db_url) as conn:
+        await conn.execute("DELETE FROM entity_labels")
+    report = await audit(db_url, sample=4)
+    assert (report["drawn"], report["checked"], report["complete"]) == (0, 0, True)
 
 
 async def test_the_daily_job_fills_and_reports(
