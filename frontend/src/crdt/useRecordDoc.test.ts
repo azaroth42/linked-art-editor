@@ -1,5 +1,6 @@
 import * as encoding from "lib0/encoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { writeSyncStep2, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 
 import { hydrate } from "./hydrate.ts";
@@ -11,11 +12,13 @@ import {
   CLOSE_UNPROJECTABLE_UPDATE,
   createScopedUndoManager,
   draftStoreName,
+  EditsNotSavedError,
   MESSAGE_SYSTEM,
   parseSystemMessage,
   presencePeers,
   RecordSession,
   roomsUrl,
+  SAVE_TIMEOUT_MS,
 } from "./useRecordDoc.ts";
 
 const URI = "https://example.org/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
@@ -90,7 +93,11 @@ class FakeSocket {
     FakeSocket.instances.push(this);
   }
 
-  send(): void {}
+  readonly sent: Uint8Array[] = [];
+
+  send(message: Uint8Array): void {
+    this.sent.push(message);
+  }
 
   close(): void {
     this.readyState = 3;
@@ -266,6 +273,81 @@ describe("RecordSession", () => {
         readOnly: false,
       },
     ]);
+  });
+
+  /** A server's answer to sync step 1, and one of its document updates. */
+  function syncFrame(write: (encoder: encoding.Encoder) => void): Uint8Array {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0);
+    write(encoder);
+    return encoding.toUint8Array(encoder);
+  }
+  const answer = () => syncFrame((encoder) => writeSyncStep2(encoder, new Y.Doc()));
+
+  function openSynced(): { session: RecordSession; socket: FakeSocket } {
+    const session = open();
+    const socket = FakeSocket.instances.at(-1);
+    if (socket === undefined) {
+      throw new Error("no socket was opened");
+    }
+    socket.serverOpens();
+    socket.serverSends(answer());
+    expect(session.getState().synced).toBe(true);
+    return { session, socket };
+  }
+
+  it("knows its edits are saved when the server answers a sync step 1 sent after them", async () => {
+    const { session, socket } = openSynced();
+    socket.sent.length = 0;
+    setScalar(session.doc, "x_note", "last edit", { origin: session.localOrigin });
+    let saved = 0;
+    const first = session.whenSaved().then(() => (saved += 1));
+    // The edit (sync update, 2) goes out before the question (sync step 1, 0).
+    expect(socket.sent.map((frame) => [frame[0], frame[1]])).toEqual([
+      [0, 2],
+      [0, 0],
+    ]);
+    const second = session.whenSaved().then(() => (saved += 1));
+
+    // A co-editor's update is no answer.
+    const other = hydrate({ id: URI, type: "HumanMadeObject" });
+    socket.serverSends(syncFrame((encoder) => writeUpdate(encoder, Y.encodeStateAsUpdate(other))));
+    await Promise.resolve();
+    expect(saved).toBe(0);
+    socket.serverSends(answer());
+    await first;
+    expect(saved).toBe(1);
+    socket.serverSends(answer());
+    await second;
+    expect(saved).toBe(2);
+  });
+
+  it("does not claim edits are saved without a connection, or when it closes or is silent", async () => {
+    await expect(open().whenSaved()).rejects.toBeInstanceOf(EditsNotSavedError);
+
+    const { session, socket } = openSynced();
+    const closed = expect(session.whenSaved()).rejects.toBeInstanceOf(EditsNotSavedError);
+    socket.serverCloses(CLOSE_STALE_EPOCH, "stale-epoch");
+    await closed;
+
+    vi.useFakeTimers();
+    try {
+      const silent = openSynced();
+      const waited = expect(silent.session.whenSaved()).rejects.toBeInstanceOf(EditsNotSavedError);
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS);
+      await waited;
+      // The late answer belongs to the call that gave up, not to the next one.
+      let saved = false;
+      const next = silent.session.whenSaved().then(() => (saved = true));
+      silent.socket.serverSends(answer());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(saved).toBe(false);
+      silent.socket.serverSends(answer());
+      await next;
+      expect(saved).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

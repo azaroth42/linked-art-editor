@@ -48,6 +48,11 @@ Errors: ``CrdtWsError`` carries the HTTP status and the ``LAE-CRDT-NNN`` code of
 ``CrdtWsUnavailableError`` (a subclass, code ``LAE-CRDT-009``) means the process could not be
 reached. Both are ``lae.api.errors.ApiError``, so an endpoint that lets one propagate answers
 with the structured body; 404 from ``crdt-ws`` becomes 404, anything unexpected becomes 502/503.
+
+A read (``GET``: ``snapshot``, ``list_rooms``, ``system_stats``) whose connection is lost before
+the answer is complete is sent once more, on another connection (issue #315). A ``POST`` never is:
+``crdt-ws`` may have done the work before the connection went. What keeps a ``POST`` off a
+connection the server is closing is the short idle limit of ``lae.net.internal``.
 """
 
 from __future__ import annotations
@@ -66,10 +71,16 @@ from lae.crdt import errors
 from lae.crdt.rooms import RoomInfo, Snapshot
 from lae.crdt.server import INTERNAL_TOKEN_HEADER, Ejected, OpenedRoom, SystemStats
 from lae.crdt.system import Delivered, SystemMessage
+from lae.logging import get_logger
 from lae.settings import Settings
 
 RPC_TIMEOUT_SECONDS: Final = 10.0
 """Timeout of one internal RPC call."""
+
+_CONNECTION_LOST: Final = (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
+"""The server closed or reset the connection; not a timeout, and not a refused connection."""
+
+logger = get_logger(__name__)
 
 _ROOM_LIST: Final = TypeAdapter(list[RoomInfo])
 
@@ -96,17 +107,26 @@ class CrdtWsClient:
         token = settings.internal_token
         return cls(http, settings.crdt_ws_url, None if token is None else token.get_secret_value())
 
+    async def _send(self, method: str, path: str, json: dict[str, Any] | None) -> httpx.Response:
+        return await self._http.request(
+            method,
+            f"{self._base_url}{path}",
+            json=json,
+            headers=self._headers,
+            timeout=RPC_TIMEOUT_SECONDS,
+        )
+
     async def _call(
         self, method: str, path: str, *, json: dict[str, Any] | None = None
     ) -> httpx.Response:
         try:
-            response = await self._http.request(
-                method,
-                f"{self._base_url}{path}",
-                json=json,
-                headers=self._headers,
-                timeout=RPC_TIMEOUT_SECONDS,
-            )
+            try:
+                response = await self._send(method, path, json)
+            except _CONNECTION_LOST as exc:
+                if method != "GET":  # it may have been carried out: never sent twice
+                    raise
+                logger.info("crdt_ws_read_retried", path=path, error=type(exc).__name__)
+                response = await self._send(method, path, json)
         except httpx.HTTPError as exc:
             raise CrdtWsUnavailableError(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
