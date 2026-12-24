@@ -316,6 +316,12 @@ alternative is to refuse to open such a draft at all, so that it can only be dis
 draft cannot be read at all, the editor says so and offers to discard it. No draft like this is
 known to exist. Default: as described (read-only).
 
+**B55. Values behind "Add details"** (issue #361, detail: `questions.md` "Issue #361"; ADR-0081).
+Fields with a value now come first in each section, but a field behind "Add details" stays there
+even when it holds a value (a person's Gender; the sections Relationships, Events and so on), and
+nothing says so until it is opened. Should such a field be shown when it has a value, or the button
+say how many there are? Default: as before, hidden until opened.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

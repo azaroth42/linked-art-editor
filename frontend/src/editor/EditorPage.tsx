@@ -555,6 +555,7 @@ export function EditorPage() {
                         doc={doc}
                         origin={live.session.localOrigin}
                         disabled={!canEdit || !live.synced}
+                        ready={live.synced && (bundle.bundle !== null || bundle.isError)}
                         bundle={bundle.bundle}
                         refLabels={refLabels}
                         focus={focus}
