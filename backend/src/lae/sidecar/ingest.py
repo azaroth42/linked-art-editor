@@ -23,8 +23,7 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
    export-nt``).
 3. **Graph.** With QLever, the staging graph is emptied (``DROP SILENT GRAPH``) and filled with
    ``INSERT DATA { GRAPH <staging> { ... } }`` updates of ``QLEVER_CHUNK`` triples as batches
-   come in. QLever's text index, which search uses, does not see these literals (Spike S1) until
-   the next index build. Without QLever the graph is left to the next index build
+   come in. Without QLever the graph is left to the next index build
    (``manifest.graph_built`` is false).
 4. **Swap, in one Postgres transaction:** upsert the rows into ``entity_labels`` (``source =
    <id>``, ``status = published``; a row owned by another source is left alone and counted as a

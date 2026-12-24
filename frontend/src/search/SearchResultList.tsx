@@ -7,8 +7,7 @@ import { editorPath } from "../editor/links.ts";
 
 /**
  * The records of one page: each label links to the editor (`/edit/{id}`), with its class and,
- * for a signed-in user, whether it has a draft or QA findings. A record the index still lists but
- * that is gone from the database (deleted or merged since) is shown without a link.
+ * for a signed-in user, whether it has a draft or QA findings.
  */
 export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
   const { t } = useTranslation(["search", "editor"]);
@@ -20,18 +19,12 @@ export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
       {hits.map((hit) => (
         <li key={hit.uri} className="flex flex-col gap-0.5 px-4 py-3 hover:bg-accent-tint">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {hit.id === null ? (
-              <span className="font-serif text-lg leading-snug font-medium text-ink">
-                {hit.label}
-              </span>
-            ) : (
-              <Link
-                to={editorPath(hit.id)}
-                className="inline-flex min-h-6 items-center font-serif text-lg leading-snug font-medium text-accent underline decoration-accent-line underline-offset-4 hover:text-accent-hover hover:decoration-current"
-              >
-                {hit.label}
-              </Link>
-            )}
+            <Link
+              to={editorPath(hit.id)}
+              className="inline-flex min-h-6 items-center font-serif text-lg leading-snug font-medium text-accent underline decoration-accent-line underline-offset-4 hover:text-accent-hover hover:decoration-current"
+            >
+              {hit.label}
+            </Link>
             <span className={BADGE_NEUTRAL}>
               {t(`editor:classes.${hit.type}`, { defaultValue: hit.type })}
             </span>
@@ -41,7 +34,6 @@ export function SearchResultList({ hits }: { hits: readonly SearchHit[] }) {
             {hit.has_qa_findings === true && (
               <span className={BADGE_REVIEW}>{t("search:badge.qa")}</span>
             )}
-            {hit.id === null && <span className={BADGE_NEUTRAL}>{t("search:badge.gone")}</span>}
           </div>
           <span className={RECORD_ADDRESS} title={hit.uri}>
             {hit.uri}

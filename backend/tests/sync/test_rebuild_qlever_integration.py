@@ -47,6 +47,7 @@ from lae.bootstrap.export import export_nt
 from lae.bootstrap.index import build_index, stop_command
 from lae.ops.health import qlever_delta_triples
 from lae.rdf.search_form import SEARCH_VERSION, search_triples
+from lae.search.index import SearchFilters, page_query
 from lae.settings import Settings
 from lae.sync import rebuild, worker
 from lae.sync.active import ACTIVE_KEY, IndexClients, client_for, legacy_index, read_active
@@ -301,7 +302,7 @@ async def test_blue_green_rebuild_end_to_end(
 ) -> None:
     monkeypatch.setattr(rebuild, "PREVIOUS_GRACE_S", 5)
     kind = "HumanMadeObject"
-    exported, _ = await publish_new(served, editor, person(f"Exported {WORD.title()}"))
+    exported, exported_uri = await publish_new(served, editor, person(f"Exported {WORD.title()}"))
     # Doubles QLever answers as a shorter xsd:decimal (issue #294): this record is in the
     # export green is built from; a second one is sent to green by the worker after the swap.
     measured_uris = [
@@ -384,11 +385,7 @@ async def test_blue_green_rebuild_end_to_end(
         green = client_for(active, settings)
         try:
             assert await read_search_version(green) == SEARCH_VERSION
-            rows = await green.query(
-                "PREFIX ql: <http://qlever.cs.uni-freiburg.de/builtin-functions/>\n"
-                f'SELECT ?s WHERE {{ ?t ql:contains-word "{WORD}" . ?t ql:contains-entity ?s }}'
-                " LIMIT 1"
-            )
+            rows = await green.query(page_query([WORD], SearchFilters(), 1))
             values = [
                 line
                 for uri in measured_uris
@@ -397,7 +394,7 @@ async def test_blue_green_rebuild_end_to_end(
             ]
         finally:
             await green.aclose()
-        assert rows, "the text index of green does not find a word of an exported literal"
+        assert [row["s"] for row in rows] == [exported_uri]  # from the triples of the export
         # Green answers each double as the decimal of its shortest form; the audit below must
         # still find these records equal to their lines (issue #294).
         for value in ("59.4", "8.8", "72.4", "92.1"):

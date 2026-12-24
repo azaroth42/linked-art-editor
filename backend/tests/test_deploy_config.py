@@ -45,8 +45,10 @@ def test_qleverfile_fixed_settings() -> None:
     qleverfile = configparser.RawConfigParser()
     qleverfile.read(DEPLOY / "Qleverfile")
     assert qleverfile.get("data", "name") == "lae"
-    assert qleverfile.get("index", "text_index") == "from_literals"  # decision A15
-    assert qleverfile.get("index", "add_has_word_triples") == "true"  # decision A15
+    # No text index and no has-word triples (ADR-0074). qlever-control takes any value of the
+    # second as true, ``false`` too, so the option must not be there at all.
+    assert qleverfile.get("index", "text_index") == "none"
+    assert not qleverfile.has_option("index", "add_has_word_triples")
     assert qleverfile.get("server", "persist_updates") == "true"  # decision A14
     assert qleverfile.get("runtime", "system") == "native"
     assert "QLEVER_PORT:-7010" in qleverfile.get("server", "port")
@@ -54,6 +56,7 @@ def test_qleverfile_fixed_settings() -> None:
 
 
 # option: (variable, default)
+QLEVER_INDEX = {"vocabulary_type": ("QLEVER_VOCABULARY_TYPE", "on-disk-compressed")}
 QLEVER_SIZES = {
     "num_threads": ("QLEVER_NUM_THREADS", "14"),
     "memory_for_queries": ("QLEVER_MEMORY_FOR_QUERIES", "32G"),
@@ -68,8 +71,9 @@ def test_qlever_sizes_come_from_the_environment() -> None:
     qleverfile = configparser.RawConfigParser()
     qleverfile.read(DEPLOY / "Qleverfile")
     clean = {k: v for k, v in os.environ.items() if not k.startswith("QLEVER_")}
-    for option, (variable, default) in QLEVER_SIZES.items():
-        command = "echo " + qleverfile.get("server", option).replace("$$", "$")
+    for option, (variable, default) in {**QLEVER_INDEX, **QLEVER_SIZES}.items():
+        section = "index" if option in QLEVER_INDEX else "server"
+        command = "echo " + qleverfile.get(section, option).replace("$$", "$")
         for env, expected in ((clean, default), ({**clean, variable: "3"}, "3")):
             result = subprocess.run(command, shell=True, env=env, capture_output=True, text=True)
             assert result.stdout.strip() == expected, option

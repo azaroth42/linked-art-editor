@@ -218,7 +218,6 @@ FAILURES = {
     "build": (_fail_build, rebuild.INDEX_FAILED, False),
     "start": (_fail_start, rebuild.GREEN_NOT_READY, False),
     "check_ask": (_query_fault("ASK"), rebuild.GREEN_NOT_READY, True),
-    "check_text": (_query_fault("contains-word"), rebuild.GREEN_NOT_READY, True),
     "check_count": (_empty_green, rebuild.GREEN_NOT_READY, True),
     "check_probe": (_refuse_probe, rebuild.PROBE_REFUSED, True),
     "replay": (_green_down_in_replay, rebuild.GREEN_UNAVAILABLE, True),

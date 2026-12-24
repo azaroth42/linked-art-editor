@@ -1,7 +1,7 @@
 """``lae bootstrap build-index``: build a QLever index from an export and start serving it.
 
 Runs ``qlever index`` with ``deploy/Qleverfile`` (on-disk-compressed vocabulary, parallel
-parsing, text index from literals, N-Quads input) in a fresh directory, then ``qlever start
+parsing, no text index, N-Quads input) in a fresh directory, then ``qlever start
 --persist-updates`` so that the sync worker's updates survive restarts (spec §3.3). qlever-control
 globs its input relative to the index directory and rejects absolute patterns ("Non-relative
 patterns are unsupported", Spike S6 finding 4), so the export is symlinked into the directory.

@@ -17,6 +17,7 @@ FIELDS = (
     "qlever_rebuild_host",
     "qlever_rebuild_disk_factor",
     "qlever_rebuild_export_workers",
+    "search_facet_slots",
     "db_pool_size",
     "db_max_overflow",
     "db_pool_timeout",
@@ -109,6 +110,7 @@ def test_defaults(clean_env: pytest.MonkeyPatch) -> None:
     assert settings.api_host == "127.0.0.1"
     assert settings.api_port == 8000
     assert settings.qlever_rebuild_export_workers is None  # half the CPUs, lae.sync.rebuild
+    assert settings.search_facet_slots == 4  # a third of the 14 threads of deploy/Qleverfile
     # Three processes have a pool (api, crdt-ws, scheduler); together they stay below the 97
     # connections a stock PostgreSQL gives ordinary users (max_connections 100, 3 reserved).
     assert (settings.db_pool_size, settings.db_max_overflow) == (10, 15)
@@ -280,3 +282,15 @@ def test_an_empty_token_is_unset(clean_env: pytest.MonkeyPatch) -> None:
     kept = Settings(metrics_token="m", internal_token="i")
     assert kept.metrics_token is not None and kept.metrics_token.get_secret_value() == "m"
     assert kept.internal_token is not None and kept.internal_token.get_secret_value() == "i"
+
+
+@pytest.mark.parametrize(("slots", "valid"), [(1, True), (64, True), (0, False), (65, False)])
+def test_search_facet_slots_are_bounded(
+    clean_env: pytest.MonkeyPatch, slots: int, valid: bool
+) -> None:
+    clean_env.setenv("LAE_SEARCH_FACET_SLOTS", str(slots))
+    if valid:
+        assert Settings().search_facet_slots == slots
+    else:
+        with pytest.raises(pydantic.ValidationError):
+            Settings()

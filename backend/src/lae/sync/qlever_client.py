@@ -30,18 +30,24 @@ answers with a non-2xx status; the exception carries the status and the response
 Pass the process's shared ``httpx.AsyncClient`` (``lae.app.get_http_client``) as ``http_client``
 to reuse its connection pool; without one the client opens its own, closed by ``aclose()`` or at
 the end of ``async with``.
+
+**Transports.** ``QueryTransport`` sends one form and gives the status and the body.
+``HttpxTransport`` is the one everything uses; ``AiohttpTransport`` carries the queries of faceted
+search (``transport=``; ADR-0074), of which there are many. Updates always go through ``httpx``:
+``AiohttpTransport`` repeats a request once, which is safe for a query only.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from types import TracebackType
-from typing import Any, Final, Self
+from typing import Any, Final, Protocol, Self
 
 import httpx
 
-from lae.net.internal import internal_client
+from lae.net.internal import FormPoster, FormPosterError, internal_client
 
 QLEVER_RESULTS_JSON: Final = "application/qlever-results+json"
 """The media type ``query`` asks for: QLever's own result format (``selected`` and ``res``)."""
@@ -85,6 +91,77 @@ class QLeverError(RuntimeError):
         self.body = body
 
 
+class QLeverTimeoutError(QLeverError):
+    """QLever was reached, or being reached, and did not answer in the caller's time."""
+
+
+def timed_out(error: QLeverError) -> bool:
+    """Whether a query failed by taking too long: our own limit, or QLever's (429)."""
+    return (
+        isinstance(error, QLeverTimeoutError)
+        or isinstance(error.__cause__, QLeverTimeoutError)
+        or error.status == httpx.codes.TOO_MANY_REQUESTS
+    )
+
+
+class QueryTransport(Protocol):
+    """Sends one form to QLever."""
+
+    async def post(
+        self, url: str, form: Mapping[str, str], headers: Mapping[str, str], timeout_s: float
+    ) -> tuple[int, bytes]:
+        """``POST`` ``form``; the status and the whole body of the answer.
+
+        Raises ``QLeverTimeoutError`` after ``timeout_s`` and ``QLeverError`` (without a status)
+        when there is no answer.
+        """
+        ...
+
+
+class HttpxTransport:
+    """``QueryTransport`` over an ``httpx.AsyncClient`` (the caller closes it)."""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def post(
+        self, url: str, form: Mapping[str, str], headers: Mapping[str, str], timeout_s: float
+    ) -> tuple[int, bytes]:
+        """See ``QueryTransport.post``; ``timeout_s`` limits each step, as ``httpx`` counts."""
+        try:
+            response = await self._client.post(
+                url, data=dict(form), headers=dict(headers), timeout=timeout_s
+            )
+        except httpx.TimeoutException as error:
+            raise QLeverTimeoutError(f"QLever at {url} timed out", body=repr(error)) from error
+        except httpx.HTTPError as error:
+            raise QLeverError(f"QLever at {url} failed", body=repr(error)) from error
+        return response.status_code, response.content
+
+
+class AiohttpTransport:
+    """``QueryTransport`` over ``lae.net.internal.FormPoster``, for queries only: it repeats one
+    whose connection was closed. Create it inside a running event loop; ``aclose`` it."""
+
+    def __init__(self) -> None:
+        self._poster = FormPoster()
+
+    async def aclose(self) -> None:
+        """Close its connections."""
+        await self._poster.aclose()
+
+    async def post(
+        self, url: str, form: Mapping[str, str], headers: Mapping[str, str], timeout_s: float
+    ) -> tuple[int, bytes]:
+        """See ``QueryTransport.post``."""
+        try:
+            return await self._poster.post(url, form, headers, timeout_s)
+        except TimeoutError as error:
+            raise QLeverTimeoutError(f"QLever at {url} timed out", body=repr(error)) from error
+        except FormPosterError as error:
+            raise QLeverError(f"QLever at {url} failed", body=str(error)) from error
+
+
 def parse_value(value: str | None) -> Any:
     """Turn one ``qlever-results+json`` cell into a Python value (see the module docstring)."""
     if value is None:
@@ -126,6 +203,10 @@ def parse_results(body: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _text(body: bytes) -> str:
+    return body.decode("utf-8", "replace")
+
+
 class QLeverClient:
     """Asynchronous SPARQL client for one QLever server; no result cache."""
 
@@ -138,7 +219,9 @@ class QLeverClient:
         http_client: httpx.AsyncClient | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
         query_timeout: float | None = None,
+        transport: QueryTransport | None = None,
     ) -> None:
+        """``transport`` carries the queries instead of ``httpx``; updates never use it."""
         self.base_url = base_url
         self.update_url = update_url or base_url
         self.access_token = access_token
@@ -146,6 +229,8 @@ class QLeverClient:
         self.query_timeout = query_timeout
         self._owns_client = http_client is None
         self._client = http_client or internal_client(timeout=timeout)
+        self._updates = HttpxTransport(self._client)
+        self._queries: QueryTransport = transport or self._updates
 
     async def __aenter__(self) -> Self:
         return self
@@ -164,19 +249,12 @@ class QLeverClient:
             await self._client.aclose()
 
     async def _post(
-        self, url: str, data: dict[str, str], headers: dict[str, str]
-    ) -> httpx.Response:
-        try:
-            response = await self._client.post(
-                url, data=data, headers=headers, timeout=self.timeout
-            )
-        except httpx.HTTPError as error:
-            raise QLeverError(f"QLever at {url} failed", body=repr(error)) from error
-        if not response.is_success:
-            raise QLeverError(
-                f"QLever at {url} refused", status=response.status_code, body=response.text
-            )
-        return response
+        self, transport: QueryTransport, url: str, form: dict[str, str], headers: dict[str, str]
+    ) -> tuple[int, bytes]:
+        status, body = await transport.post(url, form, headers, self.timeout)
+        if not 200 <= status < 300:
+            raise QLeverError(f"QLever at {url} refused", status=status, body=_text(body))
+        return status, body
 
     async def query(self, sparql: str) -> list[dict[str, Any]]:
         """Run a SPARQL query; return its rows (see the module docstring)."""
@@ -192,25 +270,25 @@ class QLeverClient:
         headers = {"Accept": QLEVER_RESULTS_JSON}
         data = {"query": sparql}
         if self.query_timeout is None:
-            response = await self._post(self.base_url, data, headers)
+            status, answer = await self._post(self._queries, self.base_url, data, headers)
         else:
             limit = f"{round(self.query_timeout * 1000)}ms"
             try:
-                response = await self._post(self.base_url, {**data, "timeout": limit}, headers)
+                status, answer = await self._post(
+                    self._queries, self.base_url, {**data, "timeout": limit}, headers
+                )
             except QLeverError as error:
                 if error.status != httpx.codes.FORBIDDEN:
                     raise
-                response = await self._post(self.base_url, data, headers)
+                status, answer = await self._post(self._queries, self.base_url, data, headers)
         try:
-            body = response.json()
+            body = json.loads(answer)
         except ValueError as error:
             raise QLeverError(
-                "QLever answered without JSON", status=response.status_code, body=response.text
+                "QLever answered without JSON", status=status, body=_text(answer)
             ) from error
         if not isinstance(body, dict) or body.get("status") == "ERROR":
-            raise QLeverError(
-                "QLever query failed", status=response.status_code, body=response.text
-            )
+            raise QLeverError("QLever query failed", status=status, body=_text(answer))
         return body
 
     async def update(self, sparql: str) -> None:
@@ -218,4 +296,4 @@ class QLeverClient:
         headers = {"Accept": "application/json"}
         if self.access_token:
             headers["Authorization"] = f"Bearer {self.access_token}"
-        await self._post(self.update_url, {"update": sparql}, headers)
+        await self._post(self._updates, self.update_url, {"update": sparql}, headers)

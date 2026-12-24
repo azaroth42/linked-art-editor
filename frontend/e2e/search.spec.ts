@@ -5,17 +5,17 @@ import { expectNoAxeViolations } from "./axe.ts";
 import { IMAGE_ID, KYLIX_ID, MANIFEST_ID, PAINTER_ID, READER_BASE_URI } from "./readerRecords.ts";
 
 // Step 2.7: the faceted search workbench and the command palette. The e2e stack has no QLever
-// (CI never starts one), so `GET /api/search` is answered by the test (`page.route`) from the
-// records `globalSetup.ts` stores, honouring `q` and `class` and counting the class facet as the
-// API does (each facet without its own filter). The facet counts themselves are checked against a
-// real index by the backend's `tests/search/test_facets_qlever.py`. Everything else, the editor
-// the results open and the palette's autocomplete, is the real stack.
+// (CI never starts one), so `GET /api/search` and `GET /api/search/facets` are answered by the test
+// (`page.route`) from the records `globalSetup.ts` stores, honouring `q` and `class` and counting
+// the class facet as the API does (each facet without its own filter). The answers themselves are
+// checked against a real index by the backend's `tests/sync/test_search_qlever.py`. Everything
+// else, the editor the results open and the palette's autocomplete, is the real stack.
 
 interface Indexed {
   id: string;
   type: string;
   label: string;
-  /** The words the pretend text index has for the record. */
+  /** The words the pretend index has for the record. */
   words: string[];
 }
 
@@ -36,25 +36,24 @@ const INDEX: Indexed[] = [
   },
 ];
 
-function answer(url: URL) {
+function matchingWords(url: URL): Indexed[] {
   const words = (url.searchParams.get("q") ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  const classes = url.searchParams.getAll("class");
-  const matching = INDEX.filter((record) =>
+  return INDEX.filter((record) =>
     words.every((word, index) =>
       index === words.length - 1
         ? record.words.some((w) => w.startsWith(word))
         : record.words.includes(word),
     ),
   );
-  const results = matching.filter(
+}
+
+function answer(url: URL) {
+  const classes = url.searchParams.getAll("class");
+  const results = matchingWords(url).filter(
     (record) => classes.length === 0 || classes.includes(record.type),
   );
-  const counts = new Map<string, number>();
-  for (const record of matching) {
-    counts.set(record.type, (counts.get(record.type) ?? 0) + 1);
-  }
   return {
-    q: words.join(" "),
+    q: url.searchParams.get("q") ?? "",
     page: 1,
     page_size: 20,
     total: results.length,
@@ -68,18 +67,6 @@ function answer(url: URL) {
     })),
     facets: [
       {
-        name: "class",
-        page_only: false,
-        values: [...counts]
-          .sort((a, b) => b[1] - a[1])
-          .map(([value, count]) => ({
-            value,
-            label: null,
-            count,
-            selected: classes.includes(value),
-          })),
-      },
-      {
         name: "status",
         page_only: true,
         values: [
@@ -91,8 +78,38 @@ function answer(url: URL) {
   };
 }
 
-/** Answer `GET /api/search` (not `/api/search/autocomplete`); returns the URLs asked for. */
-async function pretendIndex(page: Page): Promise<URL[]> {
+function counts(url: URL) {
+  const classes = url.searchParams.getAll("class");
+  const counted = new Map<string, number>();
+  for (const record of matchingWords(url)) {
+    counted.set(record.type, (counted.get(record.type) ?? 0) + 1);
+  }
+  return {
+    facets: [
+      {
+        name: "class",
+        page_only: false,
+        values: [...counted]
+          .sort((a, b) => b[1] - a[1])
+          .map(([value, count]) => ({
+            value,
+            label: null,
+            count,
+            selected: classes.includes(value),
+          })),
+      },
+    ],
+    missing: [] as string[],
+  };
+}
+
+type Counting = (route: Route, url: URL) => Promise<void>;
+
+/**
+ * Answer `GET /api/search` (not `/api/search/autocomplete`) and `GET /api/search/facets`
+ * (`counting` instead, if given); returns the URLs of the searches asked for.
+ */
+async function pretendIndex(page: Page, counting?: Counting): Promise<URL[]> {
   const asked: URL[] = [];
   await page.route(
     (url) => url.pathname === "/api/search",
@@ -100,6 +117,13 @@ async function pretendIndex(page: Page): Promise<URL[]> {
       const url = new URL(route.request().url());
       asked.push(url);
       return route.fulfill({ json: answer(url) });
+    },
+  );
+  await page.route(
+    (url) => url.pathname === "/api/search/facets",
+    (route: Route) => {
+      const url = new URL(route.request().url());
+      return counting === undefined ? route.fulfill({ json: counts(url) }) : counting(route, url);
     },
   );
   return asked;
@@ -144,6 +168,57 @@ test("search a known label, filter by class, open the record; axe passes", async
   await page.goBack();
   await expect(page).toHaveURL("/search?q=kylix&class=HumanMadeObject");
   await expect(filters.getByRole("checkbox", { name: "Object (3)" })).toBeChecked();
+});
+
+test("results show before the counts, and without them; axe passes each time", async ({ page }) => {
+  let respond: "wait" | "late" | "fail" | "count" = "wait";
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await pretendIndex(page, async (route, url) => {
+    if (respond === "wait") {
+      await released;
+    }
+    if (respond === "fail") {
+      const body = { code: "LAE-SEARCH-003", path: url.pathname, params: {} };
+      return route.fulfill({ status: 503, json: body });
+    }
+    return route.fulfill({
+      json: respond === "count" ? counts(url) : { facets: [], missing: ["class"] },
+    });
+  });
+  await login(page);
+  await page.goto("/search?q=kylix&class=Person");
+  const filters = page.getByRole("complementary", { name: "Filters" });
+
+  // Loading: the results are there, and the ticked class can be unticked.
+  await expect(page.getByRole("heading", { level: 2, name: "1 record found" })).toBeVisible();
+  await expect(page.getByTestId("facets")).toHaveAttribute("aria-busy", "true");
+  await expect(filters.getByText("Counting…")).toBeVisible();
+  await expect(filters.getByRole("checkbox", { name: "Person" })).toBeChecked();
+  await expectNoAxeViolations(page);
+
+  // Missing.
+  respond = "late";
+  release();
+  await expect(filters.getByText("Some counts took too long.")).toBeVisible();
+  await expect(filters.getByRole("checkbox", { name: "Person" })).toBeChecked();
+  await expectNoAxeViolations(page);
+  respond = "count";
+  await filters.getByRole("button", { name: "Try again" }).click();
+  await expect(filters.getByRole("checkbox", { name: "Person (1)" })).toBeChecked();
+  await expect(filters.getByRole("checkbox", { name: "Object (3)" })).toBeVisible();
+
+  // Failed.
+  respond = "fail";
+  await filters.getByRole("checkbox", { name: "Person (1)" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "4 records found" })).toBeVisible();
+  await expect(filters.getByText("The filters could not be loaded.")).toBeVisible();
+  await expectNoAxeViolations(page);
+  respond = "count";
+  await filters.getByRole("button", { name: "Try again" }).click();
+  await expect(filters.getByRole("checkbox", { name: "Person (1)" })).not.toBeChecked();
 });
 
 test("the command palette opens a record with the keyboard alone; axe passes", async ({ page }) => {

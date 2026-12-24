@@ -31,7 +31,7 @@ on every line of an HTTP request; `LAE_LOG_LEVEL` sets the level (default `info`
 
 | Path | Purpose |
 | :-- | :-- |
-| `Qleverfile` | qlever-control configuration: index `lae`, `TEXT_INDEX = from_literals`, `ADD_HAS_WORD_TRIPLES = true`, `PERSIST_UPDATES = true`, `ENABLE_METRICS = true` (Prometheus `/metrics`, token required), `SYSTEM = native`. Reads `QLEVER_PORT`, `QLEVER_INPUT_FILES`, `LAE_QLEVER_ACCESS_TOKEN` and the sizes in "Sizing QLever". |
+| `Qleverfile` | qlever-control configuration: index `lae`, `TEXT_INDEX = none` (search has words of its own, ADR-0074), `PERSIST_UPDATES = true`, `ENABLE_METRICS = true` (Prometheus `/metrics`, token required), `SYSTEM = native`. Reads `QLEVER_PORT`, `QLEVER_INPUT_FILES`, `LAE_QLEVER_ACCESS_TOKEN` and the sizes in "Sizing QLever". |
 | `postgres/init.sql` | Creates the `vector`, `pg_trgm`, and `btree_gin` extensions (idempotent). |
 | `Procfile` | Process list for `make run` (honcho). |
 | `systemd/` | Unit templates: `lae-api`, `lae-crdt-ws`, `lae-sync-worker`, `lae-scheduler`, `qlever`; `lae-backups.conf`, the drop-in that lets `lae-api` and `lae-scheduler` run pgBackRest through `sudo`. |
@@ -147,10 +147,18 @@ the `lae` processes.
 | `QLEVER_CACHE_MAX_SIZE` | `16G` | `4G` | `2G` | the part of it the result cache may fill |
 | `QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY` | `4G` | `1G` | `1G` | the largest single result kept |
 | `QLEVER_CACHE_MAX_NUM_ENTRIES` | `10000` | `10000` | `10000` | results kept; one search uses several |
+| `QLEVER_VOCABULARY_TYPE` | `on-disk-compressed` | `on-disk-compressed` | `on-disk-compressed` | how an index is **built**: where it keeps its strings. `in-memory-compressed` answered 22 % more searches for 12.3 GB more memory at 5.3M records (spike, `docs/spikes/2026-12-perf-qlever.md`). An existing index keeps the type it was built with |
 
 **The defaults are sized for the development Mac (18 cores, 128 GB), not for a server** (owner
 decision 2026-12-23: nothing runs in production yet). On a production host set the values
 explicitly; the 8-core column is the starting point ADR-0071 worked out.
+
+**Facet counts share these threads.** Each `api` process asks QLever for at most
+`LAE_SEARCH_FACET_SLOTS` counts at the same time (default 4, ADR-0074); further ones wait, and a count
+that is not there after five seconds is left out and named on the search page. Keep *number of `api`
+processes × `LAE_SEARCH_FACET_SLOTS`* at or below a third of `QLEVER_NUM_THREADS`, and at least 1, so
+that threads stay free for result pages, updates and `/sparql`: with 14 threads 4 for one process, or
+2 each for two; with 8 threads 2 for one process.
 
 During a blue/green rebuild, and until the previous index is stopped, two servers run at once, and
 the index build needs about 5 GB: plan for twice `QLEVER_MEMORY_FOR_QUERIES`. For comparison, LUX
@@ -416,7 +424,7 @@ scheduler's host (it runs in the foreground to the swap). One rebuild runs at a 
 
 **What happens.** Export of published records and live sidecar graphs at a settled outbox
 watermark; `qlever index` in a new directory (log in `<dir>/qlever-index-command-output.txt`);
-start on the free rebuild port; checks (a triple count, a text query, the search triples, an
+start on the free rebuild port; checks (a triple count, the search triples and their version, an
 update the server must acknowledge); replay of the events published since the export; then the swap. Until the swap
 nothing the live system reads changes, and a failure leaves the current index live and removes
 the new one. Sidecar loads and unloads are refused (409 `LAE-SIDECAR-015`) while a rebuild runs.
@@ -441,7 +449,9 @@ has one `qlever.rebuild` entry per rebuild with the tail of the index build's ou
 swap, so 10 to 20 minutes), `lae qlever rollback` or Roll back on the dashboard makes it active
 again; publishes made on the new index are replayed into it by the sync worker. It is refused
 (409 `LAE-QLEVER-014`) once the previous server is stopped or not answering, or after a sidecar
-load or unload.
+load or unload. Search works on the previous index only if that index holds the search triples of the
+running code; otherwise it answers 503 `LAE-SEARCH-007` until the next rebuild, and
+`lae qlever rollback` says so before it acts ("Search and the index" below).
 
 **Abandon.** `lae qlever abandon` gives up a rebuild before its swap: the new server is stopped
 and its files removed; the current index is untouched.
@@ -479,6 +489,38 @@ plan for that outage at each restart of the unit.
 | `/health/ready` `qlever` `error` | `/health/ready`, dashboard | the active index does not answer |
 | `sync_target_generation` differs from the generation in `lae qlever status` for more than a minute | the sync worker's `/metrics` | the worker has not switched; check its log |
 | `lae qlever audit` exits 1, or a `qlever.audit` audit entry | nightly job at 04:00, `admin_audit_log` | a sampled record differs between PostgreSQL and the index; its next publish or the next rebuild repairs it |
+
+### Search and the index
+
+Search reads triples made for it, which every rebuild and the sync worker write into the index
+(ADR-0074). The index says which version of them it holds. If that is not the version of the running
+code, `/api/search`, the search page and a Grid selection made from a search answer 503
+`LAE-SEARCH-007` ("Search is being prepared") until a rebuild has swapped. Everything else works:
+editing, publishing, autocomplete, backlinks, delete checks and `/sparql`. A new installation needs
+nothing: its first index has them.
+
+**Upgrading an installation whose index was built before this version** (the release that brings
+faceted search on search triples, #305), and later any release whose notes say that the search
+triples changed:
+
+*With search available throughout.*
+
+1. Stop `lae-sync-worker` and `lae-scheduler`. Leave `api` and `crdt-ws` running the old code. Publishes
+   now wait in the outbox. Deletes are refused as soon as more than 5,000 records wait (ADR-0044), so
+   do not combine this with a bulk load.
+2. Install the new code beside the old one and run `lae qlever rebuild` with it. It exports, builds,
+   checks, replays what was published meanwhile, and swaps.
+3. Right after the swap restart every process with the new code (`api`, `crdt-ws`, `lae-sync-worker`,
+   `lae-scheduler`). Only between the swap and the restart does the old search find no words.
+
+*The simple way.* Deploy, restart everything, run `lae qlever rebuild`. Search answers
+`LAE-SEARCH-007` until the swap: 33 minutes at 5.3M records
+(`docs/perf/search-flattened.md`).
+
+**Rolling back.** Going back to the previous index (`lae qlever rollback`, 10 to 20 minutes after the
+swap), or to the old code after an index without a text index is live, leaves search without results
+or unavailable until another rebuild with the code that runs. Nothing is lost, and all other functions
+work.
 
 ### Changing the label language
 

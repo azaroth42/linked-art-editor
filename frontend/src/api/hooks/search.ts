@@ -1,24 +1,29 @@
 /**
  * TanStack Query hooks for the faceted search workbench (Step 2.7) and the command palette.
  *
- * - `GET /api/search`: one page of published records with facet counts (`lae.search.facets`). The
- *   page's URL query is the search: `q`, `class`, `facet.<name>` (repeated for several values)
- *   and `page`, exactly the API's parameters, so a search can be bookmarked and shared, and the
- *   Grid view (Step 2.8) can be opened on the same parameters.
+ * - `GET /api/search`: one page of published records and how many there are
+ *   (`lae.search.facets`). The page's URL query is the search: `q`, `class`, `facet.<name>`
+ *   (repeated for several values) and `page`, exactly the API's parameters, so a search can be
+ *   bookmarked and shared, and the Grid view (Step 2.8) can be opened on the same parameters.
+ * - `GET /api/search/facets`: the facet counts of the same search, a request of its own so that
+ *   the results never wait for them (ADR-0074).
  * - `POST /api/records` with only a class: "New record" in the command palette.
  */
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type Schemas, unwrap } from "../client.ts";
 import type { operations } from "../schema";
 
 export type SearchResult = Schemas["SearchResult"];
 export type SearchHit = Schemas["SearchHit"];
+export type SearchFacets = Schemas["SearchFacets"];
 export type Facet = Schemas["Facet"];
 export type FacetValue = Schemas["FacetValue"];
 export type SearchQuery = NonNullable<
   operations["search_records_api_search_get"]["parameters"]["query"]
 >;
+
+export type FacetsQuery = Omit<SearchQuery, "page" | "facet.status">;
 
 /** The facets whose values are IRIs, sent as `facet.<name>`. */
 export const REFERENCE_FACETS = ["classified_as", "made_of", "carried_out_by", "language"] as const;
@@ -92,6 +97,48 @@ export function useSearch(query: SearchQuery, { enabled = true }: { enabled?: bo
     placeholderData: keepPreviousData,
     retry: false,
   });
+}
+
+/** The counts of a search do not depend on its page, nor on the status filter of that page. */
+export function facetsQuery(query: SearchQuery): FacetsQuery {
+  const counted = { ...query };
+  delete counted.page;
+  delete counted["facet.status"];
+  return counted;
+}
+
+const FACETS_KEY = "search-facets";
+
+/**
+ * `GET /api/search/facets` for `query`. The counts before stay on screen while the next load; the
+ * server keeps a count for a minute, so nothing is asked again within one.
+ */
+export function useSearchFacets(query: SearchQuery) {
+  const counted = facetsQuery(query);
+  return useQuery({
+    queryKey: [FACETS_KEY, counted],
+    queryFn: ({ signal }) =>
+      unwrap(api.GET("/api/search/facets", { params: { query: counted }, signal })),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Looks a value's label up in every answer of `useSearchFacets` still in the cache. */
+export function useSeenFacetLabel(): (facet: string, value: string) => string | null {
+  const client = useQueryClient();
+  return (facet, value) => {
+    for (const [, answer] of client.getQueriesData<SearchFacets>({ queryKey: [FACETS_KEY] })) {
+      const seen = answer?.facets
+        .find((candidate) => candidate.name === facet)
+        ?.values.find((candidate) => candidate.value === value);
+      if (seen?.label != null) {
+        return seen.label;
+      }
+    }
+    return null;
+  };
 }
 
 /** `POST /api/records` with an empty record of `type`; its draft opens in the editor. */

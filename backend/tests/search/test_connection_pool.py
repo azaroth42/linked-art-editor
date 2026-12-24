@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
-from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -29,6 +28,7 @@ from tests.api.conftest import (
 from tests.auth.conftest import Served, make_settings, serve_app
 from tests.publish.conftest import caller, new_draft, person, publish
 from tests.search.conftest import QLEVER_URL
+from tests.search.support import StoreQLever
 
 pytestmark = pytest.mark.integration
 
@@ -39,21 +39,19 @@ SEARCHES = 24
 """With a connection held during the wait, they would need 8 rounds of the pool (8 s)."""
 
 
-class SlowQLever(httpx.AsyncBaseTransport):
-    """``network``, with a QLever that answers nothing, ``QLEVER_DELAY_S`` late."""
+class SlowQLever(StoreQLever):
+    """An empty index that answers searches and counts ``QLEVER_DELAY_S`` late."""
 
     def __init__(self, others: Network) -> None:
-        self.others = others
-        self.forms: list[dict[str, list[str]]] = []
+        super().__init__(others=others, before=self.wait)
         self.waiting = 0
         self.most_waiting = 0
         self.crowded = asyncio.Event()
         """Set once more requests than the pool has connections wait at the same time."""
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if not str(request.url).startswith(QLEVER_URL):
-            return await self.others.handle_async_request(request)
-        self.forms.append(parse_qs((await request.aread()).decode()))
+    async def wait(self, kind: str, _: str) -> None:
+        if kind == "version":
+            return
         self.waiting += 1
         self.most_waiting = max(self.most_waiting, self.waiting)
         if self.waiting > POOL_SIZE:
@@ -62,7 +60,6 @@ class SlowQLever(httpx.AsyncBaseTransport):
             await asyncio.sleep(QLEVER_DELAY_S)
         finally:
             self.waiting -= 1
-        return httpx.Response(200, json={"status": "OK", "selected": [], "res": []})
 
 
 @pytest.fixture
@@ -87,8 +84,9 @@ async def small(db_url: str, slow: SlowQLever) -> AsyncIterator[Served]:
         yield running
 
 
+@pytest.mark.parametrize("path", ["/api/search?q=night", "/api/search/facets?q=night"])
 async def test_slow_searches_leave_connections_for_a_publish(
-    small: Served, slow: SlowQLever, db_engine: AsyncEngine
+    small: Served, slow: SlowQLever, db_engine: AsyncEngine, path: str
 ) -> None:
     editor = await caller(db_engine)
     record_id, _ = await new_draft(small, editor, "Person", person("Pool Poole"))
@@ -96,7 +94,7 @@ async def test_slow_searches_leave_connections_for_a_publish(
     async def get(path: str) -> httpx.Response:
         return await small.client.get(path, headers=editor.headers)
 
-    searches = [asyncio.create_task(get("/api/search?q=night")) for _ in range(SEARCHES)]
+    searches = [asyncio.create_task(get(path)) for _ in range(SEARCHES)]
     # Not reached when every waiting search holds a connection: the statuses below then say so.
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(slow.crowded.wait(), QLEVER_DELAY_S * 3)
@@ -106,8 +104,9 @@ async def test_slow_searches_leave_connections_for_a_publish(
     assert published.status_code == 200, published.text
     assert [answer.status_code for answer in answers] == [200] * SEARCHES
     assert slow.most_waiting > POOL_SIZE  # they really waited at the same time
-    # Every read query tells QLever to stop just before the API's own 10 s (issue #306).
-    assert {tuple(form["timeout"]) for form in slow.forms} == {("9500ms",)}
+    # Every query tells QLever when to stop (issue #306): a page just before the API's own 10 s.
+    limits = {"9500ms", "2000ms"} if path.startswith("/api/search/facets") else {"9500ms"}
+    assert {form["timeout"][0] for form in slow.forms} <= limits
 
 
 async def test_an_exhausted_pool_is_a_structured_503(small: Served, db_engine: AsyncEngine) -> None:

@@ -1,14 +1,27 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Facet, FacetValue } from "../api/hooks/search.ts";
 import { HELP, SMALL_BUTTON } from "../widgets/styles.ts";
 
 /** Values shown before "Show all". */
 export const COLLAPSED_VALUES = 8;
 
+/** A value of a facet; `count` is `null` while it is not known. */
+export interface ShownValue {
+  value: string;
+  label: string | null;
+  count: number | null;
+}
+
+/** A facet as the rail shows it. */
+export interface ShownFacet {
+  name: string;
+  page_only: boolean;
+  values: ShownValue[];
+}
+
 interface FacetGroupProps {
-  facet: Facet;
+  facet: ShownFacet;
   /** Whether a value is ticked: read from the URL, so a click shows before the answer. */
   isSelected: (value: string) => boolean;
   /** Tick (`true`) or untick a value. */
@@ -16,8 +29,8 @@ interface FacetGroupProps {
 }
 
 /**
- * One facet of the rail: a group of checkboxes, one per value, each with its count. The values of
- * one facet are alternatives; facets combine. Values are labelled by their label, a class by its
+ * One facet of the rail: a group of checkboxes, one per value, each with its count (if known). The
+ * values of one facet are alternatives; facets combine. Values are labelled by their label, a class by its
  * translated name, and a value without a label by its IRI. Long groups show the first
  * {@link COLLAPSED_VALUES} and a "Show all" button; a ticked value is always shown.
  */
@@ -31,7 +44,7 @@ export function FacetGroup({ facet, isSelected, onToggle }: FacetGroupProps) {
       ? facet.values
       : facet.values.filter((value, index) => index < COLLAPSED_VALUES || isSelected(value.value));
 
-  function label(value: FacetValue): string {
+  function label(value: ShownValue): string {
     switch (facet.name) {
       case "class":
         return t(`editor:classes.${value.value}`, { defaultValue: value.value });
@@ -66,7 +79,9 @@ export function FacetGroup({ facet, isSelected, onToggle }: FacetGroupProps) {
             onChange={(event) => onToggle(value.value, event.target.checked)}
           />
           <span className="min-w-0 break-words">
-            {t("search:facet_value", { label: label(value), count: value.count })}
+            {value.count === null
+              ? label(value)
+              : t("search:facet_value", { label: label(value), count: value.count })}
           </span>
         </label>
       ))}

@@ -8,7 +8,8 @@ record alias to the record (``not_found_handler``, ADR-0030). Its lifespan owns 
 process-wide resources, both kept on ``app.state``: the SQLAlchemy async engine (with its
 session factory, see ``lae.db.session.get_session``) and one ``httpx.AsyncClient`` for outgoing
 calls to QLever and ``crdt-ws`` (``lae.net.internal``; user-supplied URLs go through
-``lae.net.egress`` instead, ADR-0054). It also keeps the process's ``SettingsStore``
+``lae.net.egress`` instead, ADR-0054). Faceted search has an HTTP client, a cache and a gate of its
+own (``lae.search.facets.SearchState``, ADR-0074). It also keeps the process's ``SettingsStore``
 (``system_settings``, Step 2.17), its ``OpsState`` (publishes past the maintenance gate) and the
 ``DaemonRunner`` of the dashboard's Run Now and the ``BackupRunner`` of on-demand backups.
 
@@ -210,6 +211,7 @@ def create_app(
         from lae.profiles.templates import warm_up as warm_up_templates
         from lae.reader.render import warm_up as warm_up_reader
         from lae.scheduler.main import registered_jobs
+        from lae.search.facets import SEARCH_STATE, SearchState
         from lae.validation import warm_up
 
         await asyncio.to_thread(warm_up)
@@ -223,6 +225,8 @@ def create_app(
         app.state.engine = engine
         app.state.sessionmaker = sessions
         app.state.http_client = http_client
+        search = SearchState.open(settings, None if http_transport is None else http_client)
+        setattr(app.state, SEARCH_STATE, search)
         # system_settings (Step 2.17): a short per-process cache; written through the store.
         setattr(app.state, SETTINGS_STORE_STATE, SettingsStore(sessions, settings))
         setattr(app.state, OPS_STATE, OpsState())
@@ -244,6 +248,7 @@ def create_app(
         finally:
             await backups.stop()
             await daemons.stop()
+            await search.aclose()
             await http_client.aclose()
             await engine.dispose()
 

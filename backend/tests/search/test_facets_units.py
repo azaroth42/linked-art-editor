@@ -1,30 +1,21 @@
-"""Units of ``lae.search.facets`` that need neither Postgres nor QLever (Phase 2 Step 2.7)."""
+"""The cache, the shared queries and the gate of ``lae.search.facets`` (contract 2.20d §2.8,
+tests 24 and 25), with neither Postgres nor QLever."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-import pyoxigraph as ox
 import pytest
 
 from lae.search.facets import (
-    FACET_LIMIT,
-    FACET_ORDER,
+    CACHE_SIZE,
+    CACHE_TTL_S,
+    NobodyWaitsError,
     QueryCache,
-    SearchFilters,
-    build_facet_query,
-    build_page_query,
-    build_total_query,
-    run_query,
-    search_words,
-    where_pattern,
-    year_end,
-    year_start,
+    SharedQueries,
 )
 from lae.sync.qlever_client import QLeverError
-
-XSD_DATE_TIME = "<http://www.w3.org/2001/XMLSchema#dateTime>"
-CLASSES = ["http://www.cidoc-crm.org/cidoc-crm/E21_Person"]
 
 
 class Clock:
@@ -33,6 +24,57 @@ class Clock:
 
     def __call__(self) -> float:
         return self.now
+
+
+class Client:
+    """A ``QLeverClient`` whose queries wait for ``open``."""
+
+    def __init__(self, base_url: str = "http://qlever.test") -> None:
+        self.base_url = base_url
+        self.asked: list[str] = []
+        self.running = 0
+        self.most_running = 0
+        self.fail = False
+        self.open = asyncio.Event()
+        self.open.set()
+
+    async def query(self, sparql: str) -> list[dict[str, Any]]:
+        self.asked.append(sparql)
+        self.running += 1
+        self.most_running = max(self.most_running, self.running)
+        try:
+            await self.open.wait()
+        finally:
+            self.running -= 1
+        if self.fail:
+            raise QLeverError("down")
+        return [{"q": sparql}]
+
+
+async def here() -> bool:
+    return False
+
+
+async def gone() -> bool:
+    return True
+
+
+def ask(
+    shared: SharedQueries,
+    client: Client,
+    sparql: str,
+    caller: Any = here,
+    generation: int = 1,
+    gated: bool = True,
+) -> asyncio.Task[Any]:
+    return asyncio.ensure_future(
+        shared.ask(client, generation, sparql, caller, gated=gated)  # type: ignore[arg-type]
+    )
+
+
+async def settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
 
 
 def test_the_cache_drops_the_least_recently_used_entry() -> None:
@@ -46,9 +88,10 @@ def test_the_cache_drops_the_least_recently_used_entry() -> None:
     assert len(cache) == 2
 
 
-def test_cache_entries_expire() -> None:
+def test_cache_entries_expire_after_a_minute() -> None:
+    assert (CACHE_SIZE, CACHE_TTL_S) == (2_000, 60)
     clock = Clock()
-    cache = QueryCache(ttl=60, clock=clock)
+    cache = QueryCache(clock=clock)
     cache.put("a", [])
     clock.now = 60
     assert cache.get("a") == []
@@ -57,123 +100,100 @@ def test_cache_entries_expire() -> None:
     assert len(cache) == 0
 
 
-class Client:
-    base_url = "http://qlever.test"
-
-    def __init__(self, fail: bool = False) -> None:
-        self.fail = fail
-        self.asked = 0
-
-    async def query(self, sparql: str) -> list[dict[str, Any]]:
-        self.asked += 1
-        if self.fail:
-            raise QLeverError("down")
-        return [{"q": sparql}]
+async def test_answers_are_kept_by_generation_url_and_text() -> None:
+    shared, client = SharedQueries(4), Client()
+    for _ in range(2):
+        assert await ask(shared, client, "q") == [{"q": "q"}]
+    assert client.asked == ["q"]
+    await ask(shared, client, "q", generation=2)  # a swap or a rollback
+    assert client.asked == ["q", "q"]
+    other = Client("http://other.test")
+    await ask(shared, other, "q")
+    assert other.asked == ["q"]
 
 
-async def test_run_query_caches_answers_but_not_failures() -> None:
-    cache = QueryCache()
-    failing = Client(fail=True)
+async def test_failures_are_not_kept() -> None:
+    shared, client = SharedQueries(4), Client()
+    client.fail = True
     with pytest.raises(QLeverError):
-        await run_query(failing, "SELECT 1", cache)  # type: ignore[arg-type]
-    assert len(cache) == 0
-    client = Client()
-    assert await run_query(client, "SELECT 1", cache) == [{"q": "SELECT 1"}]  # type: ignore[arg-type]
-    assert await run_query(client, "SELECT 1", cache) == [{"q": "SELECT 1"}]  # type: ignore[arg-type]
-    assert client.asked == 1
-    await run_query(client, "SELECT 1", None)  # type: ignore[arg-type]
-    assert client.asked == 2
+        await ask(shared, client, "q")
+    client.fail = False
+    assert await ask(shared, client, "q") == [{"q": "q"}]
+    assert len(client.asked) == 2
 
 
-@pytest.mark.parametrize(
-    ("year", "start", "end"),
-    [
-        (1642, "1642-01-01T00:00:00Z", "1642-12-31T23:59:59Z"),
-        (33, "0033-01-01T00:00:00Z", "0033-12-31T23:59:59Z"),
-        (0, "0000-01-01T00:00:00Z", "0000-12-31T23:59:59Z"),
-        (-479, "-0479-01-01T00:00:00Z", "-0479-12-31T23:59:59Z"),
-    ],
-)
-def test_years_become_date_time_literals(year: int, start: str, end: str) -> None:
-    assert year_start(year) == f'"{start}"^^{XSD_DATE_TIME}'
-    assert year_end(year) == f'"{end}"^^{XSD_DATE_TIME}'
+async def test_callers_of_the_same_query_share_one_flight() -> None:
+    shared, client = SharedQueries(4), Client()
+    client.open.clear()
+    callers = [ask(shared, client, "q") for _ in range(5)]
+    await settle()
+    callers[0].cancel()  # the first caller gives up: the others still get their answer
+    client.open.set()
+    assert await asyncio.gather(*callers[1:]) == [[{"q": "q"}]] * 4
+    assert client.asked == ["q"]
 
 
-def test_years_out_of_range_are_refused() -> None:
-    with pytest.raises(ValueError):
-        year_start(10_000)
+async def test_the_gate_lets_in_as_many_as_it_has_slots_in_order() -> None:
+    shared, client = SharedQueries(2), Client()
+    client.open.clear()
+    callers = [ask(shared, client, f"q{n}") for n in range(6)]
+    await settle()
+    assert client.asked == ["q0", "q1"]
+    # What does not go through the gate (a page) does not wait for it.
+    page = ask(shared, client, "page", gated=False)
+    await settle()
+    assert client.asked == ["q0", "q1", "page"]
+    client.most_running = 0
+    client.open.set()
+    await asyncio.gather(page, *callers)
+    assert client.asked == ["q0", "q1", "page", "q2", "q3", "q4", "q5"]
+    assert client.most_running <= 2
 
 
-def test_search_words_split_as_the_index_does() -> None:
-    assert search_words("Rembrandt's  NIGHT-watch night") == ["rembrandt", "s", "night", "watch"]
-    assert search_words("a b c d e f g h i j") == ["a", "b", "c", "d", "e", "f", "g", "h"]
-    assert search_words("?!") == []
+async def test_a_query_nobody_waits_for_gives_up_its_turn() -> None:
+    shared, client = SharedQueries(1), Client()
+    client.open.clear()
+    first = ask(shared, client, "first")
+    await settle()
+    dropped = ask(shared, client, "dropped", gone)
+    # One of two callers is still there: asked.
+    half = [ask(shared, client, "half", gone), ask(shared, client, "half", here)]
+    # A caller that gave up itself (its deadline) does not wait either.
+    late = ask(shared, client, "late")
+    await settle()
+    late.cancel()
+    client.open.set()
+    await first
+    with pytest.raises(NobodyWaitsError):
+        await dropped
+    assert await asyncio.gather(*half) == [[{"q": "half"}]] * 2
+    await settle()
+    assert client.asked == ["first", "half"]
+    # Neither is remembered: the next caller is answered.
+    assert await ask(shared, client, "dropped") == [{"q": "dropped"}]
 
 
-def test_every_word_but_the_last_is_whole_and_the_last_a_prefix() -> None:
-    text = where_pattern(["night", "watch", "rem"], SearchFilters(), CLASSES).get_text()
-    assert 'ql:has-word "night"' in text and 'ql:has-word "watch"' in text
-    assert '?ctx ql:contains-word "rem*"' in text
-    assert 'ql:has-word "rem"' not in text and 'contains-word "night' not in text
+async def test_a_caller_that_gives_up_does_not_free_the_slot_of_a_running_query() -> None:
+    shared, client = SharedQueries(1), Client()
+    client.open.clear()
+    first = ask(shared, client, "first")
+    await settle()
+    first.cancel()
+    second = ask(shared, client, "second")
+    await settle()
+    assert client.asked == ["first"]  # QLever still works on it
+    client.open.set()
+    assert await second == [{"q": "second"}]
+    assert await ask(shared, client, "first") == [{"q": "first"}]
+    assert client.asked == ["first", "second"]  # its answer was kept
 
 
-def test_a_last_word_of_one_letter_is_whole() -> None:
-    text = where_pattern(["night", "w"], SearchFilters(), CLASSES).get_text()
-    assert 'ql:has-word "w"' in text
-    assert "contains-word" not in text
-
-
-def test_without_words_there_is_no_text_pattern() -> None:
-    text = build_page_query([], SearchFilters(), CLASSES, 1)
-    assert "ql:" not in text.split("WHERE", 1)[1]
-    assert "ORDER BY ASC(?s)" in text and "?rank" not in text
-
-
-def test_a_facet_query_counts_distinct_records_without_its_own_filter() -> None:
-    filters = SearchFilters(made_of=("http://m.test/oil",), language=("http://l.test/en",))
-    text = build_facet_query("made_of", ["oil"], filters, CLASSES)
-    assert text.count("PREFIX ") == 4  # only on the outer query
-    assert "SELECT DISTINCT ?s" in text
-    assert "(COUNT(DISTINCT ?s) AS ?count)" in text
-    assert "GROUP BY ?facet" in text and "ORDER BY DESC(?count) ASC(?facet)" in text
-    assert f"LIMIT {FACET_LIMIT}" in text
-    assert "<http://m.test/oil>" not in text and "<http://l.test/en>" in text
-
-
-def test_every_facet_has_a_query() -> None:
-    for name in FACET_ORDER:
-        assert "?count" in build_facet_query(name, [], SearchFilters(), CLASSES)
-    with pytest.raises(ValueError):
-        SearchFilters().without("status")
-
-
-def test_the_total_counts_distinct_records() -> None:
-    text = build_total_query(["x"], SearchFilters(has_iiif=True), CLASSES)
-    assert "(COUNT(DISTINCT ?s) AS ?total)" in text
-    assert "crm:P138i_has_representation ?representation" in text
-
-
-@pytest.mark.parametrize(
-    "filters",
-    [
-        SearchFilters(),
-        SearchFilters(
-            classes=tuple(CLASSES),
-            classified_as=("http://t.test/a", "http://t.test/b"),
-            carried_out_by=("http://p.test/a",),
-            has_iiif=True,
-            date_from=-500,
-            date_to=1700,
-        ),
-    ],
-)
-def test_every_query_is_valid_sparql(filters: SearchFilters) -> None:
-    """Parsed by Oxigraph (QLever's ``ql:`` predicates are ordinary IRIs there)."""
-    for words in ([], ["night"], ["night", "wa"]):
-        queries = [
-            build_page_query(words, filters, CLASSES, 2),
-            build_total_query(words, filters, CLASSES),
-            *(build_facet_query(name, words, filters, CLASSES) for name in FACET_ORDER),
-        ]
-        for query in queries:
-            list(ox.Store().query(query))  # type: ignore[arg-type]
+async def test_closing_stops_what_is_running() -> None:
+    shared, client = SharedQueries(1), Client()
+    client.open.clear()
+    waiting = ask(shared, client, "q")
+    await settle()
+    await shared.aclose()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert client.running == 0

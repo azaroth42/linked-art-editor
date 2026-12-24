@@ -13,6 +13,7 @@ import pytest
 import lae
 from lae.app import get_app_settings
 from lae.ops import health
+from lae.search import facets
 from lae.sync import active, worker
 from lae.sync.active import ACTIVE_KEY, ActiveIndex
 from lae.sync.rebuild import RebuildPhase
@@ -85,6 +86,7 @@ def readers(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[Recorder]
     app.dependency_overrides[get_app_settings] = lambda: configured
     recorder = Recorder(world)
     monkeypatch.setattr(active, "client_for", recorder)
+    monkeypatch.setattr(facets, "client_for", recorder)
     urls: list[str] = []
 
     async def check_qlever(client: Any, url: str) -> str:

@@ -36,7 +36,7 @@ nothing (no write; ``run`` retries after ``backoff_seconds`` of the consecutive 
 30 s, for as long as it takes). Any other status is ``rejected``: a rejected batch of several
 events is sent again one event at a time, each recorded on its own, stopping at the first
 failure. An event rejected alone is confirmed before it is blamed (``confirm_rejection``,
-contract §8, issue #171): ``PROBE_UPDATE`` (a ``DELETE WHERE`` on a subject nobody owns) must be
+contract §8, issue #171): ``PROBE_UPDATE`` (a retraction of a subject nobody owns) must be
 acknowledged and the event's update, sent alone again, rejected again. Only then does the event
 get ``attempts + 1`` and ``last_error`` (the second rejection's); after ``MAX_ATTEMPTS`` it becomes
 ``failed`` (a dead letter) and the queue moves on. An event whose translation raises at the head
@@ -55,7 +55,7 @@ on one event: a ``done`` event that cannot be replayed becomes ``failed``, a dea
 poisoned pending event, and its record's next event heals it with a replace. Only a confirmed
 permanent failure counts: the event's translation raises at the head of a batch
 (``LAE-SYNC-001`` to ``-003``), or its update, sent alone, is rejected, then ``PROBE_UPDATE`` (a
-``DELETE WHERE`` on a subject nobody owns) is acknowledged, then the update is rejected again. A
+retraction of a subject nobody owns) is acknowledged, then the update is rejected again. A
 rejected combined update is narrowed by sending its events alone, each recorded on its own. The
 confirmation is the live path's ``confirm_rejection``. The dead letter is one transaction that
 compares the watermark and sets ``done`` to ``failed`` with ``last_error`` (``"catch_up":
@@ -136,7 +136,7 @@ from lae.bootstrap.common import QLEVER_INDEX_WATERMARK, asyncpg_dsn
 from lae.db.models import OutboxEventStatus
 from lae.logging import get_logger
 from lae.settings import Settings
-from lae.sparql.updates import build_delete_where_subjects
+from lae.sparql.updates import render_update
 from lae.sync import metrics as sync_metrics
 from lae.sync.active import (
     ACTIVE_KEY,
@@ -208,8 +208,15 @@ _UNAVAILABLE_STATUSES: Final = frozenset({401, 403, 408, 429})
 _REDACTED: Final = "[redacted]"
 
 PROBE_SUBJECT: Final = "urn:lae:sync-probe"
-PROBE_UPDATE: Final = build_delete_where_subjects((PROBE_SUBJECT,))
-"""``DELETE WHERE { <urn:lae:sync-probe> ?p ?o }``: matches nothing, changes nothing.
+PROBE_UPDATE: Final = render_update(
+    retract=(PROBE_SUBJECT,),
+    retract_search=(),
+    delete=(),
+    insert=(),
+    delete_search=(),
+    insert_search=(),
+)
+"""The retraction of ``<urn:lae:sync-probe>``: matches nothing, changes nothing.
 
 ``confirm_rejection`` sends it after an event was rejected alone, on the live path and in
 catch-up: if QLever accepts it, the endpoint takes updates and the event is at fault; if not, the

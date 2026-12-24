@@ -353,16 +353,6 @@ async def test_an_unavailable_green_backs_off_then_fails(
     await world.assert_exact(world.blue, [first, later])
 
 
-async def test_green_checks_refuse_a_textless_index(world: World) -> None:
-    await world.publish("Checked Cole")
-    await world.sync()
-    state = await world.to_phase(RebuildPhase.STARTING)
-    assert state.export is not None and state.export["records"] > 0
-    assert state.port is not None
-    world.control.query_faults[state.port] = refusing("ql:contains-word")
-    await assert_not_ready(world, "text")
-
-
 def refusing(part: str) -> QueryFault:
     def fault(sparql: str) -> QLeverError | None:
         return QLeverError("refused", status=400, body="no") if part in sparql else None
