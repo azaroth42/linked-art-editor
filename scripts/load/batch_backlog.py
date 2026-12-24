@@ -1,12 +1,17 @@
 """How long the sync worker needs for the events of a batch commit (contract 2.20d §8.3, #306).
 
 Commits ``--batches`` find-and-replace batches of ``--records`` records each through the API, one
-after the other: the reference ``--old-uri`` of their ``classified_as`` becomes ``--new-uri``. A
-commit is one transaction, so all its events start to wait at the same moment. For each batch:
+after the other: the reference ``--old-uri`` of their ``classified_as`` becomes ``--new-uri``. For
+each batch:
 
 - ``commit_s``: the time of ``POST /api/batches/{id}/commit``;
 - ``events`` and ``drain_s``: how many events it queued, and the time from the answer until none of
-  them is pending (read from ``outbox_events`` every 50 ms);
+  them is pending (read from ``outbox_events`` every 50 ms). A commit publishes its records in
+  groups, one transaction each, and the worker sends the events of a group while the next one is
+  prepared; so this is the time for the last group only;
+- with ``--worker-pid``, the id of the ``lae sync-worker`` process, that process is **paused**
+  during the commit (SIGSTOP) and goes on afterwards (SIGCONT): all events wait at once, and
+  ``drain_s`` is the time for all of them;
 - ``delta_triples``: what the index holds beside its build afterwards (QLever's ``/metrics``).
 
 ``--until-delta N`` goes on until the index has ``N`` such triples: the way to bring an index near
@@ -31,6 +36,7 @@ import argparse
 import asyncio
 import json
 import os
+import signal
 import time
 from typing import Any
 
@@ -84,8 +90,15 @@ async def one_batch(
         raise SystemExit(f"stage: {staged.status_code} {staged.text[:500]}")
     batch_id = staged.json()["id"]
     before = await conn.fetchval("SELECT coalesce(max(id), 0) FROM outbox_events")
-    started = time.monotonic()
-    committed = await http.post(f"{args.api}/api/batches/{batch_id}/commit")
+    if args.worker_pid:
+        os.kill(args.worker_pid, signal.SIGSTOP)
+    try:
+        started = time.monotonic()
+        committed = await http.post(f"{args.api}/api/batches/{batch_id}/commit")
+        waiting = await conn.fetchval("SELECT count(*) FROM outbox_events WHERE status = 'pending'")
+    finally:
+        if args.worker_pid:
+            os.kill(args.worker_pid, signal.SIGCONT)
     answered = time.monotonic()
     if committed.status_code != 200:
         raise SystemExit(f"commit: {committed.status_code} {committed.text[:500]}")
@@ -106,6 +119,7 @@ async def one_batch(
     return {
         "records": len(ids),
         "events": events,
+        "waiting_after_commit": waiting,
         "done": row["done"],
         "commit_s": round(answered - started, 2),
         "drain_s": round(drained - answered, 2),
@@ -142,5 +156,6 @@ if __name__ == "__main__":
     parser.add_argument("--new-uri", required=True, help="the reference it becomes")
     parser.add_argument("--records", type=int, default=1_000, help="records of a batch")
     parser.add_argument("--batches", type=int, default=1, help="at most this many batches")
+    parser.add_argument("--worker-pid", type=int, help="pause this sync worker during commits")
     parser.add_argument("--until-delta", type=int, default=0, help="stop at this many triples")
     asyncio.run(main(parser.parse_args()))
