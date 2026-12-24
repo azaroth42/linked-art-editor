@@ -255,11 +255,13 @@ describe("SearchPage", () => {
     expect(facets.getAttribute("aria-busy")).toBe("true");
     expect(within(facets).getByText("Counting…")).toBeDefined();
     // What is ticked can be unticked already, and the page's own facet is there.
-    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", { name: "Object" });
+    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", {
+      name: "Human-Made Object",
+    });
     expect(ticked.checked).toBe(true);
     within(facets).getByRole("checkbox", { name: "Has a draft (1)" });
     answer(Response.json(counts()));
-    await within(facets).findByRole("checkbox", { name: "Object (40)" });
+    await within(facets).findByRole("checkbox", { name: "Human-Made Object (40)" });
     expect(facets.getAttribute("aria-busy")).toBe("false");
     expect(within(facets).queryByText("Counting…")).toBeNull();
   });
@@ -276,7 +278,7 @@ describe("SearchPage", () => {
           : Response.json(counts()),
     );
     const facets = await screen.findByTestId("facets");
-    await within(facets).findByRole("checkbox", { name: "Object (40)" });
+    await within(facets).findByRole("checkbox", { name: "Human-Made Object (40)" });
     await user.click(await screen.findByRole("button", { name: "Next page" }));
     await waitFor(() => expect(searches().at(-1)?.get("page")).toBe("2"));
     await user.click(within(facets).getByRole("checkbox", { name: "Has a draft (1)" }));
@@ -309,7 +311,7 @@ describe("SearchPage", () => {
     // The facet is missing: its ticked value stays, with the label seen before.
     const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", { name: "paintings" });
     expect(ticked.checked).toBe(true);
-    within(facets).getByRole("checkbox", { name: "Object (40)" });
+    within(facets).getByRole("checkbox", { name: "Human-Made Object (40)" });
 
     late = false;
     await user.click(within(facets).getByRole("button", { name: "Try again" }));
