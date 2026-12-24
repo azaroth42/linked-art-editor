@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-23). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-24). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -297,57 +297,15 @@ range would still fail a build; none can come from JSON numbers, but bulk loads 
 left as is. Also: an index built before the fix keeps wrapped values until its next rebuild (the
 audit reports them).
 
-**B45. Server sizes, pools and timeouts** (issues #302, #303, #306, #309; detail: `questions.md`
-"Performance quick fixes", 4 items; ADR-0071). QLever's defaults are sized for the development Mac for now (your decision 2026-12-23: 14 threads,
-32 GB memory of which 16 GB cache; a server sets its own, 8 / 8 GB / 4 GB suggested for 8 cores
-and 32 GB). Still to confirm: QLever stops a search query at 9.5 s; 10 + 15 database connections per
-process; a rebuild's export uses half the CPUs at a lower priority.
-
-**B46. After a crafted update, a co-editor's browser can disagree with what is published** (issue
-#226, detail: `questions.md` "Issue #226", "Review of PR #308" finding 3; contract 1.8c §9). No
-browser makes such an update; a person or agent with `edit_draft` would have to send hand-made
-bytes. The server then still stays consistent with itself (that is what #226 fixed), but folding
-that draft's updates into its stored state can change where invisible (overwritten or deleted)
-items sit, and a browser that was connected before may afterwards show a later edit differently
-from the server. Validation and publish use the server's version, so the editor could see one
-value and publish another. The server cannot detect this case, so nothing is logged for it; when
-the fold would change something visible it is refused and logged (`compaction_refused`).
-*Default: accept; the remedy for a draft somebody tampered with is to discard it.* Alternatives:
-(a) never fold a draft whose internal order would change (an extra check at every load and
-unload, not built and its cost not measured); such a draft then keeps all its updates and becomes read-only at 20,000 of
-them; (b) only log it, with the same probe. Neither helps a browser that opens the draft fresh,
-which can already disagree with the server after a crafted update.
-
-**B47. What the faster search changes for users** (issues #304, #305, #318; detail: `questions.md`
-"Performance spike"; numbers: `docs/spikes/2026-12-perf-qlever.md`). Not built yet; these are the
-defaults for items C and D of the performance plan. (1) A search for several words finds a record
-when the words are in *different* names of it (today: all in one name), so it finds somewhat more.
-(2) With 100 people searching at the same moment, the results appear in about 0.1 s but the facet
-counts take about 1 s on the development Mac, above the 500 ms target; with 10 people everything
-is under 0.2 s. *Default: accept both, and show the results before the counts.*
-
-**B48. Autocomplete from PostgreSQL: three choices** (issue #304, detail: `questions.md`
-"Autocomplete from PostgreSQL"; contract 2.20c, ADR-0073). Not built yet.
-1. **The 100 ms target is measured with one typed word**, the mix used so far. In a prototype one API
-   process reached 79 to 101 ms with 100 clients that never pause. Several words took 112 to 121 ms,
-   and about 100 ms with two API processes. *Default: one word is the pass line, with one process;
-   several words are reported. If one word misses it too, you decide whether to run two processes.*
-2. **Accents, apostrophes and special letters are ignored** (`Lodz` finds Łódź), and two or more words
-   of only one or two letters (`la co`) find only names that begin that way. *Default: accept both.*
-3. **Chinese and Japanese names without spaces are found by their beginning only**, as today, and one
-   character is still too short to search. *Default: leave it.* Finding text inside such names is
-   possible later and needs a rebuild of the tables.
-
-**B49. The new faceted search: three choices** (issue #305, detail: `questions.md` "Search on
-flattened triples"; contract 2.20d, ADR-0074). Not built yet.
-1. **Public SPARQL queries do not see the extra index triples** that make search fast, unless a query
-   names their graph. Lookups cost the same; counting all records by class takes 0.16 s instead of
-   0.01 s. *Default: hide them.* The other choice is to show them and explain them.
-2. **Text search inside public SPARQL queries (`ql:contains-word`) stops working**, because the text
-   index goes. *Default: accept*; filters on labels still work, but slowly.
-3. **The upgrade needs one rebuild of the search index** (about 35 to 45 minutes at 5.3M records on this
-   Mac, estimated). Search can stay available meanwhile if new publishes wait to be indexed until it
-   is done. *Default: that way, on your test instance at a time you choose.*
+**B50. Batched writes in a room** (issue #179, detail: `questions.md` "Issue #179"; contract 1.8d,
+ADR-0075; not built yet). Rooms will take 500 small updates a second without falling behind (today
+about 170). Two defaults:
+1. On large records the readability check of every single update stays the limit, about 125 updates
+   a second on the largest record and an idle machine. Checking once per batch would lift that, but
+   other editors could see a broken draft for a moment if a client sends a broken update and then
+   its repair. Default: keep checking every update.
+2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
+   10 seconds; with people typing, every few minutes. Default: leave it.
 
 ## C. Technical questions waiting on a yes/no
 
