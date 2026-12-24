@@ -237,7 +237,7 @@ Designs that did not win: a plain range on the word (100 clients p95 46 ms, two 
 trigram search (one client p95 1,794 ms, measured under load); several words without a stored word
 list (100 clients p95 157 ms, slowest 9.5 s).
 
-The table definitions are in `scripts/perf/spike/load_names.py` and `names_indexes.sql`. The text
+The definitions are in `names_tables.sql` and `names_indexes.sql` in `scripts/perf/spike/`. The text
 columns need the `C` collation, or the range conditions cannot use the indexes. The tables read
 here were unlogged; this affects writing, not reading.
 
