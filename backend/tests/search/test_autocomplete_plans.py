@@ -19,7 +19,6 @@ from lae.search import autocomplete
 from tests.autocomplete.support import connect
 
 PERSON = CLASS_CODES["Person"]
-SEARCH_TYPES = "smallint[], bigint, bigint, text"
 
 
 @pytest.fixture
@@ -75,20 +74,20 @@ def indexes(top: dict[str, Any]) -> set[str]:
 @pytest.mark.parametrize(
     ("statement", "types", "text", "index"),
     [
-        (autocomplete.WHOLE_WORD, "", "'p'", "ix_autocomplete_words_word"),
-        (autocomplete.TWO_LETTERS, "", "'pe'", "ix_autocomplete_words_l2"),
-        (autocomplete.THREE_LETTERS, "", "'per'", "ix_autocomplete_words_l3"),
-        (autocomplete.WORD_START, ", text", "'pers', 'pert'", "ix_autocomplete_words_word"),
+        (autocomplete.WHOLE_WORD, ", text", "'p'", "ix_autocomplete_words_word"),
+        (autocomplete.TWO_LETTERS, ", text", "'pe'", "ix_autocomplete_words_l2"),
+        (autocomplete.THREE_LETTERS, ", text", "'per'", "ix_autocomplete_words_l3"),
+        (autocomplete.WORD_START, ", text, text", "'pers', 'pert'", "ix_autocomplete_words_word"),
         (
             autocomplete.NAME_START,
-            ", text",
+            ", text, text",
             "'person 0', 'person 1'",
             "ix_autocomplete_names_start",
         ),
         (
             autocomplete.NAME_WORDS,
             ", text[]",
-            "'''person'':*', ARRAY['% 1%']",
+            "ARRAY['% 1%']",
             "ix_autocomplete_names_lexemes",
         ),
     ],
@@ -97,8 +96,10 @@ def indexes(top: dict[str, Any]) -> set[str]:
 async def test_each_statement_uses_its_index(
     conn: asyncpg.Connection, statement: str, types: str, text: str, index: str
 ) -> None:
-    args = f"ARRAY[{PERSON}]::smallint[], 20, 60, {text}"
-    top = await plan(conn, SEARCH_TYPES + types, statement, args)
+    first, of = f"ARRAY[{PERSON}]::smallint[]", "smallint[]"
+    if statement == autocomplete.NAME_WORDS:
+        first, of = f"'''person'':* & (''~{PERSON}'')'", "text"
+    top = await plan(conn, f"{of}, bigint, bigint{types}", statement, f"{first}, 20, 60, {text}")
     assert indexes(top) == {index}
     if statement in (autocomplete.TWO_LETTERS, autocomplete.THREE_LETTERS, autocomplete.WHOLE_WORD):
         # The index is in rank order: the inner LIMIT reads its rows and no more.

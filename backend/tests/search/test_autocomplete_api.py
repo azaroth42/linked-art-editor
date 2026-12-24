@@ -260,13 +260,14 @@ async def test_classes(
     for type_name in ("Person", "Group", "Place", "Name"):
         await put_label(db_engine, uri_of(key, type_name), type_name, f"{key} x")
 
-    async def types(**params: Any) -> list[str]:
-        return sorted(hit["type"] for hit in await ask(client, headers, key, **params))
+    async def types(q: str, **params: Any) -> list[str]:
+        return sorted(hit["type"] for hit in await ask(client, headers, q, **params))
 
-    assert await types(types="Person") == ["Person"]
-    assert await types(types="Person,Place") == ["Person", "Place"]
-    # "Name" is no record class: nobody can ask for it, and it is not among all.
-    assert await types() == ["Group", "Person", "Place"]
+    for q in (key, f"{key} x", f"x {key}"):  # one word; the start of the name; words in any order
+        assert await types(q, types="Person") == ["Person"]
+        assert await types(q, types="Person,Place") == ["Person", "Place"]
+        # "Name" is no record class: nobody can ask for it, and it is not among all.
+        assert await types(q) == ["Group", "Person", "Place"]
 
 
 async def test_unpublished_entities_are_not_found(

@@ -51,7 +51,7 @@ from lae.api.deps import locale_chain
 from lae.api.errors import ApiError
 from lae.api.records import RECORD_TYPES
 from lae.auth import CurrentUser, current_user
-from lae.autocomplete.facts import CLASS_CODES, NOT_AT_START, life_dates
+from lae.autocomplete.facts import CLASS_CODES, NOT_AT_START, class_lexeme, life_dates
 from lae.autocomplete.fold import MAX_KEY_CHARS, fold_words, name_key
 from lae.autocomplete.store import STATE_KEY, driver_connection, index_state
 from lae.db.models import SyncState
@@ -79,6 +79,10 @@ GATE_TIMEOUT_S: Final = 5.0
 STATE_TTL_S: Final = 5.0
 """Seconds for which a process believes the state it read."""
 STATEMENT_TIMEOUT_MS: Final = 2_000
+WORK_MEM: Final = "64MB"
+"""``work_mem`` of the search. A short beginning of a word (``joh``, ``com``) is found in tens of
+thousands of names; with PostgreSQL's default of 4 MB their bitmap no longer fits and whole pages
+of other names are checked too (measured at full size: 2.9 instead of 0.4 s, ``docs/perf``)."""
 
 MIN_FETCH: Final = 60
 """Rows read for each class, at least; three times the limit when that is more."""
@@ -100,11 +104,13 @@ TOO_SLOW_RETRY_S: Final = 2
 _TOP: Final = "\U0010ffff"
 """Sorts after every character of a folded word (``COLLATE "C"``)."""
 
-_SEARCH: Final = """
+_BEST: Final = """
 SELECT h.eid, min(h.rank) AS best, (sum(count(*)) OVER ())::bigint AS read
-FROM unnest(CAST($1 AS smallint[])) AS c(class) CROSS JOIN LATERAL ({inner}) h
-GROUP BY h.eid ORDER BY best, h.eid LIMIT $2
+FROM {rows} h GROUP BY h.eid ORDER BY best, h.eid LIMIT $2
 """
+_SEARCH: Final = _BEST.format(
+    rows="unnest(CAST($1 AS smallint[])) AS c(class) CROSS JOIN LATERAL ({inner})"
+)
 _BY_WORD: Final = (
     "SELECT w.eid, w.rank FROM autocomplete_words w WHERE w.class = c.class AND {match} "
     "ORDER BY w.rank, w.eid LIMIT $3"
@@ -117,12 +123,15 @@ NAME_START: Final = _SEARCH.format(
     inner="SELECT n.eid, n.len::integer AS rank FROM autocomplete_names n "
     "WHERE n.class = c.class AND n.key >= $4 AND n.key < $5 ORDER BY n.len, n.eid LIMIT $3"
 )
-NAME_WORDS: Final = _SEARCH.format(
-    inner=f"SELECT n.eid, {NOT_AT_START} + n.len AS rank FROM autocomplete_names n "
-    "WHERE n.lexemes @@ CAST($4::text || ' & ''~' || c.class || '''' AS tsquery) "
-    "AND (' ' || n.key) LIKE ALL (CAST($5 AS text[])) ORDER BY n.len, n.eid LIMIT $3"
+NAME_WORDS: Final = _BEST.format(
+    rows=f"(SELECT n.eid, {NOT_AT_START} + n.len AS rank FROM autocomplete_names n "
+    "WHERE n.lexemes @@ CAST($1::text AS tsquery) "
+    "AND (' ' || n.key) LIKE ALL (CAST($4 AS text[])) ORDER BY n.len, n.eid LIMIT $3)"
 )
-"""The statements of ``search_entities``: classes, limit, rows for each class, then the text."""
+"""The statements of ``search_entities``: classes, limit, rows for each class, then the text.
+``NAME_WORDS`` has the words and the classes in one ``tsquery`` (``_terms``) and reads the index
+once: finding the words with a common beginning is the slow part, and would be done again for each
+class."""
 
 LABELS: Final = """
 SELECT a.eid, a.uri, a.born, a.died, a.parents::text AS parents, e.type, e.labels::text AS labels,
@@ -138,7 +147,7 @@ FROM entity_labels WHERE uri = ANY(CAST($1 AS text[]))
 """
 _LIMITS: Final = text(
     f"SELECT set_config('statement_timeout', '{STATEMENT_TIMEOUT_MS}', true), "
-    "set_config('jit', 'off', true)"
+    f"set_config('jit', 'off', true), set_config('work_mem', '{WORK_MEM}', true)"
 )
 
 logger = get_logger(__name__)
@@ -239,15 +248,24 @@ async def _require_ready(app: FastAPI, session: AsyncSession) -> None:
 
 
 async def _ranks(
-    conn: asyncpg.Connection, statement: str, classes: Sequence[int], limit: int, *args: Any
+    conn: asyncpg.Connection, statement: str, where: Sequence[int] | str, limit: int, *args: Any
 ) -> dict[int, int]:
-    """Entity → best rank, of the best ``limit``. Asks again for more rows when the rows read were
-    the many names of too few entities."""
+    """Entity → best rank, of the best ``limit``; ``where`` is the statement's first argument. Asks
+    again for more rows when the rows read were the many names of too few entities."""
     fetch = max(3 * limit, MIN_FETCH)
-    rows = await conn.fetch(statement, classes, limit, fetch, *args)
+    rows = await conn.fetch(statement, where, limit, fetch, *args)
     if rows and len(rows) < limit and rows[0]["read"] >= fetch:
-        rows = await conn.fetch(statement, classes, limit, WIDE_FETCH, *args)
+        rows = await conn.fetch(statement, where, limit, WIDE_FETCH, *args)
     return {row["eid"]: row["best"] for row in rows}
+
+
+def _terms(words: Iterable[str], classes: Sequence[int]) -> str:
+    """The ``tsquery`` for names of ``classes`` in which each of ``words`` starts a word."""
+    terms = " & ".join(f"'{word}':*" for word in words)
+    if set(classes) >= set(CLASS_CODES.values()):
+        return terms  # every name has a class
+    marks = " | ".join(f"'{class_lexeme(code)}'" for code in classes)
+    return f"{terms} & ({marks})"
 
 
 async def search_entities(
@@ -274,9 +292,8 @@ async def search_entities(
         found = await _ranks(conn, NAME_START, classes, limit, key, key + _TOP)
         long = [word for word in words if len(word) >= MIN_LOOKUP]
         if len(found) < limit and long:
-            terms = " & ".join(f"'{word}':*" for word in long)
             short = [f"% {word}%" for word in words if len(word) < MIN_LOOKUP]
-            by_words = await _ranks(conn, NAME_WORDS, classes, limit, terms, short)
+            by_words = await _ranks(conn, NAME_WORDS, _terms(long, classes), limit, short)
             found = by_words | found  # the rank of the first step stands
     return sorted(found.items(), key=lambda hit: (hit[1], hit[0]))[:limit]
 
