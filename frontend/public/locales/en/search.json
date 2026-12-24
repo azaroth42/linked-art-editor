@@ -19,6 +19,9 @@
     "draft": "Has a draft",
     "qa": "Has QA findings"
   },
+  "facets_loading": "Counting…",
+  "facets_missing": "Some counts took too long.",
+  "facets_unavailable": "The filters could not be loaded.",
   "page_only": "Counted on this page only.",
   "show_all": "Show all {count, number}",
   "show_fewer": "Show fewer",
@@ -35,8 +38,7 @@
   "status_note": "Status filters keep only the matching records of this page.",
   "badge": {
     "draft": "Draft",
-    "qa": "QA findings",
-    "gone": "No longer available"
+    "qa": "QA findings"
   },
   "pagination": {
     "label": "Result pages",

@@ -6,7 +6,7 @@ version: 3
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: names
         label:
@@ -26,6 +26,62 @@ sections:
         path: identified_by[Identifier]
         widget: identifier
         value_set: vocab:identifier_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Descriptions and other statements about the place, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
+      - id: place_type
+        label:
+          en: Type of Place
+        help_text:
+          en: What kind of place this is, for example city, country or building.
+        path: classified_as
+        widget: classification
+        value_set: vocab:place_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the place, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, IIIF manifests and other online documents about the place, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -57,64 +113,6 @@ sections:
         path: defined_by
         widget: wkt
         multiple: false
-        required: false
-        advanced: false
-  - id: about
-    label:
-      en: Description
-    slots:
-      - id: description
-        label:
-          en: Description
-        help_text:
-          en: Descriptions and other statements about the place, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: classification
-    label:
-      en: Classification
-    advanced: true
-    slots:
-      - id: place_type
-        label:
-          en: Type of Place
-        help_text:
-          en: What kind of place this is, for example city, country or building.
-        path: classified_as
-        widget: classification
-        value_set: vocab:place_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the place, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages, IIIF manifests and other online documents about the place, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
         required: false
         advanced: false
   - id: relationships

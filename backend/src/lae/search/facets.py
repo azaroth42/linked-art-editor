@@ -1,62 +1,44 @@
-"""Faceted search over published records: ``GET /api/search`` (Phase 2 Step 2.7; spec §6.1).
+"""Faceted search over published records: ``GET /api/search`` and ``GET /api/search/facets``
+(Phase 2 Step 2.7; redesigned by ADR-0074, contract 2.20d §2.6 to §2.8).
 
-``search(q, filters, page)`` answers one page of published records matching a text query and
-filters, with a count for every value of every facet. QLever does the matching and the counting;
-Postgres hydrates the page (record ids, labels in the caller's locale chain) and contributes the
-draft/QA status facet.
+**Two requests.** ``/api/search`` answers one page of the published records that match a text
+query and filters, and how many there are; ``/api/search/facets`` counts, for the same search,
+every value of every facet. The page never waits for a count. QLever does the matching and the
+counting, over the search triples (``lae.search.index`` has the queries and says what matches);
+PostgreSQL hydrates: ids, classes, labels in the caller's locale chain, and the status facet.
+Neither holds a database connection while it waits for QLever (issue #303).
 
-**What is searched.** The subjects ``?s`` of an ``rdf:type`` triple of a record class
-(``RECORD_TYPES``) in QLever's default graph, where every published record lives (sidecar
-entities such as AAT terms are in named graphs), and whose IRI is not an internal or derived node
-IRI (``/node/<uuid>``). References carry no ``rdf:type`` in the index (``lae.rdf.expand``), so
-these are exactly the published records.
+**The page** is live: a record is found as soon as the sync worker has sent it. With words the
+shortest labels come first, then by URI; without, by URI. A hit without an active record (deleted
+or merged a moment ago) is left out; ``total`` stays QLever's.
 
-**Text.** ``q`` is split into words as QLever's text index splits literals (runs of letters and
-digits, lower case; ``lae.search.common.query_words``). A record matches when one of its
-texts, its ``rdfs:label`` or the ``content`` of something it is ``identified_by`` (names and
-identifiers), has every word: ``?text ql:has-word "w"`` for each word but the last (the per-word
-pattern of LUX's ``qleverlux/query/text.py``, without its ``<scope>Words`` views, which are LUX
-index-time artifacts), and the last word as a prefix through the text index
-(``?ctx ql:contains-entity ?text ; ql:contains-word "w*"``). A last word of one character is
-matched whole instead. With words, results come best first: the shortest matching text, then by
-URI; without, by URI. This sees only what the index was built from (Spike S1): a record published
-since the last build is found by its other words only once the index is rebuilt (Step 2.18).
+**Facet counts.** Each facet is counted with every filter except its own, so the other values of a
+checkbox group keep their counts once one is ticked (multi-select faceting). At most
+``FACET_LIMIT`` values per facet, most frequent first. ``has_iiif`` has one value, ``true``. A
+count is worth less than a page, so it has limits of its own:
 
-**Filters** (all must hold; the values of one filter are alternatives):
-
-- ``classes``: the record's class (``rdf:type``);
-- ``classified_as``, ``made_of``, ``language``: the record's own ``crm:P2_has_type``,
-  ``crm:P45_consists_of``, ``crm:P72_has_language``;
-- ``carried_out_by``: an agent who carried out the record itself (an activity) or its production
-  or creation, or a part of either (``REFERENCE_FACETS``);
-- ``has_iiif``: the record has a ``representation`` (``crm:P138i_has_representation``);
-- ``date_from`` / ``date_to`` (years, inclusive): the record's span overlaps the range. Its start
-  is the ``begin_of_the_begin`` of its own time-span or that of its production, creation, birth or
-  formation (``BEGIN_PATHS``), its end the ``end_of_the_end`` of its own time-span or that of its
-  production, creation, death or dissolution (``END_PATHS``). ``date_to`` needs a start no later
-  than the end of that year, ``date_from`` an end no earlier than its first instant; a record
-  without one is left out by that bound.
-
-**Facet counts** follow LUX's ``translate_facet`` (``qleverlux/query/translator.py``): a
-``SELECT DISTINCT ?s`` sub-query of the matching records, joined to the facet's path, then
-``GROUP BY ?facet`` with ``COUNT(DISTINCT ?s)``. Each facet is counted with every filter except
-its own, so the other values of a checkbox group keep their counts once one is ticked
-(multi-select faceting); a facet with no value ticked therefore counts the results themselves.
-At most ``FACET_LIMIT`` values per facet, most frequent first. ``has_iiif`` has one value,
-``true``.
+- at most ``Settings.search_facet_slots`` count queries of this process run at once, in arrival
+  order; the others wait. This keeps QLever's threads free for pages and updates. A query whose
+  callers have all gone is dropped when its turn comes;
+- QLever stops one after ``FACET_TIMEOUT_S``, and the request answers after ``FACETS_DEADLINE_S``
+  with what is there. Facets that are late or failed are named in ``missing``;
+- a count is kept for ``CACHE_TTL_S`` for every caller (it may be a minute old, B47).
 
 **Status** (signed-in callers only; never for anonymous ones, conventions §9): ``draft`` (the
 record has a live draft, ``crdt_drafts``) and ``qa`` (it has an open or claimed ``qa_findings``
-row). It comes from Postgres and is applied to the QLever page afterwards: its counts are those of
-the page, and a status filter leaves out rows of the page instead of fetching more.
+row). It comes from PostgreSQL and is applied to the QLever page afterwards: its counts are those
+of the page, and a status filter leaves out rows of the page instead of fetching more. So it is
+the one facet ``/api/search`` itself answers.
 
-**Caching.** Answers to anonymous requests are cached per query text with the LRU pattern of
-LUX's ``qleverlux/clients/qlever.py`` (successful answers only, ``CACHE_SIZE`` entries), for at
-most ``CACHE_TTL_S`` seconds so that a publish shows within a minute. Signed-in requests always
-ask QLever: an editor reads straight after a publish (Phase 1 guide, Common Mistakes).
+**Caching** (``SharedQueries``). Successful answers only, by index generation, URL and query text,
+so a swap asks anew. Callers that miss the same key at the same time wait for one query. Counts are
+shared by all callers, page and total by anonymous ones; a signed-in caller's page always asks
+QLever, because an editor reads straight after a publish.
 
-Every value reaches SPARQL through ``iri()`` or ``string_literal()`` (``lae/sparql/README.md``);
-the query shapes are built with the vendored builder.
+**The index must have the search triples of this code** (``lae.sync.search_graph``): otherwise
+both answer 503 ``LAE-SEARCH-007`` until a rebuild. There is no other way of searching to fall back
+to. QLever unreachable, or an error: 503 ``LAE-SEARCH-003``; a page or total that takes too long:
+503 ``LAE-SEARCH-008``.
 """
 
 from __future__ import annotations
@@ -64,7 +46,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Final
 from uuid import UUID
@@ -72,7 +54,8 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import Text, any_, bindparam, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.deps import locale_chain
@@ -81,68 +64,73 @@ from lae.api.records import RECORD_TYPES
 from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, optional_user
 from lae.auth.errors import NOT_AUTHENTICATED
-from lae.db.models import CrdtDraft, QaFinding, QaFindingStatus
+from lae.db.models import CrdtDraft, QaFinding, QaFindingStatus, Record, RecordStatus
 from lae.db.session import get_session, release_connection
 from lae.labels.transclude import resolve_labels
 from lae.logging import bind_log_context, get_logger
-from lae.rdf.search_form import BEGIN_PATHS, END_PATHS, REFERENCE_FACETS, REPRESENTATION
+from lae.rdf.search_form import REFERENCE_FACETS
 from lae.search.common import (
     INDEX_UNAVAILABLE,
     MAX_QUERY_LENGTH,
-    NODE_IRI_PATTERN,
+    QLEVER_QUERY_TIMEOUT_S,
+    QLEVER_TIMEOUT_S,
     QUERY_LENGTH,
     UNKNOWN_TYPE,
-    active_record_ids,
     class_iris,
     normalize_query,
-    qlever_client,
-    query_words,
+    with_locale,
+)
+from lae.search.index import (
+    CLASS_FACET,
+    FACET_ORDER,
+    HAS_IIIF_FACET,
+    PAGE_SIZE,
+    SearchFilters,
+    facet_query,
+    page_query,
+    search_words,
+    total_query,
 )
 from lae.settings import Settings
-from lae.sparql import (
-    DEFAULT_GRAPH,
-    Filter,
-    GraphPattern,
-    GroupBy,
-    OrderBy,
-    Prefix,
-    SelectQuery,
-    Triple,
-    Values,
-    iri,
-    string_literal,
+from lae.sparql import iri
+from lae.sync.active import ActiveIndex, ActiveIndexError, client_for, read_active_session
+from lae.sync.qlever_client import (
+    AiohttpTransport,
+    HttpxTransport,
+    QLeverClient,
+    QLeverError,
+    QueryTransport,
+    timed_out,
 )
-from lae.sync.qlever_client import QLeverClient, QLeverError
-
-PAGE_SIZE: Final = 20
-"""Results per page."""
+from lae.sync.search_graph import SearchVersions
 
 MAX_PAGE: Final = 500
 """Highest page number accepted (10,000 results deep)."""
 
-MAX_WORDS: Final = 8
-"""Words of ``q`` used; the rest are ignored."""
+FACET_TIMEOUT_S: Final = 2.0
+"""QLever's own limit for one count."""
 
-MIN_PREFIX: Final = 2
-"""A last word shorter than this is matched whole rather than as a prefix."""
+FACETS_DEADLINE_S: Final = 5.0
+"""Seconds after which ``/api/search/facets`` answers with the counts it has."""
 
-FACET_LIMIT: Final = 50
-"""Values listed per facet, most frequent first."""
-
-CACHE_SIZE: Final = 500
-"""Query texts whose answers are kept for anonymous requests (LUX's ``alru_cache(maxsize=500)``)."""
+CACHE_SIZE: Final = 2_000
+"""Answers kept, least recently used out first (a search has one per facet)."""
 
 CACHE_TTL_S: Final = 60.0
-"""Seconds an answer is kept for anonymous requests."""
+"""Seconds an answer is kept."""
 
 BAD_FACET_VALUE: Final = "LAE-SEARCH-004"
 """422: a filter value cannot be used (params ``facet``, ``value``)."""
 
-FACET_CODES: Final = (BAD_FACET_VALUE,)
-"""Codes this router emits besides autocomplete's (English text in ``errors.json``)."""
+INDEX_OUTDATED: Final = "LAE-SEARCH-007"
+"""503: the index has no search triples, or those of another version, until it is rebuilt."""
 
-CLASS_FACET: Final = "class"
-HAS_IIIF_FACET: Final = "has_iiif"
+SEARCH_TOO_SLOW: Final = "LAE-SEARCH-008"
+"""503: the page or the total took longer than its limit."""
+
+FACET_CODES: Final = (BAD_FACET_VALUE, INDEX_OUTDATED, SEARCH_TOO_SLOW)
+"""Codes this router emits besides those the searches share (English text in ``errors.json``)."""
+
 STATUS_FACET: Final = "status"
 DRAFT_STATUS: Final = "draft"
 QA_STATUS: Final = "qa"
@@ -152,26 +140,17 @@ STATUSES: Final = (DRAFT_STATUS, QA_STATUS)
 OPEN_QA: Final = (QaFindingStatus.OPEN.value, QaFindingStatus.CLAIMED.value)
 """``qa_findings.status`` values that count as an open finding."""
 
-FACET_ORDER: Final = (CLASS_FACET, *REFERENCE_FACETS, HAS_IIIF_FACET)
-"""The QLever facets, in the order they are answered."""
-
-XSD_DATE_TIME: Final = "http://www.w3.org/2001/XMLSchema#dateTime"
 MIN_YEAR: Final = -9999
 MAX_YEAR: Final = 9999
 
-PREFIXES: Final = (
-    Prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-    Prefix("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    Prefix("crm", "http://www.cidoc-crm.org/cidoc-crm/"),
-    Prefix("ql", "http://qlever.cs.uni-freiburg.de/builtin-functions/"),
-)
+Rows = list[dict[str, Any]]
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
 
-# --- the answer ---------------------------------------------------------------------------------
+# --- the answers --------------------------------------------------------------------------------
 
 
 class SearchHit(BaseModel):
@@ -180,16 +159,14 @@ class SearchHit(BaseModel):
     uri: str
     """The record's URI."""
 
-    id: UUID | None
-    """Its ``records.id`` (open it at ``/edit/{id}``); ``None`` if no active record has the URI
-    (deleted or merged since the index was updated)."""
+    id: UUID
+    """Its ``records.id`` (open it at ``/edit/{id}``)."""
 
     type: str
     """Its Linked Art class, e.g. ``HumanMadeObject``."""
 
     label: str
-    """Its label in the caller's locale chain (``entity_labels``), else its ``rdfs:label`` in the
-    index, else its URI."""
+    """Its label in the caller's locale chain (``entity_labels``), else its URI."""
 
     has_draft: bool | None = None
     """It has a live draft; ``None`` for an anonymous caller."""
@@ -234,286 +211,232 @@ class SearchResult(BaseModel):
     page: int
     page_size: int
     total: int
-    """Records matching the text and the QLever filters (before any status filter)."""
+    """Records matching the text and the filters (before any status filter)."""
 
     results: list[SearchHit]
     facets: list[Facet]
+    """The ``status`` facet of this page for a signed-in caller, else empty; the others are
+    ``GET /api/search/facets``'s."""
 
 
-@dataclass(frozen=True, slots=True)
-class SearchFilters:
-    """What ``search`` filters by; IRIs and class names as given (checked by ``search``)."""
+class SearchFacets(BaseModel):
+    """Answer of ``GET /api/search/facets``."""
 
-    classes: tuple[str, ...] = ()
-    classified_as: tuple[str, ...] = ()
-    made_of: tuple[str, ...] = ()
-    carried_out_by: tuple[str, ...] = ()
-    language: tuple[str, ...] = ()
-    has_iiif: bool = False
-    date_from: int | None = None
-    date_to: int | None = None
-    status: tuple[str, ...] = ()
+    facets: list[Facet]
+    """The facets that were counted, in the order they are shown."""
 
-    def references(self, name: str) -> tuple[str, ...]:
-        """The values of the reference facet ``name``."""
-        values: tuple[str, ...] = getattr(self, name)
-        return values
-
-    def without(self, name: str) -> SearchFilters:
-        """These filters without facet ``name``'s own (to count that facet)."""
-        if name == CLASS_FACET:
-            return replace(self, classes=())
-        if name == HAS_IIIF_FACET:
-            return replace(self, has_iiif=False)
-        if name in REFERENCE_FACETS:
-            cleared: dict[str, Any] = {name: ()}
-            return replace(self, **cleared)
-        raise ValueError(f"no facet {name!r}")
+    missing: list[str]
+    """Names of the facets whose count took too long or failed; normally empty."""
 
 
-# --- the cache ----------------------------------------------------------------------------------
+# --- asking QLever ------------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
 class QueryCache:
-    """Successful QLever answers by query text, least recently used out first, with an age limit.
-
-    LUX's client memoizes with ``alru_cache(maxsize=500)``; this is the same idea as a plain
-    mapping, so that it can be cleared, aged and kept per application.
-    """
+    """Successful QLever answers by key, least recently used out first, with an age limit."""
 
     maxsize: int = CACHE_SIZE
     ttl: float = CACHE_TTL_S
-    clock: Any = time.monotonic
-    _entries: OrderedDict[str, tuple[float, list[dict[str, Any]]]] = field(
-        default_factory=OrderedDict
-    )
-    hits: int = 0
-    misses: int = 0
+    clock: Callable[[], float] = time.monotonic
+    _entries: OrderedDict[str, tuple[float, Rows]] = field(default_factory=OrderedDict)
 
-    def get(self, key: str) -> list[dict[str, Any]] | None:
+    def get(self, key: str) -> Rows | None:
         """The rows kept for ``key``, if there are and they are young enough."""
         entry = self._entries.get(key)
-        if entry is None or self.clock() - entry[0] > self.ttl:
-            if entry is not None:
-                del self._entries[key]
-            self.misses += 1
+        if entry is None:
+            return None
+        if self.clock() - entry[0] > self.ttl:
+            del self._entries[key]
             return None
         self._entries.move_to_end(key)
-        self.hits += 1
         return entry[1]
 
-    def put(self, key: str, rows: list[dict[str, Any]]) -> None:
+    def put(self, key: str, rows: Rows) -> None:
         """Keep ``rows`` for ``key``, dropping the least recently used entry when full."""
         self._entries[key] = (self.clock(), rows)
         self._entries.move_to_end(key)
         while len(self._entries) > self.maxsize:
             self._entries.popitem(last=False)
 
-    def clear(self) -> None:
-        """Forget everything."""
-        self._entries.clear()
-
     def __len__(self) -> int:
         return len(self._entries)
 
 
-SEARCH_CACHE_STATE: Final = "search_query_cache"
-"""``app.state`` attribute holding the application's ``QueryCache``."""
+Gone = Callable[[], Awaitable[bool]]
+"""Whether a caller has gone (``Request.is_disconnected``)."""
 
 
-def get_search_cache(request: Request) -> QueryCache:
-    """FastAPI dependency: the application's cache of anonymous search answers."""
-    cache = getattr(request.app.state, SEARCH_CACHE_STATE, None)
-    if not isinstance(cache, QueryCache):
-        cache = QueryCache()
-        setattr(request.app.state, SEARCH_CACHE_STATE, cache)
-    return cache
+class NobodyWaitsError(Exception):
+    """A count was not asked: every caller had gone when its turn came."""
 
 
-async def run_query(
-    client: QLeverClient, sparql: str, cache: QueryCache | None
-) -> list[dict[str, Any]]:
-    """Ask QLever, through ``cache`` if one is given (failures are never cached)."""
-    if cache is None:
-        return await client.query(sparql)
-    key = f"{client.base_url}\n{sparql}"
-    rows = cache.get(key)
-    if rows is None:
-        rows = await client.query(sparql)
-        cache.put(key, rows)
-    return rows
+@dataclass(slots=True, eq=False)
+class _Flight:
+    """One query being asked, and the callers waiting for it."""
+
+    waiting: list[Gone]
+    task: asyncio.Task[Rows] | None = None
 
 
-# --- SPARQL -------------------------------------------------------------------------------------
+class SharedQueries:
+    """The cache, the one query at a time per key, and the gate of the counts (module docstring).
+
+    One per application. The query of a flight runs in a task of its own, so a caller that gives
+    up neither stops it for the others nor frees its slot while QLever still works on it.
+    """
+
+    def __init__(self, slots: int, cache: QueryCache | None = None) -> None:
+        self.cache = QueryCache() if cache is None else cache
+        self._gate = asyncio.Semaphore(slots)  # first come, first served
+        self._flights: dict[str, _Flight] = {}
+
+    async def ask(
+        self, client: QLeverClient, generation: int, sparql: str, gone: Gone, *, gated: bool
+    ) -> Rows:
+        """The answer to ``sparql``: kept, or being asked, or asked now (``gated``: in turn).
+
+        Raises the ``QLeverError`` of the query, or ``NobodyWaitsError``; neither is kept.
+        """
+        key = f"{generation}\n{client.base_url}\n{sparql}"
+        rows = self.cache.get(key)
+        if rows is not None:
+            return rows
+        flight = self._flights.get(key)
+        if flight is None:
+            flight = self._flights[key] = _Flight([])
+            flight.task = asyncio.create_task(self._fly(flight, key, client, sparql, gated))
+            flight.task.add_done_callback(_taken)
+        assert flight.task is not None
+        flight.waiting.append(gone)
+        try:
+            return await asyncio.shield(flight.task)
+        finally:
+            flight.waiting.remove(gone)
+
+    async def _fly(
+        self, flight: _Flight, key: str, client: QLeverClient, sparql: str, gated: bool
+    ) -> Rows:
+        try:
+            if gated:
+                async with self._gate:
+                    if await self._deserted(flight):
+                        raise NobodyWaitsError
+                    rows = await client.query(sparql)
+            else:
+                rows = await client.query(sparql)
+            self.cache.put(key, rows)
+            return rows
+        finally:
+            del self._flights[key]
+
+    @staticmethod
+    async def _deserted(flight: _Flight) -> bool:
+        """Whether nobody waits any more. Callers may join while others are asked, so it ends
+        only when all who wait have been asked; nothing is awaited after that."""
+        asked: list[Gone] = []
+        while left := [gone for gone in flight.waiting if gone not in asked]:
+            if not await left[0]():
+                return False
+            asked.append(left[0])
+        return True
+
+    async def aclose(self) -> None:
+        """Stop what is still being asked (the application ends)."""
+        tasks = [flight.task for flight in self._flights.values() if flight.task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def year_start(year: int) -> str:
-    """The first instant of ``year`` as an ``xsd:dateTime`` literal (``-0479-01-01T00:00:00Z``)."""
-    return _date_time(year, "01-01T00:00:00Z")
+def _taken(task: asyncio.Task[Rows]) -> None:
+    """Take a flight's error in case every caller has given up (asyncio would log it)."""
+    if not task.cancelled():
+        task.exception()
 
 
-def year_end(year: int) -> str:
-    """The last second of ``year`` as an ``xsd:dateTime`` literal."""
-    return _date_time(year, "12-31T23:59:59Z")
+@dataclass(slots=True)
+class SearchState:
+    """What faceted search keeps per application; opened and closed by its lifespan."""
 
+    transport: QueryTransport
+    queries: SharedQueries
+    versions: SearchVersions
 
-def _date_time(year: int, rest: str) -> str:
-    if not MIN_YEAR <= year <= MAX_YEAR:
-        raise ValueError(f"year {year} is out of range")
-    lexical = f"{'-' if year < 0 else ''}{abs(year):04d}-{rest}"
-    return f"{string_literal(lexical)}^^{iri(XSD_DATE_TIME)}"
-
-
-def _paths(subject: str, paths: Sequence[str], obj: str) -> GraphPattern:
-    """``subject`` reaches ``obj`` by one of ``paths``: a group, or a UNION of one group each."""
-    if len(paths) == 1:
-        return GraphPattern().add_triples(Triple(subject, paths[0], obj))
-    group = GraphPattern()
-    for index, path in enumerate(paths):
-        group.add_nested_graph_pattern(
-            GraphPattern(union=index > 0).add_triples(Triple(subject, path, obj))
+    @classmethod
+    def open(cls, settings: Settings, replaced: httpx.AsyncClient | None) -> SearchState:
+        """``replaced``: a test's client, whose network answers instead of ``aiohttp``'s."""
+        return cls(
+            transport=AiohttpTransport() if replaced is None else HttpxTransport(replaced),
+            queries=SharedQueries(settings.search_facet_slots),
+            versions=SearchVersions(),
         )
-    return group
+
+    async def aclose(self) -> None:
+        await self.queries.aclose()
+        if isinstance(self.transport, AiohttpTransport):
+            await self.transport.aclose()
 
 
-def _root(class_values: Iterable[str]) -> list[GraphPattern]:
-    """``?s`` is a published record of one of ``class_values`` (class IRIs)."""
-    in_default_graph = GraphPattern(graph_name=iri(DEFAULT_GRAPH)).add_triples(
-        Triple("?s", "rdf:type", "?class")
-    )
-    in_default_graph.add_value(Values([iri(klass) for klass in sorted(class_values)], "?class"))
-    return [in_default_graph]
+SEARCH_STATE: Final = "search"
+"""``app.state`` attribute holding the application's ``SearchState``."""
 
 
-def _text(words: Sequence[str]) -> GraphPattern:
-    """``?s`` has a text (``?text``) with every one of ``words``, the last as a prefix."""
-    pattern = GraphPattern()
-    texts = GraphPattern()
-    texts.add_nested_graph_pattern(GraphPattern().add_triples(Triple("?s", "rdfs:label", "?text")))
-    texts.add_nested_graph_pattern(
-        GraphPattern(union=True).add_triples(
-            [
-                Triple("?s", "crm:P1_is_identified_by", "?name"),
-                Triple("?name", "crm:P190_has_symbolic_content", "?text"),
-            ]
+def get_search_state(request: Request) -> SearchState:
+    """FastAPI dependency: the application's ``SearchState``."""
+    state: SearchState = getattr(request.app.state, SEARCH_STATE)
+    return state
+
+
+@dataclass(frozen=True, slots=True)
+class LiveIndex:
+    """The active index as one request resolved it."""
+
+    index: ActiveIndex
+    settings: Settings
+    http_client: httpx.AsyncClient
+    state: SearchState
+
+    def client(self, *, timeout: float, query_timeout: float) -> QLeverClient:
+        """A client of the index over the search's transport."""
+        return client_for(
+            self.index,
+            self.settings,
+            http_client=self.http_client,
+            timeout=timeout,
+            query_timeout=query_timeout,
+            transport=self.state.transport,
         )
-    )
-    pattern.add_nested_graph_pattern(texts)
-    *whole, last = words
-    if len(last) < MIN_PREFIX:
-        whole, last = [*whole, last], ""
-    for word in whole:
-        pattern.add_triples(Triple("?text", "ql:has-word", string_literal(word)))
-    if last:
-        pattern.add_triples(
-            [
-                Triple("?ctx", "ql:contains-entity", "?text"),
-                Triple("?ctx", "ql:contains-word", string_literal(f"{last}*")),
-            ]
-        )
-    return pattern
+
+    async def require_current(self, client: QLeverClient) -> None:
+        """503 ``LAE-SEARCH-007`` unless the index has this code's search triples."""
+        if not await self.state.versions.is_current(client, self.index.generation):
+            raise ApiError(
+                status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_OUTDATED, headers={"Retry-After": "60"}
+            )
 
 
-def where_pattern(
-    words: Sequence[str], filters: SearchFilters, all_classes: Iterable[str]
-) -> GraphPattern:
-    """The records matching ``words`` and ``filters`` (class IRIs in ``filters.classes``)."""
-    where = GraphPattern()
-    for part in _root(filters.classes or all_classes):
-        where.add_nested_graph_pattern(part)
-    where.add_filter(Filter(f"!REGEX(STR(?s), {string_literal(NODE_IRI_PATTERN)})"))
-    if words:
-        where.add_nested_graph_pattern(_text(words))
-    for name, paths in REFERENCE_FACETS.items():
-        values = filters.references(name)
-        if values:
-            variable = f"?f_{name}"
-            group = _paths("?s", paths, variable)
-            group.add_value(Values([iri(value) for value in sorted(values)], variable))
-            where.add_nested_graph_pattern(group)
-    if filters.has_iiif:
-        where.add_triples(Triple("?s", REPRESENTATION, "?representation"))
-    if filters.date_to is not None:
-        group = _paths("?s", BEGIN_PATHS, "?begin")
-        group.add_filter(Filter(f"?begin <= {year_end(filters.date_to)}"))
-        where.add_nested_graph_pattern(group)
-    if filters.date_from is not None:
-        group = _paths("?s", END_PATHS, "?end")
-        group.add_filter(Filter(f"?end >= {year_start(filters.date_from)}"))
-        where.add_nested_graph_pattern(group)
-    return where
+async def get_live_index(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    state: Annotated[SearchState, Depends(get_search_state)],
+) -> LiveIndex:
+    """FastAPI dependency: the active index, read for this request (Step 2.18). An unreadable
+    ``qlever_active`` row answers 503 ``LAE-SEARCH-003``."""
+    try:
+        index = await read_active_session(session, settings)
+    except ActiveIndexError as error:
+        logger.error("qlever_active_unreadable", error=str(error)[:500])
+        raise _unavailable() from error
+    return LiveIndex(index, settings, http_client, state)
 
 
-def _select(*, distinct: bool = False, limit: int = 0, offset: int = 0) -> SelectQuery:
-    return SelectQuery(distinct=distinct, limit=limit, offset=offset).add_prefixes(PREFIXES)
+def _unavailable() -> ApiError:
+    return ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE)
 
 
-def build_page_query(
-    words: Sequence[str],
-    filters: SearchFilters,
-    all_classes: Iterable[str],
-    page: int,
-    page_size: int = PAGE_SIZE,
-) -> str:
-    """One page of matching records: ``?s``, its ``?type`` (a class IRI) and a ``?label``."""
-    where = where_pattern(words, filters, all_classes)
-    where.add_nested_graph_pattern(
-        GraphPattern(optional=True).add_triples(Triple("?s", "rdfs:label", "?label"))
-    )
-    query = _select(limit=page_size, offset=(page - 1) * page_size)
-    query.add_variables(["?s", "(SAMPLE(?class) AS ?type)", "(SAMPLE(?label) AS ?lbl)"])
-    if words:
-        query.add_variables("(MIN(STRLEN(STR(?text))) AS ?rank)")
-    query.set_where_pattern(where).add_group_by(GroupBy(["?s"]))
-    if words:
-        query.add_order_by(OrderBy(["?rank"]))
-    query.add_order_by(OrderBy(["?s"]))
-    return query.get_text()
-
-
-def build_total_query(
-    words: Sequence[str], filters: SearchFilters, all_classes: Iterable[str]
-) -> str:
-    """How many records match: ``?total``."""
-    query = _select().add_variables("(COUNT(DISTINCT ?s) AS ?total)")
-    return query.set_where_pattern(where_pattern(words, filters, all_classes)).get_text()
-
-
-def _matching(words: Sequence[str], filters: SearchFilters, all_classes: Iterable[str]) -> Any:
-    inner = SelectQuery(distinct=True).add_variables("?s")  # the outer query has the prefixes
-    return inner.set_where_pattern(where_pattern(words, filters, all_classes))
-
-
-def build_facet_query(
-    name: str, words: Sequence[str], filters: SearchFilters, all_classes: Iterable[str]
-) -> str:
-    """Counts of facet ``name``'s values (``?facet``, ``?count``) over the records matching
-    ``words`` and every filter but ``name``'s own: a ``SELECT DISTINCT ?s`` sub-query joined to
-    the facet's path, grouped by ``?facet`` (LUX's ``translate_facet``)."""
-    outer = GraphPattern().add_nested_select_query(
-        _matching(words, filters.without(name), all_classes)
-    )
-    if name == HAS_IIIF_FACET:
-        outer.add_triples(Triple("?s", REPRESENTATION, "?representation"))
-        query = _select().add_variables("(COUNT(DISTINCT ?s) AS ?count)")
-        return query.set_where_pattern(outer).get_text()
-    if name == CLASS_FACET:
-        typed = GraphPattern(graph_name=iri(DEFAULT_GRAPH)).add_triples(
-            Triple("?s", "rdf:type", "?facet")
-        )
-        typed.add_value(Values([iri(klass) for klass in sorted(all_classes)], "?facet"))
-        outer.add_nested_graph_pattern(typed)
-    else:
-        outer.add_nested_graph_pattern(_paths("?s", REFERENCE_FACETS[name], "?facet"))
-        outer.add_filter(Filter("isIRI(?facet)"))
-    query = _select(limit=FACET_LIMIT).add_variables(["?facet", "(COUNT(DISTINCT ?s) AS ?count)"])
-    query.set_where_pattern(outer).add_group_by(GroupBy(["?facet"]))
-    query.add_order_by(OrderBy(["?count"], descending=True)).add_order_by(OrderBy(["?facet"]))
-    return query.get_text()
-
-
-# --- validation ---------------------------------------------------------------------------------
+# --- the request --------------------------------------------------------------------------------
 
 
 def checked_filters(filters: SearchFilters, context_version: int) -> SearchFilters:
@@ -558,12 +481,61 @@ def checked_filters(filters: SearchFilters, context_version: int) -> SearchFilte
     return replace(filters, classes=tuple(classes), **deduplicated)
 
 
-def search_words(q: str) -> list[str]:
-    """The words of ``q`` QLever is asked for: each once, at most ``MAX_WORDS``."""
-    return list(dict.fromkeys(query_words(q)))[:MAX_WORDS]
+def checked_query(q: str) -> str:
+    """``q`` normalized; 422 ``LAE-SEARCH-001`` when it is too long."""
+    q = normalize_query(q)
+    if len(q) > MAX_QUERY_LENGTH:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            QUERY_LENGTH,
+            {"min_length": 0, "max_length": MAX_QUERY_LENGTH},
+        )
+    return q
 
 
-# --- Postgres -----------------------------------------------------------------------------------
+def request_filters(
+    classes: Annotated[
+        list[str], Query(alias="class", description="Record classes (any of them).")
+    ] = [],  # noqa: B006 - FastAPI copies the default
+    classified_as: Annotated[
+        list[str], Query(alias="facet.classified_as", description="Type IRIs (any of them).")
+    ] = [],  # noqa: B006
+    made_of: Annotated[
+        list[str], Query(alias="facet.made_of", description="Material IRIs (any of them).")
+    ] = [],  # noqa: B006
+    carried_out_by: Annotated[
+        list[str], Query(alias="facet.carried_out_by", description="Agent IRIs (any of them).")
+    ] = [],  # noqa: B006
+    language: Annotated[
+        list[str], Query(alias="facet.language", description="Language IRIs (any of them).")
+    ] = [],  # noqa: B006
+    has_iiif: Annotated[
+        bool, Query(alias="facet.has_iiif", description="Only records with a representation.")
+    ] = False,
+    date_from: Annotated[
+        int | None, Query(alias="facet.date_from", description="First year (inclusive).")
+    ] = None,
+    date_to: Annotated[
+        int | None, Query(alias="facet.date_to", description="Last year (inclusive).")
+    ] = None,
+) -> SearchFilters:
+    """FastAPI dependency: the filters both endpoints take, as given."""
+    return SearchFilters(
+        classes=tuple(classes),
+        classified_as=tuple(classified_as),
+        made_of=tuple(made_of),
+        carried_out_by=tuple(carried_out_by),
+        language=tuple(language),
+        has_iiif=has_iiif,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
+SearchText = Annotated[str, Query(description="Words to find; the last one is a prefix.")]
+
+
+# --- PostgreSQL ---------------------------------------------------------------------------------
 
 
 async def record_statuses(session: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, set[str]]:
@@ -584,38 +556,241 @@ async def record_statuses(session: AsyncSession, ids: Sequence[UUID]) -> dict[UU
     return found
 
 
-# --- search -------------------------------------------------------------------------------------
+async def active_records(session: AsyncSession, uris: Sequence[str]) -> dict[str, tuple[UUID, str]]:
+    """The id and the class of each of ``uris`` that is an active record (one query)."""
+    if not uris:
+        return {}
+    rows = await session.execute(
+        select(Record.uri, Record.id, Record.type).where(
+            Record.uri == any_(bindparam("uris", list(uris), type_=ARRAY(Text))),
+            Record.status == RecordStatus.ACTIVE,
+        )
+    )
+    return {uri: (record_id, type_name) for uri, record_id, type_name in rows}
 
 
-@dataclass(frozen=True, slots=True)
-class _Answers:
-    page: list[dict[str, Any]]
-    total: int
-    facets: dict[str, list[dict[str, Any]]]
+# --- the page -----------------------------------------------------------------------------------
 
 
-async def _ask(
-    client: QLeverClient,
+async def _page_and_total(
+    live: LiveIndex,
     words: Sequence[str],
-    filters: SearchFilters,
-    all_classes: Sequence[str],
+    checked: SearchFilters,
     page: int,
-    cache: QueryCache | None,
-) -> _Answers:
-    queries = [
-        build_page_query(words, filters, all_classes, page),
-        build_total_query(words, filters, all_classes),
-        *(build_facet_query(name, words, filters, all_classes) for name in FACET_ORDER),
-    ]
-    page_rows, total_rows, *facet_rows = await asyncio.gather(
-        *(run_query(client, sparql, cache) for sparql in queries)
-    )
+    *,
+    shared: bool,
+    gone: Gone,
+) -> tuple[list[str], int]:
+    """The URIs of one page and the total, asked at the same time, without the gate.
+
+    ``shared`` (anonymous callers): through the cache. Raises ``ApiError`` 503.
+    """
+    client = live.client(timeout=QLEVER_TIMEOUT_S, query_timeout=QLEVER_QUERY_TIMEOUT_S)
+
+    async def ask(sparql: str) -> Rows:
+        if not shared:
+            return await client.query(sparql)
+        generation = live.index.generation
+        return await live.state.queries.ask(client, generation, sparql, gone, gated=False)
+
+    try:
+        await live.require_current(client)
+        page_rows, total_rows = await asyncio.gather(
+            ask(page_query(words, checked, page)), ask(total_query(words, checked))
+        )
+    except QLeverError as error:
+        logger.warning("search_index_unavailable", error=str(error)[:500])
+        if timed_out(error):
+            raise ApiError(
+                status.HTTP_503_SERVICE_UNAVAILABLE, SEARCH_TOO_SLOW, headers={"Retry-After": "2"}
+            ) from error
+        raise _unavailable() from error
     total = total_rows[0].get("total") if total_rows else 0
-    return _Answers(
-        page_rows,
+    return (
+        [row["s"] for row in page_rows if isinstance(row.get("s"), str)],
         total if isinstance(total, int) else 0,
-        dict(zip(FACET_ORDER, facet_rows, strict=True)),
     )
+
+
+def _has_status(hit: SearchHit, value: str) -> bool:
+    return bool(hit.has_draft) if value == DRAFT_STATUS else bool(hit.has_qa_findings)
+
+
+def _status_facet(hits: Sequence[SearchHit], selected: Sequence[str]) -> Facet:
+    return Facet(
+        name=STATUS_FACET,
+        values=[
+            FacetValue(
+                value=value,
+                label=None,
+                count=sum(1 for hit in hits if _has_status(hit, value)),
+                selected=value in selected,
+            )
+            for value in STATUSES
+        ],
+        page_only=True,
+    )
+
+
+async def _hits(
+    session: AsyncSession, uris: Sequence[str], chain: Sequence[str], *, with_status: bool
+) -> list[SearchHit]:
+    """``uris`` that are active records, in their order (module docstring)."""
+    records = await active_records(session, uris)
+    labels = await resolve_labels(records.keys(), chain, session)
+    statuses: dict[UUID, set[str]] = {}
+    if with_status:
+        statuses = await record_statuses(session, [record_id for record_id, _ in records.values()])
+    hits = []
+    for uri in uris:
+        if uri not in records:
+            continue
+        record_id, type_name = records[uri]
+        found = statuses.get(record_id, set())
+        hits.append(
+            SearchHit(
+                uri=uri,
+                id=record_id,
+                type=type_name,
+                label=labels.get(uri) or uri,
+                has_draft=DRAFT_STATUS in found if with_status else None,
+                has_qa_findings=QA_STATUS in found if with_status else None,
+            )
+        )
+    return hits
+
+
+@router.get(
+    "",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"description": "LAE-AUTH-002 (facet.status, anonymous)"},
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "LAE-SEARCH-001, LAE-SEARCH-002, LAE-SEARCH-004"
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "LAE-SEARCH-003, LAE-SEARCH-007, LAE-SEARCH-008"
+        },
+    },
+)
+async def search_records(
+    request: Request,
+    user: Annotated[CurrentUser | None, Depends(optional_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    live: Annotated[LiveIndex, Depends(get_live_index)],
+    chain: Annotated[list[str], Depends(locale_chain)],
+    filters: Annotated[SearchFilters, Depends(request_filters)],
+    q: SearchText = "",
+    statuses: Annotated[
+        list[str],
+        Query(alias="facet.status", description="draft, qa (signed-in callers; this page only)."),
+    ] = [],  # noqa: B006 - FastAPI copies the default
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
+) -> SearchResult:
+    """Published records matching ``q`` and the filters, a page at a time, and how many match.
+
+    Anyone may search; anonymous answers are cached for a minute and have no status facet, and
+    ``facet.status`` needs a signed-in caller (401 ``LAE-AUTH-002``). The counts of the other
+    facets are ``GET /api/search/facets``. See ``lae.search.facets``.
+    """
+    started = time.perf_counter()
+    if user is not None:
+        bind_log_context(user_id=user.id)
+    elif statuses:
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, NOT_AUTHENTICATED)
+    q = checked_query(q)
+    checked = checked_filters(
+        replace(filters, status=tuple(statuses)), live.settings.context_version
+    )
+    if not live.index.configured:
+        raise _unavailable()
+    words = search_words(q)
+    uris: list[str] = []
+    total = 0
+    if words or not q:
+        await release_connection(session)  # not held while QLever works (issue #303)
+        uris, total = await _page_and_total(
+            live, words, checked, page, shared=user is None, gone=request.is_disconnected
+        )
+    hits = await _hits(session, uris, chain, with_status=user is not None)
+    facets = [] if user is None else [_status_facet(hits, checked.status)]
+    if checked.status:
+        hits = [hit for hit in hits if any(_has_status(hit, value) for value in checked.status)]
+    logger.debug(
+        "search",
+        q_length=len(q),
+        page=page,
+        total=total,
+        results=len(hits),
+        anonymous=user is None,
+        ms=round((time.perf_counter() - started) * 1000, 1),
+    )
+    return SearchResult(
+        q=q, page=page, page_size=PAGE_SIZE, total=total, results=hits, facets=facets
+    )
+
+
+# --- the counts ---------------------------------------------------------------------------------
+
+
+async def _counts(
+    live: LiveIndex,
+    words: Sequence[str],
+    checked: SearchFilters,
+    *,
+    deadline: float,
+    gone: Gone,
+) -> dict[str, Rows]:
+    """The counts of every facet that is there by ``deadline`` (the event loop's time).
+
+    A count that is late or fails is left out. ``ApiError`` 503 only when QLever cannot be reached
+    (and no count was kept from before) or the index is outdated.
+    """
+    client = live.client(timeout=FACETS_DEADLINE_S, query_timeout=FACET_TIMEOUT_S)
+    generation = live.index.generation
+    try:
+        async with asyncio.timeout_at(deadline):
+            await live.require_current(client)
+    except TimeoutError:
+        return {}
+    except QLeverError as error:
+        if timed_out(error):
+            return {}
+        logger.warning("search_index_unavailable", error=str(error)[:500])
+        raise _unavailable() from error
+
+    tasks = {
+        name: asyncio.create_task(
+            live.state.queries.ask(
+                client, generation, facet_query(name, words, checked), gone, gated=True
+            )
+        )
+        for name in FACET_ORDER
+    }
+    try:
+        left = max(0.0, deadline - asyncio.get_running_loop().time())
+        await asyncio.wait(tasks.values(), timeout=left)
+    finally:
+        for task in tasks.values():
+            task.cancel()  # of one that is done: nothing
+    found: dict[str, Rows] = {}
+    unreachable: QLeverError | None = None
+    for name, task in tasks.items():
+        if not task.done():
+            continue
+        failure = None if task.cancelled() else task.exception()
+        if task.cancelled() or isinstance(failure, NobodyWaitsError):
+            continue
+        if failure is None:
+            found[name] = task.result()
+        elif isinstance(failure, QLeverError):
+            logger.warning("search_facet_failed", facet=name, error=str(failure)[:500])
+            if failure.status is None and not timed_out(failure):
+                unreachable = failure
+        else:
+            raise failure
+    if unreachable is not None and not found:
+        raise _unavailable() from unreachable
+    return found
 
 
 def _facet(
@@ -650,220 +825,84 @@ def _facet(
     return Facet(name=name, values=values)
 
 
-async def search(
-    q: str,
-    filters: SearchFilters,
-    page: int,
-    *,
-    client: QLeverClient,
+async def _facets(
     session: AsyncSession,
+    counts: Mapping[str, Rows],
+    filters: SearchFilters,
+    checked: SearchFilters,
     chain: Sequence[str],
     context_version: int,
-    cache: QueryCache | None = None,
-    with_status: bool = False,
-) -> SearchResult:
-    """One page of published records matching ``q`` and ``filters``, with facet counts.
-
-    See the module docstring. ``filters`` names classes (``HumanMadeObject``); a value that cannot
-    be used raises ``ApiError`` 422 (``LAE-SEARCH-002``, ``LAE-SEARCH-004``). ``cache`` is given
-    only for anonymous requests; ``with_status`` only for signed-in ones. Raises ``QLeverError``
-    when QLever fails.
-    """
-    q = normalize_query(q)
-    checked = checked_filters(filters, context_version)
-    by_name = class_iris(context_version)
-    class_names = {klass: name for name, klass in by_name.items() if name in RECORD_TYPES}
-    all_classes = sorted(class_names)
-    words = search_words(q)
-    if q and not words:
-        answers = _Answers([], 0, {})
-    else:
-        answers = await _ask(client, words, checked, all_classes, page, cache)
-
-    uris = [row["s"] for row in answers.page if isinstance(row.get("s"), str)]
-    facet_uris = {
+) -> list[Facet]:
+    """``counts`` as facets, in ``FACET_ORDER``, with the labels of their values."""
+    class_names = {iri: name for name, iri in class_iris(context_version).items()}
+    values = {
         row["facet"]
         for name in REFERENCE_FACETS
-        for row in answers.facets.get(name, [])
+        for row in counts.get(name, [])
         if isinstance(row.get("facet"), str)
     }
-    labels = await resolve_labels({*uris, *facet_uris}, chain, session)
-    ids = await active_record_ids(session, uris)
-    statuses = await record_statuses(session, list(ids.values())) if with_status else {}
-
-    hits = []
-    for row in answers.page:
-        uri = row.get("s")
-        if not isinstance(uri, str):
+    labels = await resolve_labels(values, chain, session)
+    facets = []
+    for name in FACET_ORDER:
+        if name not in counts:
             continue
-        record_id = ids.get(uri)
-        found = statuses.get(record_id, set()) if record_id is not None else set()
-        fallback = row.get("lbl")
-        hits.append(
-            SearchHit(
-                uri=uri,
-                id=record_id,
-                type=class_names.get(row.get("type") or "", ""),
-                label=labels.get(uri) or (fallback if isinstance(fallback, str) else uri),
-                has_draft=DRAFT_STATUS in found if with_status else None,
-                has_qa_findings=QA_STATUS in found if with_status else None,
-            )
-        )
-
-    facets = [
-        _facet(CLASS_FACET, answers.facets.get(CLASS_FACET, []), filters.classes, {}, class_names)
-    ]
-    for name in REFERENCE_FACETS:
-        rows = answers.facets.get(name, [])
-        facets.append(_facet(name, rows, checked.references(name), labels, class_names))
-    facets.append(
-        _facet(
-            HAS_IIIF_FACET,
-            answers.facets.get(HAS_IIIF_FACET, []),
-            ["true"] if checked.has_iiif else [],
-            {},
-            class_names,
-        )
-    )
-    if with_status:
-        counts = {value: sum(1 for hit in hits if _has_status(hit, value)) for value in STATUSES}
-        facets.append(
-            Facet(
-                name=STATUS_FACET,
-                values=[
-                    FacetValue(
-                        value=value,
-                        label=None,
-                        count=counts[value],
-                        selected=value in checked.status,
-                    )
-                    for value in STATUSES
-                ],
-                page_only=True,
-            )
-        )
-        if checked.status:
-            hits = [hit for hit in hits if any(_has_status(hit, value) for value in checked.status)]
-
-    return SearchResult(
-        q=q,
-        page=page,
-        page_size=PAGE_SIZE,
-        total=answers.total,
-        results=hits,
-        facets=facets,
-    )
-
-
-def _has_status(hit: SearchHit, value: str) -> bool:
-    return bool(hit.has_draft) if value == DRAFT_STATUS else bool(hit.has_qa_findings)
-
-
-# --- the endpoint -------------------------------------------------------------------------------
+        if name == CLASS_FACET:
+            selected: Sequence[str] = filters.classes
+        elif name == HAS_IIIF_FACET:
+            selected = ["true"] if checked.has_iiif else []
+        else:
+            selected = checked.references(name)
+        facets.append(_facet(name, counts[name], selected, labels, class_names))
+    return facets
 
 
 @router.get(
-    "",
+    "/facets",
     responses={
-        status.HTTP_401_UNAUTHORIZED: {"description": "LAE-AUTH-002 (facet.status, anonymous)"},
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "LAE-SEARCH-001, LAE-SEARCH-002, LAE-SEARCH-004"
         },
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "LAE-SEARCH-003"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "LAE-SEARCH-003, LAE-SEARCH-007"},
     },
 )
-async def search_records(
-    user: Annotated[CurrentUser | None, Depends(optional_user)],
+async def search_facets(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_app_settings)],
-    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    live: Annotated[LiveIndex, Depends(get_live_index)],
     chain: Annotated[list[str], Depends(locale_chain)],
-    cache: Annotated[QueryCache, Depends(get_search_cache)],
-    q: Annotated[str, Query(description="Words to find; the last one is a prefix.")] = "",
-    classes: Annotated[
-        list[str], Query(alias="class", description="Record classes (any of them).")
-    ] = [],  # noqa: B006 - FastAPI copies the default
-    classified_as: Annotated[
-        list[str], Query(alias="facet.classified_as", description="Type IRIs (any of them).")
-    ] = [],  # noqa: B006
-    made_of: Annotated[
-        list[str], Query(alias="facet.made_of", description="Material IRIs (any of them).")
-    ] = [],  # noqa: B006
-    carried_out_by: Annotated[
-        list[str], Query(alias="facet.carried_out_by", description="Agent IRIs (any of them).")
-    ] = [],  # noqa: B006
-    language: Annotated[
-        list[str], Query(alias="facet.language", description="Language IRIs (any of them).")
-    ] = [],  # noqa: B006
-    has_iiif: Annotated[
-        bool, Query(alias="facet.has_iiif", description="Only records with a representation.")
-    ] = False,
-    date_from: Annotated[
-        int | None, Query(alias="facet.date_from", description="First year (inclusive).")
+    filters: Annotated[SearchFilters, Depends(request_filters)],
+    q: SearchText = "",
+    locale: Annotated[
+        str | None, Query(description="BCP 47 tag tried before Accept-Language.")
     ] = None,
-    date_to: Annotated[
-        int | None, Query(alias="facet.date_to", description="Last year (inclusive).")
-    ] = None,
-    statuses: Annotated[
-        list[str],
-        Query(alias="facet.status", description="draft, qa (signed-in callers; this page only)."),
-    ] = [],  # noqa: B006
-    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
-) -> SearchResult:
-    """Published records matching ``q`` and the filters, a page at a time, with facet counts.
+) -> SearchFacets:
+    """How many records of the search ``q`` and the filters have each value of each facet.
 
-    Anyone may search; anonymous answers are cached for a minute and have no status facet, and
-    ``facet.status`` needs a signed-in caller (401 ``LAE-AUTH-002``). See ``lae.search.facets``.
+    Anyone may ask; the counts may be a minute old. A facet that took too long is in ``missing``
+    instead of ``facets``, and may be asked for again. See ``lae.search.facets``.
     """
     started = time.perf_counter()
-    if user is not None:
-        bind_log_context(user_id=user.id)
-    elif statuses:
-        raise ApiError(status.HTTP_401_UNAUTHORIZED, NOT_AUTHENTICATED)
-    if len(normalize_query(q)) > MAX_QUERY_LENGTH:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            QUERY_LENGTH,
-            {"min_length": 0, "max_length": MAX_QUERY_LENGTH},
+    deadline = asyncio.get_running_loop().time() + FACETS_DEADLINE_S
+    q = checked_query(q)
+    context_version = live.settings.context_version
+    checked = checked_filters(filters, context_version)
+    if not live.index.configured:
+        raise _unavailable()
+    words = search_words(q)
+    counts: dict[str, Rows] = {name: [] for name in FACET_ORDER}
+    if words or not q:
+        await release_connection(session)  # not held while QLever works (issue #303)
+        counts = await _counts(
+            live, words, checked, deadline=deadline, gone=request.is_disconnected
         )
-    filters = SearchFilters(
-        classes=tuple(classes),
-        classified_as=tuple(classified_as),
-        made_of=tuple(made_of),
-        carried_out_by=tuple(carried_out_by),
-        language=tuple(language),
-        has_iiif=has_iiif,
-        date_from=date_from,
-        date_to=date_to,
-        status=tuple(statuses),
+    facets = await _facets(
+        session, counts, filters, checked, with_locale(chain, locale), context_version
     )
-    client = await qlever_client(session, settings, http_client)
-    if client is None:
-        checked_filters(filters, settings.context_version)
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE)
-    await release_connection(session)  # not held while QLever works (issue #303)
-    try:
-        result = await search(
-            q,
-            filters,
-            page,
-            client=client,
-            session=session,
-            chain=chain,
-            context_version=settings.context_version,
-            cache=cache if user is None else None,
-            with_status=user is not None,
-        )
-    except QLeverError as error:
-        logger.warning("search_index_unavailable", error=str(error)[:500])
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, INDEX_UNAVAILABLE) from error
+    missing = [name for name in FACET_ORDER if name not in counts]
     logger.debug(
-        "search",
-        q_length=len(result.q),
-        page=page,
-        total=result.total,
-        results=len(result.results),
-        anonymous=user is None,
+        "search_facets",
+        q_length=len(q),
+        missing=missing,
         ms=round((time.perf_counter() - started) * 1000, 1),
     )
-    return result
+    return SearchFacets(facets=facets, missing=missing)

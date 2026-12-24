@@ -24,6 +24,9 @@ Measured:
   an upper bound of commit-to-acknowledged-by-QLever.
 - **Visibility probe**: for every ``--probe-every``-th publish, the time from the publish
   response until an ``ASK`` on QLever's SPARQL endpoint sees the new name (polled every 25 ms).
+- **Search probe** (``--search-probe-every``): for every n-th publish, the time until
+  ``GET /api/search`` finds the record by a word no record had before (issue #305), from the publish
+  response and from sending the publish. Asked again 50 ms after each answer that lacks it.
 - **Sync lag** from the sync worker's ``/metrics`` (``sync_lag_seconds``, the age of the oldest
   pending event), sampled every 100 ms during the storm and until the outbox drains.
 - **QLever delta triples** from QLever's ``/metrics`` before and after (needs the access token).
@@ -73,6 +76,7 @@ from lae.sparql.terms import iri, string_literal
 TYPES: Final = ("HumanMadeObject", "Person", "Place", "Type")
 SYNC_TIMEOUT_S: Final = 30.0
 PROBE_INTERVAL_S: Final = 0.025
+SEARCH_PROBE_INTERVAL_S: Final = 0.05
 PROBE_TIMEOUT_S: Final = 30.0
 SAMPLE_INTERVAL_S: Final = 0.1
 DRAIN_TIMEOUT_S: Final = 300.0
@@ -97,6 +101,11 @@ class Row:
     publish_s: float = math.nan
     total_s: float = math.nan
     visible_s: float | None = None
+    found_s: float | None = None
+    """From the publish response until search finds the new word."""
+    found_since_sent_s: float | None = None
+    search_problem: str | None = None
+    """The first answer of the search probe that was not 200."""
     error: str | None = None
     responded_at: float = field(default=math.nan, repr=False)
 
@@ -163,17 +172,17 @@ class Draft:
         await self.ws.send(create_sync_message(self.doc))
         await asyncio.wait_for(self._step2.wait(), SYNC_TIMEOUT_S)
 
-    async def edit(self, i: int) -> tuple[str, str]:
+    async def edit(self, word: str) -> tuple[str, str]:
         """Change the draft; return ``(what, new name content)``."""
         before = self.doc.get_state()
         names = list_entries(self.doc, "identified_by[Name]")
         if names:
             _, entry = names[0]
-            content = f"{str(entry.get('content') or '').split(' ~storm')[0]} ~storm{i}"
+            content = f"{str(entry.get('content') or '').split(' ~storm')[0]} ~{word}"
             set_scalar(self.doc, "content", content, base=entry)
             what = "name"
         else:
-            content = f"Storm statement {i}"
+            content = f"Storm statement {word}"
             add_node(self.doc, "identified_by[Name]", {"content": content})
             what = "new-name"
         await self.ws.send(create_update_message(self.doc.get_update(before)))
@@ -203,6 +212,21 @@ async def probe(qlever: httpx.AsyncClient, record_uri: str, content: str) -> flo
     return None
 
 
+async def search_probe(api: httpx.AsyncClient, row: Row, record_uri: str, word: str) -> None:
+    """Ask search for ``word`` until it finds the record."""
+    started = time.monotonic()
+    while time.monotonic() - started < PROBE_TIMEOUT_S:
+        response = await api.get("/api/search", params={"q": word})
+        if response.status_code == 200:
+            if any(item["uri"] == record_uri for item in response.json()["results"]):
+                row.found_s = round(time.monotonic() - row.responded_at, 4)
+                row.found_since_sent_s = round(row.found_s + row.publish_s, 4)
+                return
+        elif row.search_problem is None:
+            row.search_problem = f"{response.status_code} {response.text[:200]}"
+        await asyncio.sleep(SEARCH_PROBE_INTERVAL_S)
+
+
 async def publish_one(
     row: Row,
     record_uri: str,
@@ -211,7 +235,9 @@ async def publish_one(
     crdt_ws: str,
     *,
     origin: float,
+    word: str,
     probe_it: bool,
+    search_it: bool,
 ) -> None:
     started = time.monotonic()
     row.started_s = round(started - origin, 4)
@@ -224,7 +250,7 @@ async def publish_one(
         ) as ws:
             draft = Draft(ws)
             await draft.sync()
-            row.edit, content = await draft.edit(row.i)
+            row.edit, content = await draft.edit(word)
             await draft.sync()
             # Publish requires the state of the draft that was checked (issue #214).
             checking = time.monotonic()
@@ -260,6 +286,8 @@ async def publish_one(
         row.total_s = round(time.monotonic() - started, 4)
         if probe_it and row.status == 200:
             row.visible_s = await probe(qlever, record_uri, content)
+        if search_it and row.status == 200:
+            await search_probe(api, row, record_uri, word)
     except Exception as error:  # noqa: BLE001 - every failure is recorded, the storm goes on
         row.error = f"{type(error).__name__}: {error}"[:300]
         row.total_s = round(time.monotonic() - started, 4)
@@ -302,10 +330,28 @@ async def pick_records(conn: asyncpg.Connection, count: int) -> list[tuple[str, 
     return [(row[0], row[1]) for row in rows]
 
 
+def search_summary(rows: list[Row], every: int) -> dict[str, Any] | None:
+    if not every:
+        return None
+    asked = [row for row in rows if row.i % every == every - 1 and row.status == 200]
+    return {
+        "from_publish_response": stats([r.found_s for r in asked if r.found_s is not None]),
+        "from_publish_sent": stats(
+            [r.found_since_sent_s for r in asked if r.found_since_sent_s is not None]
+        ),
+        "probes": len(asked),
+        "not_found": sum(row.found_s is None for row in asked),
+        "problems": sum(row.search_problem is not None for row in asked),
+    }
+
+
 async def run(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     dsn = re.sub(r"^postgresql\+asyncpg://", "postgresql://", args.database_url)
     conn = await asyncpg.connect(dsn)
     total = int(args.rate * args.duration)
+    # A word of this run and publish alone, of one length so that none is the start of another.
+    run_tag = f"storm{int(time.time()):x}x"
+    every = args.search_probe_every
     distinct = max(1, total // 2)
     records = await pick_records(conn, distinct)
     if len(records) < distinct:
@@ -340,7 +386,9 @@ async def run(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
                         qlever,
                         args.crdt_ws,
                         origin=origin,
+                        word=f"{run_tag}{i:06d}",
                         probe_it=i % args.probe_every == 0,
+                        search_it=bool(every) and i % every == every - 1,
                     )
                 )
             )
@@ -415,6 +463,7 @@ async def run(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]
                 if row.i % args.probe_every == 0 and row.status == 200 and row.visible_s is None
             ),
         },
+        "search_probe_s": search_summary(rows, every),
         "sync_lag_seconds_metric": {**stats(lag), "samples": len(lag)},
         "outbox_pending_max": max((s.get("outbox_pending", 0) for s in samples), default=None),
         "validate_http_s": stats([row.validate_s for row in ok]),
@@ -442,6 +491,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rate", type=float, default=20.0, help="publishes started per second")
     parser.add_argument("--duration", type=float, default=120.0, help="seconds")
     parser.add_argument("--probe-every", type=int, default=5, help="probe every n-th publish")
+    parser.add_argument(
+        "--search-probe-every",
+        type=int,
+        default=0,
+        help="ask /api/search for the new word of every n-th publish (0: never)",
+    )
     parser.add_argument("--out", help="JSON file for the summary and every row")
     args = parser.parse_args(argv)
     summary, detail = asyncio.run(run(args))

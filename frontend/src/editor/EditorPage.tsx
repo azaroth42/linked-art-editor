@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
@@ -12,9 +12,12 @@ import {
   MESSAGE_ERROR,
   MESSAGE_INFO,
   MESSAGE_WARNING,
+  PANEL_HEADING,
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
+  SHEET,
   STANDALONE_LINK,
+  TOOL_AREA,
   TOOLBAR,
 } from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
@@ -94,6 +97,10 @@ const KNOWN_CLOSE_CODES = new Set([4400, 4401, 4403, 4404, 4410, CLOSE_UNPROJECT
  * search, recently opened ones (this record is added when it loads) and pinned ones, dragged onto
  * a slot or linked to one with "Link to slot…" (`DropProvider`, `dropTargets.ts`). The live region
  * also announces what a drop or link did.
+ *
+ * Issue #343: the page has three kinds of area (docs/design.md, "The editor page"). The entry
+ * fields are one raised sheet; checks and diagram, adding from a web address, and references and
+ * comments are flat tool areas above it.
  */
 export function EditorPage() {
   // `graph` is the diagram's (`RecordDiagram`), which mounts only once the record has loaded: load
@@ -141,6 +148,8 @@ export function EditorPage() {
   );
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
+  const fields = useRef<HTMLElement>(null);
+  const ids = useId();
   const mayEdit = can("edit_draft");
   const mayPublish = can("publish");
   const mayDelete = can("delete");
@@ -283,13 +292,24 @@ export function EditorPage() {
             doc={!deleted && live.synced ? doc : null}
             labelLanguage={labelLanguage}
           />
+          {!deleted && live.session !== null && (
+            <button
+              type="button"
+              className={`${STANDALONE_LINK} lg:not-focus-visible:sr-only`}
+              onClick={() => {
+                fields.current?.scrollIntoView({ block: "start" });
+                fields.current?.focus({ preventScroll: true });
+              }}
+            >
+              {t("areas.skip_to_fields")}
+            </button>
+          )}
           {!deleted && user !== null && (
             <div className="flex flex-wrap items-start gap-2">
               <WatchButton id={id} />
               {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
             </div>
           )}
-          {!deleted && mayEdit && <UrlDropZone />}
           <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
             {announcement}
           </div>
@@ -428,22 +448,66 @@ export function EditorPage() {
                   {refusal}
                 </p>
               )}
-              {recordClass === "HumanMadeObject" && (
-                <ObjectProvenancePanel
-                  recordId={id}
-                  recordUri={recordUri}
-                  label={typeof jsonld?._label === "string" ? jsonld._label : null}
-                  expanded={provenanceOpen}
-                  onToggle={setProvenanceOpen}
-                  mayEdit={mayEdit}
-                />
-              )}
-              <BacklinksPanel
-                recordId={id}
-                expanded={backlinksOpen}
-                onToggle={setBacklinksOpen}
-                reloadKey={backlinksReload}
-              />
+              <div className="@container w-full">
+                {/* One column while the diagram is open: it needs the width, and its button stays put. */}
+                <div className="grid grid-cols-1 gap-4 @3xl:not-has-[[data-testid=diagram-drawer][data-open]]:grid-cols-2">
+                  <section
+                    aria-labelledby={`${ids}-checks`}
+                    className={TOOL_AREA}
+                    data-testid="checks-area"
+                  >
+                    <h2 id={`${ids}-checks`} className={PANEL_HEADING}>
+                      {t("areas.checks")}
+                    </h2>
+                    {mayEdit && (
+                      <ValidationDrawer
+                        recordId={id}
+                        recordClass={recordClass}
+                        doc={doc}
+                        labelLanguage={labelLanguage}
+                        profile={profile.data ?? null}
+                        ready={live.synced}
+                        onJump={jump}
+                        onAnnounce={setAnnouncement}
+                      />
+                    )}
+                    <RecordDiagram
+                      recordId={id}
+                      doc={doc}
+                      labelLanguage={labelLanguage}
+                      ready={live.synced}
+                      profile={profile.data ?? null}
+                      onJump={jump}
+                    />
+                  </section>
+                  {mayEdit && <UrlDropZone />}
+                  <section
+                    aria-labelledby={`${ids}-context`}
+                    className={`${TOOL_AREA} col-span-full`}
+                  >
+                    <h2 id={`${ids}-context`} className={PANEL_HEADING}>
+                      {t("areas.context")}
+                    </h2>
+                    <div className="grid grid-cols-1 items-start gap-3 @3xl:grid-cols-2 @3xl:gap-x-8">
+                      <BacklinksPanel
+                        recordId={id}
+                        expanded={backlinksOpen}
+                        onToggle={setBacklinksOpen}
+                        reloadKey={backlinksReload}
+                      />
+                      {mayEdit && recordUri !== "" && (
+                        <CommentThreads
+                          recordId={id}
+                          recordUri={recordUri}
+                          pending={commentAnchor}
+                          onPendingChange={setCommentAnchor}
+                          canComment={mayEdit}
+                        />
+                      )}
+                    </div>
+                  </section>
+                </div>
+              </div>
               {inspecting && (
                 <RawInspector
                   doc={doc}
@@ -452,57 +516,56 @@ export function EditorPage() {
                   origin={canEdit && live.synced ? live.session.localOrigin : null}
                 />
               )}
-              {mayEdit && recordUri !== "" && (
-                <CommentThreads
-                  recordId={id}
-                  recordUri={recordUri}
-                  pending={commentAnchor}
-                  onPendingChange={setCommentAnchor}
-                  canComment={mayEdit}
-                />
-              )}
-              {mayEdit && (
-                <ValidationDrawer
-                  recordId={id}
-                  recordClass={recordClass}
-                  doc={doc}
-                  labelLanguage={labelLanguage}
-                  profile={profile.data ?? null}
-                  ready={live.synced}
-                  onJump={jump}
-                  onAnnounce={setAnnouncement}
-                />
-              )}
-              <RecordDiagram
-                recordId={id}
-                doc={doc}
-                labelLanguage={labelLanguage}
-                ready={live.synced}
-                profile={profile.data ?? null}
-                onJump={jump}
-              />
               {profile.isError && (
                 <p className="text-danger">
                   {errorMessage(profile.error) ?? t("profile.load_error")}
                 </p>
               )}
               {bundle.isError && <p className="text-danger">{t("profile.vocab_error")}</p>}
-              {profile.data !== undefined && (
-                <div className="w-full" data-anchor-iri={recordUri === "" ? undefined : recordUri}>
-                  <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>
-                    <ProfileRenderer
-                      profile={profile.data}
-                      doc={doc}
-                      origin={live.session.localOrigin}
-                      disabled={!canEdit || !live.synced}
-                      bundle={bundle.bundle}
-                      refLabels={refLabels}
-                      focus={focus}
-                      profileClasses={profileClasses.data ?? null}
-                    />
-                  </CommentAnchorContext.Provider>
-                </div>
-              )}
+              <section
+                ref={fields}
+                tabIndex={-1}
+                aria-labelledby={`${ids}-fields`}
+                className={SHEET}
+                data-testid="entry-fields"
+              >
+                <h2
+                  id={`${ids}-fields`}
+                  className="px-4 py-4 font-serif text-2xl leading-snug font-semibold text-ink sm:px-8"
+                >
+                  {t("areas.fields")}
+                </h2>
+                {profile.data !== undefined && (
+                  <div
+                    className="w-full"
+                    data-anchor-iri={recordUri === "" ? undefined : recordUri}
+                  >
+                    <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>
+                      <ProfileRenderer
+                        profile={profile.data}
+                        doc={doc}
+                        origin={live.session.localOrigin}
+                        disabled={!canEdit || !live.synced}
+                        bundle={bundle.bundle}
+                        refLabels={refLabels}
+                        focus={focus}
+                        profileClasses={profileClasses.data ?? null}
+                      />
+                    </CommentAnchorContext.Provider>
+                  </div>
+                )}
+                {/* Last on purpose: provenance is rare on objects (ADR-0076). */}
+                {recordClass === "HumanMadeObject" && (
+                  <ObjectProvenancePanel
+                    recordId={id}
+                    recordUri={recordUri}
+                    label={typeof jsonld?._label === "string" ? jsonld._label : null}
+                    expanded={provenanceOpen}
+                    onToggle={setProvenanceOpen}
+                    mayEdit={mayEdit}
+                  />
+                )}
+              </section>
               {publishing && (
                 <PublishDialog
                   recordId={id}

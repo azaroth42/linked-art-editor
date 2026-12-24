@@ -85,6 +85,15 @@ class Settings(BaseSettings):
     ``lae bootstrap export-nt`` is not affected (``--workers``, default one per CPU).
     """
 
+    search_facet_slots: Annotated[int, Field(ge=1, le=64)] = 4
+    """Facet counts one ``api`` process asks QLever at the same time (``LAE_SEARCH_FACET_SLOTS``;
+    ADR-0074); further ones wait their turn.
+
+    Keep ``api`` processes times this value at or below a third of ``QLEVER_NUM_THREADS`` (at
+    least 1), so that threads stay free for result pages, updates and ``/sparql``: with 14 threads
+    4 for one process, 2 each for two.
+    """
+
     sync_metrics_host: str = "127.0.0.1"
     """Interface the sync worker's ``GET /metrics`` listener binds to (Step 1.11)."""
 

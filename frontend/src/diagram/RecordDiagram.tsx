@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
 import type { UiProfile } from "../api/hooks/editing.ts";
-import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
+import { SECONDARY_BUTTON, TOOL_PART, TOOL_PART_HEADING } from "../app/styles.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { focusSlotFrame } from "../editor/slotFocus.ts";
@@ -250,13 +250,14 @@ export function RecordDiagram({
   return (
     <aside
       aria-labelledby={headingId}
-      className={`${CARD} flex w-full flex-col gap-3`}
+      className={TOOL_PART}
       data-testid="diagram-drawer"
+      data-open={open || undefined}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className={PANEL_HEADING}>
+        <h3 id={headingId} className={TOOL_PART_HEADING}>
           {t("diagram.title")}
-        </h2>
+        </h3>
         <button
           type="button"
           className={SECONDARY_BUTTON}

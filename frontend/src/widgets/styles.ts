@@ -76,3 +76,16 @@ export const LISTBOX =
 /** One option of a {@link LISTBOX}; `aria-selected` marks the active one. */
 export const OPTION =
   "min-h-6 cursor-pointer px-3 py-1.5 text-ink hover:bg-accent-tint aria-selected:bg-accent-tint-strong";
+
+/** One reference of a field: a row of its own, so that its address is not read with another's. */
+export const REFERENCE =
+  "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line bg-sunken px-3 py-1.5 [.entry_&]:bg-surface";
+
+const ADDRESS =
+  "min-h-6 max-w-full wrap-anywhere leading-6 text-ink-subtle [a&]:underline [a&]:decoration-line-strong [a&]:underline-offset-2 [a&]:hover:text-accent";
+
+/** The address of a reference, under its label. */
+export const REFERENCE_ADDRESS = `${ADDRESS} text-xs`;
+
+/** The address of a reference that has no label, in the label's place. */
+export const REFERENCE_ADDRESS_NAME = `${ADDRESS} text-sm`;

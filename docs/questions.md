@@ -3690,6 +3690,28 @@ Issue #305, contract `docs/contracts/2.20d-search-flattened.md`, ADR-0074. Items
 8. **Not verified:** anything through the API; the Getty graphs beside the search graph; 10M records;
    a Linux server.
 
+### Implementation of the read side (Opus 5.6, 2026-12-24)
+
+What the contract left open or what turned out otherwise; measurements in
+`docs/perf/search-flattened.md`. Nothing here needs the owner.
+
+1. **`ADD_HAS_WORD_TRIPLES` is left out of the Qleverfile** instead of set to `false` (§3.6):
+   qlever-control takes any value of that option, `false` too, as true.
+2. **Some counts without an answer are 200 with `missing`**, also when QLever could not be reached for
+   them; 503 only when no count at all is there and QLever is not reachable.
+3. **The `aiohttp` client is `lae.net.internal.FormPoster`**; `lae.sync.qlever_client` wraps it. HTTP
+   clients are allowed only in `lae.net` (`tests/net/test_no_raw_clients.py`).
+4. **`query_words` stays** in `lae.search.common`: the equivalence scripts need the old rule for words.
+5. **`test_search_qlever.py` is in `backend/tests/sync`**, beside the fixtures it uses, and replaces
+   `test_facets_qlever.py`. By default it takes every 20th of 6,048 searches
+   (`LAE_TEST_SEARCH_STRIDE`).
+6. **Try again is offered for every error of the results**, not only for `LAE-SEARCH-007` and `-008`.
+7. **Backlinks and term usage** still hold their database connection while they wait for QLever: the
+   half of test 27 about them belongs to PR 3.
+8. **Digits of other scripts are equal to QLever**: `1968` also finds `١٩٦٨`, as before (contract §0.2).
+9. **Left as the review of PR #328 left them:** a query of `/sparql` with `GRAPH ?g` (finding 3), and
+   the size at which a batch is cut (finding 6).
+
 ### Review of PR #328 (Fable 5.2, 2026-12-24)
 
 PR 1 of the contract, the write side. Verdict: **merge.** No defect was found in `combine`,
@@ -3786,6 +3808,128 @@ full-size rebuild with publishes arriving (the rebuild tests cover it on both gr
 QLever). The search equivalence of two indexes (by reading: the old queries name only predicates
 that do not occur in the search graph). The QLever tests of the vocabulary, search, curation and
 bootstrap packages. 10M records, Linux.
+
+### Review of PR #331 (Fable 5.2, 2026-12-24)
+
+PR 2 of the contract, the read side. Verdict: **merge, after the one change of the review under
+`backend/src` has been read by someone else** (finding 1). At the size of the test, 5.3 million
+records, no defect was found: the answers are right, the gate holds and the figures of the report
+were measured again. The defect found shows only on a small index. No finding needs a decision of
+the owner.
+
+**Findings.**
+
+1. *(high for a small installation, none at full size; fixed, production code)* **A prefix was slow
+   on an index of fewer than about 16,000 records.** `lae/search/index.py::conditions` asked for
+   the records of a range of words in one pattern with a filter. QLever 0.7.0 plans that by the
+   size of the index: above about 250,000 `ix:word` triples it reads the words in order and takes
+   the range; below, it reads by subject and compares every word as text: 0.45 to 1.9 s for each
+   prefix not asked before, on 4,000 to 8,000 records. Every search with an unfinished last word
+   pays it once per facet and for the page and the total. In the rehearsal of the upgrade (4,288
+   records, QLever with 4 threads) all threads were busy with these, publishes took 7 to 10 s to
+   reach the index and searches ended in `LAE-SEARCH-008`. No test saw it: the fixtures have a few
+   dozen records (fast whatever the plan), the benchmark 5.3 million. Now the condition asks for
+   the words of the range first, `{ SELECT ?w WHERE { ?x ix:word ?w . FILTER(range) } GROUP BY ?w }
+   ?s ix:word ?w`, which is planned alike at every size: 3 to 5 ms small; at full size within a few
+   ms of the first text (`docs/perf/search-flattened.md` §6). Other forms tried and dropped: two
+   filters (only one bound is used to narrow, slow at full size), `STRSTARTS` (80 ms small), an
+   inner `LIMIT` (no help), `SELECT DISTINCT ?w` inside (slower at full size than `GROUP BY`). The
+   contract's §2.6 is amended to the new text. `test_a_prefix_is_fast_on_a_small_index` (QLever,
+   6,000 records) fails with the first text and passes with the new one; `check_green`'s own prefix
+   query has no `DISTINCT` and was never affected.
+2. *(low, tests; fixed)* **Three guards failed no test.** 31 mutations of my own on the read side: 28
+   killed by the PR's tests. Survivors: an index with two version triples counted as current; the
+   client keeping cookies (the PR's test asked `127.0.0.1`, and aiohttp's jar never keeps a cookie
+   of an IP address, so it could not fail); the keepalive of 2 s. Three tests added
+   (`tests/sync/test_transport.py`, `tests/sync/test_search_version.py`); all three mutations are
+   killed now.
+3. *(low, text; fixed)* **`deploy/README.md` said too little about the minutes between the swap and
+   the restart.** The old code against the new index answers a search with words with "0 records",
+   not with an error; and the old code's sync worker must never be started against the new index
+   (it would write the old form of the labels beside the new triples). Both are in the text now.
+4. *(low; left)* **Selection by search for the Grid** (`batch/selection.py`) holds a database
+   connection while QLever answers and sends no `timeout`. It was so before this PR; #306's rule
+   (PR 3) names the reads of a page, not this POST. Worth an issue.
+5. *(low; left)* `SearchState.aclose` does not cancel a question for the version that is under way
+   at shutdown; the unused `ql:` prefix stays in `lae.search.common.PREFIXES`; the anonymous page
+   cache and the counts share 2,000 places, so many different pages can push counts out early.
+6. *(note)* **A whole word is matched exactly, an unfinished one by QLever's collation.** So `1968`
+   as a last word also finds `١٩٦٨`, and `פון` finds words with the final form of the letter; the
+   same as a finished word they are not found. Extras only, never a loss; it is what the
+   equivalence report calls "script".
+
+**The queries (§2.6).** Read in full. 28 hostile values of `q` (quotes, backslashes, braces,
+`\u0022`, U+FFFF, U+FFFE, NUL, astral characters, 200 and 201 characters) and 17 hostile values of
+the facets, the class, the dates and the page against the running API: an answer with a believable
+total or a 422 (`LAE-SEARCH-001`, `-002`, `-004`), never an error of QLever, never a result that
+the words do not explain. Page 500 of five searches twice: the same, in order, no record of page
+499. Independently of the index (§6 of the report): three samples of 300 records from PostgreSQL,
+about 6,000 searches each: no record missing, none too many, none inactive, no count wrong; the
+totals of the 15 classes equal PostgreSQL's; the index has 5,318,151 records, as many as are
+active; the one deleted record has no triple; no search triple is outside the search graph and no
+Getty term has one. Folding: `nicolá` = `nicola`, `łódź` = `lodz`, `œuvre` = `oeuvre`, `straße` =
+`strasse`, `İstanbul` = `istanbul` = `ıstanbul`, `nº` = `no`. QLever honours `timeout` (50 ms: 429
+after 52 ms) and refuses one above its own.
+
+**The endpoints, the client, the callers.** By reading and by the mutations above: the limits, the
+gate of 4, 2 s per facet, 5 s in all, `missing`, the cache by generation, one flight per query,
+`LAE-SEARCH-007` and `-008`. The client is the only `aiohttp` in the code and is in
+`lae.net.internal`. The Grid's selection by search equals all pages of the search for four
+searches (8 to 72 records) and refuses 1.25 million with `LAE-BATCH-003`. The e2e specs were not
+run locally; CI ran them green on the PR's head and runs them on the review's.
+
+**The text index is gone**: no `ql:contains-word`, `ql:has-word` or `TEXT_QUERY` under
+`backend/src` or `deploy`; `QLEVER_VERSION` is 0.7.0; qlever-control's source confirms deviation 1.
+
+**The equivalence script is sound.** It holds the new search to the new rules strictly (total,
+set, order of the first 500) whenever the last word is Latin or digits, and allows "script" only
+for another script. One hole in theory: a record lacking from a search in another script whose
+total is higher would be classed "script"; the only such search of the run lacked nothing. By hand
+against the stored JSON: 45 of 45 "lost by folding" are right to be lost (the old index split
+words at a decomposed mark: "Käthe" gave "the"), 12 of 12 "lost by digits" likewise (chemical
+formulas with subscripts), 125 of 125 "gained by folding" and 234 of 234 "gained across names"
+obey the new rules, and none of the 234 has the words in one text. The effects of the collation
+(finding 6) are acceptable.
+
+**Measurements**: `docs/perf/search-flattened.md` §6. The gate with other searches, before the
+fix: 10 clients 75 ms page and total, 243 ms counts (limit 500 ms), nothing failed or missing;
+after the fix, on a busier machine (load 7 to 15): 87 and 258 ms. The two shapes that ran out,
+cold: 10 clients "class only" 101 ms and 310 ms at most; 100 clients 465 and 702 ms p95. A short
+storm on the PR's head on a busy machine (load 11 to 19; 1,320 publishes at 11 a second, 10 clients
+searching): publish to QLever p95 0.70 s, a search for the new word finds it p95 0.59 s after the
+response, 264 of 264 found; the searches beside it p95 449 and 779 ms, against the implementer's
+149 and 417 on a quiet machine. **The run at 90 % of the threshold is not owed**: the one at
+108 % passed, and the cost grows with the number of waiting events.
+
+**The deviations.** 1 accept (checked in qlever-control). 2 accept (tested both ways; a page of
+counts with some missing is more use than a 503). 3 accept. 4 accept (only the equivalence scripts
+call `query_words`). 5, 6, 7 accept. 8 accept: `tests/api/test_connection_release.py` of PR 3
+covers backlinks and term usage; the search half is killed by a mutation. 9 accept. 10 accept, see
+above. 11 accept; measured here. The commit "x" goes with the squash. A deviation of the review:
+the text of the prefix condition is not the contract's first one (finding 1; contract amended).
+
+**The upgrade (`deploy/README.md`, "Search and the index") is right as written**, rehearsed on
+4,288 records from the old code (6ec4078, text index) to this branch: publishes before, the old
+worker stopped, 10 publishes waiting, `lae qlever rebuild` with the new code (10 s; the waiting
+publishes are in the new index), the old API still answering (word searches 0 records, classes
+right), restart with the new code: the same totals as before, a new word found, the new worker
+drained its events, `lae qlever audit` over all 4,288: none differs. What can go wrong on a real
+instance: the rebuild needs `LAE_QLEVER_REBUILD_PORTS`, the token, the data directory and the
+sizes in its environment; `uv sync` and a new frontend build are needed (the old frontend shows no
+counts); every API process must be restarted, and with two of them `LAE_SEARCH_FACET_SLOTS` should
+be 2; while the index is built (33 to 43 minutes at 5.3 million) delete checks are refused once
+more than 5,000 records wait; disk for the export and a second index, memory for two servers; a
+live index the control script does not manage is stopped by hand afterwards; going back leaves
+search unavailable until the old index is live again.
+
+**Checks.** Merged with `main` (871674d; one conflict of imports in a test). ruff and mypy clean;
+the backend packages search, sync, batch, api, net, sparql, vocab and deploy: 2,125 passed. On
+QLever 0.7.0 locally: the 26 of search, sync, graph scope and combine and the 6 of the rebuild.
+
+**Not verified.** The upgrade at full size, with the sidecar graphs or with the scheduler running;
+a caller going away under uvicorn (unit test only); the e2e specs locally; a storm and a
+100-client run on a quiet machine after the fix (the machine was never quiet; the fix changes the
+prefix shapes by a few ms at most on a cold index); 10M records, Linux, `in-memory-compressed`.
 
 ## Issue #179
 

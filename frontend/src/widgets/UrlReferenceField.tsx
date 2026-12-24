@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
-import { replaceFirstReference } from "./edits.ts";
+import { isFirstReference, replaceFirstReference } from "./edits.ts";
 import { useWidgetEnv } from "./environment.ts";
+import { OtherReferences } from "./OtherReferences.tsx";
 import { ERROR, FIELD, HELP, INPUT, LABEL } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
 import { readReference } from "./vocab.ts";
@@ -18,6 +19,8 @@ interface UrlReferenceFieldProps {
   property: string;
   /** The `type` of the reference written, e.g. `DigitalObject`. */
   referenceType: string;
+  /** List the property's further references below; `false` when the caller does. */
+  listOthers?: boolean;
   /** Take the focus when first shown (a newly added entry). */
   focusOnMount?: boolean;
   /** Turns the typed address into the one written (e.g. without `/info.json`). */
@@ -33,8 +36,8 @@ interface UrlReferenceFieldProps {
  * (`access_point`, `conforms_to` of a digital object). What is typed is written when the field
  * loses the focus or on Enter, in one undo step that replaces that first reference in place;
  * an address that is not an absolute `http(s)` URL is not written and an error says so. An empty
- * field removes the reference. Further references of the property stay as they are. `afterWrite`
- * adds to the same transaction (one undo step); `onWritten` follows it.
+ * field removes the reference. Further references of the property stay as they are, listed below
+ * ({@link OtherReferences}). `afterWrite` adds to the same transaction (one undo step); `onWritten` follows it.
  */
 export function UrlReferenceField({
   label,
@@ -42,6 +45,7 @@ export function UrlReferenceField({
   base,
   property,
   referenceType,
+  listOthers = true,
   focusOnMount = false,
   normalize = (uri: string) => uri,
   afterWrite = null,
@@ -138,6 +142,9 @@ export function UrlReferenceField({
         <p id={errorId} className={ERROR}>
           {t("widgets.digital_object.invalid_url")}
         </p>
+      )}
+      {listOthers && (
+        <OtherReferences label={label} property={property} base={base} exclude={isFirstReference} />
       )}
     </div>
   );

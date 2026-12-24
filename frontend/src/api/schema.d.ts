@@ -654,12 +654,36 @@ export interface paths {
         };
         /**
          * Search Records
-         * @description Published records matching ``q`` and the filters, a page at a time, with facet counts.
+         * @description Published records matching ``q`` and the filters, a page at a time, and how many match.
          *
          *     Anyone may search; anonymous answers are cached for a minute and have no status facet, and
-         *     ``facet.status`` needs a signed-in caller (401 ``LAE-AUTH-002``). See ``lae.search.facets``.
+         *     ``facet.status`` needs a signed-in caller (401 ``LAE-AUTH-002``). The counts of the other
+         *     facets are ``GET /api/search/facets``. See ``lae.search.facets``.
          */
         get: operations["search_records_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Facets
+         * @description How many records of the search ``q`` and the filters have each value of each facet.
+         *
+         *     Anyone may ask; the counts may be a minute old. A facet that took too long is in ``missing``
+         *     instead of ``facets``, and may be asked for again. See ``lae.search.facets``.
+         */
+        get: operations["search_facets_api_search_facets_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4066,14 +4090,27 @@ export interface components {
             classes: string[];
         };
         /**
+         * SearchFacets
+         * @description Answer of ``GET /api/search/facets``.
+         */
+        SearchFacets: {
+            /** Facets */
+            facets: components["schemas"]["Facet"][];
+            /** Missing */
+            missing: string[];
+        };
+        /**
          * SearchHit
          * @description One published record in a page of ``GET /api/search``.
          */
         SearchHit: {
             /** Uri */
             uri: string;
-            /** Id */
-            id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Type */
             type: string;
             /** Label */
@@ -5916,6 +5953,9 @@ export interface operations {
             query?: {
                 /** @description Words to find; the last one is a prefix. */
                 q?: string;
+                /** @description draft, qa (signed-in callers; this page only). */
+                "facet.status"?: string[];
+                page?: number;
                 /** @description Record classes (any of them). */
                 class?: string[];
                 /** @description Type IRIs (any of them). */
@@ -5932,9 +5972,6 @@ export interface operations {
                 "facet.date_from"?: number | null;
                 /** @description Last year (inclusive). */
                 "facet.date_to"?: number | null;
-                /** @description draft, qa (signed-in callers; this page only). */
-                "facet.status"?: string[];
-                page?: number;
             };
             header?: never;
             path?: never;
@@ -5965,7 +6002,62 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description LAE-SEARCH-003 */
+            /** @description LAE-SEARCH-003, LAE-SEARCH-007, LAE-SEARCH-008 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    search_facets_api_search_facets_get: {
+        parameters: {
+            query?: {
+                /** @description Words to find; the last one is a prefix. */
+                q?: string;
+                /** @description BCP 47 tag tried before Accept-Language. */
+                locale?: string | null;
+                /** @description Record classes (any of them). */
+                class?: string[];
+                /** @description Type IRIs (any of them). */
+                "facet.classified_as"?: string[];
+                /** @description Material IRIs (any of them). */
+                "facet.made_of"?: string[];
+                /** @description Agent IRIs (any of them). */
+                "facet.carried_out_by"?: string[];
+                /** @description Language IRIs (any of them). */
+                "facet.language"?: string[];
+                /** @description Only records with a representation. */
+                "facet.has_iiif"?: boolean;
+                /** @description First year (inclusive). */
+                "facet.date_from"?: number | null;
+                /** @description Last year (inclusive). */
+                "facet.date_to"?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchFacets"];
+                };
+            };
+            /** @description LAE-SEARCH-001, LAE-SEARCH-002, LAE-SEARCH-004 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description LAE-SEARCH-003, LAE-SEARCH-007 */
             503: {
                 headers: {
                     [name: string]: unknown;

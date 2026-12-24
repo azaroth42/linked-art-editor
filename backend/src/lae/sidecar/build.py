@@ -10,8 +10,7 @@
    context (``LAE-SIDECAR-014``).
 3. **Node IRIs.** Every embedded node without an ``id`` gets ``<uri>/node/<uuid5>``, the UUID
    derived from the record URI and the node's position (``node_minter``), so the same record
-   gives the same triples every time and the N-Quads of two loads compare. The pattern is the
-   one a search filters out (``lae.search.common.NODE_IRI_PATTERN``).
+   gives the same triples every time and the N-Quads of two loads compare.
 4. **Expand** with ``lae.rdf.expand_to_ntriples``, the production expansion (``LAE-SIDECAR-012``
    when it refuses), and put every triple in the version's graph.
 5. **Labels** (``lae.labels.extract.labels_from_record``): one label per BCP 47 tag from the

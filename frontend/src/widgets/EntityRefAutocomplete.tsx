@@ -11,16 +11,16 @@ import { useYPath } from "../crdt/useYPath.ts";
 import { CreateStubDialog, type CreatedStub } from "./CreateStubDialog.tsx";
 import {
   type NewReference,
-  referencesAt,
   removeReference,
   replaceReferences,
   setReference,
+  valuesAt,
 } from "./edits.ts";
-import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
+import { useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
+import { ReferenceList } from "./ReferenceList.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION, REMOVE_BUTTON } from "./styles.ts";
+import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
-import { referenceLabel } from "./vocab.ts";
 
 /** Wait this long after the last keystroke before asking the server (milliseconds). */
 export const AUTOCOMPLETE_DEBOUNCE = 250;
@@ -57,7 +57,7 @@ interface EntityRefAutocompleteProps extends WidgetProps {
 
 /**
  * `entity_ref`: references to records of the slot's `allowed_classes`. The current references
- * are listed with a remove button each; the combobox searches `/api/search/autocomplete` with
+ * are listed, each with its address and a remove button ({@link ReferenceList}); the combobox searches `/api/search/autocomplete` with
  * those classes as `types` and shows each hit's disambiguation context. "Create new …" (one per
  * allowed class that has a UI Profile, `WidgetEnv.profileClasses`) opens {@link CreateStubDialog},
  * which creates a stub record, and the reference to it is inserted. Typing an absolute `http(s)`
@@ -75,7 +75,6 @@ export function EntityRefAutocomplete({
 }: EntityRefAutocompleteProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
-  const language = useLanguage();
   const { label, help } = useSlotText(slot);
   const inputId = useId();
   const listId = useId();
@@ -87,8 +86,8 @@ export function EntityRefAutocomplete({
   );
   const { json } = useYPath(env.doc, slot.path, { base });
   // `json` changes whenever the references do.
-  const references = useMemo(
-    () => (json.length === 0 ? [] : referencesAt(env.doc, slot.path, base)),
+  const values = useMemo(
+    () => (json.length === 0 ? [] : valuesAt(env.doc, slot.path, base)),
     [env.doc, slot.path, base, json],
   );
   const [query, setQuery] = useState("");
@@ -219,32 +218,15 @@ export function EntityRefAutocomplete({
 
   return (
     <SlotFieldset label={label} help={help} required={slot.required} empty={false}>
-      {references.length === 0 ? (
+      {values.length === 0 ? (
         <p className={HELP}>{t("widgets.empty")}</p>
       ) : (
-        <ul className="flex flex-col gap-1">
-          {references.map(({ key, reference }) => {
-            const name = referenceLabel(reference, env.bundle, env.refLabels, language);
-            return (
-              <li key={key ?? reference.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-ink">{name}</span>
-                {reference.type !== null && (
-                  <span className="text-sm text-ink-muted">
-                    {t("widgets.entity_ref.class", { class: className(reference.type) })}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className={REMOVE_BUTTON}
-                  disabled={env.disabled}
-                  onClick={() => remove(key)}
-                >
-                  {t("widgets.remove", { name })}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <ReferenceList
+          label={t("widgets.reference.values", { label })}
+          values={values}
+          disabled={env.disabled}
+          onRemove={remove}
+        />
       )}
       <div className={`${FIELD} relative`}>
         <label htmlFor={inputId} className={LABEL}>

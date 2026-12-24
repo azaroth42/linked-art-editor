@@ -28,6 +28,13 @@ export const STANDALONE_LINK =
 export const PAGE_HEADING =
   "font-serif text-2xl leading-tight font-semibold tracking-tight sm:text-3xl";
 
+/**
+ * The class of the record a page is about ("Linguistic Object"), above its title: large enough to
+ * be seen at a glance, and marked like a label on a spine, not filled like a button.
+ */
+export const CLASS_LABEL =
+  "inline-flex items-center rounded-control border-s-4 border-accent bg-sunken-strong px-3 py-1 text-lg leading-6 font-semibold text-ink";
+
 /** The heading of a section of a page or form. */
 export const SECTION_HEADING = "font-serif text-xl leading-snug font-semibold text-ink";
 
@@ -36,6 +43,29 @@ export const PANEL_HEADING = "text-base font-semibold text-ink";
 
 /** A surface that groups related content. */
 export const CARD = "rounded-card border border-line bg-surface p-4 shadow-card";
+
+/**
+ * A tool beside the main content of a page (import, checks, comments): flat and sunken, so that
+ * it stays behind the {@link SHEET} it serves. Its parts are divided by rules, not boxed.
+ */
+export const TOOL_AREA =
+  "flex w-full min-w-0 flex-col gap-3 rounded-card border border-line bg-sunken p-4";
+
+/** The heading of a {@link TOOL_PART}; the area's own is {@link PANEL_HEADING}. */
+export const TOOL_PART_HEADING = "text-sm font-semibold text-ink";
+
+/** A part of a {@link TOOL_AREA} after its heading, or after another part. */
+export const TOOL_PART = "flex w-full flex-col gap-3 border-t border-line pt-3";
+
+/**
+ * The one primary surface of a page, such as the entry fields of a record: raised, with Yale Blue
+ * along its top edge. Its {@link SHEET_PART}s are divided by rules across its whole width.
+ */
+export const SHEET =
+  "w-full rounded-card border border-t-4 border-line-strong border-t-accent bg-surface shadow-sheet";
+
+/** A part of a {@link SHEET}. */
+export const SHEET_PART = "w-full border-t border-line-strong px-4 py-6 sm:px-8";
 
 /**
  * A modal `<dialog>`: set its width (`max-w-md`) where it is used. The overlay is warm ink, and

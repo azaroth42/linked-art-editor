@@ -10,7 +10,7 @@ version: 1
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -33,6 +33,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Descriptions and other statements about the period, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: period_type
         label:
           en: Type of Period
@@ -69,18 +88,29 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: about
+  - id: digital
     label:
-      en: Description
+      en: Images and Web Pages
     slots:
-      - id: description
+      - id: representation
         label:
-          en: Statements
+          en: Images
         help_text:
-          en: Descriptions and other statements about the period, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
+          en: "Images of the period, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the period, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -141,33 +171,6 @@ sections:
         path: caused_by
         widget: entity_ref
         allowed_classes: [Event, Activity]
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the period, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages and other online documents about the period, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false

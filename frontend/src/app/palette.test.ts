@@ -39,6 +39,7 @@ const TEXT: [string, string][] = [
     SURFACES.map((bg): [string, string] => [fg, bg]),
   ),
   ...["paper", "surface", "accent-tint"].map((bg): [string, string] => ["ink-subtle", bg]),
+  ["ink", "sunken-strong"],
   ...["accent", "accent-hover", "accent-strong"].map((bg): [string, string] => ["white", bg]),
   ...STATUSES.flatMap((status) =>
     [`${status}-tint`, "surface", "paper", "sunken"].map((bg): [string, string] => [status, bg]),

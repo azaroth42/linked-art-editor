@@ -6,13 +6,14 @@ import { I18nextProvider } from "react-i18next";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SearchResult } from "../api/hooks/search.ts";
-import { EDITOR, errorResponse, type Routes, stubFetch } from "../api/testing.ts";
+import type { Facet, SearchFacets, SearchResult } from "../api/hooks/search.ts";
+import { EDITOR, errorResponse, type Handler, stubFetch } from "../api/testing.ts";
 import { App } from "../app/App.tsx";
 import { routes } from "../app/routes.tsx";
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
 
 const PAINTING = "0190a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6c";
+const PAINTER = "0190a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6d";
 const PAINTINGS = "http://vocab.getty.edu/aat/300033618";
 const DRAWINGS = "http://vocab.getty.edu/aat/300033973";
 
@@ -32,37 +33,15 @@ function result(page = 1): SearchResult {
         has_qa_findings: false,
       },
       {
-        uri: "https://data.test/id/gone",
-        id: null,
+        uri: `https://data.test/id/${PAINTER}`,
+        id: PAINTER,
         type: "Person",
-        label: "Gone",
+        label: "Rembrandt",
         has_draft: false,
         has_qa_findings: true,
       },
     ],
     facets: [
-      {
-        name: "class",
-        page_only: false,
-        values: [
-          { value: "HumanMadeObject", label: null, count: 40, selected: true },
-          { value: "Person", label: null, count: 5, selected: false },
-        ],
-      },
-      {
-        name: "classified_as",
-        page_only: false,
-        values: [
-          { value: PAINTINGS, label: "paintings", count: 30, selected: false },
-          { value: DRAWINGS, label: null, count: 1200, selected: false },
-        ],
-      },
-      { name: "made_of", page_only: false, values: [] },
-      {
-        name: "has_iiif",
-        page_only: false,
-        values: [{ value: "true", label: null, count: 3, selected: false }],
-      },
       {
         name: "status",
         page_only: true,
@@ -75,10 +54,53 @@ function result(page = 1): SearchResult {
   };
 }
 
-function renderSearch(path: string, search: Routes["GET /api/search"]) {
+const COUNTED: Facet[] = [
+  {
+    name: "class",
+    page_only: false,
+    values: [
+      { value: "HumanMadeObject", label: null, count: 40, selected: true },
+      { value: "Person", label: null, count: 5, selected: false },
+    ],
+  },
+  {
+    name: "classified_as",
+    page_only: false,
+    values: [
+      { value: PAINTINGS, label: "paintings", count: 30, selected: false },
+      { value: DRAWINGS, label: null, count: 1200, selected: false },
+    ],
+  },
+  { name: "made_of", page_only: false, values: [] },
+  {
+    name: "has_iiif",
+    page_only: false,
+    values: [{ value: "true", label: null, count: 3, selected: false }],
+  },
+];
+
+function counts(...missing: string[]): SearchFacets {
+  return { facets: COUNTED.filter((facet) => !missing.includes(facet.name)), missing };
+}
+
+/** An answer a test gives when it wants to. */
+function later(): { handler: Handler; answer: (response: Response) => void } {
+  let answer: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  return { handler: () => promise, answer };
+}
+
+function renderSearch(
+  path: string,
+  search: Handler,
+  facets: Handler = () => Response.json(counts()),
+) {
   const requests = stubFetch({
     "GET /auth/me": () => Response.json(EDITOR),
     "GET /api/search": search,
+    "GET /api/search/facets": facets,
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -89,12 +111,18 @@ function renderSearch(path: string, search: Routes["GET /api/search"]) {
       </Suspense>
     </I18nextProvider>,
   );
-  const searches = () =>
+  const asked = (wanted: string) =>
     requests
-      .filter((request) => new URL(request.url).pathname === "/api/search")
+      .filter((request) => new URL(request.url).pathname === wanted)
       .map((request) => new URL(request.url).searchParams);
-  return { router, searches };
+  return {
+    router,
+    searches: () => asked("/api/search"),
+    countings: () => asked("/api/search/facets"),
+  };
 }
+
+const found = () => screen.findByRole("heading", { level: 2, name: "45 records found" });
 
 afterEach(() => {
   cleanup();
@@ -103,17 +131,21 @@ afterEach(() => {
 
 describe("SearchPage", () => {
   it("sends the URL's search to the API and shows results and facets", async () => {
-    const { searches } = renderSearch(
+    const { searches, countings } = renderSearch(
       `/search?q=night&class=HumanMadeObject&facet.classified_as=${encodeURIComponent(PAINTINGS)}&facet.date_from=-500&page=2`,
       () => Response.json(result(2)),
     );
-    await screen.findByRole("heading", { level: 2, name: "45 records found" });
+    await found();
     const sent = searches()[0];
     expect(sent?.get("q")).toBe("night");
     expect(sent?.getAll("class")).toEqual(["HumanMadeObject"]);
     expect(sent?.getAll("facet.classified_as")).toEqual([PAINTINGS]);
     expect(sent?.get("facet.date_from")).toBe("-500");
     expect(sent?.get("page")).toBe("2");
+    const counted = countings()[0];
+    expect(counted?.get("q")).toBe("night");
+    expect(counted?.getAll("facet.classified_as")).toEqual([PAINTINGS]);
+    expect(counted?.has("page")).toBe(false);
     expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("night");
 
     const list = screen.getByTestId("search-results");
@@ -121,13 +153,13 @@ describe("SearchPage", () => {
     expect(link.getAttribute("href")).toBe(`/edit/${PAINTING}`);
     expect(within(list).getByText("Draft")).toBeDefined();
     expect(within(list).getByText("QA findings")).toBeDefined();
-    expect(within(list).queryByRole("link", { name: "Gone" })).toBeNull();
-    expect(within(list).getByText("No longer available")).toBeDefined();
+    within(list).getByRole("link", { name: "Rembrandt" });
 
     const filters = screen.getByRole("complementary", { name: "Filters" });
-    const classes = within(filters).getByRole("group", { name: "Class" });
+    const classes = await within(filters).findByRole("group", { name: "Class" });
     expect(
-      within(classes).getByRole<HTMLInputElement>("checkbox", { name: "Object (40)" }).checked,
+      within(classes).getByRole<HTMLInputElement>("checkbox", { name: "Human-Made Object (40)" })
+        .checked,
     ).toBe(true);
     const types = within(filters).getByRole("group", { name: "Classification" });
     within(types).getByRole("checkbox", { name: "paintings (30)" });
@@ -164,7 +196,7 @@ describe("SearchPage", () => {
     await user.click(within(filters).getByRole("checkbox", { name: "Person (5)" }));
     params = new URLSearchParams(router.state.location.search);
     expect(params.getAll("class")).toEqual(["HumanMadeObject", "Person"]);
-    await user.click(within(filters).getByRole("checkbox", { name: "Object (40)" }));
+    await user.click(within(filters).getByRole("checkbox", { name: "Human-Made Object (40)" }));
     params = new URLSearchParams(router.state.location.search);
     expect(params.getAll("class")).toEqual(["Person"]);
     await user.click(within(filters).getByRole("checkbox", { name: "Has a representation (3)" }));
@@ -195,9 +227,122 @@ describe("SearchPage", () => {
     expect(params.get("page")).toBe("2");
   });
 
-  it("says why the search failed", async () => {
-    renderSearch("/search?q=night", () => errorResponse(503, "LAE-SEARCH-003", "/api/search"));
-    await screen.findByText("Search is not available right now. Please try again later.");
+  it.each([
+    ["LAE-SEARCH-003", "Search is not available right now. Please try again later."],
+    [
+      "LAE-SEARCH-007",
+      "Search is being prepared. Please try again later. Editing and publishing work as usual.",
+    ],
+    ["LAE-SEARCH-008", "The search took too long. Add a word or a filter, or try again."],
+  ])("says why the search failed (%s), and tries again", async (code, message) => {
+    const user = userEvent.setup();
+    let up = false;
+    renderSearch("/search?q=night", () =>
+      up ? Response.json(result()) : errorResponse(503, code, "/api/search"),
+    );
+    const alert = (await screen.findByText(message)).closest<HTMLElement>("[role=alert]");
+    up = true;
+    await user.click(within(alert as HTMLElement).getByRole("button", { name: "Try again" }));
+    await found();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("shows the results before the counts", async () => {
+    const { handler, answer } = later();
+    renderSearch("/search?q=night&class=HumanMadeObject", () => Response.json(result()), handler);
+    await found();
+    const facets = screen.getByTestId("facets");
+    expect(facets.getAttribute("aria-busy")).toBe("true");
+    expect(within(facets).getByText("Counting…")).toBeDefined();
+    // What is ticked can be unticked already, and the page's own facet is there.
+    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", { name: "Object" });
+    expect(ticked.checked).toBe(true);
+    within(facets).getByRole("checkbox", { name: "Has a draft (1)" });
+    answer(Response.json(counts()));
+    await within(facets).findByRole("checkbox", { name: "Object (40)" });
+    expect(facets.getAttribute("aria-busy")).toBe("false");
+    expect(within(facets).queryByText("Counting…")).toBeNull();
+  });
+
+  it("keeps the counts before while the next load, and does not count again for a page", async () => {
+    const user = userEvent.setup();
+    const next = later();
+    const { countings, searches } = renderSearch(
+      "/search?q=night",
+      () => Response.json(result()),
+      (request) =>
+        new URL(request.url).searchParams.has("class")
+          ? next.handler(request)
+          : Response.json(counts()),
+    );
+    const facets = await screen.findByTestId("facets");
+    await within(facets).findByRole("checkbox", { name: "Object (40)" });
+    await user.click(await screen.findByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(searches().at(-1)?.get("page")).toBe("2"));
+    await user.click(within(facets).getByRole("checkbox", { name: "Has a draft (1)" }));
+    await waitFor(() => expect(searches().at(-1)?.get("facet.status")).toBe("draft"));
+    expect(countings()).toHaveLength(1);
+
+    await user.click(within(facets).getByRole("checkbox", { name: "Person (5)" }));
+    await waitFor(() => expect(countings()).toHaveLength(2));
+    expect(facets.getAttribute("aria-busy")).toBe("true");
+    within(facets).getByRole("checkbox", { name: "paintings (30)" });
+    expect(
+      within(facets).getByRole<HTMLInputElement>("checkbox", { name: "Person (5)" }).checked,
+    ).toBe(true);
+    next.answer(Response.json(counts()));
+    await waitFor(() => expect(facets.getAttribute("aria-busy")).toBe("false"));
+  });
+
+  it("keeps a ticked value of a missing facet, and asks for the missing counts again", async () => {
+    const user = userEvent.setup();
+    let late = false;
+    const { router, countings } = renderSearch(
+      "/search?q=night",
+      () => Response.json(result()),
+      () => Response.json(late ? counts("classified_as") : counts()),
+    );
+    const facets = await screen.findByTestId("facets");
+    late = true;
+    await user.click(await within(facets).findByRole("checkbox", { name: "paintings (30)" }));
+    await within(facets).findByText("Some counts took too long.");
+    // The facet is missing: its ticked value stays, with the label seen before.
+    const ticked = within(facets).getByRole<HTMLInputElement>("checkbox", { name: "paintings" });
+    expect(ticked.checked).toBe(true);
+    within(facets).getByRole("checkbox", { name: "Object (40)" });
+
+    late = false;
+    await user.click(within(facets).getByRole("button", { name: "Try again" }));
+    await within(facets).findByRole("checkbox", { name: "paintings (30)" });
+    expect(within(facets).queryByText("Some counts took too long.")).toBeNull();
+    expect(countings()).toHaveLength(3);
+
+    late = true;
+    await user.click(within(facets).getByRole("checkbox", { name: "paintings (30)" }));
+    expect(router.state.location.search).toBe("?q=night");
+  });
+
+  it("shows the results without filters when these cannot be loaded, and tries again", async () => {
+    const user = userEvent.setup();
+    let up = false;
+    const { router } = renderSearch(
+      "/search?q=night&facet.has_iiif=true",
+      () => Response.json(result()),
+      () =>
+        up ? Response.json(counts()) : errorResponse(503, "LAE-SEARCH-003", "/api/search/facets"),
+    );
+    await found();
+    const facets = screen.getByTestId("facets");
+    await within(facets).findByText("The filters could not be loaded.");
+    screen.getByRole("link", { name: "Night Watch" });
+    within(facets).getByRole("checkbox", { name: "Has a representation" });
+    up = true;
+    await user.click(within(facets).getByRole("button", { name: "Try again" }));
+    await user.click(
+      await within(facets).findByRole("checkbox", { name: "Has a representation (3)" }),
+    );
+    expect(within(facets).queryByText("The filters could not be loaded.")).toBeNull();
+    expect(router.state.location.search).toBe("?q=night");
   });
 
   it("follows the text query when the URL changes under it", async () => {
