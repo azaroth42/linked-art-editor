@@ -35,8 +35,8 @@ ALONE: dict[str, tuple[list[str], SearchFilters, list[str]]] = {
         ["wat"],
         SearchFilters(),
         [
-            "{ SELECT DISTINCT ?s WHERE { ?s ix:word ?w . "
-            'FILTER(?w >= "wat" && ?w < "wat\uffff") } }'
+            "{ SELECT DISTINCT ?s WHERE { { SELECT ?w WHERE { ?x ix:word ?w . "
+            'FILTER(?w >= "wat" && ?w < "wat\uffff") } GROUP BY ?w } ?s ix:word ?w } }'
         ],
     ),
     "class": ([], SearchFilters(classes=(A,)), [f"?s ix:record <{A}> ."]),
@@ -154,8 +154,12 @@ def parse_all(texts: list[str]) -> None:
         list(pyoxigraph.Store().query(text))  # type: ignore[arg-type]
 
 
+WORDS_IN_RANGE = r"\{ SELECT \?w WHERE \{ \?x ix:word \?w \. FILTER\([^{}]*\) \} GROUP BY \?w \}"
+SUB_SELECT = r"\{ SELECT DISTINCT \?s WHERE \{ (?:" + WORDS_IN_RANGE + r"|[^{}]|\{[^{}]*\})* \} \}"
+
+
 def without_sub_selects(text: str) -> str:
-    return re.sub(r"\{ SELECT DISTINCT \?s WHERE \{ (?:[^{}]|\{[^{}]*\})* \} \}", "", text)
+    return re.sub(SUB_SELECT, "", text)
 
 
 @pytest.mark.parametrize("words", [[], ["w"], ALL_WORDS])
@@ -166,8 +170,17 @@ def test_query_rules(words: list[str], filters: SearchFilters) -> None:
         assert not re.search(r"STRSTARTS|REGEX|CONTAINS|ql:|COUNT\(DISTINCT", text), text
         outer = without_sub_selects(text)
         assert "FILTER" not in outer and "VALUES" not in outer, text
-        for sub in re.findall(r"\{ SELECT DISTINCT \?s WHERE \{ .*? \} \}", text):
+        for sub in re.findall(SUB_SELECT, text):
             assert sub.count("FILTER") + sub.count("VALUES") == 1, sub
+            # The range of a prefix gives its words first (rule 2): asked for the records at
+            # once, QLever reads a small index by subject and takes a second.
+            if "ix:word" in sub:
+                assert re.fullmatch(
+                    r"\{ SELECT DISTINCT \?s WHERE \{ "
+                    + WORDS_IN_RANGE
+                    + r" \?s ix:word \?w \} \}",
+                    sub,
+                ), sub
         if "ORDER BY" in text:
             assert re.search(r"ORDER BY (\?len )?\?s LIMIT|ORDER BY DESC\(\?count\) \?facet ", text)
 

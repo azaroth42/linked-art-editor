@@ -17,7 +17,12 @@ at all is ``lae.sync.search_graph.SearchVersions``'s question, asked first.
 
 1. a prefix is a range (``?w >= "p" && ?w < "p\\uFFFF"``), never ``STRSTARTS`` or ``REGEX``;
 2. every range and every ``VALUES`` stands in a ``SELECT DISTINCT ?s`` of its own: written flat,
-   a dated search takes seconds;
+   a dated search takes seconds. **The range of a prefix first gives the words** (a sub-select
+   grouped by ``?w``), **then the records that have one of them.** Asked for the records at
+   once, QLever 0.7.0 reads an index of fewer than about 16,000 records by subject and compares
+   every word of every record as text: 0.5 to 2 s for each new prefix, measured, where this
+   form takes 4 ms. An index too large for that was never affected, and pays 5 to 7 ms more
+   for a prefix that a million records match;
 3. every ``ORDER BY`` ends in a unique key, so that pages do not overlap;
 4. **every condition gives each** ``?s`` **at most once**, which is why nothing is counted
    ``DISTINCT``. A new condition must keep this;
@@ -121,7 +126,11 @@ def conditions(words: Sequence[str], filters: SearchFilters) -> list[str]:
     found = [f"?s ix:word {string_literal(word)} ." for word in whole]
     if unfinished:
         start, end = string_literal(unfinished), string_literal(unfinished + _AFTER_EVERY_WORD)
-        found.append(_distinct(f"?s ix:word ?w . FILTER(?w >= {start} && ?w < {end})"))
+        words_in_range = (
+            f"{{ SELECT ?w WHERE {{ ?x ix:word ?w . FILTER(?w >= {start} && ?w < {end}) }} "
+            "GROUP BY ?w }"
+        )
+        found.append(_distinct(f"{words_in_range} ?s ix:word ?w"))
     if filters.classes:
         found.append(_one_of("record", filters.classes))
     for name in REFERENCE_FACETS:

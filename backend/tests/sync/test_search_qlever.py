@@ -32,7 +32,7 @@ from lae.bootstrap.index import start_qlever as start_server
 from lae.bootstrap.index import stop_command
 from lae.rdf.canonical import escape_literal
 from lae.rdf.search_form import SEARCH_NS, VERSION_LINE, in_search_graph, search_triples
-from lae.search.index import SearchFilters, page_query
+from lae.search.index import SearchFilters, page_query, total_query
 from lae.settings import Settings
 from lae.sync import worker
 from lae.sync.events import IndexUpdate, render
@@ -47,6 +47,7 @@ from tests.sync.test_qlever_integration import Server, Start, start_qlever  # no
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("queue")]
 
 STRIDE = int(os.environ.get("LAE_TEST_SEARCH_STRIDE", "20"))
+INTEGER = "http://www.w3.org/2001/XMLSchema#integer"
 VERSION_QUAD = in_search_graph(VERSION_LINE)
 
 
@@ -241,3 +242,35 @@ async def test_prefix_ranges_by_script(start_qlever: Start) -> None:  # noqa: F8
             assert found >= wanted, (prefix, wanted - found)
             more += len(found - wanted)
     print(f"{len(prefixes)} prefixes of {len(words)} words: {more} words more than expected")
+
+
+async def test_a_prefix_is_fast_on_a_small_index(start_qlever: Start) -> None:  # noqa: F811
+    """Some thousand records, as a new installation has them. Asked for the records of a range
+    of words at once, QLever 0.7.0 reads so small an index by subject and compares every word of
+    every record as text: 0.7 to 1.8 s for each new prefix, with 4 to 8 thousand records (review
+    of PR #331). ``lae.search.index`` asks for the words of the range first: milliseconds."""
+    records, each = 6_000, 12
+
+    def word(record: int, position: int) -> str:
+        return f"w{(record * each + position) * 7919 % 50021:05d}"
+
+    owned = [{word(record, position) for position in range(each)} for record in range(records)]
+    lines = [
+        line
+        for record, words in enumerate(owned)
+        for line in (
+            f'<https://data.test/id/{record}> <{SEARCH_NS}len> "1"^^<{INTEGER}> .',
+            *(f'<https://data.test/id/{record}> <{SEARCH_NS}word> "{w}" .' for w in sorted(words)),
+        )
+    ]
+    server = await start_qlever(quads=[in_search_graph(line) for line in lines])
+    slowest = 0.0
+    async with searching(server) as client:
+        for prefix in ("w0", "w123", "w4999", "w50021", "zz"):
+            started = time.perf_counter()
+            [total] = await client.query(total_query([prefix], SearchFilters()))
+            rows = await client.query(page_query([prefix], SearchFilters(), 1))
+            slowest = max(slowest, time.perf_counter() - started)
+            wanted = sum(any(w.startswith(prefix) for w in words) for words in owned)
+            assert (total["total"], len(rows)) == (wanted, min(wanted, 20)), prefix
+    assert slowest < 0.3, slowest
