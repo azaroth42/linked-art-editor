@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncpg
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import lae.labels.upsert as upsert_module
 import lae.publish.service as publish_module
 from lae.projection import ops
 from tests.auth.conftest import Served
@@ -202,6 +204,37 @@ async def test_a_rolled_back_publish_leaves_the_tables(
     assert await row_versions(db_url, uri) == before
     assert await found_uris(served.client, editor.headers, other) == []
     await assert_current(db_url, uri)
+
+
+async def test_a_deadlock_while_writing_the_names_repeats_the_publish(
+    served: Served,
+    network: Network,
+    editor: Caller,
+    db_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``write_entity`` uses the driver's connection, whose errors are not SQLAlchemy's. The
+    publish repeats a transaction that PostgreSQL chose as the victim of a deadlock (``40P01``)
+    only when it sees the error as it sees its own."""
+    key, other = word(), word()
+    record_id, uri = await publish_new(served, editor, person(key))
+    await open_draft(network, record_id)
+    await edit(network, record_id, editor.id, add_name(other))
+    real = upsert_module.write_entity
+    calls: list[str] = []
+
+    async def victim_once(conn: Any, *args: Any) -> bool:
+        calls.append(args[0])
+        if len(calls) == 1:
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await real(conn, *args)
+
+    monkeypatch.setattr(upsert_module, "write_entity", victim_once)
+    response = await publish(served, editor, record_id)
+    assert response.status_code == 200, response.text
+    assert calls == [uri, uri]
+    await assert_current(db_url, uri)
+    assert await found_uris(served.client, editor.headers, other) == [uri]
 
 
 async def test_names_of_any_length_are_published(

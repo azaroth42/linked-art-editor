@@ -47,7 +47,7 @@ from tests.autocomplete.support import (
 )
 from tests.autocomplete.test_bulk_paths import Context, document
 from tests.search.conftest import serve
-from tests.sidecar.conftest import ULAN, person, write_jsonl
+from tests.sidecar.conftest import ULAN, name, person, write_jsonl
 
 TABLES = "records, entity_labels, sidecar_datasets, sync_state"
 RECORDS = 7
@@ -346,6 +346,29 @@ async def test_sidecar_source(db_url: str, data: list[str], db_engine: AsyncEngi
     assert (await build(db_url, full=True))["complete"] is True
     entity = await stored(db_url, f"{ULAN}1")
     assert entity is not None and entity.facts.born == "1606"
+
+
+async def test_a_changed_source_file_keeps_the_labels(db_url: str, data: list[str]) -> None:
+    """The file is read again long after the load and may have changed. Its names are taken (also
+    those no label has), and the labels of the row stay among them: the audit asks for them, and
+    ``audit --repair`` would otherwise forget and fill the entity for ever."""
+    async with connect(db_url) as conn:
+        source = await conn.fetchval("SELECT manifest ->> 'source' FROM sidecar_datasets")
+    renamed = person("1", "Rembrandt van Rijn")
+    renamed["identified_by"].append(name("Rembrandt Harmenszoon"))
+    write_jsonl(Path(source), renamed, person("2", "Vermeer"))
+    assert (await build(db_url))["complete"] is True
+    entity = await stored(db_url, f"{ULAN}1")
+    assert entity is not None
+    assert set(entity.facts.names) == {
+        "Rembrandt van Rijn",
+        "Rembrandt van Rijn (nl)",
+        "Rembrandt Harmenszoon",  # in the file only: entity_labels has one label per language
+        "Rembrandt",  # the labels of the row, which the file no longer has
+        "Rembrandt (nl)",
+    }
+    report = await audit(db_url, sample=None)
+    assert report["findings"]["labels_missing"] == 0 and report["complete"] is True
 
 
 async def test_a_truncated_source_file(db_url: str, data: list[str]) -> None:
