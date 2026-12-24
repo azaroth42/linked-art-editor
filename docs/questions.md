@@ -13,6 +13,22 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (owner-questions B53, language order and `equivalent`; issue #368). The
+owner's words:
+- To item 1 (should all of the product use the card's order?): "Yes, all languages should use the
+  user's language preferences."
+- To item 2 (languages known only by `equivalent`): "Yes, resolve everything through equivalent."
+- On how broadly, a stored preference, and names that are not primary: "yes to broadly. Lets put
+  user preference for languages in scope. Always prefer primary name -- if it's not primary and
+  better than an editor should set it as the primary"
+- And: "primary name is primary, then language within primary names"
+
+So: one order everywhere; every place that knows a concept by its address resolves `equivalent`
+(this also answers B21 item 3); a user can store their languages; the language order chooses among
+the Primary Names, and other names count only when there is none. Contract
+`docs/contracts/1.19c-language-and-equivalents.md`, ADR-0082; the details left open are
+"Issue #368" below (owner-questions B56).
+
 **Answered 2026-12-24** (owner-questions B45 to B49): the owner agrees with all defaults.
 - B45 (performance quick fixes, ADR-0071): QLever stops a search query at 9.5 s; 10 + 15 database
   connections per process; a rebuild's export uses half the CPUs at a lower priority; QLever's
@@ -4233,6 +4249,9 @@ AAT, ULAN and TGN sidecars), 2026-12-24.
    of a sample, p50 1.1 and 3.6 ms, p95 1.3 and 5.2 ms. The difference is reading the names of the
    records. Without HTTP and authentication, which did not change.
 
+*Items 1 and 2 answered 2026-12-24: the order holds everywhere, and `equivalent` is resolved
+everywhere ("Issue #368"; not built yet).*
+
 ## Issue #361
 
 Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
@@ -4244,3 +4263,40 @@ it blocks nothing.
    field with a value is always shown, with the button for the rest, which lengthens the form of a
    rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
    what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
+
+## Issue #368
+
+One language order everywhere, and concepts recognised through `equivalent` (contract 1.19c,
+ADR-0082). The owner's answers are under "Answered 2026-12-24 (owner-questions B53)". What is left
+is owner-questions B56; every item has a default and none blocks the work. Measurements: contract
+§0.2 (UAT database, a sample of 15,270 of 5.3M records, and lines from the start of the Getty
+files, 2026-12-24).
+
+1. **What is primary in AAT.** AAT types exactly one name per concept as preferred (300404670), and
+   it is English. It also marks names as Descriptor or Alternate Descriptor, per language. Options:
+   (a) the best term of each language is primary: 300404670, else Descriptor, else Alternate
+   Descriptor, else the first; (b) only Descriptors: French has one for 469 of its 1,864 concepts in
+   the sample, as its terms are mostly Alternate Descriptors; (c) strictly 300404670. The shown name
+   changes for a French user for 1.8 %, 24.6 % and 31.9 % of the concepts, under (b) and (c) mostly
+   from French to English. **Default: (a).** ULAN and TGN have one name typed 300404670 (99.9 % and
+   90.4 % of entities) and are read strictly, which keeps "Knapp, Beate" from becoming "Beate
+   Knapp".
+2. **Library headings.** LUX gives a person or work both an English name and a heading without a
+   language, and marks both as primary. The order puts "no language" before English, so a user who
+   reads neither English nor the record's other languages sees the heading: 10.6 % (French) and
+   11.0 % (German) of the records change, 0.4 % for English. Users who add English to their stored
+   list see the English name. **Default: the order as given.**
+3. **What pickers offer.** A Value Set lists the AAT term, and a value that is a local copy of it is
+   shown as that term. Listing the copy as well would offer the same thing twice. Autocomplete finds
+   records, so it finds both. **Default: as now.**
+4. **English in a stored list.** Browsers put English at the end of most lists, so there it is only
+   the backstop. A stored list was made on purpose. **Default: taken as written.**
+5. **`LAE-SHACL-003`** was silent on loaded objects because their types were not recognised. With
+   recognition it holds for 162 of 2,874 objects (5.6 %). **Default: a warning, as it is now**, to
+   be accepted when such an object is next published.
+
+Settled in the contract without a question: a name counts for each of its languages, not only the
+first (*Paracryphiaceae* has six, and "angiosperms", which has none, is also marked primary);
+`equivalent` is followed one step; facets of the same concept are merged when they are read, so a
+record that holds both a concept and its copy is counted twice in that value; an edited language
+concept reaches the stored labels within a day.

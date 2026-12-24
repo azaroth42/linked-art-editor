@@ -24,7 +24,7 @@ Added 2026-12-24 (issue #360; the order and the five authorities are the owner's
    - A language that is not stated, or not one of the table in `lae.labels.langtags`, is no language.
    - The last step is the default label, or the first description.
    - A name's language and its Primary Name type are also read from the `equivalent` of the concept given: a loaded record names a language that is a record here, and only the `equivalent` says it is aat:300388277. So the card reads the names in the records (at most 300 of each, in the same two statements); `entity_labels` holds such names under `und`.
-   - `match_label` and `resolve_label` are unchanged; the card gives them a longer chain. Other screens keep the chain of `locale_chain` (owner question B53).
+   - `match_label` and `resolve_label` are unchanged; the card gives them a longer chain. Other screens keep the chain of `locale_chain`. *Decided 2026-12-24: all screens get one order (ADR-0082, issue #368), which replaces this item once built.*
 9. **`equivalents`: the entity's records in AAT, ULAN, TGN, LCSH and LCNAF.** Only `http` and `https` addresses of exactly those forms are given, in that order and then by identifier, once for both schemes, at most 50. The card links to them as "AAT 300404670". If the entity's own address is one of them, it is in the list, and "Open its web address", which would be the same link again, is left out.
 
 ## Alternatives
