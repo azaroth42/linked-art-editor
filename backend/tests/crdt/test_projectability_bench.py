@@ -15,6 +15,10 @@ p50/p95 (timed inside ``_check``), and asserts the thresholds:
 - T2, the room's ceiling: small record >= 90 % of today's updates per second; largest LUX
   record >= 50 %.
 
+It also prints what issue #345 added to a write (contract 1.8b §3 item 14): ``Room._vet`` (the walk
+over the bytes, and pycrdt's own decoding as before; not part of T1) and ``Room._encodable`` (part
+of T1).
+
 Issue #226 (contract 1.8c §5) adds, on the same two records:
 
 - T3, one lineage costs nothing per write: the lineage bookkeeping of ``Room._write_batch``
@@ -93,6 +97,17 @@ class TimedRoom(Room):
         finally:
             self.__dict__.setdefault("check_ms", []).append((time.perf_counter() - start) * 1000)
 
+    def _vet(self, update: bytes, user_id: UUID | None) -> None:
+        start = time.perf_counter()
+        super()._vet(update, user_id)
+        self.__dict__.setdefault("vet_ms", []).append((time.perf_counter() - start) * 1000)
+
+    def _encodable(self) -> bool:
+        start = time.perf_counter()
+        encodable = super()._encodable()
+        self.__dict__.setdefault("encodable_ms", []).append((time.perf_counter() - start) * 1000)
+        return encodable
+
 
 def first_text(node: Map[Any]) -> Text | None:
     for _key, value in node.items():
@@ -112,8 +127,9 @@ def percentile(values: list[float], share: float) -> float:
 
 async def run(
     engine: AsyncEngine, data: Callable[[str], dict[str, Any]], room_class: type[Room]
-) -> tuple[list[float], float, list[float]]:
-    """``(write ms, updates per second, check ms)`` of ``WRITES`` inserts on a new draft."""
+) -> tuple[list[float], float, dict[str, list[float]]]:
+    """``(write ms, updates per second, ms of each part TimedRoom times)`` of ``WRITES`` inserts on
+    a new draft."""
     record_id: UUID
     record_id, _ = await create_record(engine, data=data)
     manager = InMemoryRoomManager(sessions_of(engine))
@@ -136,14 +152,19 @@ async def run(
             await room.write(update, None)
             writes.append((time.perf_counter() - start) * 1000)
         per_second = WRITES / (time.perf_counter() - started)
-        return writes, per_second, list(getattr(room, "check_ms", []))
+        return (
+            writes,
+            per_second,
+            {part: room.__dict__.get(part, []) for part in ("check_ms", "vet_ms", "encodable_ms")},
+        )
 
 
 @pytest.mark.parametrize("which", list(RECORDS))
 async def test_the_check_meets_its_cost_threshold(db_engine: AsyncEngine, which: str) -> None:
     data = RECORDS[which]
     today, today_rate, _ = await run(db_engine, data, TodayRoom)
-    checked, checked_rate, check = await run(db_engine, data, TimedRoom)
+    checked, checked_rate, parts = await run(db_engine, data, TimedRoom)
+    check = parts["check_ms"]
     assert len(check) == WRITES
     check_p50, check_p95 = statistics.median(check), percentile(check, 0.95)
     share = checked_rate / today_rate
@@ -153,6 +174,8 @@ async def test_the_check_meets_its_cost_threshold(db_engine: AsyncEngine, which:
         f"\n{which}: check write p50 {statistics.median(checked):.2f} ms "
         f"p95 {percentile(checked, 0.95):.2f} ms, {checked_rate:.0f} updates/s ({share:.0%})"
         f"\n{which}: check alone p50 {check_p50:.3f} ms p95 {check_p95:.3f} ms"
+        f"\n{which}: vet p50 {statistics.median(parts['vet_ms']) * 1000:.1f} us, encodable p50 "
+        f"{statistics.median(parts['encodable_ms']) * 1000:.1f} us"
     )
     max_p50, max_p95, min_share = THRESHOLDS[which]
     assert check_p50 <= max_p50, f"T1: check p50 {check_p50:.3f} ms > {max_p50} ms"
