@@ -338,6 +338,17 @@ is under 0.2 s. *Default: accept both, and show the results before the counts.*
    character is still too short to search. *Default: leave it.* Finding text inside such names is
    possible later and needs a rebuild of the tables.
 
+**B49. The new faceted search: three choices** (issue #305, detail: `questions.md` "Search on
+flattened triples"; contract 2.20d, ADR-0074). Not built yet.
+1. **Public SPARQL queries do not see the extra index triples** that make search fast, unless a query
+   names their graph. Lookups cost the same; counting all records by class takes 0.16 s instead of
+   0.01 s. *Default: hide them.* The other choice is to show them and explain them.
+2. **Text search inside public SPARQL queries (`ql:contains-word`) stops working**, because the text
+   index goes. *Default: accept*; filters on labels still work, but slowly.
+3. **The upgrade needs one rebuild of the search index** (about 35 to 45 minutes at 5.3M records on this
+   Mac, estimated). Search can stay available meanwhile if new publishes wait to be indexed until it
+   is done. *Default: that way, on your test instance at a time you choose.*
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
