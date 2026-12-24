@@ -4,17 +4,20 @@ import { useTranslation } from "react-i18next";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { intlLocale } from "../i18n/formatters.ts";
-import { replaceReferences } from "./edits.ts";
+import { referencesAt, replaceOneReference } from "./edits.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
 import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
+import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
-import { readReference, referenceLabel } from "./vocab.ts";
+import { useReferenceNames } from "./useReferenceNames.ts";
+
+const LANGUAGE = "language";
 
 /**
  * The language of a text node (`language`, references to AAT language concepts) as a select of
- * BCP-47 tags named with `Intl.DisplayNames`. Choosing a language replaces every `language`
- * reference with that one concept; a language outside the table is shown and kept until another
- * is chosen.
+ * BCP-47 tags named with `Intl.DisplayNames`. The select edits the first `language` reference; a
+ * language outside the table is shown and kept until another is chosen. Further languages are
+ * listed below and stay until they are removed there ({@link OtherReferences}).
  */
 export function LanguageSelect({ label, base }: { label: string; base: YMap | null }) {
   const { t } = useTranslation("editor");
@@ -29,17 +32,21 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
       .sort((a, b) => a.name.localeCompare(b.name, intlLocale(language)));
   }, [language]);
 
-  const current = json.map((value) => readReference(value)).find((value) => value !== null);
+  // `json` changes whenever the references do.
+  const first = useMemo(
+    () => (json.length === 0 ? undefined : referencesAt(env.doc, "language", base)[0]),
+    [env.doc, base, json],
+  );
+  const current = first?.reference;
+  const nameOf = useReferenceNames(
+    useMemo(() => (current === undefined ? [] : [current]), [current]),
+  );
   const tag = current === undefined ? "" : (LANGUAGE_TAGS.get(current.id) ?? current.id);
 
   const onChange = (value: string) => {
     const uri = LANGUAGE_URIS.get(value);
-    replaceReferences(env.doc, "language", {
-      base,
-      origin: env.origin,
-      remove: () => true,
-      add: uri === undefined ? null : { id: uri, type: "Language" },
-    });
+    const next = uri === undefined ? null : { id: uri, type: "Language" };
+    replaceOneReference(env.doc, "language", first?.key, next, { base, origin: env.origin });
   };
 
   return (
@@ -56,9 +63,7 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
       >
         <option value="">{t("widgets.language.none")}</option>
         {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
-          <option value={current.id}>
-            {referenceLabel(current, env.bundle, env.refLabels, language)}
-          </option>
+          <option value={current.id}>{nameOf(current).name}</option>
         )}
         {options.map(({ tag: value, name }) => (
           <option key={value} value={value}>
@@ -66,6 +71,15 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
           </option>
         ))}
       </select>
+      <OtherReferences
+        label={label}
+        property={LANGUAGE}
+        base={base}
+        exclude={({ key }) => key === first?.key}
+        nameFor={({ id: uri }) =>
+          options.find((option) => option.tag === LANGUAGE_TAGS.get(uri))?.name ?? null
+        }
+      />
     </div>
   );
 }

@@ -22,6 +22,8 @@ export interface PickerValue {
   scopeNote: string;
   /** The Value Set marks the term deprecated: shown with a badge, never offered. */
   deprecated: boolean;
+  /** What to say about a value that is not a known entity ("Not known here"), else absent. */
+  note?: string | null;
 }
 
 /** Most terms shown as segmented pills; more become a searchable list. */

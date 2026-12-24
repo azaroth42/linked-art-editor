@@ -17,7 +17,8 @@ import { bundleTerm, type PickerTerm, type PickerValue } from "../widgets/picker
 import { SlotFieldset } from "../widgets/SlotFieldset.tsx";
 import { ValueChips } from "../widgets/ValueChips.tsx";
 import { ValueSetPicker } from "../widgets/ValueSetPicker.tsx";
-import { localized, type Reference, referenceLabel, termLabel } from "../widgets/vocab.ts";
+import { useReferenceNames } from "../widgets/useReferenceNames.ts";
+import { localized, type Reference, termLabel } from "../widgets/vocab.ts";
 
 /** A value at the path with its entry key (`null` for a single value). */
 type KeyedReference = Reference & { key: string | null };
@@ -101,19 +102,17 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
     (value) => labels.isError || labels.known.has(value.id),
   );
 
-  const nameOf = (value: KeyedReference): string => {
-    const name = referenceLabel(value, env.bundle, env.refLabels, language);
-    const fetched = labels.facts.get(value.id)?.label ?? "";
-    return name === value.id && fetched !== "" ? fetched : name;
-  };
+  const nameOf = useReferenceNames(values, labels);
   const pickerValue = (value: KeyedReference, card: BundleVocabulary | null): PickerValue => {
     const term = card === null ? null : bundleTerm(card, value.id);
+    const { name, status } = nameOf(value);
     return {
       key: value.key,
       id: value.id,
-      name: term !== null && value.label === null ? termLabel(term, language) : nameOf(value),
+      name: term !== null && value.label === null ? termLabel(term, language) : name,
       scopeNote: localized(term?.scope_note ?? null, language),
       deprecated: term?.deprecated ?? false,
+      note: status === "named" || status === "unsettled" ? null : t(`widgets.reference.${status}`),
     };
   };
   const add = (card: BundleVocabulary, term: PickerTerm) => {

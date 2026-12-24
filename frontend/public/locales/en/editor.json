@@ -83,6 +83,17 @@
     "add": "Add to {label}",
     "remove": "Remove {name}",
     "entry": "{label} {number}",
+    "reference": {
+      "values": "{label} values",
+      "also": "Also in {label}",
+      "remove": "Remove",
+      "unnamed": "Unnamed {class}",
+      "embedded": "Described in this record",
+      "unknown": "Not known here",
+      "unpublished": "No published record",
+      "invalid": "Not a reference",
+      "new_tab": "(opens in a new tab)"
+    },
     "term": {
       "none": "Not set"
     },

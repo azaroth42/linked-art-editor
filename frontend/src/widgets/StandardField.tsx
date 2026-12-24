@@ -5,8 +5,9 @@ import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { STANDARD_TYPE } from "./digitalStandards.ts";
-import { replaceFirstReference } from "./edits.ts";
+import { isFirstReference, replaceFirstReference } from "./edits.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
+import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, HELP, LABEL, SELECT } from "./styles.ts";
 import { UrlReferenceField } from "./UrlReferenceField.tsx";
 import { offeredTerms, readReference, termLabel } from "./vocab.ts";
@@ -30,7 +31,7 @@ interface StandardFieldProps {
  * select of the standards of `vocab:digital_standards` by name (IIIF Presentation and Image APIs,
  * HTML), and "Other standard", which shows a web address field for any other. A standard outside
  * the set is shown in that field. A choice replaces the first reference in place, in one undo
- * step; "None" removes it; further references are kept. Without the Value Set, only the web
+ * step; "None" removes it; further references are kept, listed below. Without the Value Set, only the web
  * address field is shown.
  */
 export function StandardField({ name, base, property, vocabulary }: StandardFieldProps) {
@@ -50,6 +51,7 @@ export function StandardField({ name, base, property, vocabulary }: StandardFiel
       property={property}
       referenceType={STANDARD_TYPE}
       focusOnMount={focusOnMount}
+      listOthers={vocabulary === null}
     />
   );
   if (vocabulary === null) {
@@ -100,6 +102,12 @@ export function StandardField({ name, base, property, vocabulary }: StandardFiel
         </p>
       </div>
       {showOther && urlField(other && current === undefined)}
+      <OtherReferences
+        label={t("widgets.digital_object.conforms_to", { name })}
+        property={property}
+        base={base}
+        exclude={isFirstReference}
+      />
     </div>
   );
 }
