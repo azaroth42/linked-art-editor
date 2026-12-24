@@ -28,12 +28,17 @@
  *   the typed message {@link MESSAGE_SYSTEM} `{"type": "maintenance"}`; `editsPaused` is then
  *   true. The edits stay in this document; when maintenance ends the server closes with `4100`
  *   and the reconnect's sync step 2 carries them, after which `editsPaused` is false again.
+ * - Yjs updates have no acknowledgement. {@link RecordSession.whenSaved} asks for one: `crdt-ws`
+ *   handles the frames of a socket in order and saves an update before it reads the next frame,
+ *   so its answer to a sync step 1 means that every edit sent before it is saved (issue #326).
  */
 import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { Awareness } from "y-protocols/awareness";
-import { WebsocketProvider } from "y-websocket";
+import { messageYjsSyncStep2, writeSyncStep1 } from "y-protocols/sync";
+import { messageSync, WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
 import { recordMap } from "./project.ts";
@@ -44,6 +49,14 @@ export const CLOSE_STALE_EPOCH = 4409;
 /** Close code: the server refused an update from this client (it would leave the draft
  * unprojectable); this client's document has diverged and its local copy is discarded. */
 export const CLOSE_UNPROJECTABLE_UPDATE = 4422;
+
+/** How long {@link RecordSession.whenSaved} waits for the server, in milliseconds. */
+export const SAVE_TIMEOUT_MS = 10_000;
+
+/** The server has not confirmed that it saved this client's edits: disconnected, or too slow. */
+export class EditsNotSavedError extends Error {
+  override name = "EditsNotSavedError";
+}
 
 /** Message type of `crdt-ws`'s typed JSON messages in a room (`lae.crdt.protocol`). */
 export const MESSAGE_SYSTEM = 100;
@@ -185,6 +198,8 @@ export class RecordSession {
   private readonly listeners = new Set<() => void>();
   private readonly userId: string;
   private localCopyDiscarded: Promise<void> | null = null;
+  /** Callers of `whenSaved`, in the order of the sync step 1 each has sent. */
+  private saveWaiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
   private readonly discardWaiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
 
   constructor(options: RecordSessionOptions) {
@@ -228,6 +243,15 @@ export class RecordSession {
         this.update({ editsPaused: true });
       }
     };
+    const readSync = this.provider.messageHandlers[messageSync];
+    this.provider.messageHandlers[messageSync] = (encoder, decoder, ...rest) => {
+      const answer = decoding.peekVarUint(decoder) === messageYjsSyncStep2;
+      readSync?.(encoder, decoder, ...rest);
+      if (answer) {
+        this.saveWaiters.shift()?.resolve(); // none for the answer that ends the first sync
+      }
+    };
+    this.provider.on("connection-close", this.failSaveWaiters);
     this.provider.on("closed", ({ code }) => {
       if (code === CLOSE_UNPROJECTABLE_UPDATE) {
         this.discardLocalCopy();
@@ -298,6 +322,47 @@ export class RecordSession {
     return new Promise((resolve, reject) => this.discardWaiters.push({ resolve, reject }));
   }
 
+  private readonly failSaveWaiters = (): void => {
+    for (const waiter of this.saveWaiters.splice(0)) {
+      waiter.reject(new EditsNotSavedError("the connection was closed"));
+    }
+  };
+
+  /**
+   * Resolves when the server has saved every edit made here before the call, so that what the
+   * API reads next (validate, diff, publish) contains them. Rejects with
+   * {@link EditsNotSavedError} when there is no synced connection, when it closes first, or
+   * after {@link SAVE_TIMEOUT_MS}.
+   */
+  whenSaved(): Promise<void> {
+    const socket = this.provider.ws;
+    if (!this.provider.synced || socket === null) {
+      return Promise.reject(new EditsNotSavedError("not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      // A waiter that timed out stays in the queue: its answer may still come, and must not be
+      // taken for the answer to a later call.
+      const timer = setTimeout(
+        () => reject(new EditsNotSavedError("no answer from the server")),
+        SAVE_TIMEOUT_MS,
+      );
+      this.saveWaiters.push({
+        resolve: () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, messageSync);
+      writeSyncStep1(encoder, this.doc);
+      socket.send(encoding.toUint8Array(encoder));
+    });
+  }
+
   /** Run `fn` as one transaction of this client (tracked by undo). */
   transact<T>(fn: () => T): T {
     return this.doc.transact(fn, this.localOrigin);
@@ -316,6 +381,7 @@ export class RecordSession {
     this.awareness.off("change", this.onPresence);
     this.undoManager.destroy();
     this.provider.destroy();
+    this.failSaveWaiters();
     this.awareness.destroy();
     void this.persistence?.destroy();
     this.doc.destroy();

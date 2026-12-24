@@ -20,6 +20,7 @@ import {
   SECTION_HEADING,
 } from "../app/styles.ts";
 import type { JsonObject } from "../crdt/rules.ts";
+import { EditsNotSavedError } from "../crdt/useRecordDoc.ts";
 import { ERROR, FIELD, HELP, LABEL, TEXTAREA } from "../widgets/styles.ts";
 import { ChangeList } from "./diff/ChangeList.tsx";
 import {
@@ -118,6 +119,8 @@ interface PublishDialogProps {
   profile: UiProfile | null;
   /** The projected draft now, to place the dialog's findings in the form. */
   snapshot: () => JsonObject;
+  /** Resolves when the server has this editor's edits (`RecordSession.whenSaved`). */
+  whenSaved: () => Promise<void>;
   onClose: () => void;
   onPublished: (result: PublishResult) => void;
   /** Close the dialog and move to a slot of the form. */
@@ -127,7 +130,9 @@ interface PublishDialogProps {
 /**
  * The Publish dialog (Step 1.19; spec §4.1, contracts 1.10 and 1.10b). Opening it validates the
  * live draft on the server, as publish will (with the new records it refers to), and fetches its
- * semantic diff (`POST …/draft/validate`, `POST …/draft/diff`).
+ * semantic diff (`POST …/draft/validate`, `POST …/draft/diff`). Every check first waits until the
+ * server has saved this editor's own edits; if it cannot confirm that, there is no check, and so
+ * no publish without them (issue #326).
  *
  * - The changes since the published version are listed by kind (`diff/ChangeList.tsx`).
  * - Violations, the record's and those of the new records it refers to (validate's `stubs`), are
@@ -151,6 +156,7 @@ export function PublishDialog({
   recordUri,
   profile,
   snapshot,
+  whenSaved,
   onClose,
   onPublished,
   onJump,
@@ -159,7 +165,7 @@ export function PublishDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const summaryId = useId();
-  const review = useDraftReview(recordId, true);
+  const review = useDraftReview(recordId, true, whenSaved);
   const publish = usePublish(recordId);
   const message = useDiagnosticMessage();
   const [summary, setSummary] = useState("");
@@ -298,9 +304,11 @@ export function PublishDialog({
         {review.isError && !review.isFetching && (
           <div className="flex flex-col items-start gap-2">
             <p className={ERROR}>
-              {review.error instanceof ApiError && review.error.code.startsWith("LAE-")
-                ? t(`errors:${review.error.code}`, review.error.params)
-                : t("editor:publish.load_failed")}
+              {review.error instanceof EditsNotSavedError
+                ? t("editor:publish.not_saved")
+                : review.error instanceof ApiError && review.error.code.startsWith("LAE-")
+                  ? t(`errors:${review.error.code}`, review.error.params)
+                  : t("editor:publish.load_failed")}
             </p>
             <button
               type="button"

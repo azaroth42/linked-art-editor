@@ -400,6 +400,7 @@
     "title": "Publish this record",
     "loading": "Checking the draft…",
     "load_failed": "The draft cannot be checked right now. Please try again.",
+    "not_saved": "Your latest changes have not been saved on the server yet, so the draft was not checked. Please try again.",
     "changes": "{count, plural, =0 {Changes} one {# change} other {# changes}} since the published version",
     "no_changes": "Nothing has changed since the published version.",
     "errors_heading": "Errors to fix",

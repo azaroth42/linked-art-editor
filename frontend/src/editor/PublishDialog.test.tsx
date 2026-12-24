@@ -11,6 +11,7 @@ import type {
 } from "../api/hooks/publishing.ts";
 import { errorResponse, type Handler, stubFetch } from "../api/testing.ts";
 import { draft, RECORD_URI, renderWidget } from "../widgets/testing.tsx";
+import { EditsNotSavedError } from "../crdt/useRecordDoc.ts";
 import { PublishDialog } from "./PublishDialog.tsx";
 import { finding, PROFILE } from "./validation/testing.ts";
 
@@ -133,7 +134,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDialog(routes: Record<string, Handler>) {
+function renderDialog(
+  routes: Record<string, Handler>,
+  whenSaved: () => Promise<void> = () => Promise.resolve(),
+) {
   const requests = stubFetch({
     [DIFF]: () => Response.json(diff()),
     ...routes,
@@ -146,6 +150,7 @@ function renderDialog(routes: Record<string, Handler>) {
       recordUri={RECORD_URI}
       profile={PROFILE}
       snapshot={() => SNAPSHOT}
+      whenSaved={whenSaved}
       {...props}
     />,
     doc,
@@ -162,6 +167,38 @@ async function bodyOf(requests: Request[], route: string): Promise<unknown[]> {
 }
 
 describe("PublishDialog", () => {
+  it("checks the draft only once the server has this editor's edits", async () => {
+    let saved: () => void = () => undefined;
+    const { requests } = renderDialog(
+      { [VALIDATE]: () => Response.json(validation()) },
+      () => new Promise<void>((resolve) => (saved = resolve)),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByText("Checking the draft…");
+    expect(requests).toEqual([]);
+    saved();
+    await within(dialog).findByTestId("change-list");
+    expect(requests).toHaveLength(2);
+  });
+
+  it("does not check, or publish, while the server lacks this editor's edits", async () => {
+    const user = userEvent.setup();
+    let connected = false;
+    const { requests } = renderDialog({ [VALIDATE]: () => Response.json(validation()) }, () =>
+      connected ? Promise.resolve() : Promise.reject(new EditsNotSavedError("not connected")),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Publish this record" });
+    await within(dialog).findByText(/^Your latest changes have not been saved on the server yet/);
+    const publish = within(dialog).getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    expect(requests).toEqual([]);
+
+    connected = true;
+    await user.click(within(dialog).getByRole("button", { name: "Check the draft again" }));
+    await within(dialog).findByTestId("change-list");
+    expect(publish.disabled).toBe(false);
+  });
+
   it("shows the changes, asks for every warning, and publishes with the accepted ones", async () => {
     const user = userEvent.setup();
     const { requests, onPublished } = renderDialog({

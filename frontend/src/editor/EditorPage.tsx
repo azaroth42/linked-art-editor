@@ -25,6 +25,7 @@ import type { JsonObject } from "../crdt/rules.ts";
 import {
   CLOSE_STALE_EPOCH,
   CLOSE_UNPROJECTABLE_UPDATE,
+  EditsNotSavedError,
   useRecordDoc,
 } from "../crdt/useRecordDoc.ts";
 import { RecordDiagram } from "../diagram/RecordDiagram.tsx";
@@ -184,6 +185,12 @@ export function EditorPage() {
       return {};
     }
   }, [doc, labelLanguage]);
+
+  const session = live.session;
+  const whenSaved = useCallback(
+    () => session?.whenSaved() ?? Promise.reject(new EditsNotSavedError("no live draft")),
+    [session],
+  );
 
   // `?focus=<JSON Pointer>`: go to that field once the form can show it (once per pointer).
   const focusPointer = new URLSearchParams(location.search).get(FOCUS_PARAM);
@@ -502,6 +509,7 @@ export function EditorPage() {
                   recordUri={recordUri}
                   profile={profile.data ?? null}
                   snapshot={snapshot}
+                  whenSaved={whenSaved}
                   onClose={closePublish}
                   onPublished={onPublished}
                   onJump={(slotId) => {
