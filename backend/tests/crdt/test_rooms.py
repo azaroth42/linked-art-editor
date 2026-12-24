@@ -1900,11 +1900,8 @@ async def test_the_document_the_shadow_and_the_rows_are_one_lineage(
     order_item = await reorder_first_name(manager, record_id, room)
     await step()
     await accept(order_between_itself(order_item))
-    twice = crafted_update(
-        section(HOSTILE_CLIENT + 1, 1, root_item("dimension", STRING_OK)),
-        section(HOSTILE_CLIENT + 1, 0, root_item("dimension", STRING_OK)),
-    )
-    await accept(twice)
+    item = root_item("dimension", STRING_OK)
+    await accept(crafted_update(section(HOSTILE_CLIENT + 1, 0, item, item)))
     await refuse(bad_update(), "LAE-PROJ-005")  # the shadow is replayed after a crafted row
     harmless: Doc[Any] = Doc()
     record_map(harmless)["note_marker"] = "after"
@@ -2069,7 +2066,8 @@ async def test_an_accepted_write_costs_no_more_than_before(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Contract 1.8c §5, deterministic part: the statements of ``append_update``, no replay,
-    no compaction, no ``Doc`` built, no ``get_update()``; the lineage grows by the bytes."""
+    no compaction, no ``Doc`` built, one ``get_update()`` (of the shadow: ``Room._encodable``,
+    issue #345); the lineage grows by the bytes."""
     record_id, _ = await create_record(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
@@ -2082,11 +2080,17 @@ async def test_an_accepted_write_costs_no_more_than_before(
         replays = Counting(rooms.replay)
         compactions = Counting(store.compact)
         docs = Counting(rooms.Doc)
-        get_updates = Counting(pycrdt.Doc.get_update)
+        real_get_update = pycrdt.Doc.get_update
+        encoded: list[Any] = []
+
+        def get_update(doc: Any, *args: Any) -> bytes:
+            encoded.append(doc)
+            return real_get_update(doc, *args)
+
         monkeypatch.setattr(rooms, "replay", replays)
         monkeypatch.setattr(store, "compact", compactions)
         monkeypatch.setattr(rooms, "Doc", docs)
-        monkeypatch.setattr(pycrdt.Doc, "get_update", get_updates)
+        monkeypatch.setattr(pycrdt.Doc, "get_update", get_update)
         sqlalchemy.event.listen(db_engine.sync_engine, "before_cursor_execute", listener)
         try:
             per_write = []
@@ -2098,7 +2102,8 @@ async def test_an_accepted_write_costs_no_more_than_before(
             sqlalchemy.event.remove(db_engine.sync_engine, "before_cursor_execute", listener)
             monkeypatch.undo()
         assert per_write[0] >= 2 and set(per_write) == {per_write[0]}
-        assert (replays.calls, compactions.calls, docs.calls, get_updates.calls) == (0, 0, 0, 0)
+        assert (replays.calls, compactions.calls, docs.calls) == (0, 0, 0)
+        assert len(encoded) == 300 and all(doc is room._shadow for doc in encoded)
         assert room._lineage[1:] == updates
         assert (room.rows, room.row_bytes) == (300, sum(len(update) for update in updates))
         await assert_one_lineage(room, db_engine)

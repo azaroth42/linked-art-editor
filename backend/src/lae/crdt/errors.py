@@ -52,6 +52,12 @@ FROZEN_DRAFT: Final = "LAE-CRDT-012"
 Either it was stored before #215 with changes that never arrived complete, or it cannot be
 compacted and reached the freeze bound (#226). Param ``record_id``."""
 
+UNREADABLE_DRAFT: Final = "LAE-CRDT-013"
+"""409: the stored draft cannot be opened at all; discarding it is the only remedy (#345).
+
+yrs panics on what is stored: updates accepted before #345 with clocks it cannot hold. Param
+``record_id``."""
+
 CRDT_CODES: Final = (
     INTERNAL_TOKEN_REQUIRED,
     RECORD_NOT_FOUND,
@@ -65,5 +71,6 @@ CRDT_CODES: Final = (
     UNPROJECTABLE_UPDATE,
     INCOMPLETE_UPDATE,
     FROZEN_DRAFT,
+    UNREADABLE_DRAFT,
 )
 """Every code of this module."""
