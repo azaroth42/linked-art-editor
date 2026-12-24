@@ -3539,10 +3539,99 @@ owner (owner-questions B48); none blocks the implementation.
    clients and one process, so the gate is met. Several words 173 ms (two processes: 114). Missed:
    every word cut short, where §8.1 asks for less than 50 ms with 1 and 10 clients, has p95 77 and
    90 ms (all classes: 218 and 391), because of inputs such as `joh b`. Default: accept.
-7. **A parent that is not an entity here may be shown before one that is.** Of several parents the
-   first in alphabetical order is the context, and a parent without a row now counts with the
-   `_label` in the document: "Kingston, Kingston" where it was "Kingston, Surrey County". The
-   contract allows it (§8.2 class 5). Preferring parents that have a row would restore the old
-   context. Default: as the contract says.
+7. **A parent that is not an entity here was shown before one that is** (settled in the review,
+   below). Of several parents the first in alphabetical order is the context, and a parent without
+   a row now counts with the `_label` in the document: "Kingston, Kingston" where it was "Kingston,
+   Surrey County". The contract allows it (§8.2 class 5). Since the review a parent that has a row
+   comes first, and the `_label` of the others is shown only when none has one.
 8. **Not verified:** the latency during a sidecar load, a rebuild or many publishes; the deployment
    host; 10M records.
+
+### Review of PR #323 (Fable 5.2, 2026-12-24)
+
+Verdict: **merge, after the orchestrator has read the one change to `backend/src`** (finding 2:
+`parent_label` in `lae.search.common`, 16 lines). No defect was found in the write paths, the
+locks, the build or the endpoint. The gate of #304 was measured again: p95 89.1 ms (93.0, 88.6,
+89.1) with 100 clients and one process, no failure. The missed limit of §8.1 stays missed and has
+no cheap remedy (finding 3); B48 and item 6 above cover it with the default "accept".
+
+**Findings.**
+
+1. *(medium, tests; fixed)* **Five guards of the core failed no test.** 28 mutations were run
+   against `tests/autocomplete` and the endpoint's tests; 20 were killed by the PR's own tests (one
+   by a test that then waits for ever). Survivors, and the test added for each:
+   - `write_entity` ignoring `pending` when the names are the same: with another year of birth it
+     would mark an entity indexed that has no rows →
+     `test_a_pending_row_is_indexed_by_a_publish_of_the_same_names`;
+   - `write_entity` ignoring a new class when the names are the same (test 25 says "reclassified",
+     but its test changes the parents, not the class) →
+     `test_a_new_class_with_the_same_names_writes_the_rows_again`;
+   - the typed key not cut to 256 characters (200 typed characters can fold to more) →
+     `test_typed_text_that_folds_longer_than_a_key`;
+   - deviation 5, the labels among the names read from a source file, and "names from the file"
+     of test 42, which only checked the years → `test_a_changed_source_file_keeps_the_labels`;
+   - an error of `write_entity` raised as the driver's instead of SQLAlchemy's, so that a publish
+     chosen as the victim of a deadlock would fail instead of being repeated →
+     `test_a_deadlock_while_writing_the_names_repeats_the_publish`.
+
+   Three survivors stay. The statement limit and `work_mem` set for the session instead of the
+   transaction (two mutants) change nothing, because the request's session ends with a rollback,
+   which undoes them; `test_the_limits_do_not_stay_on_the_connection` now holds the property
+   itself (it fails when a commit is added). `repair --since` excluding the rows of exactly that
+   microsecond is not worth a test.
+2. *(low, behaviour; fixed, in `backend/src`)* **The context of an entity with several parents.**
+   `parent_label` now takes the parents that have an `entity_labels` row first, and the `_label`
+   of the others only when none has a row. In a 5 % sample of the full database a parent without a
+   row displaced one with a row for 133 of 8,679 concepts that have parents (1.5 %) and 6 of
+   152,050 places (0.004 %); in the equivalence run, 73 contexts. For concepts it was nearly always
+   an AAT guide term (`<paintings by material or technique>` instead of `Vehicles`), because `<`
+   sorts before every letter. The contract's sentence (§2.6 item 6) still holds for an entity none
+   of whose parents has a row. The gazetteer uses the same function and gets the same order.
+   Tests: `test_parent_label_prefers_parents_that_are_entities_here`, and test 16 with a guide term.
+3. *(medium, performance; not fixed, owner item 6)* **Every word cut short misses §8.1**, as the PR
+   says: measured again 86.5 and 91.2 ms with 1 and 10 clients (limit 50), 217.8 and 380.2 ms for
+   all classes. The time is that of reading every name that has a word with the long beginning
+   (`joh`: 160,747 for Person and Group) to find the 60 shortest. Tried: the same statement with
+   `shared_buffers` 8 GB in a private PostgreSQL: 340 → 82 ms for `joh b`, 561 → 89 ms for all
+   classes (`docs/perf/autocomplete-postgres.md` §3). So the deployment's settings give a factor of
+   four and not the limit. None of (a) to (d) of §8.1 touches this statement's cost; looking up the
+   short words too was measured slower by the contract. A real remedy is an index in rank order by
+   the beginning of each word of a name: a change of the contract, and several GB more.
+   `deploy/README.md` now says what `shared_buffers` to give. **The 2 s limit was not reached**: only the 15
+   broadest beginnings, all classes: at most 0.82 s with one client, 1.41 s with 8; with 100
+   clients of nothing else, 266 of 1,500 got 503 after 5 s at the gate, none from the statement.
+4. *(low, script; fixed)* **The equivalence script could have hidden one kind of miss**: an entity
+   without any row, when the input has an accent or punctuation, was "folding". It is unexplained
+   now. None of the 1,258 lost entities of the run was one, so the result stands; the script was
+   not run again. Otherwise its rules cannot hide an entity whose folded names match: such an
+   entity is "order" only if the answer is full and nothing in it ranks worse. 270 of the 947
+   "order" entities were checked against the rows with other SQL: 58 have 20 better entities
+   before them, 212 are ties at the 20th place. The old endpoint ran on a copy of the test
+   instance's index with its updates, not on a fresh one: the check is weaker by the names that are
+   in neither that index nor the overlay (one entity).
+5. *(low; not fixed)* **`audit --repair` can meet a merge in a deadlock.** It sets `pending` for
+   several entities in one statement without their `entity_labels` rows; a merge writes two
+   entities one after the other. The merge is repeated (`40P01`); if the repair is the victim, the
+   command ends with the error and is run again. Only with a `rows_differ` finding, which nothing
+   has produced.
+6. *(low; not fixed)* **A rebuild of a ready index** sets `building` and drops the indexes at
+   once, but an `api` process believes `ready` for up to 5 s: its searches then read whole tables
+   until the 2 s limit and answer `LAE-SEARCH-006` instead of `-005`.
+7. *(note)* `SELECT … FOR UPDATE` of an unchanged entity writes no row version (test 26), but it
+   does write the lock into the row, as the contract's own design does.
+
+**The deviations.** (1) One index scan for all classes gives the same entities and ranks: the best
+60 rows of all classes are among the best 60 of each. It differs only where the first 1,000 rows
+belong to fewer than `limit` entities; the contract's statement has that bound for each class, this
+one for all together. With every class asked for the class term is left out, which is right
+because an entity of class 0 has no rows. (2) `work_mem` is the transaction's
+(`set_config(…, true)`); at worst 8 × 64 MB for each `api` process. (4) Reading the row first:
+a publish that changes no name writes no row; two transactions cannot insert the same new URI,
+because each holds the `entity_labels` row first, and the loop also covers a fill that got there
+before. (5) and (6) are right: the audit asks for the labels, and the first `started_at` is the
+earliest time a batch was read (the migration's, for the first build). The others are as stated.
+
+**Not verified.** The equivalence script was not run again, and not with a freshly built index.
+Unloading or pruning a large sidecar dataset, whose rows now go by three cascades (TGN: about 30M
+rows in one transaction). A second API process. The frontend. (Checked on the way: a sidecar load
+indexes its names in transactions of its own, not inside the load's.)

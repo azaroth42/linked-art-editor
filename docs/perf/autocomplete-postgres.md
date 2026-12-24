@@ -85,6 +85,32 @@ these pages come from the system's cache each time, not from PostgreSQL's own. N
 `shared_buffers`; the table in the order of its classes; an index in rank order for such words.
 Inputs with two words of three letters or more have a p95 of 40 ms, those with none 4 ms.
 
+**Tried in the review** (2026-12-24; the statement alone, one connection, third run, ms). The names
+table and its two search indexes were copied to a private PostgreSQL with `shared_buffers` 8 GB:
+
+| Words looked up; classes; short word | Names found by the index | 128 MB (stock) | 8 GB |
+| :-- | --: | --: | --: |
+| `joh`; Person, Group; `b` | 160,747 | 340 | 82 |
+| `wil`; Person, Group; `c` | | 295 | 79 |
+| `mar`; Person, Group; `a` | | 517 | 141 |
+| `joh`; all; `b` | 216,103 | 561 | 89 |
+| `com`; all; `d` | | 797 | 295 |
+| `joh` and `smi`; Person, Group | | 34 | 34 |
+
+A page from PostgreSQL's own cache costs about 0.5 µs here, one from the system's cache about 7 µs,
+and `joh b` reads 48,000 of them. So larger `shared_buffers` make these inputs about four times
+faster, and they stay above 50 ms: with the pages at hand, the time is that of reading 160,000 to
+1,500,000 rows to find the 60 shortest. **No change of the statement within the contract's tables
+removes that.** What would: an index in rank order for names by the beginning of each word (a new
+table or index of about the size of `autocomplete_words`, a change of the contract), so that such
+an input reads the shortest names first and stops. Not built.
+
+The 2 s limit of a statement: 2,250 requests of only the broadest such inputs (`the a`, `and o`,
+`com d`, … the 15 most common beginnings of three letters, all classes) took at most 0.82 s with
+one client and 1.41 s with 8, and none was cancelled. With 100 clients and nothing but these
+inputs, 266 of 1,500 waited more than 5 s for a slot and got 503 `LAE-SEARCH-006`, as designed
+(13 such searches a second is what one process does).
+
 ## 4. Writing and building
 
 | | |
@@ -116,15 +142,42 @@ differences, counted by entity:
 | 2 order | 1,939 | 947 gave their place to 992 others: names of the same length at the 20th place, or another length after folding |
 | 3 no long word | 287 | in 17 inputs such as `la co`, only names that begin with the text are found |
 | 4 cut | 0 | |
-| 5 parent without a row | 140 | its `_label` is now a context. In 73 of the first run's it replaced that of another parent, because of several the first in alphabetical order is shown |
+| 5 parent without a row | 140 | its `_label` is now a context. In 73 of the first run's it replaced that of another parent, because of several the first in alphabetical order was shown. **Changed in the review:** a parent that has a row now comes first, so these 73 show what they showed before; the script was not run again |
 | 6 old index | 1 | `aat/300410588` is not in the QLever index |
 
 The script was corrected after its first run, which reported 75 differences as unexplained: 73 were
 of class 5 with a second parent that has a row, and 2 were connections that the new API had closed
 while the old one worked for more than 5 s.
 
+**Checked in the review**, against the stored rows with SQL of its own (not the endpoint's): of
+the 947 entities of class "order" that the old endpoint gave and the new one does not, 270 were
+drawn (150 of one word, 120 of several). 58 have 20 or more entities with a better rank before
+them, 212 share their rank with those at the 20th place; none should have been in the answer. All
+24 entities lost to "folding" have names, and none of their folded names matches the input (the
+old index split `Königreich` at the `ö`, so `nigr` found it). The 17 inputs of "no long word" have
+no word of three letters. The script itself had one hole, now closed: an entity with no row at all
+would have counted as "folding" when the input had an accent or a comma; none of the 1,258 lost
+entities was one.
+
+**The old endpoint's index was not built freshly**, as §8.2 asks: it was a copy of the test
+instance's index of 2026-12-23, with its updates. The old endpoint adds what changed since from
+PostgreSQL by itself, so it answered as it would for this database; but a name that is in neither
+(one entity was not in the index) cannot be compared. That weakens the check by that much, and no
+more.
+
 ## 6. What this does not tell
 
 - Nothing was measured during a rebuild, a sidecar load or a storm of publishes.
 - Not on the deployment host, and not with 10M records.
 - Nothing measured with an idle machine: the test instance and other programs were running.
+
+## 7. Measured again in the review
+
+2026-12-24, the same database and machine, one API process of this branch, load average 2.3 to 7.2.
+p95 in ms, median of three; no request failed.
+
+| Input | Classes | 1 client | 10 clients | 100 clients |
+| :-- | :-- | --: | --: | --: |
+| **one word, 2 to 6 letters** | in turn | 11.7 | 12.4 | **89.1** (93.0, 88.6, 89.1; gate: 100) |
+| every word cut short | in turn | 86.5 | 91.2 | 372.4 |
+| every word cut short | all | 217.8 | 380.2 | 1,160.5 |

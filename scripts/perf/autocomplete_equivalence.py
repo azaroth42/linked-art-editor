@@ -118,7 +118,11 @@ class Comparison:
 
     def lost(self, uri: str) -> str:
         """Why ``uri``, which the old endpoint gave, is not in the new answer."""
-        names = self.names.get(uri, [])
+        if not self.names.get(uri):
+            # No entity, or one without a name: missing, whatever was typed. (``folds`` below
+            # would call it "folding" for any input with an accent or a comma.)
+            return UNEXPLAINED
+        names = self.names[uri]
         rank = new_rank(names, self.words)
         if rank is not None:
             worst = (

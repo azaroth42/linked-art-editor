@@ -542,10 +542,19 @@ another long transaction.
 indexes take 20.5 GB, and `build` from nothing took 8 minutes on the development Mac
 (`docs/perf/autocomplete-postgres.md`).
 
+**PostgreSQL settings.** A search of several words sets `work_mem` to 64 MB for its own
+transaction, and one `api` process runs at most 8 searches at a time: at worst 512 MB for each `api`
+process, in the PostgreSQL server; usually a few MB. Give `shared_buffers` at least the 5 GB of
+`autocomplete_names` and its indexes: with the stock 128 MB a search such as `joh b` reads tens of
+thousands of pages from the system's cache each time and takes four times as long (340 instead of
+80 ms, `docs/perf/autocomplete-postgres.md` §3).
+
 **Upgrading a database that has data** (the release with migration `0020`):
 
 1. `lae migrate` (instant).
-2. `lae autocomplete build`, while the old processes still serve. Note the `started_at` it prints.
+2. `lae autocomplete build`, while the old processes still serve. Note the `started_at` it prints
+   (if it has to be run again, it continues and prints the same time; a later build of a finished
+   index prints a new one, which is too late for step 4).
    For each sidecar dataset it reads the file the dataset was loaded from again
    (`sidecar_datasets.manifest`, key `source`), because the database has one label per language
    only. If the file is gone, those entities are found by their labels only, without years or
