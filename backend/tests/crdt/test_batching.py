@@ -86,9 +86,15 @@ from tests.crdt.test_rooms import (
     sync_messages,
 )
 
+GATE_SECONDS = 10.0
+
 
 class Gate:
-    """Where a test holds the writer: ``reached`` when it arrives, ``proceed`` lets it go on."""
+    """Where a test holds the writer: ``reached`` when it arrives, ``proceed`` lets it go on.
+
+    Both waits end after ``GATE_SECONDS``, so that a test that fails while it holds the writer
+    fails instead of hanging in the manager's shutdown.
+    """
 
     def __init__(self) -> None:
         self.reached = asyncio.Event()
@@ -96,7 +102,11 @@ class Gate:
 
     async def __call__(self) -> None:
         self.reached.set()
-        await self.proceed.wait()
+        await asyncio.wait_for(self.proceed.wait(), GATE_SECONDS)
+
+    async def arrived(self) -> None:
+        """Wait until the writer is held here."""
+        await asyncio.wait_for(self.reached.wait(), GATE_SECONDS)
 
 
 def holding(manager: InMemoryRoomManager, *batches: int) -> list[Gate]:
@@ -179,7 +189,7 @@ async def enqueue(room: Room, *writes: tuple[bytes, UUID | None]) -> list[Write]
 async def hold_first(room: Room, gate: Gate) -> Write:
     """Write one update (user ``None``) and wait until its batch is held."""
     (first,) = await enqueue(room, (Author(room, "held").update(), None))
-    await gate.reached.wait()
+    await gate.arrived()
     return first
 
 
@@ -332,7 +342,7 @@ async def test_nothing_of_a_batch_is_applied_or_sent_before_its_commit(
             updates = author.updates(5)
             tasks = await enqueue(room, *((update, author.user_id) for update in updates))
             first_gate.proceed.set()
-            await second_gate.reached.wait()
+            await second_gate.arrived()
             await loop_turns()
             before = len(sync_messages(peer.channel))
             lineage, id_before = list(room._lineage), room.last_update_id
@@ -543,7 +553,7 @@ async def test_a_refusal_is_told_after_the_commit(
         async with serving(manager, room, sender) as (served,):
             good = Author(room, "Good").update()
             feed(sender, create_update_message(good), create_update_message(bad_update()))
-            await appended.gate.reached.wait()  # both checked, nothing committed
+            await appended.gate.arrived()  # both checked, nothing committed
             await loop_turns()
             assert appended.sizes == [1] and sender.waiting == 2
             assert sender.close_code is None and not served.done()
@@ -698,7 +708,7 @@ async def test_a_superseded_batch_writes_nothing(
             tasks = await enqueue(room, (authors[0].update(), authors[0].user_id))
             feed(member, create_update_message(authors[1].update()))
             feed(refused, create_update_message(bad_update()))
-            await appended.gate.reached.wait()
+            await appended.gate.arrived()
             feed(waiting, create_update_message(authors[2].update()))
             await eventually(lambda: waiting.waiting == 1)
             tasks += await enqueue(room, (authors[3].update(), authors[3].user_id))
@@ -742,7 +752,7 @@ async def test_a_member_refused_in_a_superseded_batch_is_superseded(
         appended = GatedAppend(db_engine, monkeypatch, before=1)
         good, other = Author(room, "Good"), uuid7()
         tasks = await enqueue(room, (good.update(), good.user_id), (bad_update(), other))
-        await appended.gate.reached.wait()
+        await appended.gate.arrived()
         await publish_behind_the_room(db_engine, record_id)
         appended.gate.proceed.set()
         assert [type(e) for e in await outcomes(tasks)] == [DraftSupersededError] * 2
@@ -785,7 +795,7 @@ async def test_a_publish_waits_for_a_batch_and_sees_it(
         author = Author(room, "N")
         checked = room.snapshot()
         tasks = await enqueue(room, *((u, author.user_id) for u in author.updates(5)))
-        await appended.gate.reached.wait()
+        await appended.gate.arrived()
         pid: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
 
         async def unchanged() -> bool:
@@ -1185,7 +1195,7 @@ async def test_a_step_1_answers_after_the_updates_before_it(
             updates = author.updates(3)
             asking: Doc[Any] = Doc()  # knows nothing, so the answer is the whole document
             feed(socket, *frames_of(updates), create_sync_message(asking))
-            await gate.reached.wait()
+            await gate.arrived()
             await eventually(lambda: socket.waiting == 3, what="three updates read")
             await loop_turns(50)
             assert steps_2(socket) == [], "answered before the updates were saved"
@@ -1398,7 +1408,7 @@ async def test_an_unexpected_error_in_the_writer_settles_everyone(
             with room_logs(monkeypatch) as logs:
                 gate.proceed.set()
                 if in_batch is not None:
-                    await in_batch.reached.wait()
+                    await in_batch.arrived()
                     writer.cancel()
                 results = await outcomes([first, *tasks])
                 await eventually(lambda: all(s.close_code is not None for s in sockets))
