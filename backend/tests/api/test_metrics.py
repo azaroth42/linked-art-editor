@@ -11,6 +11,7 @@ from pydantic import SecretStr
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
+from lae.crdt.server import SystemStats
 from lae.ops.errors import METRICS_TOKEN_REQUIRED
 from lae.ops.health import parse_delta_triples
 from lae.ops.metrics import authorize
@@ -20,6 +21,12 @@ from tests.auth.conftest import serve_app
 
 TOKEN = "metrics-token-for-tests"
 QLEVER_URL = "http://qlever.test:7053"
+CRDT_WRITES = (
+    "lae_crdt_updates_written",
+    "lae_crdt_batches_written",
+    "lae_crdt_updates_waiting",
+    "lae_crdt_oldest_waiting_seconds",
+)
 
 
 def samples(body: str) -> dict[str, float]:
@@ -113,6 +120,8 @@ async def test_metrics_content(db_url: str, network: Network) -> None:
     assert values["lae_qlever_delta_triples"] == 42
     assert values["lae_rooms_open"] == 0
     assert values["lae_ws_connections"] == 0
+    for name in CRDT_WRITES:
+        assert values[name] == 0, name
     assert values["lae_maintenance_mode"] == 0
     assert values["lae_publish_in_flight"] == 0
     for name in ("lae_outbox_pending", "lae_outbox_failed", "lae_sync_lag_seconds"):
@@ -144,6 +153,14 @@ async def test_unavailable_sources_are_nan(db_url: str) -> None:
     values = samples(response.text)
     assert math.isnan(values["lae_qlever_delta_triples"])
     assert math.isnan(values["lae_rooms_open"])
+    for name in CRDT_WRITES:
+        assert math.isnan(values[name]), name
+
+
+def test_the_stats_of_an_older_crdt_ws_are_read() -> None:
+    old = SystemStats.model_validate({"rooms_open": 1, "room_sockets": 2, "system_sockets": 3})
+    assert (old.updates_written, old.batches_written) == (0, 0)
+    assert (old.updates_waiting, old.oldest_waiting_seconds) == (0, 0.0)
 
 
 def test_parse_delta_triples() -> None:

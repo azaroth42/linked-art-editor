@@ -13,23 +13,27 @@ check each one against the method named after it.
    same draft replays that row's ``state`` and the ``crdt_updates`` of the same epoch. The
    ``records`` row is locked ``FOR SHARE`` while that is decided, so a publish cannot commit
    between reading ``records.draft_epoch`` / ``data`` and reading (or inserting) the draft.
-2. **Check, then persist, then apply, then broadcast** (``Room._write``; ADR-0047). An update
-   is validated (it decodes), then checked (``Room._check``: applied to the room's *shadow*
-   ``Doc`` and projected there with the very function ``Room.snapshot`` uses,
-   ``lae.crdt.projectable``), then committed to ``crdt_updates``, then applied to the ``Doc``
-   and appended to the room's lineage (invariant 10); the broadcast is triggered by the ``Doc``
-   changing. An update that would leave the draft unprojectable is refused
+2. **Check, then persist, then apply, then broadcast** (``Room._write_batch``; ADR-0047,
+   ADR-0075). This order holds per *batch* (invariant 12). Every update is validated (it
+   decodes), then checked alone (``Room._check``: applied to the room's *shadow* ``Doc``, after
+   the updates of the batch before it, and projected there with the very function
+   ``Room.snapshot`` uses, ``lae.crdt.projectable``); then the whole batch is committed to
+   ``crdt_updates`` in one transaction; then each update of it is applied to the ``Doc`` and
+   appended to the room's lineage (invariant 10), in the same order; the broadcast is triggered
+   by the ``Doc`` changing. An update that would leave the draft unprojectable is refused
    (``UnprojectableUpdateError``), and so is one that does not integrate completely
-   (``IncompleteUpdateError``, invariant 9): nothing is persisted, applied or sent. So no
+   (``IncompleteUpdateError``, invariant 9): nothing of it is persisted, applied or sent. So no
    persisted update leaves the draft unprojectable, and nothing a peer has seen can be missing
-   from the database. The whole step holds the room lock and is shielded from cancellation.
+   from the database. A batch is written under the room lock by the room's own task, which no
+   caller's cancellation reaches.
    **Memory never falls behind the database either:** if the commit fails (its outcome is then
-   unknown: the acknowledgement of a commit can be lost) or the apply fails, the room is dropped
-   (``RoomFailedError``) and the next open rebuilds it from the rows. Otherwise a compaction at
-   unload would delete a row the ``Doc`` does not contain.
-3. **A superseded room writes nothing** (``lae.crdt.store.append_update`` / ``compact``). Both
+   unknown: the acknowledgement of a commit can be lost) or an apply fails, the room is dropped
+   (``RoomFailedError`` for the whole batch) and the next open rebuilds it from the rows.
+   Otherwise a compaction at unload would delete a row the ``Doc`` does not contain.
+3. **A superseded room writes nothing** (``lae.crdt.store.append_updates`` / ``compact``). Both
    statements only match a ``crdt_drafts`` row with the room's epoch. When the row is gone or
    has another epoch (the draft was published or discarded while this room was in memory), the
+   batch and everything still waiting gets ``DraftSupersededError`` and the
    room is retired: every socket is closed with 4409 and the room is dropped without touching
    the database. ``open`` makes the same check before it returns a room that is in memory.
 4. **Compaction is verified, and happens only at load and at unload** (``_load``,
@@ -51,11 +55,12 @@ check each one against the method named after it.
    compact away rows the other one's ``Doc`` does not contain. ``crdt-ws`` holds a PostgreSQL
    advisory lock for as long as it runs and a second process does not start.
 8. **The shadow is a replay of the lineage** (``Room._rebuild_shadow``, ``Room._check``). It is
-   built by ``replay(room._lineage)`` at construction and after every refusal (a Yjs update
+   built by ``replay`` of the lineage and of the members the batch in progress has accepted
+   (``Room._checked``) at construction and after every refusal (a Yjs update
    cannot be undone), and changed otherwise only by the check of an incoming update. Whenever
-   the room lock is free and the room is open, the shadow is the same document as the ``Doc``
-   (invariant 10), so the check of the next update sees what the ``Doc`` would hold after it.
-   Nothing may apply an update to the ``Doc`` except ``Room._write``.
+   the room lock is free and the room is open, ``_checked`` is empty and the shadow is the same
+   document as the ``Doc`` (invariant 10), so the check of the next update sees what the ``Doc``
+   would hold after it. Nothing may apply an update to the ``Doc`` except ``Room._write_batch``.
 9. **Only updates that integrate completely are accepted** (``Room._check``; issue #215
    review). yrs integrates a struct whose own client's earlier clocks are missing as soon as
    its origins are there (Yjs keeps it pending), and what the document then shows depends on
@@ -76,7 +81,8 @@ check each one against the method named after it.
     reload are made by the same calls in the same order: ``replay`` of the room's *lineage*
     (``Room._lineage``), which is the stored ``crdt_drafts.state`` (as loaded, or as compacted at
     load), then the epoch's ``crdt_updates`` rows by id, then every update the room accepted
-    since, appended in ``Room._write`` right after the ``Doc`` applied it. A new draft's room is
+    since, appended in ``Room._write_batch`` right after the ``Doc`` applied it. The members of
+    a batch are never merged, neither as rows nor in one ``Doc`` transaction. A new draft's room is
     ``replay([state])`` of the state it stores. Nothing in use is ever built from, or brought
     up to date by, ``Doc.get_update()`` or ``merge_updates``; ``get_update()`` serves only the
     sync replies, the state a new draft stores, and the compaction candidate (invariant 4).
@@ -86,7 +92,32 @@ check each one against the method named after it.
     ``RETIRE_BYTES``), compacting at unload; ``y-websocket`` reconnects and its sync step 2
     carries anything the new room lacks. A room that is not compactable retires at
     ``freeze_rows`` / ``freeze_bytes`` (``FREEZE_ROWS``, ``FREEZE_BYTES``) and is then loaded
-    frozen. No write is refused because of a bound.
+    frozen. No write is refused because of a bound. The bound counts updates, not batches: the
+    batch that reaches it ends with the update that reaches it, and a room past it writes one
+    update per batch until the retirement has the lock.
+12. **Batches** (``Room._drain``, ``Room._collect``, ``Room._write_batch``, ``Room._settle``;
+    contract 1.8d, ADR-0075). Updates wait in the room's queue; one writer task, which exists only
+    while something waits, takes what is there, up to ``BATCH_UPDATES``, ``BATCH_BYTES`` and
+    ``BATCH_CHECK_SECONDS``. It waits for nothing more, so a lone update is written at once.
+
+    - *One transaction, two statements, one row per update*, ids ascending in the order of the
+      checks. A batch is stored whole or not at all. No ``await`` lies between the first apply of
+      a batch and ``last_update_id``, so a snapshot, which takes no lock, never sees part of one.
+    - *One share per user*, however many sockets: the writer takes one update of each waiting
+      user in turn. A user's own updates keep their order.
+    - *A refusal ends the batch.* What was accepted before it is committed; only then is its
+      sender told (4422 makes the editor delete its local copy). What the closed socket sent
+      after it is dropped unchecked; everybody else's updates go into the next batch.
+    - *Every update is settled exactly once*, whatever happens: with the id of its row, its
+      refusal, ``RoomFailedError`` (the batch failed: perhaps stored), ``RoomClosedError`` or
+      ``DraftSupersededError`` (the room ended while it waited: not stored). A cancelled caller
+      or a client that disconnects withdraws nothing.
+    - *Sockets read ahead* (``Room._read``), up to ``CONNECTION_UPDATES`` and
+      ``CONNECTION_BYTES``. A sync step 1 or 2, and a close by the reader itself, wait until the
+      socket's earlier updates are settled, so the handshake is as sequential as without it, and
+      the answer to a step 1 proves that everything the socket sent before it is stored and
+      applied (the Publish dialog relies on that, issue #326).
+      Awareness does not wait: a cursor may be ahead of its text while there is a backlog.
 
 The derived root ``_label`` (Step 1.19a, ADR-0036). ``Room.snapshot`` returns the projection
 with the root ``_label`` derived from the names in the room's ``label_language`` (the
@@ -94,13 +125,14 @@ with the root ``_label`` derived from the names in the room's ``label_language``
 Nothing is written for it: no update, no ``last_update_id``, no observer on the ``Doc``.
 
 The first edit (Step 2.9, contract ``docs/contracts/2.9-collab-hooks.md`` §3.2, ADR-0050). The
-*first edit* of a draft epoch is the accepted update ``store.append_update`` commits while the
-draft row's ``last_update_id`` is 0. ``Room._write`` knows it without I/O: it reads
-``self.last_update_id`` (a loaded room carries the row's value, and only ``append_update``
-changes it) under the room lock before the append. After the apply, and only then, it calls the
+*first edit* of a draft epoch is the first accepted update of the batch
+``store.append_updates`` commits while the draft row's ``last_update_id`` is 0.
+``Room._write_batch`` knows it without I/O: it reads ``self.last_update_id`` (a loaded room
+carries the row's value, and only ``append_updates`` changes it) under the room lock before it
+moves it. After the apply, and only then, it calls the
 room's synchronous ``on_first_edit(FirstEdit(...))``, which the manager makes create a task and
 return; the task (``crdt-ws``'s ``draft_started`` notification) runs on its own, in its own
-transaction, never under the room lock. Nothing is added to the statements ``_write`` issues,
+transaction, never under the room lock. Nothing is added to the statements a batch issues,
 and an open, a hydration, a snapshot, an extend, a compaction, an ``EMPTY_UPDATE``, a refused
 update or a write that found its draft gone is not an edit. At most once per epoch; a crash
 between the update's commit and the task's commit loses that one notification.
@@ -113,7 +145,7 @@ typed message ``{"type": "maintenance"}`` once (``lae.crdt.protocol.MESSAGE_SYST
 client still holds the update; when maintenance is over, the socket's next update, or the
 broadcast that ends maintenance (``resume_after_maintenance``), closes it with ``4100 resync``
 and the reconnect's sync step 2 carries every dropped update (invariant 9). An update already
-inside ``Room.write`` when maintenance starts is persisted and broadcast normally. A gate that
+in the room's queue when maintenance starts is persisted and broadcast normally. A gate that
 fails (the settings cannot be read) lets the update through: the write itself needs the
 database and fails on its own if it is down.
 
@@ -131,6 +163,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections import OrderedDict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -180,6 +213,27 @@ FREEZE_ROWS: Final = 20_000
 
 FREEZE_BYTES: Final = 64 * 1024 * 1024
 """Bytes of rows in a room that cannot compact before it retires and reloads frozen (B44)."""
+
+BATCH_UPDATES: Final = 128
+"""Most updates in one batch: the commit costs the same up to here (contract 1.8d §2.6)."""
+
+BATCH_BYTES: Final = 1024 * 1024
+"""Most bytes of updates in one batch; a single larger update is a batch of its own."""
+
+BATCH_CHECK_SECONDS: Final = 0.025
+"""A batch ends once its checks have taken this long, so that its commit is not kept waiting."""
+
+YIELD_CHECK_SECONDS: Final = 0.002
+"""After a check that took longer the event loop gets a turn before the next one."""
+
+CONNECTION_UPDATES: Final = 64
+"""Most updates of one socket in the room; its reader waits for a settlement beyond them."""
+
+CONNECTION_BYTES: Final = 1024 * 1024
+"""Most bytes of them (one update is always allowed)."""
+
+_clock = time.perf_counter
+"""Times the checks of a batch; a name of its own so that a test can replace it."""
 
 IDLE_SECONDS: Final = 600.0
 """Default time without a socket or a write after which a room leaves memory (B5)."""
@@ -339,14 +393,14 @@ class DraftSupersededError(RoomError):
 
 
 class RoomClosedError(RoomError):
-    """The room has left memory; open it again."""
+    """The room has left memory; open it again. Nothing of the update was stored."""
 
 
 class RoomFailedError(RoomError):
     """A write could not be completed and the room no longer vouches for its ``Doc``.
 
-    Either the insert into ``crdt_updates`` failed (it may have been committed all the same) or
-    a committed update could not be applied. Nothing was broadcast. The room is closed and is
+    Either the insert of its batch into ``crdt_updates`` failed (it may have been committed all
+    the same) or a committed update of the batch could not be applied. The room is closed and is
     rebuilt from the database on the next open; clients reconnect and resend.
     """
 
@@ -418,10 +472,10 @@ class FirstEdit:
 
 
 FirstEditHook = Callable[[FirstEdit], None]
-"""Called by ``Room._write`` after the first edit is applied: synchronous, must not block."""
+"""Called by ``Room._write_batch`` after the first edit is applied: synchronous, must not block."""
 
 RowBoundHook = Callable[["Room"], None]
-"""Called by ``Room._write``, once, when the room reached its row bound (invariant 11):
+"""Called by ``Room._write_batch``, once, when the room reached its row bound (invariant 11):
 synchronous, must not block; the manager only schedules the retirement."""
 
 WriteGate = Callable[[], Awaitable[bool]]
@@ -478,6 +532,13 @@ class Connection:
     synced: bool = False
     """True once a sync step 2 of this socket has been processed (invariant 9): until then an
     incomplete update is dropped without closing, because that step 2 carries it again."""
+    waiting: int = 0
+    """Updates of this socket in the room that are not settled yet (invariant 12)."""
+    waiting_bytes: int = 0
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
+    """Set whenever one of them is settled (``Room._until``)."""
+    failure: RoomError | None = None
+    """The end of the room, as an update of this socket met it; ``Room.attend`` raises it."""
     closing: asyncio.Event = field(default_factory=asyncio.Event)
     awareness_ids: set[int] = field(default_factory=set)
 
@@ -487,6 +548,28 @@ class Connection:
             self.close_code = code
             self.close_reason = reason
         self.closing.set()
+
+
+@dataclass(eq=False)
+class PendingWrite:
+    """One update waiting in a room, or in the batch being written (a *member*; invariant 12)."""
+
+    update: bytes
+    """``check_update`` has passed; not ``EMPTY_UPDATE``."""
+    user_id: UUID | None
+    connection: Connection | None
+    """The socket that sent it as a sync update; ``None`` for ``Room.write`` (RPC, step 2)."""
+    future: asyncio.Future[int]
+    """The id of its row (0 if it was dropped with its socket), or the ``RoomError``."""
+    queued_at: float = field(default_factory=time.monotonic)
+
+
+@dataclass
+class WriteCounters:
+    """What the rooms of one manager have written, those that left memory included."""
+
+    updates_written: int = 0
+    batches_written: int = 0
 
 
 def _yroom_exception_handler(exception: Exception, log: logging.Logger) -> bool:
@@ -525,6 +608,7 @@ class Room(YRoom):
         on_first_edit: FirstEditHook | None = None,
         on_row_bound: RowBoundHook | None = None,
         write_gate: WriteGate | None = None,
+        counters: WriteCounters | None = None,
     ) -> None:
         """``doc`` must be ``replay(lineage)`` (invariant 10); a frozen room has no lineage."""
         super().__init__(
@@ -566,7 +650,18 @@ class Room(YRoom):
         """Asked before a socket's update is written; ``True`` drops it (maintenance mode)."""
         self.connections: set[Connection] = set()
         self.lock = asyncio.Lock()
-        """Serialises check-persist-apply and the compaction at unload."""
+        """Serialises check-persist-apply (one batch) and the compaction at unload."""
+        self.counters = counters if counters is not None else WriteCounters()
+        """What the rooms of the process have written (shared by the manager's rooms)."""
+        self._waiting: OrderedDict[UUID | None, deque[PendingWrite]] = OrderedDict()
+        """The updates nobody has checked yet, per user, the users in rotation (invariant 12);
+        no queue in it is empty."""
+        self._writer: asyncio.Task[None] | None = None
+        """The task that writes them; ``None`` when nothing waits."""
+        self._batch: list[PendingWrite] = []
+        """The members of the batch being written, a refused one last."""
+        self._checked: list[bytes] = []
+        """The bytes of the batch's accepted members: on the shadow, not in the lineage yet."""
         self.closed = False
         self.superseded = False
         """True once a write or a compaction found the draft row gone (published, discarded)."""
@@ -643,14 +738,16 @@ class Room(YRoom):
     async def write(self, update: bytes, user_id: UUID | None) -> int:
         """Check ``update``, then persist it, then apply it to the ``Doc`` (which broadcasts it).
 
-        Returns ``last_update_id``. Raises ``InvalidUpdateError`` (nothing happened),
+        The update waits in the room's queue and is written with whatever else waits (invariant
+        12). Returns the id of its own ``crdt_updates`` row (``last_update_id`` for an empty
+        update, which is not stored). Raises ``InvalidUpdateError`` (nothing happened),
         ``UnprojectableUpdateError`` (the update would leave the draft unprojectable; nothing
         happened and the room stays open), ``IncompleteUpdateError`` (part of the update depends
         on something the room does not have; likewise), ``FrozenDraftError`` (the room takes no
         update; likewise), ``DraftSupersededError`` or ``RoomClosedError``
-        (nothing happened, the room is gone), or ``RoomFailedError`` (nothing was applied or
-        broadcast; the update may or may not be in the database, and the room is closed so that
-        it is rebuilt from there). If the caller is cancelled the write still runs to completion.
+        (nothing happened, the room is gone), or ``RoomFailedError`` (the update may or may not be
+        in the database, and the room is closed so that it is rebuilt from there). If the caller
+        is cancelled the update is written all the same.
         """
         try:
             check_update(update)
@@ -660,71 +757,269 @@ class Room(YRoom):
             return self.last_update_id
         if self.frozen:
             raise FrozenDraftError(str(self.record_id))
-        return await _shielded(self._write(update, user_id))
+        if self.closed:
+            raise RoomClosedError(str(self.record_id))
+        return await asyncio.shield(self._enqueue(update, user_id, None).future)
 
-    async def _write(self, update: bytes, user_id: UUID | None) -> int:
-        async with self.lock:
-            if self.closed:
-                raise RoomClosedError(str(self.record_id))
+    # The queue and the writer (invariant 12).
+
+    def _enqueue(
+        self, update: bytes, user_id: UUID | None, connection: Connection | None
+    ) -> PendingWrite:
+        """Queue an update behind its user's earlier ones; start the writer if none runs."""
+        member = PendingWrite(
+            update, user_id, connection, asyncio.get_running_loop().create_future()
+        )
+        if connection is not None:
+            connection.waiting += 1
+            connection.waiting_bytes += len(update)
+        self._waiting.setdefault(user_id, deque()).append(member)
+        if self._writer is None:
+            self._writer = asyncio.create_task(self._drain(), name=f"room-writer-{self.record_id}")
+        return member
+
+    def _peek(self) -> PendingWrite | None:
+        """The member ``_next`` would take. Settles as dropped, unchecked, the members before it
+        whose socket the server has closed; they do not cost their user a turn."""
+        while self._waiting:
+            user_id, queue = next(iter(self._waiting.items()))
+            while queue:
+                member = queue[0]
+                if member.connection is None or member.connection.close_code is None:
+                    return member
+                self._settle(queue.popleft(), None)
+            del self._waiting[user_id]
+        return None
+
+    def _next(self) -> PendingWrite | None:
+        """Take the oldest member of the first user, who moves to the end of the rotation (or out
+        of it, if nothing of theirs waits)."""
+        member = self._peek()
+        if member is None:
+            return None
+        queue = self._waiting[member.user_id]
+        queue.popleft()
+        if queue:
+            self._waiting.move_to_end(member.user_id)
+        else:
+            del self._waiting[member.user_id]
+        return member
+
+    async def _drain(self) -> None:
+        """The writer: write batches until nothing waits. One task at a time (``_writer``).
+
+        The lock is released, and the loop yields, between two batches: ``asyncio.Lock`` is fair,
+        so a retirement that waits for it gets it before the next batch. Whatever happens, every
+        member is settled when the task ends.
+        """
+        fatal: BaseException | None = None
+        try:
+            while self._waiting and not self.closed:
+                async with self.lock:
+                    if self.closed:
+                        break
+                    try:
+                        await self._write_batch()
+                    except BaseException:
+                        self.closed = True  # before the lock is free
+                        raise
+                if not self.closed:
+                    await asyncio.sleep(0)
+        except BaseException as exc:
+            self.closed = True
+            logger.error("room_writer_failed", record_id=str(self.record_id), error=repr(exc))
+            if isinstance(exc, KeyboardInterrupt | SystemExit | asyncio.CancelledError):
+                fatal = exc
+            self._fail_batch(exc)
+        # No await from here on: nothing can be enqueued between "nothing waits" and "no writer".
+        waiting = [member for queue in self._waiting.values() for member in queue]
+        self._waiting.clear()
+        for member in waiting:  # only in a closed room: nothing was attempted for them
+            error = DraftSupersededError if self.superseded else RoomClosedError
+            self._settle(member, error(str(self.record_id)))
+        self._writer = None
+        if fatal is not None:
+            raise fatal
+
+    async def _collect(self) -> tuple[PendingWrite, RoomError] | None:
+        """Check waiting members one by one on the shadow and gather the accepted ones in
+        ``_batch`` and their bytes in ``_checked``; the refused member, which ends the batch.
+
+        The batch also ends when nothing waits, at ``BATCH_UPDATES``, ``BATCH_BYTES`` or
+        ``BATCH_CHECK_SECONDS``, and with the member that brings the room to its row bound. Its
+        first member is taken whatever its size.
+        """
+        size, spent = 0, 0.0
+        while (head := self._peek()) is not None:
+            if self._batch and size + len(head.update) > BATCH_BYTES:
+                return None
+            member = self._next()
+            assert member is head
+            self._batch.append(member)  # from now on the batch's to settle
+            started = _clock()
             try:
-                self._check(update)  # synchronous: the checked document is the one persisted to
-            except UnprojectableUpdateError as exc:
-                logger.warning(
-                    "update_refused",
-                    record_id=str(self.record_id),
-                    user_id=None if user_id is None else str(user_id),
-                    reason=exc.reason,
-                    size=len(update),
-                )
-                raise
-            # The first edit of the epoch, known without I/O: only append_update changes the
-            # row's last_update_id, and this room carries it (contract 2.9 §3.2 item 8).
-            first = self.last_update_id == 0
+                self._check(member.update)  # synchronous, on the members accepted before it
+            except RoomError as exc:
+                if isinstance(exc, UnprojectableUpdateError):
+                    logger.warning(
+                        "update_refused",
+                        record_id=str(self.record_id),
+                        user_id=None if member.user_id is None else str(member.user_id),
+                        reason=exc.reason,
+                        size=len(member.update),
+                    )
+                return member, exc
+            took = _clock() - started
+            self._checked.append(member.update)
+            size += len(member.update)
+            spent += took
+            if (
+                len(self._batch) >= BATCH_UPDATES
+                or size >= BATCH_BYTES
+                or spent >= BATCH_CHECK_SECONDS
+                or self._bound_reached(self.rows + len(self._batch), self.row_bytes + size)
+            ):
+                return None
+            if took > YIELD_CHECK_SECONDS:
+                await asyncio.sleep(0)  # other rooms wait for one check at most
+        return None
+
+    async def _write_batch(self) -> None:
+        """Check, persist, apply and settle one batch (invariants 2 and 12). Holds the lock.
+
+        Returns with the room closed, and the batch settled with the error, if it failed or found
+        its draft gone.
+        """
+        refused = await self._collect()
+        if self.closed:  # the shadow could not be rebuilt after a refusal
+            self._fail_batch(None if refused is None else refused[1])
+            return
+        accepted = self._batch if refused is None else self._batch[:-1]
+        bound = False
+        ids: list[int] = []
+        if accepted:
+            users = [member.user_id for member in accepted if member.user_id is not None]
             try:
                 async with self._sessions() as session:
                     async with session.begin():
-                        update_id = await store.append_update(
-                            session, self.record_id, self.draft_epoch, update, user_id
+                        appended = await store.append_updates(
+                            session,
+                            self.record_id,
+                            self.draft_epoch,
+                            self._checked,
+                            list(dict.fromkeys(users)),
                         )
             except Exception as exc:
                 # Not known to be persisted, so not applied and not broadcast. Not known to be
-                # absent either: the row is there if only the commit's answer was lost. The Doc
+                # absent either: the rows are there if only the commit's answer was lost. The Doc
                 # can no longer be trusted to contain every row, so the room goes.
                 self.closed = True
                 logger.error("update_not_persisted", record_id=str(self.record_id), error=repr(exc))
-                raise RoomFailedError(str(self.record_id)) from exc
-            # Committed. From here on the update survives a crash (replayed on the next open).
-            if update_id is None:
+                self._fail_batch(exc)
+                return
+            if appended is None:
                 self.closed = self.superseded = True
-                raise DraftSupersededError(str(self.record_id))
-            await self._persisted(update_id)
-            try:
-                self.ydoc.apply_update(update)  # observers queue the broadcast to every socket
-            except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-                raise
-            except BaseException as exc:
-                # The shadow applied it, so only a defence (ADR-0027 item 8); a pyo3
-                # PanicException is a BaseException and must close the room all the same.
-                self.closed = True
-                logger.error(
-                    "update_not_applied",
-                    record_id=str(self.record_id),
-                    update_id=update_id,
-                    error=repr(exc),
-                )
-                raise RoomFailedError(str(self.record_id)) from exc
-            # Invariant 10: the Doc changed by exactly this call, so the lineage records it now,
-            # with no await in between.
-            bound = self._extend_lineage(update)
-            self.last_update_id = update_id
-            if first:
-                self._first_edit(update_id, user_id)
-            if user_id is not None:
-                self.contributors.add(user_id)
+                batch, self._batch = self._batch, []
+                for member in batch:
+                    self._settle(member, DraftSupersededError(str(self.record_id)))
+                return
+            # Committed. From here on the batch survives a crash (replayed on the next open).
+            ids = appended
+            await self._persisted(ids[-1])
+            # The first edit of the epoch, known without I/O: only append_updates changes the
+            # row's last_update_id, and this room carries it (contract 2.9 §3.2 item 8).
+            first = self.last_update_id == 0
+            # Invariant 12: no await until last_update_id names what the Doc holds.
+            for update_id, member in zip(ids, accepted, strict=True):
+                try:
+                    # A call of its own per member: observers queue one broadcast for each.
+                    self.ydoc.apply_update(member.update)
+                except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
+                    raise
+                except BaseException as exc:
+                    # The shadow applied it, so only a defence (ADR-0027 item 8); a pyo3
+                    # PanicException is a BaseException and must close the room all the same.
+                    self.closed = True
+                    logger.error(
+                        "update_not_applied",
+                        record_id=str(self.record_id),
+                        update_id=update_id,
+                        error=repr(exc),
+                    )
+                    self._fail_batch(exc)
+                    return
+                # Invariant 10: the Doc changed by exactly this call, so the lineage records it.
+                bound = self._extend_lineage(member.update)
+                if member.user_id is not None:
+                    self.contributors.add(member.user_id)
+            self.last_update_id = ids[-1]
+            self._checked = []
             self.touch()
-            if bound:
-                self._reach_row_bound()
-            return update_id
+            self.counters.updates_written += len(ids)
+            self.counters.batches_written += 1
+            if first:
+                self._first_edit(ids[0], accepted[0].user_id)
+        for update_id, member in zip(ids, accepted, strict=True):
+            self._settle(member, update_id)
+        if refused is not None:  # told only now, when what it rests on is stored
+            self._settle(*refused)
+        self._batch = []
+        if bound:
+            self._reach_row_bound()
+
+    def _fail_batch(self, cause: BaseException | None) -> None:
+        """Settle what is left of the batch with ``RoomFailedError``: perhaps stored."""
+        batch, self._batch = self._batch, []
+        for member in batch:
+            error = RoomFailedError(str(self.record_id))
+            error.__cause__ = cause
+            self._settle(member, error)
+
+    def _settle(self, member: PendingWrite, result: int | RoomError | None) -> None:
+        """Tell a member's writer what became of it: the id of its row, an error, or ``None``
+        for a member dropped because its socket had been closed.
+
+        Synchronous, so a socket that must close is closed before the next member is taken
+        (invariant 12), and at most once per member.
+        """
+        if member.future.done():
+            return
+        if isinstance(result, RoomError):
+            member.future.set_exception(result)
+            member.future.exception()  # nobody may be waiting for it: not "never retrieved"
+        else:
+            member.future.set_result(result or 0)
+        connection = member.connection
+        if connection is None:
+            return
+        connection.waiting -= 1
+        connection.waiting_bytes -= len(member.update)
+        connection.settled.set()
+        if isinstance(result, UnprojectableUpdateError):
+            # The room is healthy and is not retired. What this socket sent after the refused
+            # update is dropped (``_peek``).
+            connection.close(CLOSE_UNPROJECTABLE_UPDATE, REASON_UNPROJECTABLE_UPDATE)
+        elif isinstance(result, IncompleteUpdateError):
+            self._incomplete(connection, member.update, step_2=False)
+        elif isinstance(result, RoomError):
+            self._close_for(connection, result)
+            connection.failure = connection.failure or result
+
+    @staticmethod
+    def _close_for(connection: Connection, error: RoomError) -> None:
+        """Close a socket whose update met the end of the room."""
+        if isinstance(error, DraftSupersededError):
+            connection.close(CLOSE_STALE_EPOCH, REASON_STALE_EPOCH)
+        elif isinstance(error, RoomClosedError):
+            # The room left memory while the update waited; the client reconnects and resends
+            # (and meets the epoch guard if the draft is gone).
+            connection.close(CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
+        else:  # RoomFailedError: the client resends on reconnect
+            connection.close(CLOSE_INTERNAL_ERROR, REASON_PERSIST_FAILED)
+
+    def unsettled(self) -> list[PendingWrite]:
+        """Every member not settled yet, those of the batch being written included."""
+        return self._batch + [member for queue in self._waiting.values() for member in queue]
 
     def _extend_lineage(self, update: bytes) -> bool:
         """Append an applied update to the lineage; whether the room has now reached its bound.
@@ -735,9 +1030,13 @@ class Room(YRoom):
         self._lineage.append(update)
         self.rows += 1
         self.row_bytes += len(update)
+        return self._bound_reached(self.rows, self.row_bytes)
+
+    def _bound_reached(self, rows: int, row_bytes: int) -> bool:
+        """Whether a lineage of ``rows`` rows and ``row_bytes`` bytes is at the bound."""
         if self.compactable:
-            return self.rows >= self.retire_rows or self.row_bytes >= self.retire_bytes
-        return self.rows >= self.freeze_rows or self.row_bytes >= self.freeze_bytes
+            return rows >= self.retire_rows or row_bytes >= self.retire_bytes
+        return rows >= self.freeze_rows or row_bytes >= self.freeze_bytes
 
     def _reach_row_bound(self) -> None:
         """Tell the manager, once, that the room should retire (invariant 11); never raises."""
@@ -775,7 +1074,7 @@ class Room(YRoom):
         ``Room.snapshot`` would (``lae.crdt.projectable.refusal_reason``) →
         ``UnprojectableUpdateError(reason)``. Before raising, the shadow is rebuilt; if that
         fails the room is closed (``RoomFailedError``) rather than checking with a dirty shadow.
-        On success the shadow stays one update ahead of the ``Doc`` until ``_write`` applies the
+        On success the shadow stays ahead of the ``Doc`` until ``_write_batch`` applies the
         same update there. Synchronous: touches neither the database, nor the ``Doc``, nor a
         socket. The caller holds the lock.
         """
@@ -821,15 +1120,17 @@ class Room(YRoom):
             return False
 
     def _rebuild_shadow(self) -> None:
-        """Make the shadow the replay of the lineage, the very calls that built the ``Doc``.
+        """Make the shadow the replay of the lineage, the very calls that built the ``Doc``, and
+        of the members the batch in progress has accepted.
 
         Never from ``Doc.get_update()``: a crafted update can integrate completely and still be
         resolved differently in a ``Doc`` rebuilt from it (invariant 10).
         """
-        self._shadow = replay(self._lineage)
+        self._shadow = replay([*self._lineage, *self._checked])
 
     async def _persisted(self, update_id: int) -> None:
-        """Hook between the commit and the apply. Does nothing; the crash test overrides it."""
+        """Hook between the commit of a batch and its apply, given the last id. Does nothing; the
+        crash test overrides it."""
 
     async def _compact(self) -> None:
         """The compaction at unload (invariant 4). The caller holds the room lock and the
@@ -892,12 +1193,40 @@ class Room(YRoom):
         self._empty.clear()
         self.touch()
         self._publish_server_state()
+        try:
+            try:
+                await channel.send(create_sync_message(self.ydoc))
+                # y-websocket servers send the known presence on connect; YRoom does not (S2
+                # finding 4).
+                states = self.awareness.encode_awareness_update(list(self.awareness.states))
+                await channel.send(create_awareness_message(states))
+                await self._read(connection)
+            except Exception:
+                await self._until_settled(connection)
+                raise
+            # What the socket sent before it went is still in the queue. If this wait is
+            # cancelled, it is written all the same.
+            await self._until_settled(connection)
+            if connection.failure is not None:
+                raise connection.failure
+        finally:
+            self.clients.discard(channel)
+            self.connections.discard(connection)
+            self._forget_presence(connection)
+            self._publish_server_state()
+            self.touch()
+            if not self.connections:
+                self._empty.set()
+
+    async def _read(self, connection: Connection) -> None:
+        """Handle the socket's frames in order until it disconnects or is closed.
+
+        Reads ahead (invariant 12): a sync update is queued and the next frame is read while it
+        waits to be written.
+        """
+        channel = connection.channel
         closing = asyncio.ensure_future(connection.closing.wait())
         try:
-            await channel.send(create_sync_message(self.ydoc))
-            # y-websocket servers send the known presence on connect; YRoom does not (S2 finding 4).
-            states = self.awareness.encode_awareness_update(list(self.awareness.states))
-            await channel.send(create_awareness_message(states))
             while connection.close_code is None:
                 receiving = asyncio.ensure_future(channel.__anext__())
                 await asyncio.wait({receiving, closing}, return_when=asyncio.FIRST_COMPLETED)
@@ -910,20 +1239,29 @@ class Room(YRoom):
                     message = receiving.result()
                 except StopAsyncIteration:
                     break
+                if connection.close_code is not None:
+                    break  # closed, by the writer perhaps, while the frame arrived
                 if message:
                     await self._handle(connection, message)
         finally:
             closing.cancel()
-            self.clients.discard(channel)
-            self.connections.discard(connection)
-            self._forget_presence(connection)
-            self._publish_server_state()
-            self.touch()
-            if not self.connections:
-                self._empty.set()
+
+    async def _until(self, connection: Connection, holds: Callable[[], bool]) -> None:
+        """Wait until ``holds()``, which only a settlement of this socket's members can change.
+
+        Only the socket's own reader waits here. The writer runs while anything is unsettled.
+        """
+        while not holds():
+            connection.settled.clear()
+            await connection.settled.wait()
+
+    async def _until_settled(self, connection: Connection) -> None:
+        """Wait until nothing of the socket is in the queue or in a batch."""
+        await self._until(connection, lambda: connection.waiting == 0)
 
     async def _handle(self, connection: Connection, message: bytes) -> None:
-        """Process one frame; a failure closes this socket only."""
+        """Process one frame; a failure closes this socket only, and only after the updates it
+        sent before that frame are settled."""
         try:
             kind = message[0]
             if kind == YMessageType.SYNC:
@@ -933,62 +1271,81 @@ class Room(YRoom):
             # Other message types (y-websocket auth, query-awareness) have no meaning here.
         except (ProtocolError, InvalidUpdateError, IndexError) as exc:
             logger.warning("protocol_error", record_id=str(self.record_id), error=str(exc))
+            await self._until_settled(connection)
             connection.close(CLOSE_PROTOCOL_ERROR, REASON_PROTOCOL_ERROR)
-        except UnprojectableUpdateError:
-            # Nothing was persisted, applied or sent; the room is healthy and is not retired.
-            # Frames this socket sent after the refused one are not read (attend stops).
+        except UnprojectableUpdateError:  # this and the next: a sync step 2 (``self.write``)
             connection.close(CLOSE_UNPROJECTABLE_UPDATE, REASON_UNPROJECTABLE_UPDATE)
-        except DraftSupersededError:
-            connection.close(CLOSE_STALE_EPOCH, REASON_STALE_EPOCH)
-            raise
-        except RoomClosedError:
-            # The room left memory while this update waited; the client reconnects and resends
-            # (and meets the epoch guard if the draft is gone).
-            connection.close(CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
-            raise
-        except RoomFailedError:
-            # Not applied and not broadcast. The client resends on reconnect.
-            connection.close(CLOSE_INTERNAL_ERROR, REASON_PERSIST_FAILED)
+        except (DraftSupersededError, RoomClosedError, RoomFailedError) as exc:
+            self._close_for(connection, exc)
             raise
         except Exception as exc:
             logger.error("message_failed", record_id=str(self.record_id), error=repr(exc))
+            await self._until_settled(connection)
             connection.close(CLOSE_INTERNAL_ERROR, REASON_INTERNAL_ERROR)
 
     async def _handle_sync(self, connection: Connection, message: bytes) -> None:
+        """A sync update is queued; the two sync steps wait for the updates before them."""
         step = message[1]
+        if step == YSyncMessageType.SYNC_UPDATE:
+            await self._handle_update(connection, frame_payload(message[2:]))
+            return
+        if step not in (YSyncMessageType.SYNC_STEP1, YSyncMessageType.SYNC_STEP2):
+            raise ProtocolError(f"unknown sync message type {step}")
+        await self._until_settled(connection)
+        if connection.close_code is not None:
+            return  # an update before it was refused, or the server closed the socket
+        payload = frame_payload(message[2:])  # rejects a truncated one before pycrdt asserts
         if step == YSyncMessageType.SYNC_STEP1:
-            frame_payload(message[2:])  # reject a truncated state vector before pycrdt asserts
             try:
                 reply = handle_sync_message(message[1:], self.ydoc)
             except Exception as exc:
                 raise ProtocolError(f"bad state vector: {exc}") from exc
             if reply is not None:
                 await connection.channel.send(reply)
-        elif step in (YSyncMessageType.SYNC_STEP2, YSyncMessageType.SYNC_UPDATE):
-            update = frame_payload(message[2:])
-            step_2 = step == YSyncMessageType.SYNC_STEP2
-            try:
-                if update == EMPTY_UPDATE:
-                    return
-                if connection.read_only:
-                    connection.dropped_updates += 1
-                    return
-                if await self._writes_paused():
-                    await self._drop_for_maintenance(connection)
-                    return
-                if connection.maintenance_dropped:
-                    # Maintenance is over and this socket's dropped updates are only in its own
-                    # document: the reconnect's sync step 2 carries them (invariant 9).
-                    connection.close(CLOSE_RESYNC, REASON_RESYNC)
-                    return
-                await self.write(update, connection.user_id)
-            except IncompleteUpdateError:
-                self._incomplete(connection, update, step_2=step_2)
-            finally:
-                if step_2:
-                    connection.synced = True
-        else:
-            raise ProtocolError(f"unknown sync message type {step}")
+            return
+        try:
+            if await self._takes(connection, payload):
+                await self.write(payload, connection.user_id)
+        except IncompleteUpdateError:
+            self._incomplete(connection, payload, step_2=True)
+        finally:
+            connection.synced = True
+
+    async def _handle_update(self, connection: Connection, update: bytes) -> None:
+        """Queue a sync update; wait first if the socket has as much in the room as it may."""
+        if not await self._takes(connection, update):
+            return
+        check_update(update)
+        await self._until(
+            connection,
+            lambda: (
+                connection.waiting == 0
+                or (
+                    connection.waiting < CONNECTION_UPDATES
+                    and connection.waiting_bytes + len(update) <= CONNECTION_BYTES
+                )
+            ),
+        )
+        if connection.close_code is None:
+            self._enqueue(update, connection.user_id, connection)
+
+    async def _takes(self, connection: Connection, update: bytes) -> bool:
+        """The gates before a socket's update is written: empty, read-only, maintenance."""
+        if update == EMPTY_UPDATE:
+            return False
+        if connection.read_only:
+            connection.dropped_updates += 1
+            return False
+        if await self._writes_paused():
+            await self._drop_for_maintenance(connection)
+            return False
+        if connection.maintenance_dropped:
+            # Maintenance is over and this socket's dropped updates are only in its own
+            # document: the reconnect's sync step 2 carries them (invariant 9).
+            await self._until_settled(connection)
+            connection.close(CLOSE_RESYNC, REASON_RESYNC)
+            return False
+        return True
 
     async def _writes_paused(self) -> bool:
         """The write gate's answer; a gate that fails lets the write through (logged)."""
@@ -1234,6 +1591,8 @@ class InMemoryRoomManager:
         self.sweep_seconds = sweep_seconds
         self.label_language = label_language
         """Given to every room this manager opens (``create_crdt_app``: the setting)."""
+        self.counters = WriteCounters()
+        """Totals of every room this manager has opened (``GET /internal/system/stats``)."""
         self._rooms: dict[UUID, Room] = {}
         self._locks: dict[UUID, tuple[asyncio.Lock, int]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
@@ -1372,6 +1731,7 @@ class InMemoryRoomManager:
             on_first_edit=self._room_first_edit_hook(),
             on_row_bound=self._room_row_bound_hook(),
             write_gate=self.write_gate,
+            counters=self.counters,
         )
 
     async def abandon(self) -> None:
@@ -1785,6 +2145,12 @@ class InMemoryRoomManager:
     def socket_count(self) -> int:
         """Sockets served by the rooms in memory."""
         return sum(len(room.connections) for room in self._rooms.values() if not room.closed)
+
+    def backlog(self) -> tuple[int, float]:
+        """``(updates, seconds)``: updates in the rooms' queues and unfinished batches, and how
+        long the oldest of them has waited (0 if there is none)."""
+        queued = [m.queued_at for room in self._rooms.values() for m in room.unsettled()]
+        return len(queued), max(time.monotonic() - min(queued), 0.0) if queued else 0.0
 
     async def eject(self, user_id: UUID) -> int:
         """Disconnect every socket of a user with 4403; return how many were closed."""
