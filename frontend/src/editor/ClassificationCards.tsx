@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Fragment, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { addReference } from "../crdt/paths.ts";
@@ -19,9 +19,14 @@ import { ValueChips } from "../widgets/ValueChips.tsx";
 import { ValueSetPicker } from "../widgets/ValueSetPicker.tsx";
 import { useReferenceNames } from "../widgets/useReferenceNames.ts";
 import { localized, type Reference, termLabel } from "../widgets/vocab.ts";
+import { MoreFields } from "./MoreFields.tsx";
+import { inOrder, routeReference, SlotListContext, useCardOrder } from "./valuesFirst.ts";
 
 /** A value at the path with its entry key (`null` for a single value). */
 type KeyedReference = Reference & { key: string | null };
+
+/** The key of the "Other classifications" card among the cards' Value Set ids. */
+const OTHER = "other";
 
 /** Props of {@link ClassificationCards}. */
 export interface ClassificationCardsProps extends WidgetProps {
@@ -51,6 +56,10 @@ function referenceClass(vocabulary: BundleVocabulary): string {
  * Classifications** card with the values no card takes (decision C5): removable chips, never
  * dropped on save. A value whose facts are still being fetched waits rather than flashing under
  * Other Classifications.
+ *
+ * Cards with a value come before empty ones, as they were when the record was opened
+ * (`valuesFirst.ts`, issue #361); in a section, `SlotListContext` may name another slot of the
+ * path to show the owner's extra cards.
  *
  * The type of a node inside another widget (an event's `classified_as`, issue #213) has no
  * profile slot of its own: given a `bindingPath`, the cards are the slot's Value Set and then
@@ -82,23 +91,13 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
     env.classificationGroups.get(routePath) ??
     bindingGroup(env.bundle, env.recordClass, routePath, slot);
   const cards = group.vocabularies;
-  const owner = group.ownerSlotId === slot.id;
+  const { hosts } = useContext(SlotListContext);
+  const owner = (hosts.get(routePath) ?? group.ownerSlotId) === slot.id;
 
   const partition = partitionClassifications(
     values,
     cards.map((card) => card.id),
-    (value) => {
-      const facts = labels.facts.get(value.id);
-      return index.routeClassification(
-        env.recordClass,
-        value.id,
-        {
-          vocab_ids: facts?.vocab_ids ?? [],
-          metatype_uris: [...(facts?.metatype_uris ?? []), ...value.metatypes],
-        },
-        { path: routePath, candidates: cards.map((card) => card.id) },
-      );
-    },
+    (value) => routeReference(env, labels, routePath, group, value),
     (value) => labels.isError || labels.known.has(value.id),
   );
 
@@ -152,32 +151,65 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
   );
   const otherLabel = t("widgets.classification.other");
 
-  return (
-    <>
-      {vocabulary !== null && card(vocabulary, label, help, slot.required)}
-      {owner &&
-        group.unslotted.map((extra) =>
-          card(
+  const holds = (id: string) => (partition.claimed.get(id) ?? []).length > 0;
+  const shown = [
+    ...(vocabulary === null
+      ? []
+      : [
+          {
+            key: vocabulary.id,
+            filled: holds(vocabulary.id),
+            element: card(vocabulary, label, help, slot.required),
+          },
+        ]),
+    ...(owner
+      ? group.unslotted.map((extra) => ({
+          key: extra.id,
+          filled: holds(extra.id),
+          element: card(
             extra,
             localized(extra.label, language),
             localized(extra.scope_note ?? null, language),
             false,
           ),
-        )}
-      {owner && partition.other.length > 0 && (
-        <SlotFieldset
-          label={otherLabel}
-          help={t("widgets.classification.other_help")}
-          required={false}
-        >
-          <ValueChips
-            label={otherLabel}
-            values={partition.other.map((value) => pickerValue(value, null))}
-            disabled={env.disabled}
-            onRemove={(value) => remove([value])}
-          />
-        </SlotFieldset>
-      )}
-    </>
+        }))
+      : []),
+    ...(owner
+      ? [
+          {
+            key: OTHER,
+            filled: partition.other.length > 0,
+            hiddenWhenEmpty: true,
+            element:
+              partition.other.length === 0 ? null : (
+                <SlotFieldset
+                  label={otherLabel}
+                  help={t("widgets.classification.other_help")}
+                  required={false}
+                >
+                  <ValueChips
+                    label={otherLabel}
+                    values={partition.other.map((value) => pickerValue(value, null))}
+                    disabled={env.disabled}
+                    onRemove={(value) => remove([value])}
+                  />
+                </SlotFieldset>
+              ),
+          },
+        ]
+      : []),
+  ];
+  const order = useCardOrder(shown, partition.pending.length > 0);
+
+  const drawn = inOrder(shown, order.keys, ({ key }) => key).filter(
+    ({ element }) => element !== null,
   );
+
+  // Inside an entry more fields of the entry follow the cards, so a divider would mislead.
+  return drawn.map(({ key, element }, position) => (
+    <Fragment key={key}>
+      {base === null && position > 0 && key === order.divideBefore && <MoreFields />}
+      {element}
+    </Fragment>
+  ));
 }

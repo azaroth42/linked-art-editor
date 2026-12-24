@@ -4142,3 +4142,15 @@ The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend s
 and the e2e tests were left to CI. Its `frontend` job failed on this branch while it held `main`
 between `0224e3f` and `8ebe8ca` (three tests of `src/search/SearchPage.test.tsx`, fixed on `main`
 by #353); `backend` and `e2e` passed on the review's code.
+
+## Issue #361
+
+Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
+it blocks nothing.
+
+1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
+   hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
+   sections are (Relationships, Events, Ownership and Location, Rights). Options: (a) as now; (b) a
+   field with a value is always shown, with the button for the rest, which lengthens the form of a
+   rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
+   what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
