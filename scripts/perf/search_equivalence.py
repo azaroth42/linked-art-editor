@@ -215,14 +215,20 @@ _SAME_PLACE: Final = str.maketrans(
     }
 )  # fmt: skip
 """Letters that sort like others in QLever's vocabulary (ICU, first level)."""
+_LETTER_MARKS: Final = "\u0653\u0654\u0655"
+"""Madda and hamza: an alef with one of them sorts as a letter of its own."""
 
 
 def unaccented(word: str) -> str:
     """QLever finds the words with a beginning by their place in a vocabulary sorted without
-    regard to accents (``nicolá*`` finds ``Nicola``, ``cal*`` finds ``całość``, ``no*`` finds ``Nº``)."""
-    decomposed = unicodedata.normalize("NFKD", word)
-    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return plain.translate(_SAME_PLACE)
+    regard to accents (``nicolá*`` finds ``Nicola``, ``cal*`` finds ``całość`` and
+    ``no*`` finds ``Nº``)."""
+    plain = "".join(
+        char
+        for char in unicodedata.normalize("NFKD", word)
+        if not unicodedata.combining(char) or char in _LETTER_MARKS
+    )
+    return unicodedata.normalize("NFC", plain).translate(_SAME_PLACE)
 
 
 def indexed_words(text: str) -> list[str]:
