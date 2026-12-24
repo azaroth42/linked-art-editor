@@ -10,6 +10,7 @@ import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
 import { ReferenceList } from "./ReferenceList.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { FIELD, HELP, LABEL, ROW, SELECT, SMALL_BUTTON } from "./styles.ts";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 import type { Reference } from "./vocab.ts";
 
 /**
@@ -17,8 +18,9 @@ import type { Reference } from "./vocab.ts";
  * concepts. Each is listed with a remove button, named by `Intl.DisplayNames` when it is one of
  * the AAT languages of `languages.ts` (the table the `Name` and statement language selects use),
  * else by its label; a language outside the table (LUX's and YUL's own concepts) is shown and
- * kept. "Add language" offers the table's languages not yet present, by name, and adds the AAT
- * concept: `{id, type: "Language"}`, one write and one undo step.
+ * kept. "Add language" offers the table's languages by name, those already present
+ * (`useAlreadyGiven.ts`) disabled, and adds the AAT concept: `{id, type: "Language"}`, one write
+ * and one undo step.
  */
 export function LanguagesWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -37,7 +39,11 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
     () => new Intl.DisplayNames([intlLocale(language)], { type: "language" }),
     [language],
   );
-  const present = new Set(values.map(({ reference }) => reference?.id));
+  const given = useAlreadyGiven(
+    slot.path,
+    values.flatMap(({ reference }) => (reference === null ? [] : [reference])),
+    [...LANGUAGE_URIS.values()],
+  );
   const options = useMemo(
     () =>
       [...LANGUAGE_URIS.entries()]
@@ -51,7 +57,7 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
   };
 
   const add = () => {
-    if (choice === "") {
+    if (choice === "" || given.find(choice) !== null) {
       return;
     }
     addReference(env.doc, slot.path, choice, { base, origin: env.origin, type: "Language" });
@@ -85,13 +91,14 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
             onChange={(event) => setChoice(event.target.value)}
           >
             <option value="">{t("widgets.languages.none")}</option>
-            {options
-              .filter(({ uri }) => !present.has(uri))
-              .map(({ uri, name }) => (
-                <option key={uri} value={uri}>
-                  {name}
+            {options.map(({ uri, name }) => {
+              const reason = given.reason(uri);
+              return (
+                <option key={uri} value={uri} disabled={reason !== null || !given.settled(uri)}>
+                  {reason === null ? name : t("widgets.term.option", { term: name, reason })}
                 </option>
-              ))}
+              );
+            })}
           </select>
         </div>
         <button

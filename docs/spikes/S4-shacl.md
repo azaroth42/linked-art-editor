@@ -354,6 +354,7 @@ have **zero violations** from SHACL and the Python rules, and these warnings
 
 | Code | Results | Where |
 | :-- | --: | :-- |
+| `LAE-RULE-006` | 2 | the same type twice in the `classified_as` of two Yale LinguisticObjects (issue #359, ADR-0079) |
 | `LAE-SHACL-001` | 45 | 45 object roots without a `Name` (since issue #203 not the typical member at `members_exemplified_by/0` of `set-exhset-2.json`, ADR-0068) |
 | `LAE-SHACL-002` | 7 | Objects with Names, none classified as Primary Name |
 | `LAE-SHACL-014` | 1 | A `TimeSpan` without both outer bounds: `carried_out/0/timespan` of `yuag-agt-67740.json` |

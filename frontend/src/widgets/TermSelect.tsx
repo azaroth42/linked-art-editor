@@ -10,6 +10,7 @@ import { useLanguage, useWidgetEnv } from "./environment.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
 import { SelectedReference } from "./SelectedReference.tsx";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
 import { offeredTerms, type Reference, termLabel } from "./vocab.ts";
 
@@ -45,7 +46,8 @@ interface TermSelectProps {
  * measures (`assigned_by[AttributeAssignment].classified_as`, a path from the dimension). Of an
  * array the first reference the Value Set claims is the select's value, and a change replaces only
  * that one. The others are listed below with a remove button each ({@link OtherReferences}), so
- * that nothing is there unseen, or goes with a change that did not name it.
+ * that nothing is there unseen, or goes with a change that did not name it. A term that one of
+ * those others already names, also by another address, cannot be chosen (`useAlreadyGiven.ts`).
  */
 export function TermSelect({
   label,
@@ -74,6 +76,14 @@ export function TermSelect({
   const shown = vocabulary === null ? undefined : held.find(({ reference }) => claimed(reference));
   const current = shown?.reference ?? null;
   const nameOf = useReferenceNames(useMemo(() => (current === null ? [] : [current]), [current]));
+  const terms = offeredTerms(vocabulary);
+  const given = useAlreadyGiven(
+    property,
+    singleValued
+      ? []
+      : held.filter(({ key }) => key !== shown?.key).map(({ reference }) => reference),
+    terms.map((term) => term.uri),
+  );
   const others = (
     <OtherReferences
       label={label}
@@ -88,7 +98,6 @@ export function TermSelect({
   if (vocabulary === null) {
     return others;
   }
-  const terms = offeredTerms(vocabulary);
   const extra = current !== null && !terms.some((term) => term.uri === current.id);
 
   const onChange = (uri: string) => {
@@ -117,11 +126,17 @@ export function TermSelect({
       >
         <option value="">{t("widgets.term.none")}</option>
         {extra && <option value={current.id}>{nameOf(current).name}</option>}
-        {terms.map((term) => (
-          <option key={term.uri} value={term.uri}>
-            {termLabel(term, language)}
-          </option>
-        ))}
+        {terms.map((term) => {
+          const isCurrent = term.uri === current?.id;
+          const reason = isCurrent ? null : given.reason(term.uri);
+          const waits = !isCurrent && !given.settled(term.uri);
+          const name = termLabel(term, language);
+          return (
+            <option key={term.uri} value={term.uri} disabled={reason !== null || waits}>
+              {reason === null ? name : t("widgets.term.option", { term: name, reason })}
+            </option>
+          );
+        })}
       </select>
       {extra && <SelectedReference {...nameOf(current)} />}
       {others}

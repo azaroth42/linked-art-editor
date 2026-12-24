@@ -116,6 +116,7 @@
   "LAE-RULE-003": "This text is empty. Enter a value or remove the entry.",
   "LAE-RULE-004": "This refers to a record that has been deleted: {uri}.",
   "LAE-RULE-005": "{value} is not a valid date and time for {property}. Use the form 1642-01-01T00:00:00Z.",
+  "LAE-RULE-006": "{uri} is already given here as {first}: both are the same concept. Remove one of them.",
   "LAE-SCHEMA-additionalItems": "This list has more items than are allowed here.",
   "LAE-SCHEMA-additionalProperties": "Properties that are not allowed here: {extra}.",
   "LAE-SCHEMA-anyOf": "This value does not match any of the forms allowed here.",

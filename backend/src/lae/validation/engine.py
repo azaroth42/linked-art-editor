@@ -4,10 +4,11 @@
 
 1. **JSON Schema** (``lae.validation.schema``). Any violation ends the run: SHACL and the rules
    assume the structure the schema guarantees.
-2. **Rules** (``lae.validation.rules``), **Value Set rules** (``lae.validation.vocab_rules``,
-   compiled from the slot bindings) and **SHACL** (``lae.validation.shacl``), in that order, on
-   the document with internal node IRIs (ADR-0008). A document that arrives without them (a
-   pasted or imported record) gets temporary ones, which changes no path. A record that cannot
+2. **Rules** (``lae.validation.rules``, ``lae.validation.repeats``), **Value Set rules**
+   (``lae.validation.vocab_rules``, compiled from the slot bindings) and **SHACL**
+   (``lae.validation.shacl``), in that order, on the document with internal node IRIs
+   (ADR-0008). A document that arrives without them (a pasted or imported record) gets
+   temporary ones, which changes no path. A record that cannot
    be expanded to RDF is reported with an ``LAE-RDF-*`` violation, and each ``id`` that
    expansion has to percent-encode with the warning ``LAE-RDF-006`` (ADR-0028), and each integer
    the SPARQL index holds only approximately with the warning ``LAE-RDF-007`` (ADR-0069).
@@ -17,7 +18,8 @@ violation. Paths are JSON Pointers into the document that was passed in.
 
 Facts come from the database and are looked up first: the class and the metatypes of every
 referenced entity (``entity_labels.type``, for the SHACL data graph, and ``metatype_uris``, for
-Value Set claims), which referenced records are deleted (``LAE-RULE-004``), the Value Set rules of
+Value Set claims), which referenced records are deleted (``LAE-RULE-004``), the equivalents of
+the concept records among them (``LAE-RULE-006``), the Value Set rules of
 the current registry version (``current_rules``, recompiled when it changes) and, when a rule
 Value Set is bound, which references its ``vocabulary_membership`` lists. The rest is CPU work
 in ``validate_document``, a pure function: ``validate`` runs it in a thread so the event loop
@@ -45,11 +47,13 @@ from lae.projection.hydrate import assign_node_iris
 from lae.settings import get_settings
 from lae.validation.diagnostics import Diagnostic, Diagnostics, has_no_violation, ordered
 from lae.validation.expansion import index_number_warnings, iri_repair_warnings
+from lae.validation.repeats import repeated_concepts
 from lae.validation.rules import validate_rules
 from lae.validation.schema import schema_validator, validate_schema
 from lae.validation.schema_map import PROVENANCE_SCHEMA, SCHEMA_BY_TYPE
 from lae.validation.shacl import shapes_graph, validate_shacl
 from lae.validation.vocab_rules import Rule, current_rules, load_vocab_members, validate_vocab
+from lae.vocab.equivalents import load_equivalents
 from lae.vocab.metatypes import inline_metatypes
 
 POOL_THRESHOLD: Final = 16
@@ -78,6 +82,8 @@ class ReferenceFacts:
     """Referenced URI -> the bound rule Value Sets whose ``vocabulary_membership`` lists it."""
     vocab_rules: tuple[Rule, ...] = ()
     """The Value Set rules of the registry (``lae.validation.vocab_rules``); none without one."""
+    equivalents: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    """Referenced URI -> the other addresses of the same concept (``lae.vocab.equivalents``)."""
 
 
 async def load_reference_facts(session: AsyncSession, uris: Collection[str]) -> ReferenceFacts:
@@ -98,7 +104,8 @@ async def load_reference_facts(session: AsyncSession, uris: Collection[str]) -> 
             metatypes[uri] = frozenset(found)
     deleted = frozenset((await session.execute(_DELETED_RECORDS, parameters)).scalars())
     members = await load_vocab_members(session, rules, uris)
-    return ReferenceFacts(types, deleted, metatypes, members, rules)
+    equivalents = await load_equivalents(session, uris)
+    return ReferenceFacts(types, deleted, metatypes, members, rules, equivalents)
 
 
 def with_inline_metatypes(
@@ -142,6 +149,7 @@ def validate_document(
     found.extend(iri_repair_warnings(jsonld, uri))
     found.extend(index_number_warnings(jsonld, uri))
     found.extend(validate_rules(document, facts.deleted))
+    found.extend(repeated_concepts(document, facts.equivalents))
     if facts.vocab_rules:
         metatypes = with_inline_metatypes(facts.metatypes, [jsonld])
         found.extend(validate_vocab(jsonld, facts.vocab_rules, facts.vocab_members, metatypes))
@@ -195,6 +203,7 @@ def _job(jsonld: Any, record_uri: str | None, facts: ReferenceFacts, version: in
         {uri: facts.metatypes[uri] for uri in uris if uri in facts.metatypes},
         {uri: facts.vocab_members[uri] for uri in uris if uri in facts.vocab_members},
         facts.vocab_rules,
+        {uri: facts.equivalents[uri] for uri in uris if uri in facts.equivalents},
     )
     return jsonld, record_uri, own, version
 

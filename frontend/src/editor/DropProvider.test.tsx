@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import type * as Y from "yjs";
 import type { UiProfile } from "../api/hooks/editing.ts";
 import { stubFetch } from "../api/testing.ts";
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
-import { BUNDLE, draft, ORIGIN, projected, slot } from "../widgets/testing.tsx";
+import { AAT, BUNDLE, draft, ORIGIN, projected, slot } from "../widgets/testing.tsx";
 import { REF_MIME, type RefPayload } from "../workbench/refPayload.ts";
 import { useEditorDrop } from "./dropContext.ts";
 import { DropProvider } from "./DropProvider.tsx";
@@ -33,6 +33,12 @@ const PROFILE: UiProfile = {
       slots: [
         slot({ id: "title", path: "identified_by[Name]", widget: "langtext" }),
         slot({ id: "identifiers", path: "identified_by[Identifier]", widget: "identifier" }),
+        slot({
+          id: "style",
+          path: "classified_as",
+          widget: "classification",
+          value_set: "vocab:style",
+        }),
         slot({ id: "production", path: "produced_by", widget: "production", multiple: false }),
       ],
     },
@@ -135,6 +141,34 @@ describe("drop targets in the form", () => {
     expect(details?.dataset.dropValid).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "end" }));
     expect(frame("production")?.hasAttribute("data-drop-valid")).toBe(false);
+  });
+
+  it("does not write a concept the record has as a local record of it (issue #359)", async () => {
+    const local = "https://data.test/id/01a2a4c4-0af4-7464-a5cb-fd3cf8aaf6e3";
+    const baroque: RefPayload = { id: `${AAT}300021140`, type: "Type", _label: "Baroque" };
+    stubFetch({
+      "GET /api/vocab/entity-labels": () =>
+        Response.json([
+          {
+            uri: local,
+            type: "Type",
+            label: "barok",
+            vocab_ids: [],
+            metatype_uris: [],
+            equivalents: [baroque.id],
+          },
+        ]),
+    });
+    const held = [{ id: local, type: "Type" }];
+    const doc = draft({ classified_as: held });
+    const onAnnounce = vi.fn();
+    renderForm(doc, onAnnounce);
+    await screen.findByText("Main");
+    const data = { dataTransfer: transfer(baroque) };
+    fireEvent.dragOver(frame("style") as HTMLElement, data);
+    fireEvent.drop(frame("style") as HTMLElement, data);
+    await waitFor(() => expect(onAnnounce).toHaveBeenCalledWith("Baroque is already in Style."));
+    expect(projected(doc).classified_as).toEqual(held);
   });
 
   it("writes a native drop on a valid slot and announces it", async () => {
