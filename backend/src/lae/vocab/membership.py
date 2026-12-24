@@ -40,6 +40,7 @@ from lae.db.models import (
     EntityLabel,
     EntityLabelStatus,
     Vocabulary,
+    VocabularyMembership,
     VocabularyMode,
     VocabularyTerm,
 )
@@ -206,8 +207,13 @@ async def refresh_membership(
     *,
     qlever: QLeverClient | None = None,
     context_version: int = 1,
+    keep: bool = False,
 ) -> int:
     """Recompute and store the members of one Value Set; return how many there are.
+
+    ``keep``: also keep the current members of a rule set, except its exclusions. For a caller
+    that leaves out a QLever that exists (``lae sidecar load --no-graph``): without it, the
+    members only QLever knows (part 1) would be lost until the next refresh.
 
     Raises ``UnknownVocabularyError``, and ``QLeverError`` if QLever fails (nothing is written).
     """
@@ -218,5 +224,11 @@ async def refresh_membership(
     members = await compute_members(
         session, vocabulary, qlever=qlever, context_version=context_version
     )
+    if keep and vocabulary.mode == VocabularyMode.RULE:
+        current = select(VocabularyMembership.uri).where(
+            VocabularyMembership.vocabulary_id == vocabulary_id
+        )
+        excluded = set((vocabulary.rule or {}).get("exclusions") or [])
+        members |= set(await session.scalars(current)) - excluded
     await write_members(session, vocabulary_id, members)
     return len(members)

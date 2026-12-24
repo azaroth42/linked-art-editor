@@ -26,7 +26,8 @@ function lastFailure(dataset: SidecarDataset): { code: string; version: string }
  * `manage_system`. One row per authority dataset (AAT, ULAN, TGN, the Wikidata subset,
  * GeoNames) with the live version, its entity count, when it was loaded and its status; "Load a
  * version" uploads a JSONL file (or names one already on the server) and "Unload" removes the
- * dataset. A load runs on the server after it is accepted; the table refreshes until it ends.
+ * dataset. A version loaded without QLever says that it waits for the next index rebuild
+ * (`in_index`). A load runs on the server after it is accepted; the table refreshes until it ends.
  */
 export function SidecarsPage() {
   const { t } = useTranslation("admin");
@@ -73,6 +74,11 @@ export function SidecarsPage() {
                     <span data-testid={`sidecar-status-${dataset.id}`}>
                       {t(`sidecars.status.${dataset.status}`)}
                     </span>
+                    {dataset.in_index === false && (
+                      <p className={HELP} data-testid={`sidecar-not-in-index-${dataset.id}`}>
+                        {t("sidecars.not_in_index")}
+                      </p>
+                    )}
                     {failure !== null && (
                       <p className={ERROR}>
                         {t("sidecars.last_failure", {

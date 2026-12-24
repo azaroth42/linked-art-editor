@@ -24,8 +24,11 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
 3. **Graph.** With QLever, the staging graph is emptied (``DROP SILENT GRAPH``) and filled with
    ``INSERT DATA { GRAPH <staging> { ... } }`` updates of ``QLEVER_CHUNK`` triples as batches
    come in. QLever's text index, which search uses, does not see these literals (Spike S1) until
-   the next index build. Without QLever the graph is left to the next index build
-   (``manifest.graph_built`` is false).
+   the next index build. With ``no_graph`` (``lae sidecar load --no-graph``, issue #311), or
+   without any QLever, no request is made and the graph is left to the next index build
+   (``manifest.graph_built`` is false), which reads the file of step 2. ``no_graph`` is the only
+   way to leave a QLever out: after a blue/green rebuild the active index is the one in
+   ``sync_state.qlever_active``, whether ``LAE_QLEVER_URL`` is set or not.
 4. **Swap, in one Postgres transaction:** upsert the rows into ``entity_labels`` (``source =
    <id>``, ``status = published``; a row owned by another source is left alone and counted as a
    conflict; an unchanged row keeps its ``updated_at``); with ``prune``, delete this source's rows
@@ -35,10 +38,13 @@ The input is Linked Art JSON-LD, one record per line (``.jsonl`` or ``.jsonl.gz`
    (``harvest_all_metatypes``, ADR-0032); point
    ``sidecar_datasets`` at the new version and graph (``status = active``, ``entity_count``,
    ``loaded_at``, ``manifest``); run ``refresh_membership`` for every ``rule`` Value Set (through
-   QLever when there is one); write the audit entry. Then commit.
+   QLever when there is one; with ``no_graph`` the members only QLever knows are kept and new ones
+   are added from Postgres); write the audit entry. Then commit.
 5. **Drop the previous graph** in QLever. Until then QLever holds both versions, so the
    membership refresh of step 4 sees their union: a concept the new version removed stays a
-   member until the next refresh.
+   member until the next refresh. A load that wrote no graph drops none either: it lists the
+   graphs it replaced in ``manifest.index_graphs``, and the next load or unload that does write
+   to QLever drops them too.
 6. **Index the names** (``_index_names``) that step 4 left ``pending``, if they are at most
    ``INDEX_LIMIT``: until then a new entity is not suggested, and a changed one is found by its
    old names. More are left to the scheduler's job or ``lae autocomplete build
@@ -60,7 +66,7 @@ import json
 import multiprocessing
 import time
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -214,6 +220,10 @@ class LoadPlan:
     qlever: QLeverClient | None = None
     """The active index's client, when ``begin_load`` was asked to resolve it (``settings``);
     the caller closes it."""
+    no_graph: bool = False
+    """Asked to leave QLever out: no request at all (``ingest``)."""
+    index_graphs: list[str] = field(default_factory=list)
+    """Graphs of versions before ``previous_graph`` that a load without QLever left in the index."""
 
 
 @dataclass
@@ -278,6 +288,11 @@ async def dataset_row(session: AsyncSession, dataset_id: str) -> SidecarDataset:
     return row
 
 
+def index_graphs(manifest: dict[str, Any]) -> list[str]:
+    """``manifest.index_graphs``: replaced versions' graphs that may still be in the index."""
+    return list(manifest.get("index_graphs") or [])
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -329,12 +344,13 @@ async def begin_load(
     prune: bool = False,
     settings: Settings | None = None,
     http_client: httpx.AsyncClient | None = None,
+    no_graph: bool = False,
 ) -> LoadPlan:
     """Step 1 of the module docstring. On success the lock is held: call ``run_load`` next.
 
     With ``settings`` the plan carries the active index's client (``qlever_for_updates``, read
-    under the lock after the rebuild interlock). Raises ``SidecarError`` (``001``–``006``,
-    ``015``) without holding the lock.
+    under the lock after the rebuild interlock), unless ``no_graph``. Raises ``SidecarError``
+    (``001``–``006``, ``015``) without holding the lock.
     """
     check_dataset(dataset_id)
     check_version(version)
@@ -348,7 +364,7 @@ async def begin_load(
             await refuse_during_rebuild(session)
             qlever = (
                 None
-                if settings is None
+                if settings is None or no_graph
                 else await qlever_for_updates(session, settings, http_client)
             )
             row = await dataset_row(session, dataset_id)
@@ -366,6 +382,8 @@ async def begin_load(
                 previous_version=row.version,
                 previous_graph=row.graph_iri,
                 previous_status=row.status,
+                no_graph=no_graph,
+                index_graphs=index_graphs(row.manifest),
             )
             row.status = SidecarDatasetStatus.LOADING
             row.manifest = {
@@ -597,7 +615,11 @@ async def _swap(
         memberships = {}
         for vocabulary_id in await rule_value_sets(session):
             memberships[vocabulary_id] = await refresh_membership(
-                session, vocabulary_id, qlever=qlever, context_version=settings.context_version
+                session,
+                vocabulary_id,
+                qlever=qlever,
+                context_version=settings.context_version,
+                keep=plan.no_graph,
             )
         manifest: dict[str, Any] = {
             "version": plan.version,
@@ -624,6 +646,8 @@ async def _swap(
             "seconds": round(time.perf_counter() - plan.started, 2),
             "worker_cpu_s": round(progress.cpu_s, 2),
         }
+        if qlever is None and (replaced := _replaced_graphs(plan)):
+            manifest["index_graphs"] = replaced
         row = await dataset_row(session, plan.dataset_id)
         before = {"version": row.version, "graph_iri": row.graph_iri, "status": row.status.value}
         row.version = plan.version
@@ -761,25 +785,40 @@ async def _abandon(
         await _fail(conn, plan, error, actor_id)
 
 
+def _replaced_graphs(plan: LoadPlan) -> list[str]:
+    """The graphs of replaced versions the index may still hold, the previous one first."""
+    graphs = [graph for graph in (plan.previous_graph, *plan.index_graphs) if graph is not None]
+    return [graph for graph in dict.fromkeys(graphs) if graph != plan.graph]
+
+
 async def _drop_previous(
     conn: AsyncConnection,
     plan: LoadPlan,
     qlever: QLeverClient | None,
     manifest: dict[str, Any],
 ) -> None:
-    """Step 5; a failure is recorded in the manifest (``orphan_graph``) and logged."""
-    previous = plan.previous_graph
-    if qlever is None or previous is None or previous == plan.graph:
+    """Step 5; a failure is recorded in the manifest (``orphan_graph``, the first graph that is
+    left) and logged."""
+    if qlever is None:
         return
-    try:
-        await qlever.update(build_drop_graph(previous))
-    except QLeverError as error:
-        logger.error("sidecar_drop_graph_failed", graph=previous, error=str(error)[:500])
-        manifest["orphan_graph"] = previous
+    if orphan := await drop_graphs(qlever, _replaced_graphs(plan)):
+        manifest["orphan_graph"] = orphan
         async with AsyncSession(bind=conn, expire_on_commit=False) as session:
             row = await dataset_row(session, plan.dataset_id)
-            row.manifest = {**row.manifest, "orphan_graph": previous}
+            row.manifest = {**row.manifest, "orphan_graph": orphan}
             await session.commit()
+
+
+async def drop_graphs(qlever: QLeverClient, graphs: Sequence[str]) -> str | None:
+    """Drop each graph; log the failures and return the first graph that was not dropped."""
+    orphan: str | None = None
+    for graph in graphs:
+        try:
+            await qlever.update(build_drop_graph(graph))
+        except QLeverError as error:
+            logger.error("sidecar_drop_graph_failed", graph=graph, error=str(error)[:500])
+            orphan = orphan or graph
+    return orphan
 
 
 async def _index_names(conn: AsyncConnection, plan: LoadPlan, manifest: dict[str, Any]) -> None:
@@ -819,6 +858,7 @@ async def ingest(
     settings: Settings,
     qlever: QLeverClient | None = None,
     active_index: bool = False,
+    no_graph: bool = False,
     workers: int = 1,
     prune: bool = False,
     actor_id: UUID | None = None,
@@ -827,8 +867,11 @@ async def ingest(
     manifest. ``lae sidecar load`` and the admin API both end here.
 
     ``active_index``: send the graph to the active index (``begin_load`` resolves it under the
-    lock; ``lae sidecar load``); else to ``qlever`` (tests).
+    lock; ``lae sidecar load``); else to ``qlever`` (tests). ``no_graph``: to neither; QLever gets
+    no request, and the version is in the index after the next rebuild.
     """
+    if no_graph:
+        qlever = None
     engine = load_engine(settings)
     try:
         async with engine.connect() as conn:
@@ -839,6 +882,7 @@ async def ingest(
                 version,
                 prune=prune,
                 settings=settings if active_index else None,
+                no_graph=no_graph,
             )
             try:
                 return await run_load(

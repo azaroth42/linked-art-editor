@@ -443,6 +443,35 @@ again; publishes made on the new index are replayed into it by the sync worker. 
 (409 `LAE-QLEVER-014`) once the previous server is stopped or not answering, or after a sidecar
 load or unload.
 
+**Sidecar datasets and the index.** `lae sidecar load` and "Load a version" write the dataset's
+triples to the active index as updates. That suits samples and monthly changes. For a full
+vocabulary (ULAN and TGN have hundreds of millions of triples) load into PostgreSQL only, then
+rebuild:
+
+```sh
+uv run lae sidecar load tgn tgn.jsonl.gz --version 2026-12 --workers 8 --no-graph
+uv run lae qlever rebuild --reason "TGN 2026-12"
+uv run lae vocab refresh-membership
+```
+
+- `--no-graph` sends QLever nothing, whether or not a rebuild has run and whether QLever runs or
+  not. **Unsetting `LAE_QLEVER_URL` does not do this**: after the first rebuild the active index is
+  the one in `sync_state.qlever_active`. Do not edit that row.
+- The entities are in autocomplete at once (their names are in PostgreSQL). Until the rebuild the
+  index holds the dataset's previous version, or nothing of it: SPARQL, the gazetteer's
+  coordinates and Value Set rules that follow `broader` do not see the new one. The load says so,
+  its manifest has `graph_built: false`, `lae sidecar list` shows `in_index: false`, and
+  `/admin/sidecars` says "Not in the search index yet".
+- **Nothing requests the rebuild.** The threshold counts the index's update triples, and such a
+  load adds none; `lae qlever audit` compares records only and does not report it.
+- The rebuild reads `<LAE_SIDECAR_DIR>/<id>/<version>.nq.gz`: keep that file, on the host that
+  runs the rebuild. If it is missing, the index gets the entities' types and labels only.
+- A rule Value Set keeps its members during such a load and gains those PostgreSQL knows of;
+  `lae vocab refresh-membership` after the rebuild computes them exactly.
+- A live version cannot be loaded again under its name (`LAE-SIDECAR-005`). To put it into the
+  index without a rebuild, load the file under another version name without `--no-graph`.
+- The admin page has no such option: use the command.
+
 **Abandon.** `lae qlever abandon` gives up a rebuild before its swap: the new server is stopped
 and its files removed; the current index is untouched.
 
