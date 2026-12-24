@@ -303,6 +303,21 @@ audit reports them).
 and 32 GB). Still to confirm: QLever stops a search query at 9.5 s; 10 + 15 database connections per
 process; a rebuild's export uses half the CPUs at a lower priority.
 
+**B46. After a crafted update, a co-editor's browser can disagree with what is published** (issue
+#226, detail: `questions.md` "Issue #226", "Review of PR #308" finding 3; contract 1.8c §9). No
+browser makes such an update; a person or agent with `edit_draft` would have to send hand-made
+bytes. The server then still stays consistent with itself (that is what #226 fixed), but folding
+that draft's updates into its stored state can change where invisible (overwritten or deleted)
+items sit, and a browser that was connected before may afterwards show a later edit differently
+from the server. Validation and publish use the server's version, so the editor could see one
+value and publish another. The server cannot detect this case, so nothing is logged for it; when
+the fold would change something visible it is refused and logged (`compaction_refused`).
+*Default: accept; the remedy for a draft somebody tampered with is to discard it.* Alternatives:
+(a) never fold a draft whose internal order would change (an extra check at every load and
+unload, not built and its cost not measured); such a draft then keeps all its updates and becomes read-only at 20,000 of
+them; (b) only log it, with the same probe. Neither helps a browser that opens the draft fresh,
+which can already disagree with the server after a crafted update.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses

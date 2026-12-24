@@ -213,6 +213,12 @@ delete and its commit. The contract's estimate (§0.1: about 50 ms of CPU, plus 
 did not allow for the statements' share. The p99 write no longer shows the spike of the old
 compaction every 200 updates (the maximum is 1.6 to 1.8 times the p95).
 
+A fourth run, by the review of PR #308 (load average 4.1 at the start, 2.7 at the end; small /
+largest record): T3 p99 0.0096 / 0.0022 ms; write p50 29.3 / 40.9 ms; T4 p95 11.5 / 12.0 ms; T5
+p50 120.2 / 156.6 ms, p95 155.8 / 191.5 ms. All within the limits. A refusal's replay depends on
+the number of rows, not on their size: 5,000 rows of 3 KB (15 MiB, the byte bound) replay in 6 ms
+on a small document, 16 rows of 1 MiB in 0.5 ms.
+
 ## 4. Autocomplete latency
 
 `scripts/load/autocomplete_latency.py` sends `GET /api/search/autocomplete?q=…&types=…` to the
