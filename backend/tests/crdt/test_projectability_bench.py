@@ -17,7 +17,7 @@ p50/p95 (timed inside ``_check``), and asserts the thresholds:
 
 Issue #226 (contract 1.8c §5) adds, on the same two records:
 
-- T3, one lineage costs nothing per write: the lineage bookkeeping of ``Room._write``
+- T3, one lineage costs nothing per write: the lineage bookkeeping of ``Room._write_batch``
   (``Room._extend_lineage``, timed inside it) over 1,000 one-character writes, p99 <= 0.02 ms on
   both; the write p50/p95/p99 are reported (no compaction every 200 updates any more);
 - T4, a refusal at the row bound: ``Room._rebuild_shadow`` (the replay of the state and 5,000
@@ -171,7 +171,7 @@ REPEATS = 20
 
 
 class LineageTimedRoom(Room):
-    """The room, with the lineage bookkeeping of ``_write`` timed inside it."""
+    """The room, with the lineage bookkeeping of ``_write_batch`` timed inside it."""
 
     lineage_ns: list[int]
 

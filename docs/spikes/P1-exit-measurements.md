@@ -219,6 +219,55 @@ p50 120.2 / 156.6 ms, p95 155.8 / 191.5 ms. All within the limits. A refusal's r
 the number of rows, not on their size: 5,000 rows of 3 KB (15 MiB, the byte bound) replay in 6 ms
 on a small document, 16 rows of 1 MiB in 0.5 ms.
 
+**Follow-up (#179, 2026-12-24).** Since #179 (ADR-0075, contract 1.8d) a room writes what waits as
+one batch: one transaction, one row per update, every update checked alone, users in turn. Sockets
+are read ahead of their writes. Measured with `scripts/load/room_updates.py` against a real
+`lae crdt-ws`, three runs per line at a load average of 3.2 to 7.0. For R1 and R9 the runs
+alternated with a `crdt-ws` built from `main` at `d5eee7c` on a database of its own. The figures
+are the median of the three runs, in ms; in brackets the worst run. *Delay* is from sending an
+update to its arrival at a third client, *convergence* from the last update sent until every
+client holds every update.
+
+| Line | Record, updates/s, time | Convergence | Delay p50 | Delay p95 | Largest delay | Limit |
+| :-- | :-- | --: | --: | --: | --: | :-- |
+| R1 | small, 5, 20 s | 5.1 (5.7) | 5.3 (5.4) | 6.9 (7.2) | 7.7 (16.5) | p50 ≤ `main` + 1; p95 ≤ 30 |
+| | the same on `main` | 5.8 (6.6) | 6.4 (6.6) | 8.4 (8.7) | 10.2 (94.7) | |
+| R2 | small, 50, 20 s | 7.0 (7.9) | 5.7 (6.0) | 8.0 (8.1) | 16.4 (22.8) | convergence ≤ 100, p95 ≤ 50 |
+| R3 | small, 200, 20 s | 4.6 (4.9) | 3.4 (3.6) | 5.3 (5.4) | 15.6 (16.3) | ≤ 250, ≤ 100 |
+| R4 | small, 500, 8 s | 2.9 (3.7) | 2.2 (2.2) | 3.1 (3.1) | 9.2 (16.0) | ≤ 500, ≤ 250 |
+| R5 | small, 500, 30 s (2 retirements in each run) | 2.6 (2.7) | 2.2 (2.2) | 3.1 (3.1) | 260 (278) | ≤ 1,500; largest ≤ 2,000 |
+| R6 | small, a person at 5 beside 495, 8 s: the person | 1.6 (1.7) | 1.9 (1.9) | 3.4 (3.6) | 8.5 (8.7) | p95 ≤ 100 |
+| R6 | institutional, the same: the person | 2.1 (2.3) | 4.9 (5.1) | 8.0 (8.1) | 14.6 (17.6) | p95 ≤ 200 |
+| R7 | institutional, 50, 10 s | 9.8 (10.4) | 10.1 (10.4) | 11.8 (12.0) | 13.9 (15.9) | convergence ≤ 100 |
+| R7 | institutional, 200, 10 s | 5.8 (6.0) | 4.9 (5.0) | 5.9 (5.9) | 18.1 (19.1) | convergence ≤ 1,000 |
+| R8 | largest, a person at 5 beside 195, 8 s: the person | 6,632 (6,747) | 69 (71) | 93 (94) | 102 (104) | p95 ≤ 300 |
+| R9 | largest, 50, 10 s | 20.0 (20.7) | 20.5 (20.5) | 22.1 (27.9) | 49.5 (67.5) | convergence ≤ 25.8 (`main` + 20 %) |
+| | the same on `main` | 21.5 (21.8) | 21.0 (21.1) | 23.6 (31.7) | 54.5 (96.4) | |
+
+Every line is met. In every run all clients ended with the server's document and every character
+typed, and nothing reconnected except at the retirements of R5.
+
+**What the lines do not show.** On a quiet machine a commit is fast enough that `main` keeps up
+with 500/s on a small record as well (convergence 2.9 and 3.0 ms, delay p95 3.3 ms, two runs at load
+9 to 11, alternating with the branch at 2.6 and 3.0 ms). `main` fell behind by 17 s at that rate in
+the contract's measurement, on a machine at load 33 to 64. The batches of R1 to R6 are therefore
+nearly all of one update. The difference shows when updates arrive faster than one commit each can
+take. At 1,000/s for 8 s (two runs each, alternating, load 5.5 to 10.8):
+
+| | Convergence | Delay p95 |
+| :-- | --: | --: |
+| `main` | 6.4 s, 2.6 s | 9.1 s, 5.3 s |
+| since #179 | 4.7 ms, 1.7 ms | 21.6 ms, 2.3 ms |
+
+On the largest record the check stays the limit, as the contract says: the agent of R8 sends 195/s
+and is 6.6 s behind after 8 s, while the person beside it waits less than 0.1 s.
+
+The benchmarks of `test_projectability_bench.py` (T1 to T5) pass, at load 3.4 to 5.7 (small /
+largest record): T1, the check alone, p50 0.42 / 11.5 ms (limits 0.5 / 12) and p95 0.58 / 12.1 ms
+(largest: 20); T2 99 / 70 % of the unchecked rate (limits 90 / 50); T3 p99 0.011 / 0.003 ms
+(0.02); T4 p95 11.6 / 12.3 ms (40); T5 p95 125 / 148 ms (250). T1 is close to its limits; #179 did
+not change the check.
+
 ## 4. Autocomplete latency
 
 `scripts/load/autocomplete_latency.py` sends `GET /api/search/autocomplete?q=…&types=…` to the
@@ -327,6 +376,9 @@ uv run --project backend python scripts/load/publish_storm.py --api http://127.0
   --crdt-ws ws://127.0.0.1:9535 --metrics http://127.0.0.1:9835/metrics --qlever http://localhost:7035 \
   --qlever-token "$LAE_QLEVER_ACCESS_TOKEN" --database-url "$LAE_DATABASE_URL" --out /tmp/storm.json
 cd frontend && corepack pnpm build && corepack pnpm exec playwright test e2e/collab.spec.ts
+# §3, #179: crdt-ws (9535) with LAE_INTERNAL_TOKEN set, the same value here; one line of the table
+uv run --project backend python scripts/load/room_updates.py --crdt-ws ws://127.0.0.1:9535 \
+  --database-url "$LAE_DATABASE_URL" --record small --rates 250,250 --seconds 8 --runs 3 --check
 ```
 
 Stop the QLever server with the exact command `build-index` prints (`qlever stop
