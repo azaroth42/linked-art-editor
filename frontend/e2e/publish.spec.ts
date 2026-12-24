@@ -145,6 +145,44 @@ test("a co-editor's change after the check makes the dialog check again before p
   await b.context().close();
 });
 
+// Issue #326: an edit travels over the WebSocket, the check over HTTP, so a check made at once
+// could miss the editor's own last edit; the publish was then refused as "changed". Here the
+// browser's frames reach crdt-ws late (in order), and Publish… is pressed right after the edit.
+test("the check waits for the editor's own last edit, however late it arrives", async ({
+  browser,
+}) => {
+  const id = await createRecord(browser, "Slow vase");
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.routeWebSocket(/\/ws\/rooms\//, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      setTimeout(() => server.send(message), 700);
+    });
+  });
+  await openEditor(page, id);
+  const title = page.getByTestId("profile-form").getByLabel("Title 1", { exact: true });
+  await expect(title).toHaveValue("Slow vase");
+
+  await title.fill("Slow vase, retitled");
+  await page.getByRole("button", { name: "Publish…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish this record" });
+  await expect(dialog.getByTestId("change-list")).toContainText("“Slow vase, retitled”");
+  await dialog.getByRole("checkbox").check();
+  // Long enough for a late edit to arrive between the check and the publish.
+  await page.waitForTimeout(1_000);
+  const reader = context.waitForEvent("page");
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+  await (await reader).close();
+  await expect(page.getByTestId("announcer")).toHaveText("Published version 1.");
+  const published = await context.request.get(`/id/${id}`, {
+    headers: { Accept: "application/ld+json" },
+  });
+  const jsonld = (await published.json()) as { identified_by: { content: string }[] };
+  expect(jsonld.identified_by.map((name) => name.content)).toEqual(["Slow vase, retitled"]);
+  await context.close();
+});
+
 test("a never-published draft is discarded and its record deleted", async ({ browser }) => {
   const id = await createRecord(browser, "Mistake");
   const page = await (await browser.newContext()).newPage();
