@@ -45,6 +45,7 @@ from tests.crdt.helpers import (
     draft_row,
     eventually,
     free_port,
+    manager_class_with,
     record_epoch,
     replica_of,
     running_server,
@@ -450,6 +451,46 @@ async def test_server_restart_rehydrates_and_clients_resync(
         await client.close()
 
 
+async def test_edits_made_while_a_room_retires_are_not_lost(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract 1.8c §2.5, §6 test 13: the row bound closes with 1012, the client reconnects, and
+    an edit made between the close and the reconnect reaches the server through its step 2."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    retiring = manager_class_with(retire_rows=3)
+    async with running_server(crdt_settings(db_url), manager_class=retiring) as server:
+        client = YClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        for number in range(3):  # three updates, three rows: the third reaches the bound
+            add_name(f"Live {number}")(client.doc)
+        code, reason = await client.wait_closed(15)
+        assert (code, reason) == (1012, "room-closed")
+        assert not await server.manager.is_open(record_id)
+        assert await update_count(db_engine, record_id) == 0  # compacted at unload
+        add_name("Between the close and the reconnect")(client.doc)  # not sent: closed
+        await client.close()
+
+        await client.connect()  # what y-websocket does after 1012
+        await client.wait_synced()
+        expected = [
+            "First name",
+            "Live 0",
+            "Live 1",
+            "Live 2",
+            "Between the close and the reconnect",
+        ]
+
+        async def server_has_all() -> bool:
+            return names((await server.manager.snapshot(record_id)).jsonld) == expected
+
+        await eventually(server_has_all, what="the step 2 carried the offline edit")
+        assert names(client.project()) == expected
+        assert client.close_code is None
+        await client.close()
+
+
 async def test_internal_rpc_through_the_client(db_url: str, db_engine: AsyncEngine) -> None:
     record_id, uri = await create_record(db_engine, version=2, draft_epoch=1)
     other_id, _ = await create_record(db_engine)
@@ -846,3 +887,40 @@ async def test_internal_apply_of_an_incomplete_update_is_422(
         await crdt.apply_update(record_id, offline, None)
         await crdt.apply_update(record_id, live, None)
         assert await update_count(db_engine, record_id) == 2
+
+
+async def test_a_burst_sent_across_a_retirement_is_not_lost(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract 1.8c §2.5: frames the client sent on the old socket after the room reached its
+    bound (the server no longer reads them) come back with the reconnect's step 2 (added by the
+    review of PR #308)."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    retiring = manager_class_with(retire_rows=3)
+    async with running_server(crdt_settings(db_url), manager_class=retiring) as server:
+        client = YClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        burst = [f"Burst {number}" for number in range(12)]
+        for content in burst:  # twelve frames at once; the third reaches the bound
+            add_name(content)(client.doc)
+        code, reason = await client.wait_closed(15)
+        assert (code, reason) == (1012, "room-closed")
+        saved = names((await server.manager.snapshot(record_id)).jsonld)
+        assert saved[:4] == ["First name", *burst[:3]]
+        assert len(saved) < 1 + len(burst), "the retirement did not cut the burst: nothing shown"
+        await client.close()
+
+        await client.connect()  # what y-websocket does after 1012
+        await client.wait_synced()
+        expected = ["First name", *burst]
+
+        async def server_has_all() -> bool:
+            return names((await server.manager.snapshot(record_id)).jsonld) == expected
+
+        await eventually(server_has_all, what="the step 2 carried the rest of the burst")
+        assert await update_count(db_engine, record_id) == 1  # as one row: the step 2
+        assert names(client.project()) == expected
+        assert client.close_code is None
+        await client.close()

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pycrdt import Awareness, Doc, Text
 
+from lae.crdt import protocol
 from lae.crdt.protocol import (
     EMPTY_UPDATE,
     ProtocolError,
@@ -133,3 +134,13 @@ def test_doc_get_update_drops_pending_parts() -> None:
     restored.apply_update(doc.get_update())
     restored.apply_update(insert_b)
     assert text_of(restored) == "ab", "pycrdt now keeps pending deletes: revisit Room._compact"
+
+
+def test_the_module_docstring_describes_the_completeness_check() -> None:
+    """Contract 1.8c §6 test 15: compaction no longer keeps or merges pending updates."""
+    text = " ".join((protocol.__doc__ or "").split())
+    assert "merges it into the compacted state" not in text
+    assert "Compaction therefore" not in text
+    assert "``is_integrated`` is the completeness check of ``lae.crdt.rooms`` invariant 9" in text
+    assert "never rebuilt from ``get_update()``" in text
+    assert "(``lae.crdt.rooms`` invariant 10)" in text

@@ -3322,6 +3322,135 @@ the implementation (owner-questions B44).
    one crafted update stops honest co-editors at the next reload), or never freeze it (no limit on
    that draft's rows and memory).
 
+**Recorded by the implementation (Opus 5.5, 2026-12-23; for the reviewer, not yet an owner
+question).** Details where the contract was wrong or silent are listed in contract 1.8c §10.1.
+One of them reaches beyond the server: after a *verified* compaction of a draft that already
+holds a crafted update, a later update (even an honest one) can show differently in a browser
+that has been connected since before the compaction than on the server, because the compaction
+keeps the state vector and the projection but not yrs's internal structure (§10.1 item 2; the
+fuzz measures it as `model_differs_after_compaction`). The server stays one lineage with its
+reloads, and validate and publish read the server's document. Contract §9 already leaves the
+server/browser agreement on crafted bytes out of scope; this extends it to honest edits made
+after such a compaction, on drafts that received a crafted update.
+
+Two more findings needed a decision. Invariant 1 asked for byte-equal `get_update()` between
+replays, but yrs 0.28 does not always merge adjacent blocks the same way, so two replays of the
+same updates can encode the same document in different bytes (one mixed acceptance run in 500
+failed on it). And T5, the load of a draft with 5,000 rows, took 193.5 and 228.2 ms at p95 on the
+largest LUX record against a limit of 150 ms.
+
+*Answered 2026-12-23 (issue #226, contract §10.1 items 8 and 9): compare a merge-independent form
+instead of raw bytes; T5 raised to 250 ms.* ("220 ms vs 150 at the edge case of 5000 isn't bad.")
+The form is described in contract §10.1 item 8. The 250 ms apply to the small record too: it
+measured 150.0 and 179.2 ms, so 150 ms would be a flaky limit there.
+
+### Review of PR #308 (Fable 5.2, 2026-12-23)
+
+Verdict: **merge**. The design holds against the contract; no defect was found in
+`backend/src`. The review changed tests and docs only.
+
+**Findings.**
+
+1. *(medium, tests; fixed)* **Seven mutations of `lae.crdt.rooms` failed no test.** 45 were run
+   (the list of contract §6 and the review's own), each against `tests/crdt` with `-n 4`.
+   Survivors, and the test added for each:
+   - the unload compaction without the record lock, in the retirement at the row bound and in
+     `stop` (two mutants; test 12 only covers `close`) →
+     `test_an_open_waits_for_every_unload_compaction`;
+   - the lineage appended before the persist → `test_the_lineage_grows_only_after_the_apply`;
+   - no freeze at `freeze_bytes` when an uncompactable draft is loaded (the room would retire
+     again after every write) → `test_an_uncompactable_room_freezes_at_the_byte_bound_too`;
+   - **a frozen draft compacted at load.** This one matters: `get_update()` leaves a pending
+     struct out, so `compaction_differs` answers `None` for such a draft, and the compaction would
+     delete the row that holds the pending edit. Only the `not frozen` guard prevents it, and no
+     test held it → `test_a_frozen_draft_whose_row_is_pending_is_never_compacted`;
+   - a stored row that no longer applies skipped and the draft served (§10.1 item 3 had no test)
+     → `test_a_stored_row_that_no_longer_applies_freezes_the_draft`;
+   - a retirement at the row bound compacting after `abandon()` began (the guard is new in this
+     PR) → `test_an_abandoned_manager_compacts_nothing_at_the_row_bound`.
+
+   One survivor is equivalent and stays: `Room._compact` without its `frozen` test (a frozen room
+   has no rows, so the `rows == 0` test returns first). All other 37 were killed by the PR's own
+   tests; a mutant that makes a test wait for ever counts as killed (three did).
+2. *(medium, evidence; fixed)* **The fuzz no longer showed that a verified compaction is harmless
+   for an honest draft.** Every mixed run is at least 10 % crafted, and after the first verified
+   compaction that follows a crafted update the model check is relaxed for the rest of the run, so
+   "none otherwise" (§10.1 item 2) rested on the few writes before that. Added a third traffic
+   kind, *honest* (no crafted and no mutated update): the model must agree after every write, and
+   each time the room leaves memory a `Doc` rebuilt from `get_update()` must place every item as
+   the room's document did. In 200 honest runs of 500 updates (38,680 accepted writes, 2,879 retirements, 9,928 unloads) nothing failed, and at each of the 23,111 exits of a room the rebuild placed every item alike. An offline run of the same traffic (no database; 60 seeds
+   of 150 updates per kind) gave: honest, 2,730 verified compactions, 0 placed differently;
+   with mutated updates (56 accepted), 2,690 and 0; with 30 % crafted, 2,690 checks of which 537
+   refused and 2,153 verified, **592 of those placed an item differently** (in 18 of the 60 runs).
+3. *(low, by design; owner-questions B46)* **§10.1 item 2 is real, bounded to crafted updates, and
+   not detectable by the server.** The 592 cases above are verified compactions that changed
+   where invisible items sit; in none of them did the rebuilt document re-encode differently
+   (same items, same delete set), so nothing the server reads can tell. A browser connected since
+   before such a compaction can then show a later edit (its own, honest) differently from the
+   server, and validate and publish read the server. This does not start with the compaction: a
+   browser that syncs fresh receives `get_update()`, i.e. the rebuild, which projects differently
+   from the server at some write in 1,011 of the 1,500 crafted-heavy runs (`rebuild_differs`); the compaction only
+   changes which browsers agree with the server. The sender needs `edit_draft`. Contract §9 now
+   says so. Default: accept.
+4. *(low, text; not changed)* **A draft frozen at the freeze bound is described as a pre-#215
+   draft**: `FrozenDraftError`'s docstring, `lae.crdt.errors.FROZEN_DRAFT` and the English text of
+   `LAE-CRDT-012` ("saved by an earlier version"). The remedy in the text (publish or discard) is
+   right. Left for a follow-up, since it touches `backend/src` and the locale file.
+5. *(note)* `InMemoryRoomManager.apply_update` retries once after `RoomClosedError`; a second one
+   is answered 409 `DRAFT_SUPERSEDED`. With a bound of 7 rows and 60 concurrent writers
+   (`test_compaction_racing_with_writers_loses_nothing`) that happens, and the test now retries;
+   at 5,000 rows it needs 5,000 writes to queue between an `open` and its write, so it was left.
+6. *(note)* A reconnecting browser's step 2 holds its whole delete set, so it is stored as a row
+   even when it brings nothing new (as before #226). After a retirement each editor's reconnect
+   therefore leaves one row; harmless below thousands of editors on one draft.
+
+**What was checked, and how.**
+
+- *The invariant.* Every `Doc(`, `apply_update`, `get_update` and `merge_updates` under
+  `backend/src` was read and classified: `replay`; `_replay_stored` (the same calls with reads
+  between them); the live apply and the shadow's check in `_write` / `_check`; the candidate at
+  load and at unload; the state a new draft stores; the regularity test (read only); the sync
+  replies; `check_update` and `is_integrated` (pure functions of bytes); `hydrate`. Only
+  `lae.crdt.store` writes `crdt_drafts.state` and `crdt_updates` (`api/drafts.py` sets
+  `last_activity_at`). Mutants 01, 05, 06, 14 and 29 build something in use another way; all die.
+- *Compaction.* At load it is in the transaction that holds `records` `FOR SHARE` and the draft
+  `FOR UPDATE` (mutant 21: a second transaction, killed); at unload under the room lock and the
+  record lock at all four sites; `store.compact` is one transaction, so a crash or a lost
+  acknowledgement leaves the old lineage or the new one. Discard, the reaper and revert take the
+  record lock; a publish either commits first (the compaction then matches no row: 4409) or
+  waits for the row lock, and `last_update_id` is untouched either way.
+- *The two encodings.* Reproduced with `pycrdt` alone: 3,000 replays of the fixture's 8 updates
+  gave 14,915 bytes 1,350 times and 14,917 bytes 1,650 times, one canonical form; the first 7
+  updates always give one encoding. The difference is one client's garbage-collected run, clocks
+  35 to 42, written as one block of 8 or as blocks of 7 and 1. A garbage-collected block holds a
+  length and nothing else, so the two are the same document; the 8th update carries deletions for
+  19 clients, and yrs squashes blocks per client in the order of a hash map. Yjs 13 (an
+  independent implementation) loads both encodings into byte-equal re-encodings (14,798 bytes)
+  and stores with every struct's left and right neighbour equal. Not the room code.
+- *The canonical form.* It keeps everything the encoding holds but block boundaries and section
+  order, and its item count is checked against yrs's state vector. What it cannot see, raw bytes
+  could not see either: where an item was placed (that is the very gap of #215 item 9). So the
+  witness for placement is `helpers.placement`, at every exit of a room, plus the projection after
+  every write. `placement` shows one mark per map key and every mark of a text, so it is a probe,
+  not a proof; the argument that two replays are one document is that yrs is deterministic in
+  everything but the squash above, and the fuzz compares three separately built documents each
+  time.
+- *Retirement.* `test_a_burst_sent_across_a_retirement_is_not_lost` (new): 12 frames at once, a
+  bound of 3; the room cuts the burst, and the reconnect's step 2 brings the rest as one row.
+  The real `y-websocket` check (`retire_reconnect`) and the offline-edit test pass. A client
+  that was offline across a retirement and a compaction sends an ordinary step 2: the compacted
+  room has the same state vector and, for an honest draft, the same structure (finding 2).
+- *Costs.* Worst case by bytes, measured: a replay of 5,000 rows of 3 KB (15 MiB) takes 6 ms and
+  16 rows of 1 MiB 0.5 ms; the row count, not the bytes, is what a refusal costs. T3 to T5 re-measured once with `LAE_BENCH=1` (load average 4.1 at the start, 2.7 at the end; small / largest record): T3 p99 0.0096 / 0.0022 ms (limit 0.02); T4 p95 11.5 / 12.0 ms (limit 40); T5 p50 120.2 / 156.6 ms, p95 155.8 / 191.5 ms (limit 250); write p50 29.3 / 40.9 ms, p99 34.4 / 69.5 ms. The statement-count test (§6 test 10) passes and dies with the mutant that compacts in `_write`.
+- *Fuzz at the contract's counts.* 500 mixed runs of 500 updates, 1,500 crafted-heavy runs of 60 and 200 honest runs of 500 (`-n 4`, 50 minutes, load average 7 to 12): **0 failures in 2,200 runs.** `rebuild_differs > 0` in 1,011 crafted-heavy and 279 mixed runs; `model_differs_after_compaction > 0` in 140 crafted-heavy and 45 mixed runs and in no honest run; 303 drafts froze at the freeze bound; yrs merged a replay differently in none. With `LAE_ROOM_FUZZ_OLD_REBUILD=1`, 67 of 100 crafted-heavy runs fail, and 30 of 30 honest runs of 200 updates pass (the old behaviour was wrong for crafted bytes only).
+- *Suites.* On the branch merged with `main` (`884ca2c`): backend `pytest -n 4`, 7,068 passed, 56
+  skipped, 94 xfailed (none in `tests/crdt`); `ruff`, `ruff format --check`, `mypy src` clean;
+  e2e `collab`, `editor`, `publish`, `history` (10 passed) on the slot's ports. The three
+  formerly strict-xfail tests differ from `main` only by the mark and the compaction call.
+
+**Deviations of §10.1.** Items 1, 3, 4, 5, 6 and 7 are confirmed (3 now has a test). Item 2:
+finding 3. Items 8 and 9 are the owner's decisions; the evidence for 8 is above.
+
 ## Step 2.20
 
 The performance gate ran at 3M LUX records, not 10M (owner-questions A13, option (c));

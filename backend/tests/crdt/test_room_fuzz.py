@@ -1,29 +1,68 @@
-"""Differential fuzz of the real ``Room`` (issue #215, contract 1.8b §6 test 33).
+"""Differential fuzz of the real ``Room`` (issue #215, contract 1.8b §6 test 33; issue #226,
+contract 1.8c §6 test 14).
 
 Re-creates the fuzz with which the review of PR #225 found that ``pycrdt``'s yrs integrates
-incomplete updates out of order, so that a room accepting them no longer equalled its own
-rebuilds (``docs/questions.md``, Issue #215 item 8). Per seeded run: a draft of the fuzz
-fixture's base; three replicas edit it with ``lae.projection.ops``; their updates reach the room
-reordered, withheld, merged with others, mutated, or as a whole sync step 2; replicas sync from
-the room now and then; the room compacts, and the process "crashes" and reloads, at random.
+incomplete updates out of order (``docs/questions.md``, Issue #215 item 8), extended with the
+crafted updates of item 9. Per seeded run: a draft of the fuzz fixture's base; three replicas
+edit it with ``lae.projection.ops``; their updates reach the room reordered, withheld, merged with
+others, mutated, or as a whole sync step 2; replicas sync from the room now and then; a hostile
+client sends **crafted** updates that integrate completely (its own client id, its clocks
+contiguous): (a) one item whose left and right origin are existing item ids (the same id twice,
+the item holding an entry's ``_order``, or any two), holding a float, a string or a nested
+``Map``; (b) one update listing the hostile client in two or three sections, later clocks first,
+setting root keys or entry ``_order``s. The room is unloaded (compacting at unload), crashes and
+reloads at random, and retires at its row bound (``retire_rows`` drawn per run, ``freeze_rows``
+four times that); a retirement is handled as a reconnect.
 
-After every write the room must equal its rebuilds (a *divergence* otherwise): the shadow is the
-live document (state vector and projection), the live document is regular
-(``is_integrated(doc, doc.get_update())``) and projectable, a ``Doc`` built from its
-``get_update()`` has the same state vector and projection, and a model that applies the accepted
-updates in order projects the same. After every compaction or reload the reloaded room projects
-what the room did before.
+A *divergence* (the test fails) is any of: after every write, the shadow, the live document and
+``replay(room._lineage)`` are not one lineage (equal state vectors, projections, delete sets and
+items; ``lae.crdt.rooms`` invariant 10), the live document is not regular or not
+projectable, an accepted update was not appended to the lineage exactly once (or a refused one
+was), or a model ``Doc`` that applied the base and then every accepted update in order has another
+state vector, or another projection; after every reload or retirement, the documents of the room
+that left memory placed an item, visible or deleted, differently from each other or from the
+replay of its lineage (``tests.crdt.helpers.placement``), the new room and the replay of the
+stored state and rows are not one lineage, or the projection or state vector changed.
+
+Not divergences, but counted:
+
+- ``merged_differently``: a replay with the same items and deletions whose ``get_update()`` bytes
+  differ, because yrs merged other adjacent blocks (``tests/crdt/canonical.py``).
+- ``rebuild_differs``: a write after which ``replay([live.get_update()])`` projects differently
+  from the live document. That is the gap one lineage survives; the count shows the harness
+  reaches it.
+- ``model_differs_after_compaction``: the model's projection differs, after a verified
+  compaction of a draft that already held a crafted update. A verified compaction keeps the
+  state vector and the projection (contract 1.8c §2.3), not the internal structure, and a later
+  update whose origins point into that structure (crafted, or honest from a replica synced since)
+  can resolve differently against the model's uncompacted history. The room still equals its
+  lineage and its reloads; this is the server/browser disagreement contract 1.8c §9 leaves out of
+  scope. Without a crafted update before the compaction a differing model is a divergence.
+
+*Honest* runs (added by the review of PR #308) send no crafted and no mutated update: only what
+replicas produce, reordered, withheld, merged or as a step 2. In them the model must agree after
+every write, compactions included, and each time the room leaves memory a ``Doc`` rebuilt from its
+``get_update()`` must place every item as the room's document did. That is the evidence that a
+verified compaction changes nothing for a draft no crafted update reached, i.e. that
+``model_differs_after_compaction`` is bounded to crafted updates (contract 1.8c §10.1 item 2).
 
 CI runs a few short runs. Locally, scale it (never in CI; it is the evidence of the PR):
 
-    LAE_ROOM_FUZZ_RUNS=500 LAE_ROOM_FUZZ_UPDATES=500 uv run pytest -n 6 tests/crdt/test_room_fuzz.py
+    LAE_ROOM_FUZZ_RUNS=500 LAE_ROOM_FUZZ_UPDATES=500 \\
+    LAE_ROOM_FUZZ_CRAFTED_RUNS=1500 LAE_ROOM_FUZZ_CRAFTED_UPDATES=60 \\
+    LAE_ROOM_FUZZ_HONEST_RUNS=300 \\
+        uv run pytest -n 4 tests/crdt/test_room_fuzz.py
 
-``LAE_ROOM_FUZZ_ACCEPT_INCOMPLETE=1`` disables the completeness check (the behaviour the review
-found broken) to show that the harness notices; those runs are expected to fail.
+``LAE_ROOM_FUZZ_REPORT=<path>`` appends one JSON line of statistics per run.
+``LAE_ROOM_FUZZ_ACCEPT_INCOMPLETE=1`` disables the completeness check, and
+``LAE_ROOM_FUZZ_OLD_REBUILD=1`` restores the behaviour at ``850b643`` (the shadow rebuilt from
+``get_update()``, compaction without verification); both show that the harness notices, and
+those runs are expected to fail.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import random
 from collections import Counter
@@ -35,31 +74,55 @@ import pytest
 from pycrdt import Doc, Map, Text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from lae.crdt import rooms, store
 from lae.crdt.projectable import refusal_reason
-from lae.crdt.protocol import decode_state_vector, is_integrated
+from lae.crdt.protocol import EMPTY_UPDATE, decode_state_vector, is_integrated
 from lae.crdt.rooms import (
     IncompleteUpdateError,
     InMemoryRoomManager,
     InvalidUpdateError,
     Room,
     UnprojectableUpdateError,
+    replay,
 )
-from lae.projection import ops, project
+from lae.projection import ops
 from lae.projection.project import record_map
 from tests.crdt.helpers import (
+    any_float,
+    any_string,
+    assert_one_lineage,
     copy_of,
+    crafted_update,
     crash,
     create_draft_from_state,
+    item_between,
     load_fuzz_fixture,
+    map_between,
+    placement,
+    projection_or_code,
+    root_item,
+    section,
     sessions_of,
+    settle,
+    var_uint,
 )
 
 RUNS = int(os.environ.get("LAE_ROOM_FUZZ_RUNS", "4"))
 UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_UPDATES", "120"))
+CRAFTED_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_RUNS", "2"))
+CRAFTED_UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_UPDATES", "60"))
+HONEST_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_HONEST_RUNS", "2"))
 FIRST_SEED = int(os.environ.get("LAE_ROOM_FUZZ_SEED", "0"))
 ACCEPT_INCOMPLETE = os.environ.get("LAE_ROOM_FUZZ_ACCEPT_INCOMPLETE") == "1"
+OLD_REBUILD = os.environ.get("LAE_ROOM_FUZZ_OLD_REBUILD") == "1"
+REPORT = os.environ.get("LAE_ROOM_FUZZ_REPORT")
 BASE: bytes = load_fuzz_fixture()["base"]
 REPLICAS = 3
+RETIRE_ROWS = [3, 7, 25, 5_000]
+MIXED_CRAFTED_SHARE = 0.10
+HEAVY_CRAFTED_SHARE = 0.50
+CRAFTED_SEED_OFFSET = 1_000_000
+HONEST_SEED_OFFSET = 2_000_000
 
 
 class AcceptingIncomplete(Room):
@@ -67,6 +130,16 @@ class AcceptingIncomplete(Room):
 
     def _integrated(self, update: bytes) -> bool:
         return True
+
+
+class OldRebuild(Room):
+    """The room at ``850b643`` (only with LAE_ROOM_FUZZ_OLD_REBUILD=1): the shadow rebuilt from
+    ``get_update()``; compaction unverified (``compaction_differs`` is patched to agree)."""
+
+    def _rebuild_shadow(self) -> None:
+        shadow: Doc[Any] = Doc()
+        shadow.apply_update(self.ydoc.get_update())
+        self._shadow = shadow
 
 
 def state_vector(doc: Doc[Any]) -> dict[int, int]:
@@ -84,9 +157,11 @@ def texts(doc: Doc[Any]) -> list[Text]:
     return found
 
 
-def edit(rng: random.Random, replica: Doc[Any]) -> bytes:
-    """One random edit of ``replica``; the update it produced (empty if it changed nothing)."""
+def edit(rng: random.Random, replica: Doc[Any]) -> tuple[bytes, tuple[int, int] | None]:
+    """One random edit of ``replica``: the update it produced (empty if it changed nothing), and
+    the id of the item it made hold an entry's ``_order``, if that is what it did."""
     before = replica.get_state()
+    order_item: tuple[int, int] | None = None
     choice = rng.random()
     try:
         if choice < 0.25:
@@ -103,7 +178,9 @@ def edit(rng: random.Random, replica: Doc[Any]) -> bytes:
         elif choice < 0.65:
             entries = ops.list_entries(replica, "identified_by")
             if entries:
+                clock = decode_state_vector(before).get(replica.client_id, 0)
                 rng.choice(entries)[1]["_order"] = rng.uniform(-5, 5)
+                order_item = (replica.client_id, clock)
         elif choice < 0.75:
             ops.add_reference(
                 replica,
@@ -123,7 +200,7 @@ def edit(rng: random.Random, replica: Doc[Any]) -> bytes:
             record_map(replica)["note"] = Text("note")
     except Exception:  # an op that does not apply to this replica's state: no edit
         pass
-    return replica.get_update(before)
+    return replica.get_update(before), order_item
 
 
 def mutate(rng: random.Random, data: bytes) -> bytes:
@@ -145,31 +222,113 @@ def mutate(rng: random.Random, data: bytes) -> bytes:
     return bytes(out)
 
 
+def item_after(origin: tuple[int, int], value: bytes) -> bytes:
+    """An item holding one "any" value with only a left origin: it takes the origin's parent and
+    key (an entry's ``_order`` when the origin is an ``_order`` item)."""
+    info = 0x08 | 0x80  # content "any", has origin
+    return bytes([info]) + var_uint(origin[0]) + var_uint(origin[1]) + var_uint(1) + value
+
+
+class Hostile:
+    """A client with ``edit_draft`` that sends crafted bytes (contract 1.8c §6 test 14)."""
+
+    def __init__(self, rng: random.Random) -> None:
+        self.rng = rng
+        self.client = 10_000_000 + rng.randrange(1_000_000)
+
+    def existing_id(self, live: Doc[Any]) -> tuple[int, int]:
+        clients = [(client, clock) for client, clock in state_vector(live).items() if clock > 0]
+        client, clock = self.rng.choice(clients)
+        return client, self.rng.randrange(clock)
+
+    def value(self) -> bytes:
+        choice = self.rng.random()
+        if choice < 0.6:
+            return any_float(self.rng.uniform(-5, 5))
+        return any_string(self.rng.choice(["ok", "x", ""]))
+
+    def update(self, live: Doc[Any], order_items: list[tuple[int, int]]) -> tuple[str, bytes]:
+        """``(kind, update)``: one crafted update against the room's document ``live``."""
+        clock = state_vector(live).get(self.client, 0)  # contiguous: the room's own clock
+        if self.rng.random() < 0.5:
+            choice = self.rng.random()
+            known = [item for item in order_items if state_vector(live).get(item[0], 0) > item[1]]
+            if choice < 0.4 and known:
+                left = right = self.rng.choice(known)  # the same id twice
+            elif choice < 0.7 and known:
+                left, right = self.rng.choice(known), self.existing_id(live)
+            elif choice < 0.8:
+                left = right = self.existing_id(live)
+            else:
+                left, right = self.existing_id(live), self.existing_id(live)
+            if self.rng.random() < 0.2:
+                struct = map_between(left, right)  # a nested Map
+            else:
+                struct = item_between(left, right, self.value())
+            return "crafted_origins", crafted_update(section(self.client, clock, struct))
+        count = self.rng.choice([2, 3])
+        known = [item for item in order_items if state_vector(live).get(item[0], 0) > item[1]]
+        structs = []
+        for _ in range(count):
+            if known and self.rng.random() < 0.5:
+                structs.append(
+                    item_after(self.rng.choice(known), any_float(self.rng.uniform(-5, 5)))
+                )
+            else:
+                key = self.rng.choice(["dimension", "note_marker", "_label"])
+                structs.append(root_item(key, self.value()))
+        sections = [section(self.client, clock + n, structs[n]) for n in range(count)]
+        return "crafted_twice", crafted_update(*reversed(sections))  # later clocks first
+
+
 class Run:
     """One seeded run against one draft."""
 
-    def __init__(self, engine: AsyncEngine, record_id: UUID, rng: random.Random) -> None:
+    def __init__(self, engine: AsyncEngine, rng: random.Random) -> None:
         self.engine = engine
-        self.record_id = record_id
         self.rng = rng
-        self.compact_every = rng.choice([3, 7, 25, 200])
+        self.retire_rows = rng.choice(RETIRE_ROWS)
+        self.freeze_rows = 4 * self.retire_rows
+        self.record_id: UUID | None = None
         self.manager: InMemoryRoomManager | None = None
         self.room: Room | None = None
         self.model: Doc[Any] = copy_of(BASE)
+        """The base, then every accepted update in order (contract 1.8c §6 test 14)."""
+        self.seen_compactions = COMPACTIONS[0]
+        self.crafted_in_model = False
+        """A crafted update was accepted since the base."""
+        self.compacted_after_crafted = False
+        """... and a verified compaction followed it: the model may differ from then on."""
+        self.honest = False
+        """An honest run: a rebuild from ``get_update()`` must be the room's document."""
         self.stats: Counter[str] = Counter()
 
+    async def start(self) -> Room:
+        """A new draft of the base (also after a draft froze at the freeze bound)."""
+        self.record_id = await create_draft_from_state(self.engine, BASE)
+        self.model = copy_of(BASE)
+        self.seen_compactions = COMPACTIONS[0]
+        self.crafted_in_model = self.compacted_after_crafted = False
+        return await self.open()
+
     async def open(self) -> Room:
-        manager = InMemoryRoomManager(sessions_of(self.engine), compact_every=self.compact_every)
+        assert self.record_id is not None
+        manager = InMemoryRoomManager(
+            sessions_of(self.engine), retire_rows=self.retire_rows, freeze_rows=self.freeze_rows
+        )
         if ACCEPT_INCOMPLETE:
             manager.room_class = AcceptingIncomplete
+        if OLD_REBUILD:
+            manager.room_class = OldRebuild
         await manager.start()
         self.manager = manager
         self.room = await manager.open(self.record_id)
         return self.room
 
-    async def write(self, update: bytes) -> str:
+    async def write(self, update: bytes, kind: str = "honest") -> str:
         """Write ``update``; return ``accepted``, ``incomplete``, ``invalid`` or the reason."""
-        assert self.room is not None
+        assert self.room is not None and self.manager is not None
+        room, lineage = self.room, len(self.room._lineage)
         try:
             await self.room.write(update, None)
         except IncompleteUpdateError:
@@ -181,81 +340,150 @@ class Run:
         else:
             outcome = "accepted"
             self.model.apply_update(update)
+            self.crafted_in_model = self.crafted_in_model or kind != "honest"
+        if outcome == "accepted" and update != EMPTY_UPDATE:  # appended once, as applied
+            assert len(room._lineage) == lineage + 1 and room._lineage[-1] == update, "lineage"
+        else:  # refused, or the empty update: nothing (contract 1.8c §3 item 3)
+            assert len(room._lineage) == lineage, "lineage after a refusal"
+        self.stats["writes"] += 1
         self.stats[outcome] += 1
-        self.check("write")
+        self.stats[f"{kind}_{outcome}"] += 1
+        if kind != "honest":
+            self.stats["crafted"] += 1
+        before = self.shown()
+        await settle(self.manager)  # a retirement at the row bound holds the room lock
+        await self.check("write", retired=self.room.closed)
+        if self.room.closed:  # retired at the row bound: the client reconnects
+            self.stats["retirements"] += 1
+            await self.reopen(before, "retirement")
         return outcome
 
-    def check(self, when: str) -> None:
-        """The room equals its rebuilds; raises AssertionError (a divergence) otherwise."""
-        room = self.room
-        assert room is not None and not room.closed, when
-        live = room.ydoc
-        shown = project(live)
-        assert state_vector(room._shadow) == state_vector(live), f"{when}: shadow state"
-        assert project(room._shadow) == shown, f"{when}: shadow projection"
-        full = live.get_update()
-        # Without the completeness check the document is irregular by construction; the
-        # harness then shows that the rebuilds below diverge, as the review found.
-        assert ACCEPT_INCOMPLETE or is_integrated(live, full), f"{when}: not regular"
-        assert refusal_reason(live, "en") is None, f"{when}: unprojectable"
-        rebuilt: Doc[Any] = Doc()
-        rebuilt.apply_update(full)
-        assert state_vector(rebuilt) == state_vector(live), f"{when}: get_update state"
-        assert project(rebuilt) == shown, f"{when}: get_update projection"
-        assert project(self.model) == shown, f"{when}: the accepted updates in order"
-
-    async def compact(self) -> None:
+    def shown(self) -> tuple[object, dict[int, int]]:
         assert self.room is not None
-        before = project(self.room.ydoc), state_vector(self.room.ydoc)
-        await self.room.compact()
-        self.stats["compactions"] += 1
-        await self.reload(before)
+        return projection_or_code(self.room.ydoc), state_vector(self.room.ydoc)
 
-    async def reload(self, before: tuple[dict[str, Any], dict[int, int]] | None = None) -> None:
+    async def check(self, when: str, *, retired: bool = False) -> None:
+        """One lineage, regular, projectable, and the model; AssertionError (a divergence)."""
+        room = self.room
+        assert room is not None and (retired or not room.closed), when
+        live = room.ydoc
+        shown = projection_or_code(live)
+        self.count_merged(await assert_one_lineage(room, retired=retired))
+        # Without the completeness check the document is irregular by construction.
+        assert ACCEPT_INCOMPLETE or is_integrated(live, live.get_update()), f"{when}: not regular"
+        assert refusal_reason(live, "en") is None, f"{when}: unprojectable"
+        assert state_vector(self.model) == state_vector(live), f"{when}: model state"
+        if COMPACTIONS[0] > self.seen_compactions:
+            self.seen_compactions = COMPACTIONS[0]
+            self.compacted_after_crafted = self.compacted_after_crafted or self.crafted_in_model
+        if projection_or_code(self.model) != shown:
+            # A verified compaction keeps the state vector and the projection, not the internal
+            # structure; an update after it whose origins point into that structure can resolve
+            # differently against the uncompacted history the model has. Only after a crafted
+            # update (contract 1.8c deviation, see the PR); otherwise a divergence.
+            assert self.compacted_after_crafted, f"{when}: the accepted updates in order"
+            self.stats["model_differs_after_compaction"] += 1
+        if projection_or_code(replay([live.get_update()])) != shown:
+            self.stats["rebuild_differs"] += 1  # the gap: not a divergence
+
+    def count_merged(self, count: int) -> None:
+        if count:
+            self.stats["merged_differently"] += count
+
+    async def reopen(self, before: tuple[object, dict[int, int]], what: str) -> None:
+        """The room after an unload, a crash or a retirement: one lineage with the rows."""
         assert self.manager is not None and self.room is not None
-        before = before or (project(self.room.ydoc), state_vector(self.room.ydoc))
         await crash(self.manager)
+        gone = self.room  # out of memory, so its documents can be written to
+        rebuilt = replay([gone.ydoc.get_update()]) if self.honest else None
+        placed = placement(gone.ydoc)
+        assert placement(gone._shadow) == placed, f"{what}: shadow: placement"
+        assert placement(replay(gone._lineage)) == placed, f"{what}: lineage: placement"
+        if rebuilt is not None:  # what a compaction would store, and what a new client holds
+            assert placement(rebuilt) == placed, f"{what}: rebuild: placement"
+            self.stats["rebuilds_placed_alike"] += 1
         room = await self.open()
+        if room.frozen:  # an uncompactable draft at the freeze bound (owner B44 default)
+            self.stats["frozen"] += 1
+            assert self.shown() == before, f"{what}: frozen reload"
+            await crash(self.manager)
+            await self.start()
+            return
+        if not room.compactable:
+            self.stats["uncompactable_loads"] += 1
+        assert self.shown() == before, what
+        self.count_merged(await assert_one_lineage(room, self.engine))
+        await self.check(what)
+
+    async def unload(self) -> None:
+        """``close(discard=False)``: the compaction at unload, then a reload."""
+        assert self.manager is not None and self.record_id is not None
+        before = self.shown()
+        await self.manager.close(self.record_id, discard=False)
+        self.stats["unloads"] += 1
+        await self.reopen(before, "unload")
+
+    async def reload(self) -> None:
         self.stats["reloads"] += 1
-        assert (project(room.ydoc), state_vector(room.ydoc)) == before, "reload"
-        self.check("reload")
+        await self.reopen(self.shown(), "reload")
 
     async def close(self) -> None:
         if self.manager is not None:
             await crash(self.manager)
 
 
-@pytest.mark.parametrize("run", range(RUNS))
-async def test_the_room_matches_its_rebuilds_under_fuzzed_traffic(
-    db_engine: AsyncEngine, run: int
+def report(seed: int, retire_rows: int, stats: dict[str, int]) -> None:
+    """Append one run's statistics to ``LAE_ROOM_FUZZ_REPORT`` (one JSON object per line)."""
+    if REPORT:
+        with open(REPORT, "a") as out:
+            out.write(json.dumps({"seed": seed, "retire_rows": retire_rows, **stats}) + "\n")
+
+
+async def fuzz_run(
+    engine: AsyncEngine, seed: int, updates: int, crafted_share: float, *, honest: bool = False
 ) -> None:
-    seed = FIRST_SEED + run
+    """``honest``: no crafted update (``crafted_share`` 0) and no mutated one either."""
     rng = random.Random(seed)
-    record_id = await create_draft_from_state(db_engine, BASE)
-    fuzz = Run(db_engine, record_id, rng)
-    room = await fuzz.open()
+    fuzz = Run(engine, rng)
+    fuzz.honest = honest
+    hostile = Hostile(rng)
+    await fuzz.start()
     replicas = [copy_of(BASE) for _ in range(REPLICAS)]
     outbox: list[list[bytes]] = [[] for _ in range(REPLICAS)]
+    order_items: list[tuple[int, int]] = []
 
     def reset(r: int) -> None:
-        """Replace replica ``r`` by a new client synced from the room (contract §3 item 9)."""
+        """Replace replica ``r`` by a new client synced from the room (contract 1.8b §3 item 9)."""
         assert fuzz.room is not None
         replicas[r] = Doc()
         replicas[r].apply_update(fuzz.room.ydoc.get_update())
         outbox[r].clear()
         fuzz.stats["resets"] += 1
 
+    restarts = 0
     try:
-        for _ in range(UPDATES):
-            r = rng.randrange(REPLICAS)
-            replica = replicas[r]
-            update = edit(rng, replica)
-            if update and update != b"\x00\x00":
-                outbox[r].append(update)
+        for _ in range(updates):
             room = fuzz.room
             assert room is not None
+            if fuzz.stats["frozen"] > restarts:  # a new draft: new replicas
+                restarts = fuzz.stats["frozen"]
+                replicas = [copy_of(BASE) for _ in range(REPLICAS)]
+                outbox = [[] for _ in range(REPLICAS)]
+                order_items.clear()
+            # Ahead of the share by the replicas' final reconnects, which are honest writes.
+            if fuzz.stats["crafted"] < crafted_share * (fuzz.stats["writes"] + 1 + REPLICAS):
+                kind, crafted = hostile.update(room.ydoc, order_items)
+                await fuzz.write(crafted, kind)
+                continue
+            r = rng.randrange(REPLICAS)
+            replica = replicas[r]
+            update, order_item = edit(rng, replica)
+            if order_item is not None:
+                order_items.append(order_item)
+            if update and update != b"\x00\x00":
+                outbox[r].append(update)
             action = rng.random()
-            if action < 0.55 and outbox[r]:
+            if action < 0.5 and outbox[r]:
                 # One pending update, not necessarily the oldest (reordered), sometimes merged
                 # with others of the same replica, sometimes mutated, sometimes lost for good.
                 picked = outbox[r].pop(rng.randrange(len(outbox[r])))
@@ -263,27 +491,78 @@ async def test_the_room_matches_its_rebuilds_under_fuzzed_traffic(
                     picked = pycrdt.merge_updates(picked, outbox[r].pop(0))
                 if rng.random() < 0.05:
                     continue  # withheld: only a later step 2 brings it
-                mutated = rng.random() < 0.1
+                mutated = rng.random() < 0.1 and not honest
                 outcome = await fuzz.write(mutate(rng, picked) if mutated else picked)
                 if not mutated and outcome not in ("accepted", "incomplete"):
                     reset(r)  # the editor discards its copy after a 4422 (§3 item 9)
-            elif action < 0.7:
+            elif action < 0.65:
                 # The replica's sync step 2: everything it has that the room lacks.
-                outcome = await fuzz.write(replica.get_update(room.ydoc.get_state()))
+                assert fuzz.room is not None
+                outcome = await fuzz.write(replica.get_update(fuzz.room.ydoc.get_state()))
                 outbox[r].clear()
                 if outcome != "accepted":
                     reset(r)
-            elif action < 0.85:
+            elif action < 0.8:
                 # The replica syncs from the room (what the server broadcast or sent it).
-                replica.apply_update(room.ydoc.get_update(replica.get_state()))
-            elif action < 0.93:
-                await fuzz.compact()
+                assert fuzz.room is not None
+                replica.apply_update(fuzz.room.ydoc.get_update(replica.get_state()))
+            elif action < 0.9:
+                await fuzz.unload()
             else:
                 await fuzz.reload()
         for replica in replicas:  # every replica reconnects at the end
             assert fuzz.room is not None
             await fuzz.write(replica.get_update(fuzz.room.ydoc.get_state()))
         await fuzz.reload()
+        share = fuzz.stats["crafted"] / fuzz.stats["writes"]
+        assert share >= crafted_share, f"crafted share {share:.2f} < {crafted_share}"
+        if honest:
+            assert not fuzz.stats["crafted"] and not fuzz.stats["model_differs_after_compaction"]
+            assert not fuzz.stats["rebuild_differs"], "a rebuild of an honest draft differs"
     finally:
-        print(f"seed {seed}: compact_every={fuzz.compact_every} {dict(sorted(fuzz.stats.items()))}")
+        stats = dict(sorted(fuzz.stats.items()))
+        print(f"seed {seed}: retire_rows={fuzz.retire_rows} {stats}")
+        report(seed, fuzz.retire_rows, stats)
         await fuzz.close()
+
+
+COMPACTIONS = [0]
+"""Compactions ``store.compact`` has written in this process (counted by ``old_rebuild``)."""
+
+
+@pytest.fixture
+def old_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Counts compactions. With LAE_ROOM_FUZZ_OLD_REBUILD=1: compaction without verification,
+    as at ``850b643``."""
+    real = store.compact
+
+    async def counted(*args: Any, **kwargs: Any) -> bool:
+        COMPACTIONS[0] += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(store, "compact", counted)
+    if OLD_REBUILD:
+        monkeypatch.setattr(rooms, "compaction_differs", lambda replayed, candidate: None)
+
+
+CASES = (
+    [("mixed", run) for run in range(RUNS)]
+    + [("crafted", run) for run in range(CRAFTED_RUNS)]
+    + [("honest", run) for run in range(HONEST_RUNS)]
+)
+
+
+@pytest.mark.parametrize(("traffic", "run"), CASES)
+async def test_the_room_matches_its_lineage_under_fuzzed_traffic(
+    db_engine: AsyncEngine, traffic: str, run: int, old_rebuild: None
+) -> None:
+    """Mixed runs: at least 10 % crafted updates; crafted-heavy runs: at least 50 %; honest
+    runs: none, and nothing mutated."""
+    if traffic == "mixed":
+        await fuzz_run(db_engine, FIRST_SEED + run, UPDATES, MIXED_CRAFTED_SHARE)
+    elif traffic == "honest":
+        seed = HONEST_SEED_OFFSET + FIRST_SEED + run
+        await fuzz_run(db_engine, seed, UPDATES, 0.0, honest=True)
+    else:
+        seed = CRAFTED_SEED_OFFSET + FIRST_SEED + run
+        await fuzz_run(db_engine, seed, CRAFTED_UPDATES, HEAVY_CRAFTED_SHARE)

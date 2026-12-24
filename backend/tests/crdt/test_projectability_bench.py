@@ -14,6 +14,19 @@ p50/p95 (timed inside ``_check``), and asserts the thresholds:
   0.5 ms;
 - T2, the room's ceiling: small record >= 90 % of today's updates per second; largest LUX
   record >= 50 %.
+
+Issue #226 (contract 1.8c §5) adds, on the same two records:
+
+- T3, one lineage costs nothing per write: the lineage bookkeeping of ``Room._write``
+  (``Room._extend_lineage``, timed inside it) over 1,000 one-character writes, p99 <= 0.02 ms on
+  both; the write p50/p95/p99 are reported (no compaction every 200 updates any more);
+- T4, a refusal at the row bound: ``Room._rebuild_shadow`` (the replay of the state and 5,000
+  one-character rows) p95 <= 40 ms on the largest LUX record;
+- T5, a load at the row bound: ``open`` of a draft with 5,000 one-character rows (read, replay,
+  verify, compact, commit, build the room) p95 <= 250 ms on both
+  records (owner decision 2026-12-23; first set at 150 ms on the largest).
+
+Report the machine's load average (``uptime``) next to every figure.
 """
 
 from __future__ import annotations
@@ -30,9 +43,10 @@ from pycrdt import Doc, Map, Text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.corpus import CORPUS_DIR, load_record
+from lae.crdt import rooms, store
 from lae.crdt.rooms import InMemoryRoomManager, Room
 from lae.projection.project import record_map
-from tests.crdt.helpers import create_record, sample_record, sessions_of
+from tests.crdt.helpers import crash, create_record, sample_record, sessions_of
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("LAE_BENCH") != "1", reason="benchmark: set LAE_BENCH=1 (never in CI)"
@@ -145,3 +159,126 @@ async def test_the_check_meets_its_cost_threshold(db_engine: AsyncEngine, which:
     if max_p95 is not None:
         assert check_p95 <= max_p95, f"T1: check p95 {check_p95:.3f} ms > {max_p95} ms"
     assert share >= min_share, f"T2: {share:.0%} of today's updates per second < {min_share:.0%}"
+
+
+# -- issue #226, contract 1.8c §5: T3, T4, T5 ---------------------------------------------------
+
+LINEAGE_P99_MS = 0.02  # T3, both records
+REBUILD_P95_MS = {"largest-lux": 40.0}  # T4
+LOAD_P95_MS = 250.0  # T5, both records
+BOUND_ROWS = 5_000
+REPEATS = 20
+
+
+class LineageTimedRoom(Room):
+    """The room, with the lineage bookkeeping of ``_write`` timed inside it."""
+
+    lineage_ns: list[int]
+
+    def _extend_lineage(self, update: bytes) -> bool:
+        start = time.perf_counter_ns()
+        try:
+            return super()._extend_lineage(update)
+        finally:
+            self.__dict__.setdefault("lineage_ns", []).append(time.perf_counter_ns() - start)
+
+
+def inserts(doc: Doc[Any], count: int) -> tuple[Doc[Any], list[bytes]]:
+    """A replica of ``doc`` and ``count`` one-character inserts into its first ``Text``."""
+    replica: Doc[Any] = Doc()
+    replica.apply_update(doc.get_update())
+    return replica, more_inserts(replica, count)
+
+
+def more_inserts(replica: Doc[Any], count: int) -> list[bytes]:
+    text = first_text(record_map(replica))
+    assert text is not None
+    updates = []
+    for _ in range(count):
+        before = replica.get_state()
+        text.insert(0, "x")
+        updates.append(replica.get_update(before))
+    return updates
+
+
+async def store_rows(engine: AsyncEngine, record_id: UUID, updates: list[bytes]) -> None:
+    """Append ``updates`` as rows of the draft (epoch 0) in one transaction, as rooms would."""
+    async with sessions_of(engine)() as session, session.begin():
+        for update in updates:
+            assert await store.append_update(session, record_id, 0, update, None) is not None
+
+
+@pytest.mark.parametrize("which", list(RECORDS))
+async def test_one_lineage_costs_nothing_per_write(db_engine: AsyncEngine, which: str) -> None:
+    """T3."""
+    record_id, _ = await create_record(db_engine, data=RECORDS[which])
+    manager = InMemoryRoomManager(sessions_of(db_engine))
+    manager.room_class = LineageTimedRoom
+    async with manager:
+        room = await manager.open(record_id)
+        _replica, updates = inserts(room.ydoc, WRITES)
+        writes: list[float] = []
+        for update in updates:
+            start = time.perf_counter()
+            await room.write(update, None)
+            writes.append((time.perf_counter() - start) * 1000)
+        lineage_ms = [ns / 1e6 for ns in room.__dict__["lineage_ns"]]
+    assert len(lineage_ms) == WRITES
+    p99 = percentile(lineage_ms, 0.99)
+    print(
+        f"\n{which}: T3 lineage bookkeeping p50 {statistics.median(lineage_ms) * 1000:.2f} us "
+        f"p99 {p99 * 1000:.2f} us; write p50 {statistics.median(writes):.2f} ms "
+        f"p95 {percentile(writes, 0.95):.2f} ms p99 {percentile(writes, 0.99):.2f} ms "
+        f"max {max(writes):.2f} ms"
+    )
+    assert p99 <= LINEAGE_P99_MS, f"T3: lineage bookkeeping p99 {p99:.4f} ms > {LINEAGE_P99_MS}"
+
+
+@pytest.mark.parametrize("which", list(RECORDS))
+async def test_a_refusal_and_a_load_at_the_row_bound(
+    db_engine: AsyncEngine, which: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T4 and T5, with 5,000 one-character rows."""
+    record_id, _ = await create_record(db_engine, data=RECORDS[which])
+    sessions = sessions_of(db_engine)
+    manager = InMemoryRoomManager(sessions)
+    room = await manager.open(record_id)
+    replica, updates = inserts(room.ydoc, BOUND_ROWS)
+    await crash(manager)
+
+    loads: list[float] = []
+    for _ in range(REPEATS):  # T5: each load reads, replays, verifies and compacts 5,000 rows
+        await store_rows(db_engine, record_id, updates)
+        manager = InMemoryRoomManager(sessions)
+        start = time.perf_counter()
+        room = await manager.open(record_id)
+        loads.append((time.perf_counter() - start) * 1000)
+        assert room.rows == 0 and room.compactable
+        await crash(manager)
+        updates = more_inserts(replica, BOUND_ROWS)
+
+    # T4: a room whose lineage holds 5,000 rows (its load-time compaction is refused here, so
+    # that the rows stay in the lineage), and the replay a refusal costs.
+    await store_rows(db_engine, record_id, updates)
+    monkeypatch.setattr(rooms, "compaction_differs", lambda replayed, candidate: "projection")
+    manager = InMemoryRoomManager(sessions)
+    room = await manager.open(record_id)
+    assert room.rows == BOUND_ROWS
+    rebuilds: list[float] = []
+    for _ in range(REPEATS):
+        start = time.perf_counter()
+        room._rebuild_shadow()
+        rebuilds.append((time.perf_counter() - start) * 1000)
+    await crash(manager)
+
+    load_p95, rebuild_p95 = percentile(loads, 0.95), percentile(rebuilds, 0.95)
+    print(
+        f"\n{which}: T4 _rebuild_shadow ({BOUND_ROWS} rows) p50 "
+        f"{statistics.median(rebuilds):.1f} ms p95 {rebuild_p95:.1f} ms"
+        f"\n{which}: T5 load ({BOUND_ROWS} rows) p50 {statistics.median(loads):.1f} ms "
+        f"p95 {load_p95:.1f} ms"
+    )
+    if which in REBUILD_P95_MS:
+        limit = REBUILD_P95_MS[which]
+        assert rebuild_p95 <= limit, f"T4: _rebuild_shadow p95 {rebuild_p95:.1f} ms > {limit}"
+    assert load_p95 <= LOAD_P95_MS, f"T5: load p95 {load_p95:.1f} ms > {LOAD_P95_MS} ms"

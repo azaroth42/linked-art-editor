@@ -38,10 +38,11 @@ can only be sent on an open socket (S2 finding 8). In order:
    document and reloads (Step 1.17).
 
 While connected, the server may close with ``4409 stale-epoch`` (the draft was published or
-discarded), ``1012 room-closed`` (the room left memory or the server is restarting: reconnect),
-``4403 ejected``, ``4400 protocol-error``, ``4422 unprojectable-update``, ``4422
-incomplete-update``, ``4100 resync`` (reconnect and resync) or ``1011 persist-failed``
-(likewise). ``y-websocket`` treats 4400-4499 as final and reconnects after any other code.
+discarded), ``1012 room-closed`` (the room left memory, reached its row bound of
+``lae.crdt.rooms`` invariant 11, or the server is restarting: reconnect), ``4403 ejected``,
+``4400 protocol-error``, ``4422 unprojectable-update``, ``4422 incomplete-update``, ``4100
+resync`` (reconnect and resync) or ``1011 persist-failed`` (likewise). ``y-websocket`` treats
+4400-4499 as final and reconnects after any other code.
 
 ``4422 unprojectable-update`` (issue #215, ADR-0047): the socket sent an update that would leave
 the draft unprojectable (``lae.crdt.projectable``). Nothing of it was persisted, applied or sent

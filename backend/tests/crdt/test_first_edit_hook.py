@@ -42,6 +42,7 @@ from tests.crdt.helpers import (
     replica_of,
     sample_record,
     sessions_of,
+    settle,
 )
 from tests.crdt.test_rooms import (
     add_name,
@@ -97,12 +98,12 @@ async def test_the_first_accepted_update_of_an_epoch_fires_once(db_engine: Async
     alice = await create_user(db_engine, "Editor")
     bob = await create_user(db_engine, "Collaborator")
     told = Recorder()
-    async with manager_with(db_engine, told, compact_every=2) as manager:
-        room = await manager.open(record_id, created_by=alice)
+    async with manager_with(db_engine, told, retire_rows=2) as manager:
+        await manager.open(record_id, created_by=alice)
         await manager.snapshot(record_id)
         await make_idle(db_engine, record_id, days=1)  # what an extend changes: the row only
         await manager.apply_update(record_id, EMPTY_UPDATE, alice)
-        await room.compact()
+        await manager.close(record_id, discard=False)  # an unload compaction is not an edit
         await settled(manager)
         assert told.calls == []
 
@@ -110,9 +111,10 @@ async def test_the_first_accepted_update_of_an_epoch_fires_once(db_engine: Async
         await settled(manager)
         assert told.calls == [FirstEdit(record_id, 3, first, alice)]
 
-        await write(manager, record_id, "Second edit", bob)
-        await write(manager, record_id, "Third edit", bob)  # compact_every=2: compacts
-        await room.compact()
+        await write(manager, record_id, "Second edit", bob)  # retire_rows=2: retires, compacts
+        await settle(manager)
+        await write(manager, record_id, "Third edit", bob)  # a load from the compacted state
+        await manager.close(record_id, discard=False)
         await manager.snapshot(record_id)
         await settled(manager)
         assert len(told.calls) == 1

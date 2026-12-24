@@ -21,6 +21,7 @@ from lae.crdt.rooms import (
     DraftSupersededError,
     EpochMismatchError,
     InMemoryRoomManager,
+    RoomClosedError,
 )
 from lae.db.models import CrdtUpdate, Record
 from lae.projection import ops, project
@@ -32,6 +33,7 @@ from tests.crdt.helpers import (
     record_epoch,
     replica_of,
     sessions_of,
+    settle,
     update_count,
 )
 
@@ -162,14 +164,14 @@ async def test_a_publish_waits_for_a_write_in_flight(db_engine: AsyncEngine) -> 
 async def test_last_update_id_tells_a_publish_about_edits_that_compaction_folded_away(
     db_engine: AsyncEngine,
 ) -> None:
-    """A snapshot, then an edit that triggers compaction, then the publish's check.
+    """A snapshot, then an edit that retires the room (compacting it), then the publish's check.
 
     ``max(crdt_updates.id)`` no longer shows the edit (compaction deleted the rows), so a
     publish relying on it would have deleted the draft with the edit in it.
     """
     record_id, _ = await create_record(db_engine)
     sessions = sessions_of(db_engine)
-    async with manager_for(db_engine, compact_every=2) as manager:
+    async with manager_for(db_engine, retire_rows=2) as manager:
         room = await manager.open(record_id)
         assert room.snapshot().last_update_id == 0
         await manager.apply_update(record_id, change(replica_of(room.ydoc), add_name("A")), None)
@@ -186,6 +188,8 @@ async def test_last_update_id_tells_a_publish_about_edits_that_compaction_folded
         await manager.apply_update(
             record_id, change(replica_of(room.ydoc), add_name("After the snapshot")), None
         )
+        await settle(manager)  # the second row: the room retires and compacts
+        assert room.closed
         assert await update_count(db_engine, record_id) == 0  # compacted: no row tells
         async with AsyncSession(db_engine) as session:
             newest = select(func.max(CrdtUpdate.id)).where(CrdtUpdate.record_id == record_id)
@@ -243,25 +247,34 @@ async def test_delete_draft_of_a_missing_record_is_a_no_op(db_engine: AsyncEngin
 
 
 async def test_compaction_racing_with_writers_loses_nothing(db_engine: AsyncEngine) -> None:
-    """Sixty concurrent writers, compaction every 7 updates and explicit compactions in between,
-    then a crash: the reloaded draft has every edit, whatever was compacted when."""
+    """Sixty concurrent writers, a retirement (with compaction) every 7 rows and explicit
+    unload compactions in between, then a crash: the reloaded draft has every edit, whatever was
+    compacted when."""
     record_id, _ = await create_record(db_engine)
     expected = [f"Edit {index:02d}" for index in range(60)]
-    async with manager_for(db_engine, compact_every=7) as manager:
+    async with manager_for(db_engine, retire_rows=7) as manager:
         room = await manager.open(record_id)
         base = room.ydoc.get_update()
 
         async def writer(content: str) -> None:
             replica = replica_of(room.ydoc)
-            await manager.apply_update(record_id, change(replica, add_name(content)), None)
+            update = change(replica, add_name(content))
+            while True:  # a client reconnects when its room left memory, and sends again
+                try:
+                    await manager.apply_update(record_id, update, None)
+                except RoomClosedError:
+                    continue
+                return
 
         async def compactor() -> None:
             for _ in range(20):
-                await room.compact()
+                await manager.close(record_id, discard=False)
                 await asyncio.sleep(0)
 
         await asyncio.gather(compactor(), *(writer(content) for content in expected))
-        assert sorted(names(project(room.ydoc))[1:]) == expected
+        await settle(manager)
+        current = await manager.snapshot(record_id)
+        assert sorted(names(current.jsonld)[1:]) == expected
         assert base  # the hydration itself was never rewritten by a client
         await crash(manager)
     async with manager_for(db_engine) as restarted:

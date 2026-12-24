@@ -8,10 +8,15 @@ Three things live here, all pure functions:
 - ``check_update``, which rejects bytes that are not a Yjs update *before* they are persisted
   (a row that cannot be decoded would otherwise fail every later rehydration);
 - ``is_integrated``, which tells whether a document has integrated the whole of an update. An
-  update that arrives before something it depends on is kept by yrs as *pending*, and
+  update that arrives before something it depends on is kept by yrs as *pending* (or, for a
+  struct whose own client's earlier clocks are missing, integrated out of order), and
   ``Doc.get_update()`` leaves pending structs and pending deletes out (measured on the pinned
-  pycrdt 0.14.13). Compaction therefore must not replace such an update by ``Doc.get_update()``;
-  ``lae.crdt.rooms`` keeps it and merges it into the compacted state at the update level.
+  pycrdt 0.14.13). ``is_integrated`` is the completeness check of ``lae.crdt.rooms`` invariant
+  9: a room accepts an update only if its shadow integrated all of it. It compares clocks, not
+  where yrs put the items, so it cannot tell whether a ``Doc`` rebuilt from ``get_update()``
+  would resolve crafted bytes the same way; that is why a room's document is never rebuilt from
+  ``get_update()`` but replayed from its lineage (``lae.crdt.rooms`` invariant 10), and a
+  compaction is verified before it is written (invariant 4).
 
 Formats (Yjs update v1, lib0 encoding): a var-uint is 7 bits per byte, least significant group
 first, high bit set on every byte but the last. A state vector is ``n, (client, clock) * n``.

@@ -5,8 +5,8 @@ draft goes through it, so a Yjs-wire-compatible sidecar could replace the implem
 ``InMemoryRoomManager`` implements it with ``pycrdt`` and runs only inside the single ``crdt-ws``
 process (decision A4, ADR-0011); other processes call it through ``lae.crdt.client``.
 
-Invariants (decisions B5 and B6, ADR-0027). A reviewer should be able to check each one against
-the method named after it.
+Invariants (decisions B5 and B6, ADR-0027; ADR-0047; ADR-0070). A reviewer should be able to
+check each one against the method named after it.
 
 1. **One hydration per draft epoch** (``InMemoryRoomManager._load``). A draft is hydrated from
    ``records.data`` once, when its ``crdt_drafts`` row is inserted. Every later open of the
@@ -16,25 +16,32 @@ the method named after it.
 2. **Check, then persist, then apply, then broadcast** (``Room._write``; ADR-0047). An update
    is validated (it decodes), then checked (``Room._check``: applied to the room's *shadow*
    ``Doc`` and projected there with the very function ``Room.snapshot`` uses,
-   ``lae.crdt.projectable``), then committed to ``crdt_updates``, then applied to the ``Doc``;
-   the broadcast is triggered by the ``Doc`` changing. An update that would leave the draft
-   unprojectable is refused (``UnprojectableUpdateError``), and so is one that does not
-   integrate completely (``IncompleteUpdateError``, invariant 9): nothing is persisted, applied
-   or sent. So no persisted update leaves the draft unprojectable, and nothing a peer has seen
-   can be missing from the database. The whole step
-   holds the room lock and is shielded from cancellation, so compaction never runs between the
-   check, the commit and the apply. **Memory never falls behind the database either:** if the
-   commit fails (its outcome is then unknown: the acknowledgement of a commit can be lost) or
-   the apply fails, the room is dropped (``RoomFailedError``) and the next open rebuilds it
-   from the rows. Otherwise a later compaction would delete a row the ``Doc`` does not contain.
+   ``lae.crdt.projectable``), then committed to ``crdt_updates``, then applied to the ``Doc``
+   and appended to the room's lineage (invariant 10); the broadcast is triggered by the ``Doc``
+   changing. An update that would leave the draft unprojectable is refused
+   (``UnprojectableUpdateError``), and so is one that does not integrate completely
+   (``IncompleteUpdateError``, invariant 9): nothing is persisted, applied or sent. So no
+   persisted update leaves the draft unprojectable, and nothing a peer has seen can be missing
+   from the database. The whole step holds the room lock and is shielded from cancellation.
+   **Memory never falls behind the database either:** if the commit fails (its outcome is then
+   unknown: the acknowledgement of a commit can be lost) or the apply fails, the room is dropped
+   (``RoomFailedError``) and the next open rebuilds it from the rows. Otherwise a compaction at
+   unload would delete a row the ``Doc`` does not contain.
 3. **A superseded room writes nothing** (``lae.crdt.store.append_update`` / ``compact``). Both
    statements only match a ``crdt_drafts`` row with the room's epoch. When the row is gone or
    has another epoch (the draft was published or discarded while this room was in memory), the
    room is retired: every socket is closed with 4409 and the room is dropped without touching
    the database. ``open`` makes the same check before it returns a room that is in memory.
-4. **Compaction loses nothing** (``Room._compact``). It runs under the room lock, so the
-   ``Doc`` contains every committed update, and the ``Doc`` is regular (invariant 9), so the
-   compacted state ``Doc.get_update()`` is the whole of it. A frozen room compacts nothing.
+4. **Compaction is verified, and happens only at load and at unload** (``_load``,
+   ``Room._compact``; contract 1.8c §2.3, §2.4). A live room never compacts. At load, inside
+   the load's transaction (``records`` ``FOR SHARE``, the draft row ``FOR UPDATE``), and at
+   unload (eviction, ``close(discard=False)``, ``stop``, the row bound), under the room lock and
+   the manager's record lock, the candidate ``Doc.get_update()`` of the replayed document is
+   written only if ``compaction_differs`` finds nothing: a ``Doc`` replayed from the candidate
+   is regular and has the same state vector and the same projection. Otherwise nothing is
+   written, the rows are kept (``compaction_refused``) and the room is not *compactable*. A
+   room loaded from a verified compaction is built from the stored candidate. ``store.compact``
+   leaves ``last_update_id`` and ``last_activity_at`` alone. A frozen room compacts nothing.
 5. **No room is dropped while it has sockets** (``InMemoryRoomManager._retire``; S2 finding 3).
    Sockets are closed with an explicit code first: 4409 ``stale-epoch`` when the draft is gone,
    1012 ``room-closed`` when the room only leaves memory (the client reconnects and the room
@@ -43,25 +50,43 @@ the method named after it.
 7. **One process** (decision A4; ``lae.crdt.instance``). Two managers on one database would each
    compact away rows the other one's ``Doc`` does not contain. ``crdt-ws`` holds a PostgreSQL
    advisory lock for as long as it runs and a second process does not start.
-8. **The shadow holds exactly what the ``Doc`` holds** (``Room._rebuild_shadow``,
-   ``Room._check``). It is built from ``Doc.get_update()`` (exact: invariant 9), changed only
-   by the check of an incoming update, and rebuilt after a refusal (a Yjs update cannot be
-   undone). Whenever the room lock is free and the room is open, the shadow's state and
-   projection equal the ``Doc``'s, so the check of the next update sees what the ``Doc`` would
-   hold after it. Nothing may apply an update to the ``Doc`` except ``Room._write``.
-9. **The ``Doc`` is regular** (``Room._check``, ``InMemoryRoomManager._load``; issue #215
+8. **The shadow is a replay of the lineage** (``Room._rebuild_shadow``, ``Room._check``). It is
+   built by ``replay(room._lineage)`` at construction and after every refusal (a Yjs update
+   cannot be undone), and changed otherwise only by the check of an incoming update. Whenever
+   the room lock is free and the room is open, the shadow is the same document as the ``Doc``
+   (invariant 10), so the check of the next update sees what the ``Doc`` would hold after it.
+   Nothing may apply an update to the ``Doc`` except ``Room._write``.
+9. **Only updates that integrate completely are accepted** (``Room._check``; issue #215
    review). yrs integrates a struct whose own client's earlier clocks are missing as soon as
    its origins are there (Yjs keeps it pending), and what the document then shows depends on
    the order and grouping of the updates. So an update is accepted only if it integrates
-   completely in the shadow (``lae.crdt.protocol.is_integrated``): nothing is ever pending,
-   nothing is ahead of its client's clock, and ``Doc.get_update()``, the rows replayed in order
-   and the compacted state all rebuild the same document. On a socket an incomplete update is
-   dropped while the client's sync step 2 is outstanding (that step 2 carries it again), closes
-   the socket with ``4100 resync`` after it (the client reconnects and its next step 2 carries
-   it) and with final ``4422 incomplete-update`` if it is the step 2 itself. A draft stored
-   before this rule whose rows do not replay completely is *frozen* (read-only, never
-   compacted) until it is published or discarded; one whose rows replay to a regular document
-   is rebuilt from ``get_update()`` and compacted at once.
+   completely in the shadow (``lae.crdt.protocol.is_integrated``): nothing is ever pending and
+   nothing is ahead of its client's clock, so the room's document is one a browser agrees with
+   for everything a browser sends. On a socket an incomplete update is dropped while the
+   client's sync step 2 is outstanding (that step 2 carries it again), closes the socket with
+   ``4100 resync`` after it (the client reconnects and its next step 2 carries it) and with
+   final ``4422 incomplete-update`` if it is the step 2 itself. A draft stored before this rule
+   whose rows do not replay completely, or one of whose rows no longer applies, is *frozen*
+   (read-only, never compacted) until it is published or discarded; one whose rows replay to a
+   regular document is served as replayed (``draft_integrated_late``) and compacted at load if
+   verified.
+10. **One lineage** (``replay``; contract 1.8c, ADR-0070). A ``Doc`` is what the calls that built
+    it make it: crafted bytes that integrate completely can still resolve differently when a
+    ``Doc`` is rebuilt from ``Doc.get_update()``. So the room's document, its shadow and every
+    reload are made by the same calls in the same order: ``replay`` of the room's *lineage*
+    (``Room._lineage``), which is the stored ``crdt_drafts.state`` (as loaded, or as compacted at
+    load), then the epoch's ``crdt_updates`` rows by id, then every update the room accepted
+    since, appended in ``Room._write`` right after the ``Doc`` applied it. A new draft's room is
+    ``replay([state])`` of the state it stores. Nothing in use is ever built from, or brought
+    up to date by, ``Doc.get_update()`` or ``merge_updates``; ``get_update()`` serves only the
+    sync replies, the state a new draft stores, and the compaction candidate (invariant 4).
+11. **The row bound** (``Room._extend_lineage``, ``InMemoryRoomManager._retire_at_bound``). A
+    compactable room retires with ``1012 room-closed`` after the write that brings its lineage
+    to ``retire_rows`` rows or ``retire_bytes`` bytes of updates (``RETIRE_ROWS``,
+    ``RETIRE_BYTES``), compacting at unload; ``y-websocket`` reconnects and its sync step 2
+    carries anything the new room lacks. A room that is not compactable retires at
+    ``freeze_rows`` / ``freeze_bytes`` (``FREEZE_ROWS``, ``FREEZE_BYTES``) and is then loaded
+    frozen. No write is refused because of a bound.
 
 The derived root ``_label`` (Step 1.19a, ADR-0036). ``Room.snapshot`` returns the projection
 with the root ``_label`` derived from the names in the room's ``label_language`` (the
@@ -133,6 +158,7 @@ from lae.crdt.protocol import (
     ProtocolError,
     check_update,
     decode_awareness,
+    decode_state_vector,
     encode_awareness,
     encode_system_message,
     frame_payload,
@@ -141,10 +167,19 @@ from lae.crdt.protocol import (
 from lae.db.models import RecordStatus
 from lae.labels.derive import DEFAULT_LABEL_LANGUAGE
 from lae.logging import get_logger
-from lae.projection import hydrate
+from lae.projection import ProjectionError, hydrate, project
 
-COMPACT_EVERY: Final = 200
-"""Updates appended to ``crdt_updates`` before they are folded into ``crdt_drafts.state`` (B5)."""
+RETIRE_ROWS: Final = 5_000
+"""Rows in a compactable room's lineage before it retires with 1012 (invariant 11; owner B44)."""
+
+RETIRE_BYTES: Final = 16 * 1024 * 1024
+"""Bytes of rows in a compactable room's lineage before it retires (invariant 11; owner B44)."""
+
+FREEZE_ROWS: Final = 20_000
+"""Rows in a room that cannot compact before it retires and reloads frozen (owner B44)."""
+
+FREEZE_BYTES: Final = 64 * 1024 * 1024
+"""Bytes of rows in a room that cannot compact before it retires and reloads frozen (B44)."""
 
 IDLE_SECONDS: Final = 600.0
 """Default time without a socket or a write after which a room leaves memory (B5)."""
@@ -217,6 +252,62 @@ document before it raised)."""
 
 logger = get_logger(__name__)
 _yroom_log = logging.getLogger("lae.crdt.yroom")
+
+
+def replay(parts: Sequence[bytes]) -> Doc[Any]:
+    """A new Doc with each part applied, in order, by Doc.apply_update. Nothing else.
+
+    The only way a document in use is built (invariant 10).
+    """
+    doc: Doc[Any] = Doc()
+    for part in parts:
+        doc.apply_update(part)
+    return doc
+
+
+COMPACTION_ERROR: Final = "error"
+COMPACTION_IRREGULAR: Final = "irregular"
+COMPACTION_STATE: Final = "state"
+COMPACTION_UNPROJECTABLE: Final = "unprojectable"
+COMPACTION_PROJECTION: Final = "projection"
+
+
+def compaction_differs(replayed: Doc[Any], candidate: bytes) -> str | None:
+    """None if replay([candidate]) is the document `replayed` is, for everything the room uses;
+    otherwise what differs. Never raises (KeyboardInterrupt, SystemExit excepted).
+
+    First match wins (contract 1.8c §2.3): ``"error"`` (building the replay or a step below
+    raised; logged), ``"irregular"`` (something of the candidate is pending in its replay),
+    ``"state"`` (the state vectors differ), ``"unprojectable"`` (``replayed`` does not project:
+    such a draft is never compacted), ``"projection"`` (the projections differ, internal node
+    IRIs included, or the candidate's replay does not project at all).
+    """
+    try:
+        rebuilt = replay([candidate])
+        if not is_integrated(rebuilt, candidate):
+            return COMPACTION_IRREGULAR
+        if decode_state_vector(rebuilt.get_state()) != decode_state_vector(replayed.get_state()):
+            return COMPACTION_STATE
+        try:
+            expected = project(replayed)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:
+            return COMPACTION_UNPROJECTABLE
+        try:
+            shown = project(rebuilt)
+        except (ProjectionError, RecursionError):
+            # The replay of the candidate does not project while the draft does: the crafted
+            # case of #215 item 9 (an entry loses its ``_order``). A projection that differs.
+            return COMPACTION_PROJECTION
+        if shown != expected:
+            return COMPACTION_PROJECTION
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as exc:  # a pyo3 PanicException is a BaseException; fail closed
+        logger.error("compaction_check_failed", error=repr(exc))
+        return COMPACTION_ERROR
+    return None
 
 
 class RoomError(Exception):
@@ -329,6 +420,10 @@ class FirstEdit:
 FirstEditHook = Callable[[FirstEdit], None]
 """Called by ``Room._write`` after the first edit is applied: synchronous, must not block."""
 
+RowBoundHook = Callable[["Room"], None]
+"""Called by ``Room._write``, once, when the room reached its row bound (invariant 11):
+synchronous, must not block; the manager only schedules the retirement."""
+
 WriteGate = Callable[[], Awaitable[bool]]
 """Answers whether socket writes are paused now (maintenance mode, Step 2.17); see the module
 docstring, "Maintenance mode"."""
@@ -419,13 +514,19 @@ class Room(YRoom):
         base_version: int,
         contributors: set[UUID],
         last_update_id: int = 0,
-        uncompacted: int = 0,
+        lineage: Sequence[bytes] = (),
+        compactable: bool = True,
         frozen: bool = False,
-        compact_every: int = COMPACT_EVERY,
+        retire_rows: int = RETIRE_ROWS,
+        retire_bytes: int = RETIRE_BYTES,
+        freeze_rows: int = FREEZE_ROWS,
+        freeze_bytes: int = FREEZE_BYTES,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
         on_first_edit: FirstEditHook | None = None,
+        on_row_bound: RowBoundHook | None = None,
         write_gate: WriteGate | None = None,
     ) -> None:
+        """``doc`` must be ``replay(lineage)`` (invariant 10); a frozen room has no lineage."""
         super().__init__(
             ready=True, ydoc=doc, log=_yroom_log, exception_handler=_yroom_exception_handler
         )
@@ -436,11 +537,27 @@ class Room(YRoom):
         self.base_version = base_version
         self.contributors = contributors
         self.last_update_id = last_update_id
-        self.uncompacted = uncompacted
-        """Updates persisted since the last compaction."""
+        self._lineage: list[bytes] = [] if frozen else list(lineage)
+        """The bytes ``self.ydoc`` was built from, in the order they were applied (invariant
+        10): the stored state, then the rows, then every update accepted since."""
+        self.rows = max(len(self._lineage) - 1, 0)
+        """``crdt_updates`` rows in the lineage (everything after the stored state)."""
+        self.row_bytes = sum(len(part) for part in self._lineage[1:])
+        """Their total size in bytes (the state is not counted)."""
+        self.compactable = compactable
+        """False when the load's compaction was refused (``compaction_differs``): the room is not
+        retired at ``retire_rows`` and does not compact at unload (invariant 11)."""
         self.frozen = frozen
-        """The stored draft did not replay completely (invariant 9): read-only, never compacted."""
-        self.compact_every = compact_every
+        """The stored draft did not replay completely (invariant 9), or could not compact and
+        reached the freeze bound (invariant 11): read-only, never compacted."""
+        self.retire_rows = retire_rows
+        self.retire_bytes = retire_bytes
+        self.freeze_rows = freeze_rows
+        self.freeze_bytes = freeze_bytes
+        self.retiring = False
+        """Set once the room reached its row bound and the manager was told (invariant 11)."""
+        self.on_row_bound = on_row_bound
+        """Told, once, that the room reached its row bound; only schedules the retirement."""
         self.label_language = label_language
         """Language of the derived root ``_label`` (``Settings.label_language``, Step 1.19a)."""
         self.on_first_edit = on_first_edit
@@ -449,7 +566,7 @@ class Room(YRoom):
         """Asked before a socket's update is written; ``True`` drops it (maintenance mode)."""
         self.connections: set[Connection] = set()
         self.lock = asyncio.Lock()
-        """Serialises persist-then-apply and compaction."""
+        """Serialises check-persist-apply and the compaction at unload."""
         self.closed = False
         self.superseded = False
         """True once a write or a compaction found the draft row gone (published, discarded)."""
@@ -459,8 +576,8 @@ class Room(YRoom):
         self._empty.set()
         self._runner: asyncio.Task[None] | None = None
         self._shadow: Doc[Any] = Doc()
-        """A second ``Doc`` holding exactly what ``self.ydoc`` holds (invariant 8); a frozen room
-        checks nothing and keeps it empty."""
+        """A second replay of the lineage (invariant 8); a frozen room checks nothing and keeps
+        it empty."""
         if not frozen:
             self._rebuild_shadow()
 
@@ -596,25 +713,43 @@ class Room(YRoom):
                     error=repr(exc),
                 )
                 raise RoomFailedError(str(self.record_id)) from exc
-            # The shadow held what the Doc holds and integrated the update completely, so the
-            # Doc did the same (invariant 9): nothing to keep aside for compaction.
+            # Invariant 10: the Doc changed by exactly this call, so the lineage records it now,
+            # with no await in between.
+            bound = self._extend_lineage(update)
             self.last_update_id = update_id
             if first:
                 self._first_edit(update_id, user_id)
-            self.uncompacted += 1
             if user_id is not None:
                 self.contributors.add(user_id)
             self.touch()
-            if self.uncompacted >= self.compact_every:
-                try:
-                    await self._compact()
-                except DraftSupersededError:
-                    raise
-                except Exception as exc:  # the update itself is safe in crdt_updates
-                    logger.error(
-                        "compaction_failed", record_id=str(self.record_id), error=repr(exc)
-                    )
+            if bound:
+                self._reach_row_bound()
             return update_id
+
+    def _extend_lineage(self, update: bytes) -> bool:
+        """Append an applied update to the lineage; whether the room has now reached its bound.
+
+        One ``list.append``, two additions and one comparison (contract 1.8c §3 item 8). The
+        caller holds the lock and has just applied ``update`` to the ``Doc``.
+        """
+        self._lineage.append(update)
+        self.rows += 1
+        self.row_bytes += len(update)
+        if self.compactable:
+            return self.rows >= self.retire_rows or self.row_bytes >= self.retire_bytes
+        return self.rows >= self.freeze_rows or self.row_bytes >= self.freeze_bytes
+
+    def _reach_row_bound(self) -> None:
+        """Tell the manager, once, that the room should retire (invariant 11); never raises."""
+        if self.retiring:
+            return
+        self.retiring = True
+        if self.on_row_bound is None:
+            return
+        try:
+            self.on_row_bound(self)
+        except Exception as exc:
+            logger.error("row_bound_hook_failed", record_id=str(self.record_id), error=repr(exc))
 
     def _first_edit(self, update_id: int, user_id: UUID | None) -> None:
         """Tell ``on_first_edit``; never raises (the write has succeeded whatever it does)."""
@@ -686,46 +821,52 @@ class Room(YRoom):
             return False
 
     def _rebuild_shadow(self) -> None:
-        """Make the shadow hold exactly what the ``Doc`` holds.
+        """Make the shadow the replay of the lineage, the very calls that built the ``Doc``.
 
-        ``Doc.get_update()`` is the whole of a regular document (invariant 9): nothing is
-        pending and no struct is ahead of its client's clock, so nothing else has to be applied.
+        Never from ``Doc.get_update()``: a crafted update can integrate completely and still be
+        resolved differently in a ``Doc`` rebuilt from it (invariant 10).
         """
-        shadow: Doc[Any] = Doc()
-        shadow.apply_update(self.ydoc.get_update())
-        self._shadow = shadow
+        self._shadow = replay(self._lineage)
 
     async def _persisted(self, update_id: int) -> None:
         """Hook between the commit and the apply. Does nothing; the crash test overrides it."""
 
-    async def compact(self) -> None:
-        """Fold the persisted updates into ``crdt_drafts.state`` (shielded like ``write``)."""
-        await _shielded(self._compact_with_lock())
-
-    async def _compact_with_lock(self) -> None:
-        async with self.lock:
-            if not self.closed:
-                await self._compact()
-
     async def _compact(self) -> None:
-        """Write the compacted state and delete the rows it replaces. The caller holds the lock.
+        """The compaction at unload (invariant 4). The caller holds the room lock and the
+        manager's record lock, and drops the room afterwards.
 
-        The ``Doc`` is regular (invariant 9), so ``Doc.get_update()`` is the whole of it. A
-        frozen room writes nothing: its rows, replayed in their order, are the only grouping
-        that shows its document.
+        Only for an open, compactable, not frozen room with rows. The candidate is the ``Doc``'s
+        ``get_update()``; it is written (``store.compact``, one transaction) only if
+        ``compaction_differs`` finds nothing, else ``compaction_refused`` is logged and nothing is
+        written. Raises ``DraftSupersededError`` if the draft is gone.
         """
-        if self.uncompacted == 0 or self.frozen:
+        if self.closed or self.frozen or not self.compactable or self.rows == 0:
             return
-        state = self.ydoc.get_update()
+        candidate = self.ydoc.get_update()
+        differs = compaction_differs(self.ydoc, candidate)
+        if differs is not None:
+            logger.error(
+                "compaction_refused",
+                record_id=str(self.record_id),
+                draft_epoch=self.draft_epoch,
+                rows=self.rows,
+                differs=differs,
+                when="unload",
+            )
+            return
+        await self._compaction_verified()
         async with self._sessions() as session:
             async with session.begin():
                 current = await store.compact(
-                    session, self.record_id, self.draft_epoch, state, self.last_update_id
+                    session, self.record_id, self.draft_epoch, candidate, self.last_update_id
                 )
         if not current:
             self.closed = self.superseded = True
             raise DraftSupersededError(str(self.record_id))
-        self.uncompacted = 0
+
+    async def _compaction_verified(self) -> None:
+        """Hook between an unload compaction's verification and its transaction; does nothing
+        (tests override it to hold a retirement there)."""
 
     # -- sockets -----------------------------------------------------------------------------
 
@@ -1069,7 +1210,10 @@ class InMemoryRoomManager:
         sessions: async_sessionmaker[AsyncSession],
         *,
         idle_seconds: float = IDLE_SECONDS,
-        compact_every: int = COMPACT_EVERY,
+        retire_rows: int = RETIRE_ROWS,
+        retire_bytes: int = RETIRE_BYTES,
+        freeze_rows: int = FREEZE_ROWS,
+        freeze_bytes: int = FREEZE_BYTES,
         sweep_seconds: float = SWEEP_SECONDS,
         label_language: str = DEFAULT_LABEL_LANGUAGE,
         on_first_edit: Callable[[FirstEdit], Awaitable[None]] | None = None,
@@ -1079,7 +1223,14 @@ class InMemoryRoomManager:
         self.write_gate = write_gate
         """Given to every room: whether socket writes are paused (``crdt-ws``: maintenance)."""
         self.idle_seconds = idle_seconds
-        self.compact_every = compact_every
+        self.retire_rows = retire_rows
+        """A compactable room retires after the write that brings it to this many rows."""
+        self.retire_bytes = retire_bytes
+        """... or to this many bytes of rows."""
+        self.freeze_rows = freeze_rows
+        """A room that cannot compact retires at this many rows and reloads frozen."""
+        self.freeze_bytes = freeze_bytes
+        """... or at this many bytes of rows."""
         self.sweep_seconds = sweep_seconds
         self.label_language = label_language
         """Given to every room this manager opens (``create_crdt_app``: the setting)."""
@@ -1102,14 +1253,19 @@ class InMemoryRoomManager:
             self._sweeper = asyncio.create_task(self._sweep(), name="room-sweeper")
 
     async def stop(self) -> None:
-        """Compact and drop every room, closing its sockets with 1012 so that clients reconnect."""
+        """Compact and drop every room, closing its sockets with 1012 so that clients reconnect.
+
+        Each room is retired under its record lock (invariant 4), like an eviction.
+        """
         sweeper, self._sweeper = self._sweeper, None
         if sweeper is not None:
             sweeper.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sweeper
-        for room in list(self._rooms.values()):
-            await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True)
+        for record_id, room in list(self._rooms.items()):
+            async with self._record_lock(record_id):
+                if self._rooms.get(record_id) is room:
+                    await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True)
         await self._drain_first_edits()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -1150,6 +1306,73 @@ class InMemoryRoomManager:
             task.add_done_callback(self._first_edit_tasks.discard)
 
         return schedule
+
+    def _room_row_bound_hook(self) -> RowBoundHook:
+        """The rooms' synchronous row-bound hook: it only starts the retirement task."""
+
+        def schedule(room: Room) -> None:
+            task = asyncio.create_task(
+                self._retire_at_bound(room), name=f"retire-at-bound-{room.record_id}"
+            )
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+        return schedule
+
+    async def _retire_at_bound(self, room: Room) -> None:
+        """Retire a room that reached its row bound with 1012, compacting it (invariant 11).
+
+        Unlike ``_retire_soon`` the room stays registered until the record lock is held, so an
+        ``open`` of the record waits for the compaction rather than reading the rows under it.
+        """
+        logger.info(
+            "room_retiring",
+            record_id=str(room.record_id),
+            rows=room.rows,
+            row_bytes=room.row_bytes,
+            compactable=room.compactable,
+        )
+        try:
+            async with self._record_lock(room.record_id):
+                if self._rooms.get(room.record_id) is room:
+                    await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True)
+        except Exception as exc:
+            logger.error("room_retirement_failed", record_id=str(room.record_id), error=repr(exc))
+
+    def _new_room(
+        self,
+        record: store.RecordRow,
+        doc: Doc[Any],
+        *,
+        draft_epoch: int,
+        base_version: int,
+        contributors: set[UUID],
+        last_update_id: int = 0,
+        lineage: Sequence[bytes] = (),
+        compactable: bool = True,
+        frozen: bool = False,
+    ) -> Room:
+        return self.room_class(
+            self._sessions,
+            record_id=record.id,
+            record_uri=record.uri,
+            doc=doc,
+            draft_epoch=draft_epoch,
+            base_version=base_version,
+            contributors=contributors,
+            last_update_id=last_update_id,
+            lineage=lineage,
+            compactable=compactable,
+            frozen=frozen,
+            retire_rows=self.retire_rows,
+            retire_bytes=self.retire_bytes,
+            freeze_rows=self.freeze_rows,
+            freeze_bytes=self.freeze_bytes,
+            label_language=self.label_language,
+            on_first_edit=self._room_first_edit_hook(),
+            on_row_bound=self._room_row_bound_hook(),
+            write_gate=self.write_gate,
+        )
 
     async def abandon(self) -> None:
         """Drop every room **without writing anything** and refuse to open rooms from now on.
@@ -1244,67 +1467,159 @@ class InMemoryRoomManager:
         create: bool,
         expected_epoch: int | None = None,
     ) -> Room:
-        """Build the room from the draft rows, or hydrate a new draft (invariant 1)."""
-        async with self._sessions() as session:
-            async with session.begin():
-                # Locked against a concurrent publish until the draft is read or inserted.
-                record = await store.load_record(session, record_id, for_share=True)
-                if record is None:
-                    raise RecordNotFoundError(str(record_id))
-                epoch = record.draft_epoch
-                draft = await store.load_draft(session, record_id, for_update=True)
-                if draft is not None and draft.draft_epoch != epoch:
-                    # Cannot happen while every deletion goes through store.delete_draft.
-                    logger.error(
-                        "stale_draft_deleted",
-                        record_id=str(record_id),
-                        draft_epoch=draft.draft_epoch,
-                        record_epoch=epoch,
-                    )
-                    new_epoch = await store.delete_draft(session, record_id)
-                    assert new_epoch is not None
-                    epoch, draft = new_epoch, None
-                if expected_epoch is not None and expected_epoch != epoch:
-                    raise EpochMismatchError(record_id, epoch)
-                if draft is None:
-                    if not create:
-                        raise DraftNotFoundError(str(record_id))
-                    if record.status is not RecordStatus.ACTIVE:
-                        raise RecordNotEditableError(str(record_id))
-                    doc = hydrate(record.data if content is None else content, record.uri)
-                    await store.insert_draft(
-                        session,
-                        record_id,
-                        draft_epoch=epoch,
-                        base_version=record.version,
-                        state=doc.get_update(),
-                        created_by=created_by,
-                    )
-                    return self.room_class(
-                        self._sessions,
-                        record_id=record_id,
-                        record_uri=record.uri,
-                        doc=doc,
-                        draft_epoch=epoch,
-                        base_version=record.version,
-                        contributors=set(),
-                        compact_every=self.compact_every,
-                        label_language=self.label_language,
-                        on_first_edit=self._room_first_edit_hook(),
-                        write_gate=self.write_gate,
-                    )
-                if content is not None:
-                    raise DraftExistsError(str(record_id))
-                updates = await store.load_updates(session, record_id, draft.draft_epoch)
-        doc = Doc()
+        """Build the room from the draft rows, or hydrate a new draft (invariants 1, 4, 10).
+
+        Everything happens in one transaction that holds ``records`` ``FOR SHARE`` and the draft
+        row ``FOR UPDATE``: the replay, the verification and the compaction at load. If the
+        compaction's statements or the commit fail, ``RoomFailedError`` (nothing registered;
+        what is stored is the old lineage or the new one, whole).
+        """
+        compacting = False
+        try:
+            async with self._sessions() as session:
+                async with session.begin():
+                    # Locked against a concurrent publish until the draft is read or inserted.
+                    record = await store.load_record(session, record_id, for_share=True)
+                    if record is None:
+                        raise RecordNotFoundError(str(record_id))
+                    epoch = record.draft_epoch
+                    draft = await store.load_draft(session, record_id, for_update=True)
+                    if draft is not None and draft.draft_epoch != epoch:
+                        # Cannot happen while every deletion goes through store.delete_draft.
+                        logger.error(
+                            "stale_draft_deleted",
+                            record_id=str(record_id),
+                            draft_epoch=draft.draft_epoch,
+                            record_epoch=epoch,
+                        )
+                        new_epoch = await store.delete_draft(session, record_id)
+                        assert new_epoch is not None
+                        epoch, draft = new_epoch, None
+                    if expected_epoch is not None and expected_epoch != epoch:
+                        raise EpochMismatchError(record_id, epoch)
+                    if draft is None:
+                        if not create:
+                            raise DraftNotFoundError(str(record_id))
+                        if record.status is not RecordStatus.ACTIVE:
+                            raise RecordNotEditableError(str(record_id))
+                        return await self._hydrate(session, record, epoch, content, created_by)
+                    if content is not None:
+                        raise DraftExistsError(str(record_id))
+                    updates = await store.load_updates(session, record_id, draft.draft_epoch)
+                    doc, lineage, frozen = self._replay_stored(record_id, draft, updates)
+                    compactable = True
+                    if not frozen and updates:
+                        candidate = doc.get_update()
+                        differs = compaction_differs(doc, candidate)
+                        rows = len(updates)
+                        row_bytes = sum(len(update) for _id, update in updates)
+                        if differs is None:
+                            compacting = True
+                            if not await store.compact(
+                                session,
+                                record_id,
+                                draft.draft_epoch,
+                                candidate,
+                                through_update_id=updates[-1][0],
+                            ):
+                                # Cannot happen: the row is locked with this very epoch.
+                                raise RoomFailedError(str(record_id))
+                            # Built from the stored candidate, not kept from the replay.
+                            lineage = [candidate]
+                            doc = replay(lineage)
+                        else:
+                            compactable = False
+                            logger.error(
+                                "compaction_refused",
+                                record_id=str(record_id),
+                                draft_epoch=draft.draft_epoch,
+                                rows=rows,
+                                differs=differs,
+                                when="load",
+                            )
+                            if rows >= self.freeze_rows or row_bytes >= self.freeze_bytes:
+                                frozen = True
+                                logger.error(
+                                    "draft_frozen",
+                                    record_id=str(record_id),
+                                    draft_epoch=draft.draft_epoch,
+                                    reason="uncompactable",
+                                )
+        except RoomError:
+            raise
+        except Exception as exc:
+            if not compacting:
+                raise
+            logger.error("compaction_failed", record_id=str(record_id), error=repr(exc))
+            raise RoomFailedError(str(record_id)) from exc
+        return self._loaded(
+            self._new_room(
+                record,
+                doc,
+                draft_epoch=draft.draft_epoch,
+                base_version=draft.base_version,
+                contributors=set(draft.contributors),
+                last_update_id=draft.last_update_id,
+                lineage=lineage,
+                compactable=compactable,
+                frozen=frozen,
+            )
+        )
+
+    async def _hydrate(
+        self,
+        session: AsyncSession,
+        record: store.RecordRow,
+        epoch: int,
+        content: dict[str, Any] | None,
+        created_by: UUID | None,
+    ) -> Room:
+        """A new draft: its room is the replay of the state it stores (contract 1.8c §2.2)."""
+        hydrated = hydrate(record.data if content is None else content, record.uri)
+        state = hydrated.get_update()
+        doc = replay([state])
+        if project(doc) != project(hydrated):  # cannot happen for what hydrate makes
+            logger.error("hydration_not_replayable", record_id=str(record.id))
+            raise RoomFailedError(str(record.id))
+        await store.insert_draft(
+            session,
+            record.id,
+            draft_epoch=epoch,
+            base_version=record.version,
+            state=state,
+            created_by=created_by,
+        )
+        return self._new_room(
+            record,
+            doc,
+            draft_epoch=epoch,
+            base_version=record.version,
+            contributors=set(),
+            lineage=[state],
+        )
+
+    @staticmethod
+    def _replay_stored(
+        record_id: UUID, draft: store.DraftRow, updates: list[tuple[int, bytes]]
+    ) -> tuple[Doc[Any], list[bytes], bool]:
+        """``(document, lineage, frozen)``: the stored state and rows replayed in order.
+
+        The replay of ``replay``, with the bookkeeping of contract 1.8b §3 item 13 read between
+        its calls: whether each part integrated completely when it was applied. A draft stored
+        before #215 whose rows integrated late but replay to a regular document is served as
+        replayed (``draft_integrated_late``); one that is not regular, or one of whose rows no
+        longer applies (its lineage could not be replayed again), is frozen (``draft_frozen``).
+        """
+        doc: Doc[Any] = Doc()
         doc.apply_update(draft.state)
         in_order = is_integrated(doc, draft.state)
-        replayed = [draft.state]
+        lineage = [draft.state]
+        applies = True
         for update_id, update in updates:
             try:
                 doc.apply_update(update)
             except Exception as exc:  # only rows persisted before #215 (checked since)
-                in_order = False
+                applies = False
                 logger.error(
                     "update_not_replayed",
                     record_id=str(record_id),
@@ -1313,54 +1628,29 @@ class InMemoryRoomManager:
                 )
             else:
                 # Every update accepted since #215 integrated completely when it was checked
-                # against this very document (invariant 9), so it does so again here.
+                # against this very sequence of calls (invariants 9, 10), so it does so again.
                 in_order = in_order and is_integrated(doc, update)
-                replayed.append(update)
-        frozen = rebuilt = False
-        if not in_order:
-            # Rows persisted before #215 (invariant 9). Regular now: rebuild from get_update(),
-            # which is what every later rebuild and compaction produces, and compact at once so
-            # that the rows say the same. Not regular: nothing can cut the parts that never
-            # integrated out of it, so the room is frozen.
-            full = doc.get_update()
-            if is_integrated(doc, full) and all(is_integrated(doc, u) for u in replayed):
-                doc = Doc()
-                doc.apply_update(full)
-                rebuilt = True
-                logger.warning(
-                    "draft_rebuilt", record_id=str(record_id), draft_epoch=draft.draft_epoch
-                )
-            else:
-                frozen = True
-                logger.error(
-                    "draft_frozen", record_id=str(record_id), draft_epoch=draft.draft_epoch
-                )
-        room = self._loaded(
-            self.room_class(
-                self._sessions,
-                record_id=record_id,
-                record_uri=record.uri,
-                doc=doc,
-                draft_epoch=draft.draft_epoch,
-                base_version=draft.base_version,
-                contributors=set(draft.contributors),
-                last_update_id=draft.last_update_id,
-                uncompacted=len(updates),
-                frozen=frozen,
-                compact_every=self.compact_every,
-                label_language=self.label_language,
-                on_first_edit=self._room_first_edit_hook(),
-                write_gate=self.write_gate,
+                lineage.append(update)
+        if in_order and applies:
+            return doc, lineage, False
+        # The regularity test of contract 1.8b §3 item 13. ``get_update()`` is only read here,
+        # never applied: the room is the replay above, whichever branch is taken.
+        if (
+            applies
+            and is_integrated(doc, doc.get_update())
+            and all(is_integrated(doc, part) for part in lineage)
+        ):
+            logger.warning(
+                "draft_integrated_late", record_id=str(record_id), draft_epoch=draft.draft_epoch
             )
+            return doc, lineage, False
+        logger.error(
+            "draft_frozen",
+            record_id=str(record_id),
+            draft_epoch=draft.draft_epoch,
+            reason="irregular",
         )
-        if rebuilt:
-            try:
-                await room.compact()
-            except Exception as exc:
-                # The rows would replay to another grouping than the rebuilt document: do not
-                # serve it. The next open tries again.
-                raise RoomFailedError(str(record_id)) from exc
-        return room
+        return doc, [], True
 
     @staticmethod
     def _loaded(room: Room) -> Room:
@@ -1516,8 +1806,9 @@ class InMemoryRoomManager:
         What that step has to respect: ``fn`` must not run in a transaction on the live ``Doc``,
         because the broadcast is triggered by the ``Doc`` changing and would precede the insert
         into ``crdt_updates`` (invariant 2). Run ``fn`` (and each undo) on a private replica
-        that is synced from the room, take the resulting update, and pass it to ``Room.write``.
-        An ``UndoManager`` on that replica gives ``revert``; its stack lives in memory only, so
+        that is synced from the room, take the resulting update, and pass it to ``Room.write``,
+        and so through the lineage (invariant 10; contract 1.8c §7 for batching). An
+        ``UndoManager`` on that replica gives ``revert``; its stack lives in memory only, so
         the step also has to decide what a transaction id means after eviction or a restart.
         Presence for an actor without a socket needs a server-side awareness state as well.
         """
@@ -1574,11 +1865,12 @@ class InMemoryRoomManager:
     async def _retire(self, room: Room, code: int, reason: str, *, compact: bool = False) -> None:
         """Take a room out of service: finish the write in flight, close sockets, stop it.
 
-        With ``compact`` the persisted updates are folded into ``crdt_drafts.state`` first; a
-        failure there loses nothing, because the updates stay in ``crdt_updates``.
+        With ``compact`` the room is compacted at unload first (``Room._compact``, verified;
+        invariant 4); the caller holds the record lock. A failure there loses nothing, because
+        the updates stay in ``crdt_updates``. A manager that abandoned its rooms compacts nothing.
         """
         async with room.lock:  # waits for a write between its commit and its apply
-            if compact and not room.closed:
+            if compact and not room.closed and not self._abandoned:
                 try:
                     await _shielded(room._compact())
                 except DraftSupersededError:
