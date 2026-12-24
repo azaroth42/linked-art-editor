@@ -10,6 +10,10 @@ publish that commits meanwhile is seen whole or not at all. Findings, by entity:
 - ``rows_differ``: its names and words are not ``index_rows(names, class)``;
 - ``pending``: not indexed yet, which is not an error.
 
+A sample is a simple random one (``_SAMPLE``): ``min(sample, published rows)`` entities, whatever
+the size of the table. The summary says how many were ``drawn`` and how many ``checked`` (fewer when
+some were unpublished in between); an audit that checked none of those it drew is not ``complete``.
+
 With ``repair`` each is put right: the facts are written again under the row lock, and what is
 then missing or pending is filled and indexed. Another transaction's
 rows are passed over and tried again (``_all``), so a repair cannot deadlock with a merge.
@@ -70,8 +74,14 @@ _NAMES: Final = (
 _WORDS: Final = (
     "SELECT eid, rank, class, word FROM autocomplete_words WHERE eid = ANY($1::integer[])"
 )
-_URIS: Final = "SELECT uri FROM entity_labels WHERE uri > $1 ORDER BY uri LIMIT $2"
-_ROWS_ESTIMATE: Final = "SELECT reltuples FROM pg_class WHERE oid = 'entity_labels'::regclass"
+_URIS: Final = """
+SELECT uri FROM entity_labels WHERE uri > $1 AND status = 'published' ORDER BY uri LIMIT $2
+"""
+_SAMPLE: Final = """
+SELECT uri FROM entity_labels WHERE status = 'published' ORDER BY random() LIMIT $1
+"""
+"""Reads the whole table, as the sample of ``lae.sync.audit`` does: 2 to 3 s at 8.8M entities.
+``TABLESAMPLE`` takes milliseconds, but draws pages, and may draw none (issue #341)."""
 _FREE: Final = """
 SELECT uri FROM autocomplete_entities WHERE uri = ANY($1::text[]) FOR UPDATE SKIP LOCKED
 """
@@ -90,6 +100,8 @@ ORDER BY updated_at, uri LIMIT $3
 class Findings:
     """What an audit found: entities by finding."""
 
+    drawn: int = 0
+    """Entities chosen to be checked."""
     checked: int = 0
     counts: Counter[str] = field(default_factory=Counter)
     uris: dict[str, list[str]] = field(default_factory=dict)
@@ -103,12 +115,18 @@ class Findings:
             listed.append(uri)
 
     @property
+    def looked(self) -> bool:
+        """Something was checked, unless there was nothing to check."""
+        return self.checked > 0 or self.drawn == 0
+
+    @property
     def errors(self) -> int:
         """Findings that are errors: all but ``pending``."""
         return sum(count for finding, count in self.counts.items() if finding != PENDING)
 
     def report(self) -> dict[str, Any]:
         return {
+            "drawn": self.drawn,
             "checked": self.checked,
             "findings": {finding: self.counts[finding] for finding in FINDINGS},
             "uris": {finding: uris[:MAX_URIS] for finding, uris in sorted(self.uris.items())},
@@ -176,26 +194,15 @@ def _expected(names: Sequence[str], code: int) -> Counter[tuple[Any, ...]]:
 
 
 async def _pages(conn: asyncpg.Connection, sample: int | None) -> AsyncIterator[list[str]]:
-    """The URIs to check: about ``sample`` of them, from pages drawn at random, or all."""
+    """The URIs to check: ``min(sample, published rows)`` drawn at random, or all."""
     if sample is not None:
-        rows = await conn.fetchval(_ROWS_ESTIMATE)
-        if rows > 2 * sample:
-            percent = min(100.0, 200.0 * sample / rows)
-            drawn = await conn.fetch(
-                f"SELECT uri FROM entity_labels TABLESAMPLE SYSTEM ({percent}) LIMIT {sample}"
-            )
-            uris = [row["uri"] for row in drawn]
-            for start in range(0, len(uris), AUDIT_BATCH):
-                yield uris[start : start + AUDIT_BATCH]
-            return
-    after, left = "", sample
-    while left is None or left > 0:
-        size = AUDIT_BATCH if left is None else min(AUDIT_BATCH, left)
-        uris = [row["uri"] for row in await conn.fetch(_URIS, after, size)]
-        if not uris:
-            return
+        uris = [row["uri"] for row in await conn.fetch(_SAMPLE, sample)]
+        for start in range(0, len(uris), AUDIT_BATCH):
+            yield uris[start : start + AUDIT_BATCH]
+        return
+    after = ""
+    while uris := [row["uri"] for row in await conn.fetch(_URIS, after, AUDIT_BATCH)]:
         after = uris[-1]
-        left = None if left is None else left - len(uris)
         yield uris
 
 
@@ -206,11 +213,12 @@ async def check(
     keep_all: bool = False,
     stop: Any = None,
 ) -> Findings:
-    """Audit about ``sample`` entities (``None``: all). ``stop()`` is asked between batches."""
+    """Audit ``sample`` entities (``None``: all). ``stop()`` is asked between batches."""
     found = Findings(keep_all=keep_all)
     async for uris in _pages(conn, sample):
         if stop is not None and await stop():
             break
+        found.drawn += len(uris)
         await audit_batch(conn, uris, found)
     return found
 
@@ -316,10 +324,11 @@ async def audit(
             async with build_lock(conn):
                 found = await check(conn, sample=sample, keep_all=True)
                 tally = await _repair(conn, dsn, found)
-            summary |= {**found.report(), "repair": _outcome(tally), "complete": tally.complete}
+            complete = tally.complete and found.looked
+            summary |= {**found.report(), "repair": _outcome(tally), "complete": complete}
         else:
             found = await check(conn, sample=sample)
-            summary |= {**found.report(), "complete": found.errors == 0}
+            summary |= {**found.report(), "complete": found.errors == 0 and found.looked}
     finally:
         await conn.close()
     return {**summary, "seconds": round(time.monotonic() - started, 2)}
