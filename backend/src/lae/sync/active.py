@@ -271,8 +271,11 @@ class IndexClients:
         """The client of the active index now (``ActiveIndexError`` if the row does not parse)."""
         return self.client(await self._active(session))
 
-    async def current_search(self, session: AsyncSession) -> tuple[QLeverClient, int] | None:
-        """As ``current``, for a query over the search triples, with the index's generation."""
+    async def current_search(
+        self, session: AsyncSession, *, query_timeout: float | None = None
+    ) -> tuple[QLeverClient, int] | None:
+        """As ``current``, for a query over the search triples, with the index's generation;
+        ``query_timeout`` is QLever's own limit for each query (ADR-0071)."""
         index = await self._active(session)
         if not index.configured:
             return None
@@ -283,6 +286,7 @@ class IndexClients:
             self.settings,
             http_client=self.http_client,
             timeout=self.timeout,
+            query_timeout=query_timeout,
             transport=self.search_transport,
         )
         return client, index.generation
