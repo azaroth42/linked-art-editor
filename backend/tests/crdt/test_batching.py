@@ -545,21 +545,26 @@ async def test_a_refusal_is_told_after_the_commit(
 ) -> None:
     """4422 makes the editor delete its local copy: not while what it sent before is unsaved."""
     record_id, _ = await create_record(db_engine)
-    steps = {"before": 1} if commits else {"before": 1, "fail": 1}
+    steps = {"before": 2} if commits else {"before": 2, "fail": 2}
     appended = GatedAppend(db_engine, monkeypatch, **steps)
-    async with manager_for(db_engine) as manager:
+    manager = manager_for(db_engine)
+    (held,) = holding(manager, 1)
+    async with manager:
         room = await manager.open(record_id)
         sender = connection()
         async with serving(manager, room, sender) as (served,):
+            await hold_first(room, held)
             good = Author(room, "Good").update()
             feed(sender, create_update_message(good), create_update_message(bad_update()))
-            await appended.gate.arrived()  # both checked, nothing committed
+            await eventually(lambda: sender.waiting == 2, what="both read")
+            held.proceed.set()
+            await appended.gate.arrived()  # both checked in one batch, nothing committed
             await loop_turns()
-            assert appended.sizes == [1] and sender.waiting == 2
+            assert appended.sizes == [1, 1] and len(room._batch) == 2 and sender.waiting == 2
             assert sender.close_code is None and not served.done()
             appended.gate.proceed.set()
             await asyncio.wait_for(asyncio.shield(served), 10)
-            stored = await update_rows(db_engine, record_id)
+            stored = (await update_rows(db_engine, record_id))[1:]
         if commits:
             assert stored == [good] and not room.closed
             assert (sender.close_code, sender.close_reason) == (
@@ -1250,6 +1255,44 @@ async def test_an_update_before_the_step_2_is_still_dropped_without_closing(
             assert [e["action"] for e in events(logs, "update_incomplete")] == ["dropped"]
             assert socket.close_code is None and socket.synced
             assert (await update_rows(db_engine, record_id))[1:] == [both, later]
+            await assert_one_lineage(room, db_engine)
+
+
+@pytest.mark.parametrize("before", ["incomplete", "unprojectable"])
+async def test_a_step_2_waits_for_what_became_of_the_updates_before_it(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    """Read while they wait: an empty step 2 does not make the incomplete update before it a
+    reason to close, and a step 2 behind a refused update is not written."""
+    record_id, _ = await create_record(db_engine)
+    manager = manager_for(db_engine)
+    (gate,) = holding(manager, 1)
+    async with manager:
+        room = await manager.open(record_id)
+        socket = connection()
+        async with serving(manager, room, socket, synced=False):
+            _replica, _offline, live = offline_then_live(room.ydoc)
+            first = await hold_first(room, gate)
+            with room_logs(monkeypatch) as logs:
+                if before == "incomplete":
+                    feed(socket, create_update_message(live), step_2(EMPTY_UPDATE))
+                else:
+                    mine = Author(room, "Mine").update()
+                    feed(socket, create_update_message(bad_update()), step_2(mine))
+                await eventually(lambda: socket.waiting == 1)
+                await loop_turns()
+                assert not socket.synced
+                gate.proceed.set()
+                await outcomes([first])
+                if before == "incomplete":
+                    await eventually(lambda: socket.synced)
+                    assert [e["action"] for e in events(logs, "update_incomplete")] == ["dropped"]
+                    assert socket.close_code is None
+                else:
+                    await eventually(lambda: socket not in room.connections)
+                    assert socket.close_code == CLOSE_UNPROJECTABLE_UPDATE
+            await eventually(lambda: not room.unsettled())
+            assert await update_count(db_engine, record_id) == 1  # the held one
             await assert_one_lineage(room, db_engine)
 
 
