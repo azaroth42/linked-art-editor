@@ -4149,11 +4149,19 @@ Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078
 owner (owner-questions B51); it does not block anything.
 
 1. **Stored drafts with such rows.** They open read-only, without the refused rows and with
-   everything else. The alternative was an error for the whole draft. Such a row can only have been
-   sent on purpose. The rows stay in `crdt_updates` until the draft is published or discarded, and
-   `stored_update_refused` names them in the log.
+   everything that does not rest on them. The alternative was an error for the whole draft. Such a
+   row can only have been sent on purpose. The rows stay in `crdt_updates` until the draft is
+   published or discarded, and `stored_update_refused` names them in the log.
+   *Review:* "everything else" was too strong. A co-editor's row that names a struct of a refused
+   row is refused with it (it holds the same clock as an origin), and a row that rests on that one
+   stays pending in yrs: neither is shown or published, and the second is not logged. A browser
+   with its own copy of the epoch can show more than the server holds. The reviewer agrees with
+   read-only all the same: an error would take all co-editors' work, read-only takes only what was
+   built on the harmful change, and the person who publishes sees the server's document after a
+   reload. No such draft is known to exist (nothing was deployed before the fix).
 
-2. **Still open: deep nesting can end the process.** About 50,000 shared types nested in each other
+2. **Still open: deep nesting can end the process** (issue #362; the review confirmed it through
+   a room, and one update of 433 KB is enough for the nesting)**.** About 50,000 shared types nested in each other
    (480 KB), then a delete of the outermost, overflow yrs's stack in its recursive delete; 5,000 are
    fine. The projection refuses nesting beyond 64 levels, but only under the root `record`: under
    another root type nobody sees it, and it can be built over many updates. It needs `edit_draft`
@@ -4174,6 +4182,24 @@ owner (owner-questions B51); it does not block anything.
    §9). A replay of accepted fuzz updates in Yjs 13.6.33 showed cases in which Yjs throws or keeps
    something pending that yrs integrates. Browsers do not write such updates.
 
-5. **Seen on the way, not changed:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
+5. **Seen on the way, not changed** (issue #363)**:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
    sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
    the cancellation. The window is short (an idle room evicted during a shutdown).
+
+6. **Found in review, fixed: a state that yrs wrote was refused at the next load.** A Yjs client
+   that inserts inside a surrogate pair (`text.insert(1, "x")` on two emoji) sends updates the
+   room accepts. yrs then writes one half of the pair as an empty string in `get_update()`. The
+   walk refuses an empty string, so after the unload compaction the draft opened frozen for good.
+   On `main` it stayed editable. The stored state is now walked as yrs writes it (contract 1.8b
+   §3 item 15). The editor itself counts code points and cannot do this; another Yjs client (an
+   agent) can. In some 28,000 updates of random Yjs sessions, replayed as a room would accept them, an
+   empty string was the only thing in yrs's own states that the walk refused. Not changed: yrs and
+   Yjs then read such a text differently (yrs keeps the whole emoji, Yjs two replacement
+   characters); that is older than this issue.
+
+7. **Found in review, not changed: two shapes pass that Yjs throws on** (issue #364)**.** An integer value above
+   2^53 (`Integer out of Range`) and a subdocument whose options are not an object. yrs accepts
+   both, and Yjs 13.6.33 throws when it applies the update itself. The state yrs then writes holds
+   both in a form Yjs reads, so a browser that connects afterwards gets the document. What a
+   browser that was connected does with the update it cannot read was not tested. This is the
+   known class of item 4.

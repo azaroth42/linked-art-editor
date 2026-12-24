@@ -14,7 +14,7 @@ Looking for the rule turned up two more cases with ordinary clocks, both on `mai
 2. **Clocks above 2^31 - 1 are refused**, wherever an update names one: sections, ends of structs, origins, parents, delete ranges. Reason `"clock-out-of-range"`, `LAE-CRDT-010`, final `4422`.
 3. **Shapes that Yjs never writes, and that yrs reads differently or does not survive, are not an update** (`4400`, `LAE-CRDT-006`). The list is in contract 1.8b §3 item 14.
 4. **An accepted update must leave a document that can be encoded.** The check calls `get_update()` on the shadow.
-5. **A stored row the walk refuses is left out, and the draft is read-only.** Only if yrs cannot read the rest either is the draft an error (`LAE-CRDT-013`, close code `4423`), and discarding it is the remedy.
+5. **A stored row the walk refuses is left out, and the draft is read-only.** Only if yrs cannot read the rest either is the draft an error (`LAE-CRDT-013`, close code `4423`), and discarding it is the remedy. What rests on a row left out is not shown either. The stored state is walked as yrs writes it: an empty string, which yrs writes after a client cut a surrogate pair, passes there and nowhere else (added in review; contract 1.8b §3 item 15).
 6. **pycrdt and yrs are not patched.**
 
 ## Alternatives considered
@@ -30,4 +30,4 @@ Looking for the rule turned up two more cases with ordinary clocks, both on `mai
 - Loading a draft walks its state and rows as well: about 9 ms for 5,000 one-character rows, and 1 ms for every 1,000 structs in the state. In the load benchmark (T5), where the state grows to 60,000 inserts, loads took 30 to 45 ms longer than on `main` (median 101 to 112 against 70 to 72 ms on the small record, 139 to 150 against 103 to 109 ms on the largest; limit 250 ms at p95).
 - When Yjs or yrs adds a content type, the walk refuses it until it is taught to read it. `scripts/crdt/yjs_updates.mjs` writes the updates that show this.
 - Any client that is not Yjs or yrs has to keep to these shapes.
-- One crash is still possible: about 50,000 shared types nested in each other, then a delete of the outermost. They can be built up over many updates, so a check of single updates cannot rule it out (`docs/questions.md`, "Issue #345" item 2).
+- One crash is still possible: about 50,000 shared types nested in each other, then a delete of the outermost. They can be built up over many updates, so a check of single updates cannot rule it out (`docs/questions.md`, "Issue #345" item 2; issue #362).
