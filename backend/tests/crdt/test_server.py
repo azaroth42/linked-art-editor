@@ -12,6 +12,7 @@ from uuid import UUID
 import httpx
 import pytest
 from pycrdt import (
+    Doc,
     Text,
     YMessageType,
     YSyncMessageType,
@@ -46,12 +47,15 @@ from tests.crdt.helpers import (
     eventually,
     free_port,
     manager_class_with,
+    order_between_itself,
     record_epoch,
+    reorder_first_name,
     replica_of,
     running_server,
     session_cookie,
     update_count,
 )
+from tests.crdt.test_rooms import append_rows
 
 ERRORS_JSON = Path(__file__).resolve().parents[3] / "frontend/public/locales/en/errors.json"
 
@@ -887,6 +891,46 @@ async def test_internal_apply_of_an_incomplete_update_is_422(
         await crdt.apply_update(record_id, offline, None)
         await crdt.apply_update(record_id, live, None)
         assert await update_count(db_engine, record_id) == 2
+
+
+@pytest.mark.parametrize("cause", ["irregular", "uncompactable"])
+async def test_internal_apply_to_a_frozen_draft_is_409_whatever_froze_it(
+    db_url: str, db_engine: AsyncEngine, cause: str
+) -> None:
+    """Issue #320: a draft stored before #215 that does not replay completely, and one that
+    reached the freeze bound (#226), are refused with one code, whose text is true of both."""
+    record_id, _ = await create_record(db_engine)
+    freezing = manager_class_with(freeze_rows=3)
+    async with (
+        running_server(crdt_settings(db_url), manager_class=freezing) as server,
+        httpx.AsyncClient() as http,
+    ):
+        crdt = rpc(server, http)
+        await crdt.open(record_id)
+        room = await server.manager.get(record_id)
+        assert room is not None
+        if cause == "irregular":
+            replica = replica_of(room.ydoc)
+            change(replica, add_name("Offline"))  # never sent: the next one waits for it
+            await append_rows(db_engine, record_id, change(replica, add_name("Live")))
+        else:
+            crafted = order_between_itself(
+                await reorder_first_name(server.manager, record_id, room)
+            )
+            await crdt.apply_update(record_id, crafted, None)  # the third row
+        await crdt.close(record_id, discard=False)
+        await crdt.open(record_id)
+        room = await server.manager.get(record_id)
+        assert room is not None and room.frozen
+        late: Doc[Any] = Doc()
+        record_map(late)["dimension"] = "too late"  # a root key needs no dependency
+        with pytest.raises(CrdtWsError) as refused:
+            await crdt.apply_update(record_id, late.get_update(), None)
+        assert (refused.value.status_code, refused.value.code) == (409, errors.FROZEN_DRAFT)
+        assert refused.value.params == {"record_id": str(record_id)}
+    message = json.loads(ERRORS_JSON.read_text())[errors.FROZEN_DRAFT]
+    assert "earlier version" not in message  # true of the first cause only
+    assert "Publish or discard" in message
 
 
 async def test_a_burst_sent_across_a_retirement_is_not_lost(
