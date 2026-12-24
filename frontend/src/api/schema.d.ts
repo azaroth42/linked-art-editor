@@ -2090,6 +2090,12 @@ export interface components {
             updated_at: string;
         };
         /**
+         * Authority
+         * @description An authority whose records a card links to, in the order they are listed.
+         * @enum {string}
+         */
+        Authority: "aat" | "ulan" | "tgn" | "lcsh" | "lcnaf";
+        /**
          * AutocompleteResult
          * @description One entity in the answer of ``GET /api/search/autocomplete``.
          */
@@ -2522,6 +2528,17 @@ export interface components {
             label: string | null;
         };
         /**
+         * CardEquivalent
+         * @description The record of the same entity in an authority.
+         */
+        CardEquivalent: {
+            authority: components["schemas"]["Authority"];
+            /** Identifier */
+            identifier: string;
+            /** Uri */
+            uri: string;
+        };
+        /**
          * CardIdentifier
          * @description An identifier of the entity.
          */
@@ -2936,6 +2953,8 @@ export interface components {
             classifications?: components["schemas"]["CardConcept"][];
             /** Identifiers */
             identifiers?: components["schemas"]["CardIdentifier"][];
+            /** Equivalents */
+            equivalents?: components["schemas"]["CardEquivalent"][];
             /** Description */
             description?: string | null;
             /** Image */

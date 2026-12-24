@@ -5,6 +5,7 @@ import { openEditor } from "./editing.ts";
 import { IMAGE_SERVICE, READER_BASE_URI } from "./readerRecords.ts";
 import {
   COGNITION_ID,
+  COGNITION_LCSH,
   CONCEPT_LEARNING_ID,
   ELSEWHERE_ID,
   GETTY_CONCEPT,
@@ -87,6 +88,12 @@ test("the card of a record here opens by keyboard and by mouse", async ({ page }
     "href",
     `/id/${COGNITION_ID}`,
   );
+  await expect(card.getByRole("link", { name: /^LCSH sh85027742/ })).toHaveAttribute(
+    "href",
+    COGNITION_LCSH,
+  );
+  // No link to the Wikidata.
+  await expect(card.getByRole("link")).toHaveCount(3);
   await expectOnScreen(page, card);
   await expectNoAxeViolations(page);
   await page.keyboard.press("Escape");
@@ -112,6 +119,7 @@ test("the card of a Getty term says so and links to the Getty", async ({ page })
   await expect(card).toContainText("Getty AAT");
   await expect(card).toContainText("bone and horn");
   const link = card.getByRole("link");
+  await expect(link).toContainText("AAT 300011798");
   await expect(link).toHaveAttribute("href", GETTY_CONCEPT);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");

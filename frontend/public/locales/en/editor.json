@@ -104,6 +104,14 @@
       "broader": "Broader",
       "types": "{count, plural, one {Type} other {Types}}",
       "identifier": "Identifier",
+      "equivalents": "Authority records",
+      "authority": {
+        "aat": "AAT {id}",
+        "ulan": "ULAN {id}",
+        "tgn": "TGN {id}",
+        "lcsh": "LCSH {id}",
+        "lcnaf": "LCNAF {id}"
+      },
       "address": "Address",
       "open_record": "Open record",
       "public_page": "Public page",

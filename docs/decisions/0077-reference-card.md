@@ -14,7 +14,18 @@ No endpoint gave those details for any address. `/api/vocab/entity-labels` gives
 4. **The server fetches nothing outside** (ADR-0054). An image is given only when the record has a IIIF image service, as the address of a 200-pixel rendering. The browser loads it, without a referrer, and the card leaves it out if that fails.
 5. **Links open in a new tab**, so the form stays. A record here opens in the editor ("Open record") and, once published, also on its public page. Anything else opens at its own address. A deleted record has no link.
 6. **The card is a non-modal dialog behind a button of its own**, "About …", next to the reference. It does not open on hover. One is open at a time; Escape, a click outside or leaving it with Tab closes it, and Escape returns the focus to the button.
-7. **An answer is kept for the session** in the browser, per address.
+7. **An answer is kept for the session** in the browser, per address and the browser's languages.
+
+Added 2026-12-24 (issue #360; the order and the five authorities are the owner's, the rest Claude Opus 5.6's):
+
+8. **Texts are in the user's language, else in no language, else in English, else as they are.** This holds for the name, the types, the kinds of identifiers, what the entity is under, and the description.
+   - The user's languages are the ones the browser asks for (`Accept-Language`), as everywhere in the product: the interface exists in English only and there is no preference to set. Each is followed by its base (`fr-CA`, `fr`), and a range matches its variants (`en` finds `en-GB`).
+   - English asked for after another language is the usual end of a browser's list, so it stays behind "no language". Without the header the order is no language, English.
+   - A language that is not stated, or not one of the table in `lae.labels.langtags`, is no language.
+   - The last step is the default label, or the first description.
+   - A name's language and its Primary Name type are also read from the `equivalent` of the concept given: a loaded record names a language that is a record here, and only the `equivalent` says it is aat:300388277. So the card reads the names in the records (at most 300 of each, in the same two statements); `entity_labels` holds such names under `und`.
+   - `match_label` and `resolve_label` are unchanged; the card gives them a longer chain. Other screens keep the chain of `locale_chain` (owner question B53).
+9. **`equivalents`: the entity's records in AAT, ULAN, TGN, LCSH and LCNAF.** Only `http` and `https` addresses of exactly those forms are given, in that order and then by identifier, once for both schemes, at most 50. The card links to them as "AAT 300404670". If the entity's own address is one of them, it is in the list, and "Open its web address", which would be the same link again, is left out.
 
 ## Alternatives
 - **Open on hover.** Not available by touch or keyboard, and in the way of remove, replace and drag.
