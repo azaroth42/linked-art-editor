@@ -67,15 +67,29 @@ Page heading 30 px (24 on narrow screens), section 20, panel 16 semibold, text a
 
 ## Records and their titles
 
-A record is headed by its label in the serif: the `<h1>` of the editor and of the Public Reader, with the class as a chip and, in the editor, "Editing" above it and the id below in `RECORD_ADDRESS`. The label follows one rule everywhere (search results, references, the grid, the reader, the editor): the name in the reader's language, else the installation's default label. The browser's copy of the rule is `frontend/src/crdt/displayLabel.ts`; `editor/RecordHeading.tsx` applies it to the live draft. A record without a label is "Untitled record", muted and italic. Long titles are cut after three lines (four on narrow screens), with the whole title in `title`.
+A record is headed by its label in the serif: the `<h1>` of the editor and of the Public Reader, with the class above it (in the editor after "Editing", in `CLASS_LABEL`: 18 px semibold on `sunken-strong`, ink 12.8:1, with a Yale Blue start edge; in the reader a chip) and the id below in `RECORD_ADDRESS`. The label follows one rule everywhere (search results, references, the grid, the reader, the editor): the name in the reader's language, else the installation's default label. The browser's copy of the rule is `frontend/src/crdt/displayLabel.ts`; `editor/RecordHeading.tsx` applies it to the live draft. A record without a label is "Untitled record", muted and italic. Long titles are cut after three lines (four on narrow screens), with the whole title in `title`.
 
 In the editor, the bar with the connection state and the record's actions (`TOOLBAR`) stays at the top of the window on wide screens. Focused fields are kept clear of it by `scroll-padding` in `index.css`.
+
+### The editor page
+
+Three kinds of thing are on it, and each is a labelled region with a heading of its own:
+
+| Area | Looks like | Holds |
+| :-- | :-- | :-- |
+| **Entry fields** | `SHEET`: the one raised, white surface, with Yale Blue along its top edge; its sections (`SHEET_PART`) are divided by rules across the whole sheet | the form, and an object's Provenance |
+| **Checks and diagram** | `TOOL_AREA`: flat and sunken, small sans headings | the checks and the record diagram |
+| **Add from a web address** | `TOOL_AREA` | what brings content in from outside |
+
+A third tool area, **References and comments**, holds what others say about the record. The tools stand above the form, under the action bar: two side by side where there is room, one column on narrow screens and while the diagram is open, which needs the width. "Go to the entry fields", directly after the title, goes past them; it is always visible on narrow screens, and on wide ones when it has the focus.
+
+Every record form starts with the same sections: Names and Identifiers, Statements, Classifications, the event the entity began with, Images and Web Pages; then what is particular to the class, and "Add details" sections last (ADR-0076). On an object, Provenance is the last part of the sheet.
 
 In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
 
 ## Adding a screen
 
-1. Start with `PAGE_HEADING`, then `CARD`s. Inside a card use `SECTION_HEADING` (a part of the form or page) or `PANEL_HEADING` (a tool or side panel).
+1. Start with `PAGE_HEADING`, then `CARD`s. If one thing on the page is the work and the rest serves it, make that a `SHEET` and the others `TOOL_AREA`s. Inside a card use `SECTION_HEADING` (a part of the form or page) or `PANEL_HEADING` (a tool or side panel).
 2. Controls: `INPUT`, `SELECT`, `TEXTAREA` under a `LABEL`, with `HELP` and `ERROR`. Mark an invalid field with `aria-invalid`; the style follows.
 3. One `PRIMARY_BUTTON` per task; the rest `SECONDARY_BUTTON`, or `SMALL_BUTTON` inside a form. `REMOVE_BUTTON` takes away one entry; `DESTRUCTIVE_BUTTON` destroys a record. A disabled button is an empty outline.
 4. Tables: `TABLE_CARD` on the `<table>`, or `TABLE` inside a card. Cells need no classes.
@@ -84,6 +98,6 @@ In a form, a slot inside a slot has a rule at its start edge; inside an entry th
 7. If a pattern is missing, add it to the shared lists rather than to the screen. Use only tokens and logical utilities (conventions §5).
 8. Do not animate colour when a state changes (a button becoming enabled): the text is unreadable part of the way, and axe catches it. Hover needs no transition either.
 
-Two places keep their own colours: the diagram, whose colours are part of the Markdown people copy out of it (`diagram/toMermaid.ts`), and the map, which takes literal values (`widgets/WktMap.tsx`, the palette written out).
+Two places keep their own colours: the diagram, whose colours are part of the Markdown people copy out of it (`diagram/toMermaid.ts`); the labels of its arrows stand on an opaque box in `surface`, so that no line runs through the words (`diagram/renderMermaid.ts`), and the map, which takes literal values (`widgets/WktMap.tsx`, the palette written out).
 
-Before and after pairs from issue #314 are in `docs/images/look-and-feel/`.
+Before and after pairs from issue #314 are in `docs/images/look-and-feel/`; `editor-areas.webp` there shows the editor page before and after its areas were separated (issue #343).

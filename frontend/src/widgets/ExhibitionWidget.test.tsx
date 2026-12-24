@@ -226,7 +226,7 @@ describe("ExhibitionWidget (issue #208)", () => {
       ELSEWHERE,
     );
     await user.click(
-      await screen.findByRole("option", { name: `Link to ${ELSEWHERE} as Abstract work` }),
+      await screen.findByRole("option", { name: `Link to ${ELSEWHERE} as Propositional Object` }),
     );
     expect(projected(doc).influenced_by).toEqual([
       { id: MANET, type: "Person", _label: "Manet" },

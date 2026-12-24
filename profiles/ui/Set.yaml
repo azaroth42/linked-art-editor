@@ -11,7 +11,7 @@ version: 2
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -34,20 +34,9 @@ sections:
         multiple: true
         required: false
         advanced: false
-      - id: set_type
-        label:
-          en: Type of Set
-        help_text:
-          en: "What kind of set this is, for example a collection, an archival grouping or the objects shown in an exhibition (Exhibition Collection)."
-        path: classified_as
-        widget: classification
-        value_set: vocab:set_types
-        multiple: true
-        required: false
-        advanced: false
   - id: about
     label:
-      en: Description
+      en: Statements
     slots:
       - id: description
         label:
@@ -60,6 +49,76 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
+      - id: set_type
+        label:
+          en: Type of Set
+        help_text:
+          en: "What kind of set this is, for example a collection, an archival grouping or the objects shown in an exhibition (Exhibition Collection)."
+        path: classified_as
+        widget: classification
+        value_set: vocab:set_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: creation
+    label:
+      en: Creation and Use
+    slots:
+      - id: created_by
+        label:
+          en: Creation
+        help_text:
+          en: "When and by whom the set was brought together, for example the date an exhibition's checklist was drawn up."
+        path: created_by
+        widget: event
+        multiple: false
+        required: false
+        advanced: false
+      - id: used_for
+        label:
+          en: Used For
+        help_text:
+          en: "Activities the set was used for and that are recorded in the set itself, for example the curating of a collection. An exhibition refers to its set from its own record."
+        path: used_for[Activity]
+        widget: event
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the set, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the set, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: subjects
+    label:
+      en: Subjects
+    slots:
       - id: subjects
         label:
           en: About
@@ -99,58 +158,6 @@ sections:
           en: "What the members of the set typically are and how they were made, when not every member is described: for example letters written between 1925 and 1989, or paintings by Manet. It describes the set, not one member, and need not be true of every member."
         path: members_exemplified_by
         widget: typical_member
-        multiple: true
-        required: false
-        advanced: false
-  - id: creation
-    label:
-      en: Creation and Use
-    slots:
-      - id: created_by
-        label:
-          en: Creation
-        help_text:
-          en: "When and by whom the set was brought together, for example the date an exhibition's checklist was drawn up."
-        path: created_by
-        widget: event
-        multiple: false
-        required: false
-        advanced: false
-      - id: used_for
-        label:
-          en: Used For
-        help_text:
-          en: "Activities the set was used for and that are recorded in the set itself, for example the curating of a collection. An exhibition refers to its set from its own record."
-        path: used_for[Activity]
-        widget: event
-        value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the set, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages and other online documents about the set, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false

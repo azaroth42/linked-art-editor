@@ -7,7 +7,7 @@ version: 1
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -31,6 +31,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Abstracts, notes and other statements about the text, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: type_of_work
         label:
           en: Type of Text
@@ -39,16 +58,6 @@ sections:
         path: classified_as
         widget: classification
         value_set: vocab:type_of_work
-        multiple: true
-        required: false
-        advanced: false
-      - id: language
-        label:
-          en: Languages
-        help_text:
-          en: The languages the text is written in.
-        path: language
-        widget: language
         multiple: true
         required: false
         advanced: false
@@ -85,6 +94,46 @@ sections:
         path: created_by.took_place_at
         widget: entity_ref
         allowed_classes: [Place]
+        multiple: true
+        required: false
+        advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the text, for example of its cover, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, digital copies and other online documents about the text or carrying it, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: language
+    label:
+      en: Language
+    slots:
+      - id: language
+        label:
+          en: Languages
+        help_text:
+          en: The languages the text is written in.
+        path: language
+        widget: language
         multiple: true
         required: false
         advanced: false
@@ -134,21 +183,6 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: about
-    label:
-      en: Description
-    slots:
-      - id: description
-        label:
-          en: Description
-        help_text:
-          en: Abstracts, notes and other statements about the text, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
-        multiple: true
-        required: false
-        advanced: false
   - id: content
     label:
       en: Content
@@ -182,33 +216,6 @@ sections:
         path: dimension
         widget: dimension
         value_set: vocab:dimension_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the text, for example of its cover, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages, digital copies and other online documents about the text or carrying it, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false

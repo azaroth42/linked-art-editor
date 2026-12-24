@@ -203,10 +203,6 @@ test("a IIIF image service opens in Canvas Panel and a region is added as an ima
   await expect.poll(() => representations(page)).toHaveLength(1);
 
   const digital = page.getByTestId("profile-form").locator('[data-section="digital"]');
-  const details = digital.getByRole("button", { name: "Add details" });
-  if (await details.isVisible()) {
-    await details.click();
-  }
   await digital.getByRole("button", { name: "Show Images 1 in the IIIF viewer" }).click();
   const viewer = digital.getByTestId("iiif-viewer");
   const panel = viewer.locator("canvas-panel");

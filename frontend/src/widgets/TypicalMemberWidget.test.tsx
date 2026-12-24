@@ -140,7 +140,7 @@ describe("TypicalMemberWidget", () => {
     expect(undo.undoStack).toHaveLength(1);
 
     const member = screen.getByRole("group", { name: "Typical Members 1" });
-    expect(within(member).getByText("Kind of member: Object")).toBeTruthy();
+    expect(within(member).getByText("Kind of member: Human-Made Object")).toBeTruthy();
     const type = within(member).getByRole("group", { name: "Type of Work (Typical Members 1)" });
     await user.click(within(type).getByRole("combobox"));
     await user.click(within(type).getByRole("option", { name: "painting" }));

@@ -2,7 +2,7 @@ import { type DragEvent, useCallback, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useIntrospect } from "../api/hooks/introspect.ts";
-import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
+import { PANEL_HEADING, SECONDARY_BUTTON, TOOL_AREA } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { ERROR, FIELD, HELP, INPUT, LABEL, ROW } from "../widgets/styles.ts";
 import { useEditorDrop } from "./dropContext.ts";
@@ -77,7 +77,7 @@ export function UrlDropZone() {
   };
 
   return (
-    <section aria-labelledby={headingId} className={`${CARD} flex w-full flex-col gap-3`}>
+    <section aria-labelledby={headingId} className={TOOL_AREA}>
       <h2 id={headingId} className={PANEL_HEADING}>
         {t("introspect.heading")}
       </h2>

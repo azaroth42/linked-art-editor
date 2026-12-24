@@ -3,7 +3,7 @@ import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from "react-i18next";
 
 import type { ProfileSection, ProfileSlot } from "../api/hooks/editing.ts";
-import { CARD, SECONDARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
+import { SECONDARY_BUTTON, SECTION_HEADING, SHEET_PART } from "../app/styles.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { localized } from "../widgets/vocab.ts";
 import { carriesPayload } from "../workbench/refPayload.ts";
@@ -149,14 +149,14 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
       ref={expandZone.setNodeRef}
       aria-labelledby={headingId}
       data-section={section.id}
-      className={`${CARD} flex w-full flex-col gap-5 sm:p-6`}
+      className={`${SHEET_PART} flex flex-col gap-5`}
       onDragEnter={expandZone.onDragEnter}
       onDragLeave={expandZone.onDragLeave}
       onDrop={expandZone.onDrop}
     >
-      <h2 id={headingId} className={SECTION_HEADING}>
+      <h3 id={headingId} className={SECTION_HEADING}>
         {localized(section.label, language)}
-      </h2>
+      </h3>
       {visible.map(renderSlot)}
       {hidden.length > 0 && (
         <>
