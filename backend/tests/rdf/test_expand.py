@@ -32,7 +32,8 @@ from lae.rdf.expand import (
     owned_subjects,
     strip_stub_attributes,
 )
-from lae.sparql.updates import build_delete_where_subjects, build_update
+from lae.sparql.updates import build_update
+from tests.sparql.support import retraction
 
 from .node_iris import assign_node_iris, corpus_with_node_iris
 
@@ -501,12 +502,12 @@ def test_two_records_embedding_a_node_with_the_same_foreign_id_share_no_subject(
     assert (len(to_delete), len(to_insert)) == (1, 1)
     store.update(build_update(to_delete, to_insert))
     assert triples(store) == a2 | b
-    # Removing A altogether, by diff or by DELETE WHERE over its owned subjects, leaves B whole.
+    # Removing A altogether, by diff or by a retraction of its owned subjects, leaves B whole.
     by_diff = ox.Store()
     by_diff.update(build_update([], a2 | b))
     by_diff.update(build_update(a2, []))
     assert triples(by_diff) == b
-    store.update(build_delete_where_subjects(owned_a))
+    store.update(retraction(owned_a))
     assert triples(store) == b
 
 

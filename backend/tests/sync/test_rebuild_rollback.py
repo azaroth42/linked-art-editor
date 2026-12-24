@@ -14,11 +14,12 @@ from lae.bootstrap.common import (
     QLEVER_INDEX_WATERMARK,
     QLEVER_INDEX_WATERMARK_TIME,
 )
-from lae.sync import rebuild
+from lae.rdf.search_form import SEARCH_VERSION
+from lae.sync import qlever_cli, rebuild
 from lae.sync.active import ACTIVE_KEY, PREVIOUS_KEY, parse_active, parse_previous
 from lae.sync.rebuild import RebuildError, RebuildPhase, RebuildState
 from tests.sync.conftest import insert_event, set_watermark, snapshot_tables
-from tests.sync.rebuild_support import BLUE_PORT, World
+from tests.sync.rebuild_support import BLUE_PORT, World, outdated
 from tests.sync.test_rebuild_no_loss import Held, across, connection
 
 
@@ -227,3 +228,25 @@ async def test_rollback_uses_blues_built_through_and_times(world: World) -> None
     mine = [update for update in blue.sent[sent:] if f"<{uri}>" in update]
     assert mine and all("} WHERE {" not in update for update in mine)
     await world.assert_exact(world.blue, [edited])
+
+
+async def test_the_command_says_what_a_rollback_does_to_search(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Contract 2.20d §5: a previous index of older code is still rolled back to, and
+    ``lae qlever rollback`` says before it acts that search will not answer."""
+    monkeypatch.setattr(qlever_cli, "client_for", lambda index, _: world.make(index))
+    monkeypatch.setattr(qlever_cli, "_control", lambda _: world.control)
+    monkeypatch.setattr(rebuild, "client_for", lambda index, _: world.make(index))
+    assert await qlever_cli.search_warning(world.conn, world.settings) is None  # no previous
+    outdated(world.store(BLUE_PORT))
+    await world.publish("Older Oliver")
+    await world.sync()
+    await world.rebuild()
+    assert await qlever_cli._rollback(world.settings) == 0
+    warned = capsys.readouterr().err
+    assert "search version (none)" in warned and SEARCH_VERSION in warned
+    assert "LAE-SEARCH-007" in warned
+    assert (await world.active()).port == BLUE_PORT
+    # Back again: the index rolled back from is current, so there is nothing to say.
+    assert await qlever_cli.search_warning(world.conn, world.settings) is None

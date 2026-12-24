@@ -9,7 +9,8 @@
     The active and previous index, the current or last rebuild, and the stop command of every
     server a rebuild manages (a legacy index's command needs its name: the operator started it).
 ``rollback``
-    Make the previous index active again (``LAE-QLEVER-014`` when it cannot be).
+    Make the previous index active again (``LAE-QLEVER-014`` when it cannot be). Says first
+    when search will not work on it (another search version, ADR-0074).
 ``abandon``
     Give up the rebuild before its swap (green stopped, its files removed).
 ``audit [--sample N] [--repair]``
@@ -35,8 +36,10 @@ import asyncpg
 
 from lae.bootstrap.common import asyncpg_dsn
 from lae.bootstrap.index import stop_command
+from lae.rdf.search_form import SEARCH_VERSION
 from lae.settings import Settings, get_settings
-from lae.sync.active import ActiveIndexError, IndexClients, read_active
+from lae.sync.active import ActiveIndexError, IndexClients, client_for, read_active
+from lae.sync.qlever_client import QLeverError
 from lae.sync.rebuild import (
     BEFORE_SWAP,
     NOT_CONFIGURED,
@@ -49,6 +52,7 @@ from lae.sync.rebuild import (
     rollback,
     run_rebuild,
 )
+from lae.sync.search_graph import read_search_version
 
 EXIT_OK: Final = 0
 EXIT_FAILED: Final = 1
@@ -191,10 +195,32 @@ def _print_status(answer: dict[str, Any]) -> None:
         print(f"{server['role']} on port {server['port']}: {server['stop']}")
 
 
+async def search_warning(conn: asyncpg.Connection, settings: Settings) -> str | None:
+    """What a rollback does to faceted search, if the previous index lacks this code's search
+    triples (ADR-0074): the rollback itself does not look at them. ``None`` when they are current,
+    or there is no index to ask (``rollback`` then refuses, and says why)."""
+    previous = await read_previous(conn)
+    if previous is None or previous.stopped_at is not None:
+        return None
+    try:
+        async with client_for(previous.index(), settings) as client:
+            version = await read_search_version(client)
+    except QLeverError:
+        return None
+    if version == SEARCH_VERSION:
+        return None
+    return (
+        f"the previous index has search version {version or '(none)'}, this code needs "
+        f"{SEARCH_VERSION}: search answers LAE-SEARCH-007 until the next rebuild"
+    )
+
+
 async def _rollback(settings: Settings) -> int:
     control = _control(settings)
     conn = await _connect(settings)
     try:
+        if warning := await search_warning(conn, settings):
+            print(f"lae qlever rollback: {warning}", file=sys.stderr)
         index = await rollback(conn, settings, control, actor=None)
     finally:
         await conn.close()

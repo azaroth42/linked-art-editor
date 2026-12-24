@@ -17,6 +17,8 @@
 #   QLEVER_CACHE_MAX_SIZE               memory of the result cache         (default 16G)
 #   QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY  largest result kept in the cache   (default 4G)
 #   QLEVER_CACHE_MAX_NUM_ENTRIES        results kept in the cache          (default 10000)
+#   QLEVER_VOCABULARY_TYPE              used when an index is built (default on-disk-compressed;
+#                                       in-memory-compressed: see deploy/README.md)
 # The defaults are sized for the development Mac (18 cores, 128 GB; owner decision 2026-12-23).
 # On a small laptop: QLEVER_NUM_THREADS=4 QLEVER_MEMORY_FOR_QUERIES=4G QLEVER_CACHE_MAX_SIZE=2G
 # QLEVER_CACHE_MAX_SIZE_SINGLE_ENTRY=1G. For a production server see deploy/README.md.
@@ -34,7 +36,7 @@
 # from the sync worker's SPARQL updates, which survive restarts because of PERSIST_UPDATES.
 #
 # qlever get-data  # creates an empty lae-empty.nt
-# qlever index     # builds the index (text index from literals, ql:has-word triples)
+# qlever index     # builds the index
 # qlever start     # starts the server on localhost:$QLEVER_PORT
 # qlever stop      # stops it; pass --cmdline-regex to match only this port (see the Makefile)
 
@@ -55,11 +57,13 @@ CAT_INPUT_FILES   = gzip -dcf ${INPUT_FILES}
 # integers it wraps (beyond 60 bits), so it is only a backstop: the export and every update write
 # an integer QLever cannot hold as an xsd:decimal (lae.rdf.index_form, ADR-0069, issue #293).
 SETTINGS_JSON     = { "ascii-prefixes-only": true, "num-triples-per-batch": 500000, "parser-integer-overflow-behavior": "overflowing-integers-become-doubles" }
-VOCABULARY_TYPE   = on-disk-compressed
+VOCABULARY_TYPE   = $$(printf '%s' "$${QLEVER_VOCABULARY_TYPE:-on-disk-compressed}")
 STXXL_MEMORY      = 4G
 PARALLEL_PARSING  = true
-TEXT_INDEX        = from_literals
-ADD_HAS_WORD_TRIPLES = true
+# No text index and no ql:has-word triples: search reads the words in urn:graph:search, which
+# updates keep right (ADR-0074). ADD_HAS_WORD_TRIPLES must stay away: qlever-control (0.6.0 and
+# 0.7.0) takes any value, `false` too, as true.
+TEXT_INDEX        = none
 
 [server]
 HOST_NAME          = localhost

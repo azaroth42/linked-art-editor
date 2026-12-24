@@ -27,7 +27,8 @@ Terms are grouped by origin. Project-specific terms are marked **[LAE]**.
 - **SPARQL Update:** `INSERT DATA`, `DELETE DATA`, `DELETE WHERE` statements that modify a triplestore.
 - **QLever:** The SPARQL engine used as the derived search and graph index. It is never the system of record.
 - **Delta triples:** QLever's in-memory record of triples added or removed since the index was built. Persisted with `--persist-updates`.
-- **Text index / `ql:contains-word` / `ql:has-word`:** QLever's full-text facilities. The text index is built at index time; freshness after updates is verified in Spike S1.
+- **Text index / `ql:contains-word` / `ql:has-word`:** QLever's full-text facilities. **Not used:** the index is built without them since ADR-0074, so both find nothing. Search has its own words (*search triples*).
+- **Search triples [LAE]:** Triples made for faceted search, in the graph `urn:graph:search`: for each published record its class, reference facets, images, years, folded words and label length. A pure function of the record's published triples; not part of its revisions or exports, and hidden from `/sparql` (ADR-0074).
 - **SERVICE:** SPARQL federation keyword. QLever can call an external SPARQL endpoint inside a query; the project uses this for vector search.
 - **Blue/green rebuild [LAE]:** Building a new QLever index beside the live one from a Postgres snapshot, replaying outbox events past the snapshot watermark, then switching traffic.
 

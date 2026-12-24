@@ -86,6 +86,29 @@ afterEach(() => {
 });
 
 describe("EntityWorkbench", () => {
+  it("searches without asking for facet counts", async () => {
+    const user = userEvent.setup();
+    const requests = stubFetch({
+      "GET /api/search": () =>
+        Response.json({
+          q: "rem",
+          page: 1,
+          page_size: 20,
+          total: 1,
+          results: [{ uri: REMBRANDT.id, id: "rembrandt", type: "Person", label: "Rembrandt" }],
+          facets: [],
+        }),
+    });
+    localStorage.setItem(storageKey("open", USER), "true");
+    renderWorkbench(draft(), vi.fn());
+    await user.click(await screen.findByRole("tab", { name: "Search" }));
+    await user.type(await screen.findByRole("searchbox"), "rem");
+    await screen.findByText("Rembrandt");
+    const paths = requests.map((request) => new URL(request.url).pathname);
+    expect(paths).toContain("/api/search");
+    expect(paths).not.toContain("/api/search/facets");
+  });
+
   it("is closed until opened, and remembers that it is open", async () => {
     const user = userEvent.setup();
     renderWorkbench(draft(), vi.fn());

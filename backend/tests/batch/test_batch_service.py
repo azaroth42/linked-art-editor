@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import pyoxigraph
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -38,6 +39,7 @@ from lae.db.models import (
 )
 from lae.projection import canonical_json, ops
 from lae.publish.errors import NO_DRAFT, VALIDATION_FAILED
+from lae.rdf.search_form import VERSION_LINE, in_search_graph
 from tests.api.conftest import PRIMARY_NAME, Network, insert_record
 from tests.batch.conftest import (
     PAINTING,
@@ -387,6 +389,24 @@ async def test_a_search_or_a_set_selects_through_the_index(
     )
     assert by_search.status_code == 200, by_search.text
     assert by_search.json()["record_ids"] == [str(ids[3])]
+
+
+async def test_a_search_needs_an_index_with_current_search_triples(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """Contract 2.20d §2.12 (test 26): where ``/api/search`` would answer ``LAE-SEARCH-007``."""
+    client = curated.qlever
+    assert client is not None
+    body = {"selector": {"search": {"q": "print"}}}
+    path = "/api/batches/selection"
+    [version] = pyoxigraph.parse(
+        in_search_graph(VERSION_LINE).encode(), format=pyoxigraph.RdfFormat.N_QUADS
+    )
+    client.store.remove(version)  # type: ignore[arg-type]
+    refused = await curated.client.post(path, json=body, headers=editor.headers)
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["code"] == "LAE-BATCH-005"
+    assert refused.json()["params"] == {"reason": "search_index_outdated"}
 
 
 async def test_fill_down_makes_the_value_the_column_shows(

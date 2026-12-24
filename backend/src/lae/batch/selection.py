@@ -8,8 +8,8 @@ A selector names exactly one of:
   §3.2 steps S1-S6), and staging keeps those whose current data has the Set in ``member_of``.
 - ``search``: a search of the workbench, with the parameters of ``GET /api/search`` (``q``,
   ``class``, ``facet.*``); every published record QLever finds for it, as the search pages
-  would list them (``lae.search.facets.where_pattern``). Like the search itself, this sees the
-  index as it was built and synced.
+  would list them (``lae.search.index``). Like the search itself, it needs an index with the
+  search triples of this code (``search_index_outdated`` otherwise).
 - ``ids``: records named by id.
 - ``uses``: every record that refers to one of the batch's old URIs (``list_uri_referrers``);
   the Vocabulary Manager's Replace Across Records.
@@ -30,15 +30,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lae.api.records import RECORD_TYPES
 from lae.batch import errors
 from lae.curation.referrers import ReferrersUnavailable, list_uri_referrers
 from lae.db.models import Record
 from lae.logging import get_logger
-from lae.search.common import active_record_ids, class_iris, normalize_query
-from lae.search.facets import PREFIXES, SearchFilters, checked_filters, search_words, where_pattern
+from lae.search.common import active_record_ids, normalize_query
+from lae.search.facets import checked_filters
+from lae.search.index import SearchFilters, search_words, selection_query
 from lae.settings import Settings
-from lae.sparql import OrderBy, SelectQuery
 from lae.sync.active import ActiveIndexError, IndexClients
 from lae.sync.qlever_client import QLeverError
 
@@ -137,13 +136,8 @@ def build_selection_query(
     its words matched nothing (``q`` without searchable words: no query to run)."""
     q = normalize_query(search.q)
     checked = checked_filters(search.filters(), context_version)
-    by_name = class_iris(context_version)
-    all_classes = sorted(klass for name, klass in by_name.items() if name in RECORD_TYPES)
     words = search_words(q)
-    query = SelectQuery(distinct=True, limit=limit + 1).add_prefixes(PREFIXES)
-    query.add_variables("?s").set_where_pattern(where_pattern(words, checked, all_classes))
-    query.add_order_by(OrderBy(["?s"]))
-    return query.get_text(), bool(q) and not words
+    return selection_query(words, checked, limit), bool(q) and not words
 
 
 async def _searched(
@@ -154,15 +148,18 @@ async def _searched(
     limit: int,
 ) -> tuple[UUID, ...]:
     try:
-        client = None if qlever is None else await qlever.current(session)
+        found = None if qlever is None else await qlever.current_search(session)
     except ActiveIndexError as error:
         raise errors.selection_unavailable("qlever_unavailable") from error
-    if client is None:
+    if qlever is None or found is None:
         raise errors.selection_unavailable("qlever_not_configured")
+    client, generation = found
     sparql, nothing = build_selection_query(search, settings.context_version, limit)
     if nothing:
         return ()
     try:
+        if not await qlever.search_versions.is_current(client, generation):
+            raise errors.selection_unavailable("search_index_outdated")
         rows = await client.query(sparql)
     except QLeverError as error:
         logger.warning("batch_selection_qlever_failed", error=str(error)[:500])

@@ -5,10 +5,16 @@ no state in PostgreSQL to keep right across builds, swaps and rollbacks. ``write
 what the sync worker and a rebuild's replay ask before each batch: search triples are written only
 into an index whose version is the running code's. An index built by older code has none, and
 writing them for some of its records would make a search that looks right and is not.
+
+``SearchVersions`` is what the readers ask: faceted search and batch selection answer only from an
+index with that version (contract §2.8). It remembers the answer for a while, per index.
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
+from collections.abc import Callable
 from typing import Any, Final
 
 from lae.rdf.search_form import (
@@ -88,3 +94,48 @@ async def writes_search(client: QLeverClient) -> bool:
         return False
     await client.update(VERSION_UPDATE)
     return True
+
+
+CURRENT_TTL_S: Final = 60.0
+"""Seconds an index known to be current is not asked again."""
+OUTDATED_TTL_S: Final = 5.0
+"""Seconds before an index that is not current is asked again."""
+
+
+class SearchVersions:
+    """Whether indexes have the running code's search triples, one answer kept per index.
+
+    An index is its generation and its query URL, so a swap or a rollback is asked at once.
+    Callers that ask at the same time share one query; an error is kept for nobody.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._known: dict[tuple[int, str], tuple[float, bool]] = {}
+        self._asking: dict[tuple[int, str], asyncio.Task[bool]] = {}
+
+    async def is_current(self, client: QLeverClient, generation: int) -> bool:
+        """Whether search may answer from ``client``'s index. Raises ``SearchVersionError``."""
+        key = (generation, client.base_url)
+        until, current = self._known.get(key, (0.0, False))
+        if self._clock() < until:
+            return current
+        task = self._asking.get(key)
+        if task is None:
+            task = asyncio.create_task(self._ask(client, key))
+            self._asking[key] = task
+            task.add_done_callback(lambda done: self._asked(key, done))
+        # Shielded: a caller that gives up does not take the answer from the others.
+        return await asyncio.shield(task)
+
+    async def _ask(self, client: QLeverClient, key: tuple[int, str]) -> bool:
+        current = await read_search_version(client) == SEARCH_VERSION
+        self._known = {  # only the live index matters: an older generation is forgotten
+            key: (self._clock() + (CURRENT_TTL_S if current else OUTDATED_TTL_S), current)
+        }
+        return current
+
+    def _asked(self, key: tuple[int, str], task: asyncio.Task[bool]) -> None:
+        del self._asking[key]
+        if not task.cancelled():
+            task.exception()  # taken here in case every caller has given up
