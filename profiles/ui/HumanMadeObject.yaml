@@ -6,7 +6,7 @@ version: 7
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -30,6 +30,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Description
+        help_text:
+          en: Descriptions and other statements about the object, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: type_of_work
         label:
           en: Type of Work
@@ -87,6 +106,32 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: digital
+    label:
+      en: Images and Web Pages
+    slots:
+      - id: representation
+        label:
+          en: Images
+        help_text:
+          en: "Images of the object, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages, IIIF manifests and other online documents about the object, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
   - id: discovery
     label:
       en: Discovery
@@ -127,21 +172,6 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: about
-    label:
-      en: Description
-    slots:
-      - id: description
-        label:
-          en: Description
-        help_text:
-          en: Descriptions and other statements about the object, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
-        multiple: true
-        required: false
-        advanced: false
   - id: visual_content
     label:
       en: Visual Content
@@ -154,33 +184,6 @@ sections:
         path: shows
         widget: entity_ref
         allowed_classes: [VisualItem]
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the object, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages, IIIF manifests and other online documents about the object, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false
@@ -242,6 +245,52 @@ sections:
         widget: entity_ref
         allowed_classes: [HumanMadeObject]
         multiple: true
+        required: false
+        advanced: false
+  - id: history
+    label:
+      en: Events
+    advanced: true
+    slots:
+      - id: used_for
+        label:
+          en: Used For
+        help_text:
+          en: Activities the object was used in, for example a ceremony or a performance.
+        path: used_for[Activity]
+        widget: event
+        value_set: vocab:activity_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: modified_by
+        label:
+          en: Modifications
+        help_text:
+          en: Later changes to the object, for example a restoration or an addition.
+        path: modified_by[Modification]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: removed_by
+        label:
+          en: Removal
+        help_text:
+          en: The events in which the object was removed from a larger object.
+        path: removed_by[PartRemoval]
+        widget: event
+        multiple: true
+        required: false
+        advanced: false
+      - id: destroyed_by
+        label:
+          en: Destruction
+        help_text:
+          en: When and where the object was destroyed.
+        path: destroyed_by
+        widget: event
+        multiple: false
         required: false
         advanced: false
   - id: ownership
@@ -312,52 +361,6 @@ sections:
         path: changed_ownership_through[Acquisition]
         widget: event
         multiple: true
-        required: false
-        advanced: false
-  - id: history
-    label:
-      en: Events
-    advanced: true
-    slots:
-      - id: used_for
-        label:
-          en: Used For
-        help_text:
-          en: Activities the object was used in, for example a ceremony or a performance.
-        path: used_for[Activity]
-        widget: event
-        value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: modified_by
-        label:
-          en: Modifications
-        help_text:
-          en: Later changes to the object, for example a restoration or an addition.
-        path: modified_by[Modification]
-        widget: event
-        multiple: true
-        required: false
-        advanced: false
-      - id: removed_by
-        label:
-          en: Removal
-        help_text:
-          en: The events in which the object was removed from a larger object.
-        path: removed_by[PartRemoval]
-        widget: event
-        multiple: true
-        required: false
-        advanced: false
-      - id: destroyed_by
-        label:
-          en: Destruction
-        help_text:
-          en: When and where the object was destroyed.
-        path: destroyed_by
-        widget: event
-        multiple: false
         required: false
         advanced: false
 grid_columns:

@@ -233,7 +233,7 @@ test("an object's Shows Visual Work creates a visual item, which opens in its fo
   await shows.getByRole("combobox", { name: "Search to add to Shows Visual Work" }).focus();
   const visualTitle = `Visual content of ${title}`;
   await page.keyboard.type(visualTitle);
-  const create = page.getByRole("option", { name: `Create new Visual work “${visualTitle}”…` });
+  const create = page.getByRole("option", { name: `Create new Visual Item “${visualTitle}”…` });
   await expect(create).toBeVisible();
   // Search results (none here) come first; "Create new" is the last option.
   const options = page.getByRole("option");
@@ -242,7 +242,7 @@ test("an object's Shows Visual Work creates a visual item, which opens in its fo
     await page.keyboard.press("ArrowDown");
   }
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Create a new Visual work" });
+  const dialog = page.getByRole("dialog", { name: "Create a new Visual Item" });
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(visualTitle);
   await expectNoAxeViolations(page);
   await page.keyboard.press("Enter");

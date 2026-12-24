@@ -10,10 +10,28 @@
  * - `useMaxWidth: false`: the diagram keeps its natural size and its frame scrolls.
  * - `suppressErrorRendering: true`: a failure is a rejected promise, never an error drawing
  *   added to the page.
+ * - `themeCSS`: the label of an arrow stands on an opaque box ({@link EDGE_LABEL_CSS}).
  *
  * Mermaid keeps global state while it draws, so drawings run one at a time.
  */
 import type { MermaidConfig } from "mermaid";
+
+/**
+ * The background of the drawing: the `surface` token (`index.css`), written out because a
+ * downloaded SVG has no stylesheet but its own.
+ */
+export const DIAGRAM_SURFACE = "#fffefb";
+/** The text of an arrow's label: the `ink` token. */
+export const DIAGRAM_INK = "#231f1a";
+
+/**
+ * An arrow's label interrupts its line: Mermaid's own box is half transparent, so the line shows
+ * through the words. The stroke, in the same colour, is the box's padding.
+ */
+export const EDGE_LABEL_CSS = `
+.edgeLabel rect.background { opacity: 1; fill: ${DIAGRAM_SURFACE}; stroke: ${DIAGRAM_SURFACE}; stroke-width: 6px; stroke-linejoin: round; }
+.edgeLabel text { fill: ${DIAGRAM_INK}; }
+`;
 
 export const MERMAID_CONFIG: MermaidConfig = {
   startOnLoad: false,
@@ -23,6 +41,7 @@ export const MERMAID_CONFIG: MermaidConfig = {
   suppressErrorRendering: true,
   flowchart: { htmlLabels: false, useMaxWidth: false, wrappingWidth: 400 },
   theme: "default",
+  themeCSS: EDGE_LABEL_CSS,
 };
 
 type Mermaid = (typeof import("mermaid"))["default"];

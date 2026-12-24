@@ -120,3 +120,37 @@ test("the diagram's table, Markdown and SVG", async ({ page, context, browser })
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
 });
+
+test("an arrow's label stands on an opaque box, in the page and in the download", async ({
+  page,
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const response = await context.request.post("/api/records", {
+    data: {
+      type: "HumanMadeObject",
+      template: {
+        identified_by: [{ type: "Name", content: "Labelled arrows" }],
+        referred_to_by: [{ type: "LinguisticObject", content: "A note." }],
+      },
+    },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = (await response.json()) as { id: string };
+  await context.close();
+  await openEditor(page, id);
+  await drawer(page).getByRole("button", { name: "Show diagram" }).click();
+  const box = drawn(page).locator("g.edgeLabel rect.background").first();
+  await expect(box).toHaveCSS("opacity", "1");
+  // The `surface` token, which is also the background of the diagram's frame.
+  await expect(box).toHaveCSS("fill", "rgb(255, 254, 251)");
+  await expect(drawer(page).getByTestId("diagram-frame")).toHaveCSS(
+    "background-color",
+    "rgb(255, 254, 251)",
+  );
+
+  const downloading = page.waitForEvent("download");
+  await drawer(page).getByRole("button", { name: "Download SVG" }).click();
+  const file = readFileSync(await (await downloading).path(), "utf8");
+  expect(file).toMatch(/\.edgeLabel rect\.background\s*\{\s*opacity:\s*1/);
+});

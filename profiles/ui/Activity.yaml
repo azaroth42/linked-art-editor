@@ -12,7 +12,7 @@ version: 2
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -35,6 +35,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Provenance statements, notes and other texts about the event, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: activity_type
         label:
           en: Type of Activity
@@ -43,35 +62,6 @@ sections:
         path: classified_as
         widget: classification
         value_set: vocab:activity_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: provenance
-    label:
-      en: Provenance
-    slots:
-      - id: part
-        label:
-          en: Acquisitions, Payments and Transfers of Custody
-        help_text:
-          en: "What changed hands in this provenance event: each acquisition transfers the ownership of one object from the seller to the buyer; each payment is an amount of money paid by someone to someone; each transfer of custody (a loan, its return, a theft) moves an object without changing its owner."
-        path: part
-        widget: provenance
-        value_set: vocab:provenance_part_types
-        multiple: true
-        required: false
-        advanced: false
-  - id: exhibition
-    label:
-      en: Exhibition
-    slots:
-      - id: exhibition
-        label:
-          en: Exhibition
-        help_text:
-          en: "An exhibition is the activity of showing objects at one place and time. Its concept (the idea of the exhibition, with its subjects and curators) is an abstract work of its own, and the objects it shows are the members of a set. An exhibition at several venues has each venue as an exhibition of its own that is part of it."
-        path: used_specific_object[Set]
-        widget: exhibition
         multiple: true
         required: false
         advanced: false
@@ -111,18 +101,58 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: about
+  - id: digital
     label:
-      en: Description
+      en: Images and Web Pages
     slots:
-      - id: description
+      - id: representation
         label:
-          en: Statements
+          en: Images
         help_text:
-          en: Provenance statements, notes and other texts about the event, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
+          en: "Images of the activity, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
+        path: representation[VisualItem]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+      - id: subject_of
+        label:
+          en: Web Pages and Documents
+        help_text:
+          en: Web pages and other online documents about the activity, by URL.
+        path: subject_of[LinguisticObject]
+        widget: digital_object
+        value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: provenance
+    label:
+      en: Provenance
+    slots:
+      - id: part
+        label:
+          en: Acquisitions, Payments and Transfers of Custody
+        help_text:
+          en: "What changed hands in this provenance event: each acquisition transfers the ownership of one object from the seller to the buyer; each payment is an amount of money paid by someone to someone; each transfer of custody (a loan, its return, a theft) moves an object without changing its owner."
+        path: part
+        widget: provenance
+        value_set: vocab:provenance_part_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: exhibition
+    label:
+      en: Exhibition
+    slots:
+      - id: exhibition
+        label:
+          en: Exhibition
+        help_text:
+          en: "An exhibition is the activity of showing objects at one place and time. Its concept (the idea of the exhibition, with its subjects and curators) is an abstract work of its own, and the objects it shows are the members of a set. An exhibition at several venues has each venue as an exhibition of its own that is part of it."
+        path: used_specific_object[Set]
+        widget: exhibition
         multiple: true
         required: false
         advanced: false
@@ -245,33 +275,6 @@ sections:
         path: before
         widget: entity_ref
         allowed_classes: [Activity, Event, Period]
-        multiple: true
-        required: false
-        advanced: false
-  - id: digital
-    label:
-      en: Images and Web Pages
-    advanced: true
-    slots:
-      - id: representation
-        label:
-          en: Images
-        help_text:
-          en: "Images of the activity, by URL: a JPEG or PNG file, a IIIF image service, or a IIIF manifest."
-        path: representation[VisualItem]
-        widget: digital_object
-        value_set: vocab:digital_types
-        multiple: true
-        required: false
-        advanced: false
-      - id: subject_of
-        label:
-          en: Web Pages and Documents
-        help_text:
-          en: Web pages and other online documents about the activity, by URL.
-        path: subject_of[LinguisticObject]
-        widget: digital_object
-        value_set: vocab:digital_types
         multiple: true
         required: false
         advanced: false

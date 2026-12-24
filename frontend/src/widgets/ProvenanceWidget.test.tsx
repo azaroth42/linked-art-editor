@@ -153,7 +153,7 @@ describe("ProvenanceWidget (issue #209)", () => {
     const doc = activity();
     render(doc);
     await user.click(await screen.findByRole("button", { name: "Add acquisition" }));
-    await link(user, "Object (Acquisition 1)", SPRING, "Object");
+    await link(user, "Object (Acquisition 1)", SPRING, "Human-Made Object");
     await link(user, "Ownership from (Acquisition 1)", MANET, "Person");
     await link(user, "Ownership to (Acquisition 1)", PROUST, "Person");
     await user.click(screen.getByRole("button", { name: "Add payment" }));
@@ -227,7 +227,7 @@ describe("ProvenanceWidget (issue #209)", () => {
     const doc = activity();
     render(doc);
     await user.click(await screen.findByRole("button", { name: "Add transfer of custody" }));
-    await link(user, "Object (Transfer of custody 1)", SPRING, "Object");
+    await link(user, "Object (Transfer of custody 1)", SPRING, "Human-Made Object");
     await link(user, "Custody from (Transfer of custody 1)", GETTY, "Group");
     await link(user, "Custody to (Transfer of custody 1)", AIC, "Group");
     const type = screen.getByRole("group", { name: "Type (Transfer of custody 1)" });

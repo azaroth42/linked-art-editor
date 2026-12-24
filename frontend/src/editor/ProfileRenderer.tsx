@@ -52,7 +52,7 @@ export function ProfileRenderer({
   return (
     <WidgetEnvContext.Provider value={env}>
       <SlotFocusContext.Provider value={focus}>
-        <div className="flex w-full flex-col gap-6" data-testid="profile-form">
+        <div className="w-full" data-testid="profile-form">
           {profile.sections.map((section) => (
             <ProfileSectionView key={section.id} section={section} />
           ))}

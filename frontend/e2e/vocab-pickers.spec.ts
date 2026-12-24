@@ -45,7 +45,7 @@ test("a gender is added by keyboard; an unbound classification goes to Other", a
   const form = page.getByTestId("profile-form");
   const classification = form.locator('[data-section="classification"]');
 
-  // Gender waits behind "Add details" in the Classification section.
+  // Gender waits behind "Add details" in the Classifications section.
   const details = classification.getByRole("button", { name: "Add details" });
   await tabTo(page, details);
   await page.keyboard.press("Enter");
@@ -106,11 +106,10 @@ test("a place type is picked from vocab:place_types; any other value stays on it
   const page = await (await browser.newContext()).newPage();
   await openEditor(page, id);
   const form = page.getByTestId("profile-form");
-  const classification = form.locator('[data-section="classification"]');
-  const details = classification.getByRole("button", { name: "Add details" });
-  await tabTo(page, details);
-  await page.keyboard.press("Enter");
-  const card = form.getByRole("group", { name: "Type of Place" });
+  // In the Classifications section, not behind "Add details" (ADR-0076).
+  const card = form
+    .locator('[data-section="classification"]')
+    .getByRole("group", { name: "Type of Place" });
   const search = card.getByRole("combobox", { name: "Search terms for Type of Place" });
   await tabTo(page, search);
   await page.keyboard.type("Cit");

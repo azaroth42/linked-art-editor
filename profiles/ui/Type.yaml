@@ -6,7 +6,7 @@ version: 4
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: names
         label:
@@ -29,24 +29,9 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: hierarchy
-    label:
-      en: Hierarchy
-    slots:
-      - id: broader
-        label:
-          en: Broader Concepts
-        help_text:
-          en: More general concepts this one is a kind of.
-        path: broader
-        widget: entity_ref
-        allowed_classes: [Type]
-        multiple: true
-        required: false
-        advanced: false
   - id: about
     label:
-      en: Description
+      en: Statements
     slots:
       - id: description
         label:
@@ -61,8 +46,7 @@ sections:
         advanced: false
   - id: classification
     label:
-      en: Classification
-    advanced: true
+      en: Classifications
     slots:
       - id: concept_type
         label:
@@ -78,7 +62,6 @@ sections:
   - id: digital
     label:
       en: Images and Web Pages
-    advanced: true
     slots:
       - id: representation
         label:
@@ -99,6 +82,21 @@ sections:
         path: subject_of[LinguisticObject]
         widget: digital_object
         value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: hierarchy
+    label:
+      en: Hierarchy
+    slots:
+      - id: broader
+        label:
+          en: Broader Concepts
+        help_text:
+          en: More general concepts this one is a kind of.
+        path: broader
+        widget: entity_ref
+        allowed_classes: [Type]
         multiple: true
         required: false
         advanced: false

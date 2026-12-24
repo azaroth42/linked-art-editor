@@ -10,7 +10,7 @@ version: 1
 sections:
   - id: identification
     label:
-      en: Identification
+      en: Names and Identifiers
     slots:
       - id: title
         label:
@@ -34,6 +34,25 @@ sections:
         multiple: true
         required: false
         advanced: false
+  - id: about
+    label:
+      en: Statements
+    slots:
+      - id: description
+        label:
+          en: Statements
+        help_text:
+          en: Descriptions and other statements about the work, each with a statement type.
+        path: referred_to_by[LinguisticObject]
+        widget: statement
+        value_set: vocab:statement_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: classification
+    label:
+      en: Classifications
+    slots:
       - id: work_type
         label:
           en: Type of Work
@@ -42,38 +61,6 @@ sections:
         path: classified_as
         widget: entity_ref
         allowed_classes: [Type]
-        multiple: true
-        required: false
-        advanced: false
-  - id: subjects
-    label:
-      en: Subjects
-    slots:
-      - id: subjects
-        label:
-          en: About
-        help_text:
-          en: "What the work is about: for an exhibition its theme, or the artist it is about."
-        path: about
-        widget: entity_ref
-        allowed_classes:
-          - Type
-          - Person
-          - Group
-          - Place
-          - HumanMadeObject
-          - LinguisticObject
-          - VisualItem
-          - Set
-          - DigitalObject
-          - Activity
-          - Event
-          - Period
-          - Material
-          - Language
-          - Currency
-          - MeasurementUnit
-          - PropositionalObject
         multiple: true
         required: false
         advanced: false
@@ -126,25 +113,9 @@ sections:
         multiple: true
         required: false
         advanced: false
-  - id: about
-    label:
-      en: Description
-    slots:
-      - id: description
-        label:
-          en: Statements
-        help_text:
-          en: Descriptions and other statements about the work, each with a statement type.
-        path: referred_to_by[LinguisticObject]
-        widget: statement
-        value_set: vocab:statement_types
-        multiple: true
-        required: false
-        advanced: false
   - id: digital
     label:
       en: Images and Web Pages
-    advanced: true
     slots:
       - id: representation
         label:
@@ -165,6 +136,38 @@ sections:
         path: subject_of[LinguisticObject]
         widget: digital_object
         value_set: vocab:digital_types
+        multiple: true
+        required: false
+        advanced: false
+  - id: subjects
+    label:
+      en: Subjects
+    slots:
+      - id: subjects
+        label:
+          en: About
+        help_text:
+          en: "What the work is about: for an exhibition its theme, or the artist it is about."
+        path: about
+        widget: entity_ref
+        allowed_classes:
+          - Type
+          - Person
+          - Group
+          - Place
+          - HumanMadeObject
+          - LinguisticObject
+          - VisualItem
+          - Set
+          - DigitalObject
+          - Activity
+          - Event
+          - Period
+          - Material
+          - Language
+          - Currency
+          - MeasurementUnit
+          - PropositionalObject
         multiple: true
         required: false
         advanced: false
