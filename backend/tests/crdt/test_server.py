@@ -887,3 +887,40 @@ async def test_internal_apply_of_an_incomplete_update_is_422(
         await crdt.apply_update(record_id, offline, None)
         await crdt.apply_update(record_id, live, None)
         assert await update_count(db_engine, record_id) == 2
+
+
+async def test_a_burst_sent_across_a_retirement_is_not_lost(
+    db_url: str, db_engine: AsyncEngine
+) -> None:
+    """Contract 1.8c §2.5: frames the client sent on the old socket after the room reached its
+    bound (the server no longer reads them) come back with the reconnect's step 2 (added by the
+    review of PR #308)."""
+    record_id, _ = await create_record(db_engine)
+    _, token = await user_with_token(db_engine, "Editor")
+    retiring = manager_class_with(retire_rows=3)
+    async with running_server(crdt_settings(db_url), manager_class=retiring) as server:
+        client = YClient(server.ws_url(record_id, token=token, epoch=0))
+        await client.connect()
+        await client.wait_synced()
+        burst = [f"Burst {number}" for number in range(12)]
+        for content in burst:  # twelve frames at once; the third reaches the bound
+            add_name(content)(client.doc)
+        code, reason = await client.wait_closed(15)
+        assert (code, reason) == (1012, "room-closed")
+        saved = names((await server.manager.snapshot(record_id)).jsonld)
+        assert saved[:4] == ["First name", *burst[:3]]
+        assert len(saved) < 1 + len(burst), "the retirement did not cut the burst: nothing shown"
+        await client.close()
+
+        await client.connect()  # what y-websocket does after 1012
+        await client.wait_synced()
+        expected = ["First name", *burst]
+
+        async def server_has_all() -> bool:
+            return names((await server.manager.snapshot(record_id)).jsonld) == expected
+
+        await eventually(server_has_all, what="the step 2 carried the rest of the burst")
+        assert await update_count(db_engine, record_id) == 1  # as one row: the step 2
+        assert names(client.project()) == expected
+        assert client.close_code is None
+        await client.close()

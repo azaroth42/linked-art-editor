@@ -39,10 +39,18 @@ Not divergences, but counted:
   lineage and its reloads; this is the server/browser disagreement contract 1.8c §9 leaves out of
   scope. Without a crafted update before the compaction a differing model is a divergence.
 
+*Honest* runs (added by the review of PR #308) send no crafted and no mutated update: only what
+replicas produce, reordered, withheld, merged or as a step 2. In them the model must agree after
+every write, compactions included, and each time the room leaves memory a ``Doc`` rebuilt from its
+``get_update()`` must place every item as the room's document did. That is the evidence that a
+verified compaction changes nothing for a draft no crafted update reached, i.e. that
+``model_differs_after_compaction`` is bounded to crafted updates (contract 1.8c §10.1 item 2).
+
 CI runs a few short runs. Locally, scale it (never in CI; it is the evidence of the PR):
 
     LAE_ROOM_FUZZ_RUNS=500 LAE_ROOM_FUZZ_UPDATES=500 \\
     LAE_ROOM_FUZZ_CRAFTED_RUNS=1500 LAE_ROOM_FUZZ_CRAFTED_UPDATES=60 \\
+    LAE_ROOM_FUZZ_HONEST_RUNS=300 \\
         uv run pytest -n 4 tests/crdt/test_room_fuzz.py
 
 ``LAE_ROOM_FUZZ_REPORT=<path>`` appends one JSON line of statistics per run.
@@ -103,6 +111,7 @@ RUNS = int(os.environ.get("LAE_ROOM_FUZZ_RUNS", "4"))
 UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_UPDATES", "120"))
 CRAFTED_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_RUNS", "2"))
 CRAFTED_UPDATES = int(os.environ.get("LAE_ROOM_FUZZ_CRAFTED_UPDATES", "60"))
+HONEST_RUNS = int(os.environ.get("LAE_ROOM_FUZZ_HONEST_RUNS", "2"))
 FIRST_SEED = int(os.environ.get("LAE_ROOM_FUZZ_SEED", "0"))
 ACCEPT_INCOMPLETE = os.environ.get("LAE_ROOM_FUZZ_ACCEPT_INCOMPLETE") == "1"
 OLD_REBUILD = os.environ.get("LAE_ROOM_FUZZ_OLD_REBUILD") == "1"
@@ -113,6 +122,7 @@ RETIRE_ROWS = [3, 7, 25, 5_000]
 MIXED_CRAFTED_SHARE = 0.10
 HEAVY_CRAFTED_SHARE = 0.50
 CRAFTED_SEED_OFFSET = 1_000_000
+HONEST_SEED_OFFSET = 2_000_000
 
 
 class AcceptingIncomplete(Room):
@@ -289,6 +299,8 @@ class Run:
         """A crafted update was accepted since the base."""
         self.compacted_after_crafted = False
         """... and a verified compaction followed it: the model may differ from then on."""
+        self.honest = False
+        """An honest run: a rebuild from ``get_update()`` must be the room's document."""
         self.stats: Counter[str] = Counter()
 
     async def start(self) -> Room:
@@ -383,9 +395,13 @@ class Run:
         assert self.manager is not None and self.room is not None
         await crash(self.manager)
         gone = self.room  # out of memory, so its documents can be written to
+        rebuilt = replay([gone.ydoc.get_update()]) if self.honest else None
         placed = placement(gone.ydoc)
         assert placement(gone._shadow) == placed, f"{what}: shadow: placement"
         assert placement(replay(gone._lineage)) == placed, f"{what}: lineage: placement"
+        if rebuilt is not None:  # what a compaction would store, and what a new client holds
+            assert placement(rebuilt) == placed, f"{what}: rebuild: placement"
+            self.stats["rebuilds_placed_alike"] += 1
         room = await self.open()
         if room.frozen:  # an uncompactable draft at the freeze bound (owner B44 default)
             self.stats["frozen"] += 1
@@ -423,9 +439,13 @@ def report(seed: int, retire_rows: int, stats: dict[str, int]) -> None:
             out.write(json.dumps({"seed": seed, "retire_rows": retire_rows, **stats}) + "\n")
 
 
-async def fuzz_run(engine: AsyncEngine, seed: int, updates: int, crafted_share: float) -> None:
+async def fuzz_run(
+    engine: AsyncEngine, seed: int, updates: int, crafted_share: float, *, honest: bool = False
+) -> None:
+    """``honest``: no crafted update (``crafted_share`` 0) and no mutated one either."""
     rng = random.Random(seed)
     fuzz = Run(engine, rng)
+    fuzz.honest = honest
     hostile = Hostile(rng)
     await fuzz.start()
     replicas = [copy_of(BASE) for _ in range(REPLICAS)]
@@ -471,7 +491,7 @@ async def fuzz_run(engine: AsyncEngine, seed: int, updates: int, crafted_share: 
                     picked = pycrdt.merge_updates(picked, outbox[r].pop(0))
                 if rng.random() < 0.05:
                     continue  # withheld: only a later step 2 brings it
-                mutated = rng.random() < 0.1
+                mutated = rng.random() < 0.1 and not honest
                 outcome = await fuzz.write(mutate(rng, picked) if mutated else picked)
                 if not mutated and outcome not in ("accepted", "incomplete"):
                     reset(r)  # the editor discards its copy after a 4422 (§3 item 9)
@@ -496,6 +516,9 @@ async def fuzz_run(engine: AsyncEngine, seed: int, updates: int, crafted_share: 
         await fuzz.reload()
         share = fuzz.stats["crafted"] / fuzz.stats["writes"]
         assert share >= crafted_share, f"crafted share {share:.2f} < {crafted_share}"
+        if honest:
+            assert not fuzz.stats["crafted"] and not fuzz.stats["model_differs_after_compaction"]
+            assert not fuzz.stats["rebuild_differs"], "a rebuild of an honest draft differs"
     finally:
         stats = dict(sorted(fuzz.stats.items()))
         print(f"seed {seed}: retire_rows={fuzz.retire_rows} {stats}")
@@ -522,16 +545,24 @@ def old_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(rooms, "compaction_differs", lambda replayed, candidate: None)
 
 
-CASES = [("mixed", run) for run in range(RUNS)] + [("crafted", run) for run in range(CRAFTED_RUNS)]
+CASES = (
+    [("mixed", run) for run in range(RUNS)]
+    + [("crafted", run) for run in range(CRAFTED_RUNS)]
+    + [("honest", run) for run in range(HONEST_RUNS)]
+)
 
 
 @pytest.mark.parametrize(("traffic", "run"), CASES)
 async def test_the_room_matches_its_lineage_under_fuzzed_traffic(
     db_engine: AsyncEngine, traffic: str, run: int, old_rebuild: None
 ) -> None:
-    """Mixed runs: at least 10 % crafted updates; crafted-heavy runs: at least 50 %."""
+    """Mixed runs: at least 10 % crafted updates; crafted-heavy runs: at least 50 %; honest
+    runs: none, and nothing mutated."""
     if traffic == "mixed":
         await fuzz_run(db_engine, FIRST_SEED + run, UPDATES, MIXED_CRAFTED_SHARE)
+    elif traffic == "honest":
+        seed = HONEST_SEED_OFFSET + FIRST_SEED + run
+        await fuzz_run(db_engine, seed, UPDATES, 0.0, honest=True)
     else:
         seed = CRAFTED_SEED_OFFSET + FIRST_SEED + run
         await fuzz_run(db_engine, seed, CRAFTED_UPDATES, HEAVY_CRAFTED_SHARE)

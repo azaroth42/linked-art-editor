@@ -2202,3 +2202,79 @@ async def test_an_open_during_a_retirement_waits_and_loads_the_compacted_lineage
         assert await update_count(db_engine, record_id) == 0
         assert names(reopened.snapshot().jsonld) == ["First name", "A", "B"]
         await assert_one_lineage(reopened, db_engine)
+
+
+@pytest.mark.parametrize("unload", ["bound", "stop"])
+async def test_an_open_waits_for_every_unload_compaction(
+    db_engine: AsyncEngine, unload: str
+) -> None:
+    """Contract 1.8c §2.4: the retirement at the row bound and ``stop`` compact under the record
+    lock too, so an ``open`` waits for the commit and loads the compacted lineage (added by the
+    review of PR #308: without the lock in either place no other test failed)."""
+    record_id, _ = await create_record(db_engine)
+    held = held_room_class()
+    manager = manager_for(db_engine, retire_rows=2 if unload == "bound" else 5_000)
+    manager.room_class = held
+    await manager.start()
+    try:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        for content in ("A", "B"):  # the second write reaches the bound of the "bound" case
+            await room.write(change(replica, add_name(content)), None)
+        stopping = asyncio.create_task(manager.stop()) if unload == "stop" else None
+        await held.held.wait()  # between the verification and the commit
+        opening = asyncio.create_task(manager.open(record_id))
+        await asyncio.sleep(0)
+        assert not opening.done()
+        lock, users = manager._locks[record_id]
+        assert lock.locked() and users == 2  # the unload holds the record lock; the open waits
+        assert await update_count(db_engine, record_id) == 2
+        assert not opening.done()
+        held.proceed.set()
+        if stopping is not None:
+            await stopping
+        reopened = await opening
+        await settle(manager)
+        row = await draft_row(db_engine, record_id)
+        assert row is not None and room.closed and reopened is not room
+        assert reopened._lineage == [row.state] and reopened.rows == 0
+        assert await update_count(db_engine, record_id) == 0
+        assert names(reopened.snapshot().jsonld) == ["First name", "A", "B"]
+        await assert_one_lineage(reopened, db_engine)
+    finally:
+        held.proceed.set()
+        await manager.stop()
+
+
+async def test_the_lineage_grows_only_after_the_apply(
+    db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.8c §3 item 3: the lineage is appended after the ``Doc`` applied the update, not
+    before the persist, and not when the persist fails (added by the review of PR #308)."""
+    record_id, _ = await create_record(db_engine)
+    seen: list[tuple[int, int, int]] = []
+
+    class Watching(Room):
+        async def _persisted(self, update_id: int) -> None:  # committed, not yet applied
+            seen.append((len(self._lineage), self.rows, self.row_bytes))
+
+    manager = manager_for(db_engine)
+    manager.room_class = Watching
+    async with manager:
+        room = await manager.open(record_id)
+        replica = replica_of(room.ydoc)
+        first = change(replica, add_name("A"))
+        await room.write(first, None)
+        assert seen == [(1, 0, 0)]  # at the commit the lineage is still the Doc's: the state
+        assert room._lineage[1:] == [first] and (room.rows, room.row_bytes) == (1, len(first))
+
+        async def failing(*args: Any, **kwargs: Any) -> int:
+            raise OSError("database unreachable")
+
+        lineage = list(room._lineage)
+        monkeypatch.setattr(store, "append_update", failing)
+        with pytest.raises(RoomFailedError):
+            await room.write(change(replica, add_name("Lost")), None)
+        monkeypatch.undo()
+        assert room.closed and room._lineage == lineage
+        assert (room.rows, room.row_bytes) == (1, len(first))
