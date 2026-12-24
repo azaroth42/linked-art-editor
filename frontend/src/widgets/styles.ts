@@ -89,3 +89,11 @@ export const REFERENCE_ADDRESS = `${ADDRESS} text-xs`;
 
 /** The address of a reference that has no label, in the label's place. */
 export const REFERENCE_ADDRESS_NAME = `${ADDRESS} text-sm`;
+
+/** The control that opens a reference's card: an "i" in a circle, blue because it can be used. */
+export const CARD_BUTTON =
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-full text-accent hover:bg-accent-tint-strong aria-expanded:bg-accent-tint-strong";
+
+/** A reference's card: over the page, beside its control (`cardPosition.ts`). */
+export const REFERENCE_CARD =
+  "fixed z-30 flex max-h-[min(32rem,80vh)] w-88 max-w-[calc(100vw-1rem)] flex-col gap-2.5 overflow-y-auto rounded-card border border-line-strong bg-surface p-4 text-start text-sm font-normal text-ink shadow-popover";

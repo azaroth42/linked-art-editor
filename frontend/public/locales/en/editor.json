@@ -83,6 +83,31 @@
     "add": "Add to {label}",
     "remove": "Remove {name}",
     "entry": "{label} {number}",
+    "card": {
+      "about": "About {name}",
+      "loading": "Loading the details…",
+      "failed": "The details could not be loaded.",
+      "retry": "Try again",
+      "origin": {
+        "record": "Record here",
+        "draft": "Not published yet",
+        "deleted": "Deleted",
+        "unknown": "Not known here"
+      },
+      "unknown_help": "Nothing here describes this address. It may be described where it comes from.",
+      "deleted_help": "This record was deleted. The reference still points to it.",
+      "moved": "This reference uses an earlier address of the record.",
+      "dates": "Dates",
+      "part_of": "Part of",
+      "broader": "Broader",
+      "types": "{count, plural, one {Type} other {Types}}",
+      "identifier": "Identifier",
+      "address": "Address",
+      "open_record": "Open record",
+      "public_page": "Public page",
+      "open_address": "Open its web address",
+      "other_term": "Not one of the terms offered"
+    },
     "reference": {
       "values": "{label} values",
       "also": "Also in {label}",

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { BADGE_NEUTRAL } from "../app/styles.ts";
 import type { HeldValue } from "./edits.ts";
 import { ReferenceAddress } from "./ReferenceAddress.tsx";
+import { ReferenceCardButton } from "./ReferenceCardButton.tsx";
 import { REFERENCE, REMOVE_BUTTON } from "./styles.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
 import type { Reference } from "./vocab.ts";
@@ -26,7 +27,7 @@ interface ReferenceListProps {
  * under it, its own address, so that an address is never read with another's label (issue #346).
  * A reference without a label shows its address as its name, marked "Not known here" when the
  * server does not have it. A value that is not a reference at all is shown as it is stored.
- * Every row has a remove button.
+ * Every row has a remove button, and one that opens a card about the entity.
  */
 export function ReferenceList({
   label,
@@ -76,6 +77,7 @@ export function ReferenceList({
                 {status !== "named" && status !== "unsettled" && (
                   <span className={BADGE_NEUTRAL}>{t(`widgets.reference.${status}`)}</span>
                 )}
+                {uri !== null && <ReferenceCardButton uri={uri} name={name} />}
               </div>
               {uri !== null && name !== uri && <ReferenceAddress uri={uri} />}
             </div>

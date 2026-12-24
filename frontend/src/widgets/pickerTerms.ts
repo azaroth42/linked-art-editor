@@ -24,6 +24,8 @@ export interface PickerValue {
   deprecated: boolean;
   /** What to say about a value that is not a known entity ("Not known here"), else absent. */
   note?: string | null;
+  /** The value is described in the record itself: it has no card, and its address is not shown. */
+  embedded?: boolean;
 }
 
 /** Most terms shown as segmented pills; more become a searchable list. */

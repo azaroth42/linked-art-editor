@@ -9,6 +9,7 @@ import { useLanguage, useWidgetEnv } from "./environment.ts";
 import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
+import { SelectedReference } from "./SelectedReference.tsx";
 import { useReferenceNames } from "./useReferenceNames.ts";
 
 const LANGUAGE = "language";
@@ -71,6 +72,9 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
           </option>
         ))}
       </select>
+      {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
+        <SelectedReference {...nameOf(current)} />
+      )}
       <OtherReferences
         label={label}
         property={LANGUAGE}
