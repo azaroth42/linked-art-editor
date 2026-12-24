@@ -8,7 +8,7 @@ import {
   useSystemSettings,
   useWriteSetting,
 } from "../../api/hooks/ops.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, STANDALONE_LINK } from "../../app/styles.ts";
+import { CARD, PAGE_HEADING, PRIMARY_BUTTON, STANDALONE_LINK } from "../../app/styles.ts";
 import { useDocumentTitle } from "../../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { useFormatters } from "../../i18n/useFormatters.ts";
@@ -111,7 +111,7 @@ function SettingForm({ setting, outcome, onOutcome }: SettingFormProps) {
     switch (kind) {
       case "boolean":
         return (
-          <label className="inline-flex min-h-6 items-center gap-2 text-slate-900">
+          <label className="inline-flex min-h-6 items-center gap-2 text-ink">
             <input
               type="checkbox"
               className="size-5"
@@ -169,7 +169,7 @@ function SettingForm({ setting, outcome, onOutcome }: SettingFormProps) {
   return (
     <form
       onSubmit={onSubmit}
-      className="flex flex-col gap-2 rounded border border-slate-300 p-4"
+      className={`${CARD} flex max-w-4xl flex-col gap-2`}
       aria-label={label}
       data-testid={`setting-${setting.key}`}
     >
@@ -201,7 +201,7 @@ function SettingForm({ setting, outcome, onOutcome }: SettingFormProps) {
         </p>
       )}
       {written !== null && (
-        <p className="text-sm text-green-900" role="status">
+        <p className="text-sm text-success" role="status">
           {t("settings.saved", { version: written.version })}
           {written.broadcast === "failed" && ` ${t("settings.broadcast_failed")}`}
           {setting.key === "maintenance_mode" &&
@@ -228,7 +228,7 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className={PAGE_HEADING}>{t("settings.title")}</h1>
-      <p className="max-w-prose text-slate-700">{t("settings.intro")}</p>
+      <p className="max-w-prose text-ink-muted">{t("settings.intro")}</p>
       <Link to={HEALTH_PATH} className={STANDALONE_LINK}>
         {t("settings.health_link")}
       </Link>

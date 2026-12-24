@@ -71,10 +71,10 @@ export function FillDownDialog({ slot, values, targets, onStaged, onClose }: Fil
 
   return (
     <GridDialog title={t("fill.title", { column })} busy={stage.isPending} onClose={onClose}>
-      <p className="text-slate-800">{t("fill.body", { count: targets.size })}</p>
+      <p className="text-ink">{t("fill.body", { count: targets.size })}</p>
       {values.length > 1 && (
         <fieldset className="flex flex-col gap-1">
-          <legend className="font-medium text-slate-900">{t("fill.value")}</legend>
+          <legend className="font-medium text-ink">{t("fill.value")}</legend>
           {values.map((item, index) => (
             <label key={item.reference.id} className="inline-flex min-h-6 items-center gap-2">
               <input
@@ -90,7 +90,7 @@ export function FillDownDialog({ slot, values, targets, onStaged, onClose }: Fil
         </fieldset>
       )}
       {values.length === 1 && value !== undefined && (
-        <p className="text-slate-900" data-testid="fill-value">
+        <p className="text-ink" data-testid="fill-value">
           {t("fill.single", { value: value.label })}
         </p>
       )}

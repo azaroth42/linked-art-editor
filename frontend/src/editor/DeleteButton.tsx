@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../api/client.ts";
 import { type DeleteResult, useDeleteRecord } from "../api/hooks/curation.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { DESTRUCTIVE_BUTTON } from "../app/styles.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 
@@ -58,7 +58,7 @@ export function DeleteButton({
       <button
         ref={opener}
         type="button"
-        className={SECONDARY_BUTTON}
+        className={DESTRUCTIVE_BUTTON}
         disabled={disabled}
         onClick={() => setConfirming(true)}
       >

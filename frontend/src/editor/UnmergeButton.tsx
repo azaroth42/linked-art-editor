@@ -145,7 +145,7 @@ function ConfirmUnmerge({
       onCancel={onCancel}
     >
       {shown !== undefined && (
-        <p className="mb-4 text-slate-700" data-testid="unmerge-preview">
+        <p className="mb-4 text-ink-muted" data-testid="unmerge-preview">
           {t("unmerge.preview", { restored: shown.restored.length, left: shown.left.length })}
         </p>
       )}
@@ -158,7 +158,7 @@ function ConfirmUnmerge({
             checked={discard}
             onChange={(event) => setDiscard(event.target.checked)}
           />
-          <label htmlFor={discardId} className="text-slate-900">
+          <label htmlFor={discardId} className="text-ink">
             {t("unmerge.discard_target_edits")}
           </label>
         </div>

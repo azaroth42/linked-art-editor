@@ -7,7 +7,7 @@ import { EventSubFields } from "./EventSubFields.tsx";
 import { useWidgetEnv } from "./environment.ts";
 import { MonetaryAmountField } from "./MonetaryAmountField.tsx";
 import { isPartClass, PART_FIELDS } from "./provenance.ts";
-import { ENTRY, HELP, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, HELP, REMOVE_BUTTON } from "./styles.ts";
 
 interface ProvenancePartEntryProps {
   /** The `provenance` slot (`part`). */
@@ -45,7 +45,7 @@ export function ProvenancePartEntry({
   const label = (field: EventField) => t(`widgets.event.${field}`, { name });
   return (
     <div className={ENTRY} data-testid="provenance-part" role="group" aria-label={name}>
-      <p className="font-semibold text-slate-900">{name}</p>
+      <p className="font-semibold text-ink">{name}</p>
       {type === "Payment" && <MonetaryAmountField payment={entry} name={name} />}
       {isPartClass(type) ? (
         <EventSubFields
@@ -57,7 +57,7 @@ export function ProvenancePartEntry({
         <p className={HELP}>{t("widgets.provenance.other_part")}</p>
       )}
       <div>
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
       </div>

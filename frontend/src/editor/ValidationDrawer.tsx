@@ -5,7 +5,7 @@ import type * as Y from "yjs";
 import { ApiError } from "../api/client.ts";
 import type { UiProfile } from "../api/hooks/editing.ts";
 import { type Diagnostic, useRecordSchema, validateDraft } from "../api/hooks/publishing.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { type JsonObject, ProjectionError } from "../crdt/rules.ts";
 import { useYPath } from "../crdt/useYPath.ts";
@@ -259,11 +259,11 @@ export function ValidationDrawer({
   return (
     <aside
       aria-labelledby={headingId}
-      className="flex w-full max-w-4xl flex-col gap-3 rounded border border-slate-300 p-3"
+      className={`${CARD} flex w-full flex-col gap-3`}
       data-testid="validation-drawer"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+        <h2 id={headingId} className={PANEL_HEADING}>
           {t("editor:validation.title")}
         </h2>
         <button
@@ -299,9 +299,9 @@ export function ValidationDrawer({
           </p>
         )}
         {server !== null && stale && <p className={HELP}>{t("editor:validation.stale")}</p>}
-        {failure !== null && <p className="text-sm text-red-800">{failure}</p>}
+        {failure !== null && <p className="text-sm text-danger">{failure}</p>}
         {items.length === 0 ? (
-          <p className="text-slate-700">
+          <p className="text-ink-muted">
             {t(server === null ? "editor:validation.none_live" : "editor:validation.none")}
           </p>
         ) : (

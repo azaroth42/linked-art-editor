@@ -19,7 +19,7 @@ export function WatchButton({ kind = "record", id }: { kind?: WatchKind; id: str
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
-        className={`${SECONDARY_BUTTON} aria-pressed:border-blue-700 aria-pressed:bg-blue-50`}
+        className={`${SECONDARY_BUTTON} aria-pressed:border-accent aria-pressed:bg-accent-tint-strong aria-pressed:text-accent`}
         aria-pressed={on}
         disabled={!watching.isSuccess || change.isPending}
         onClick={() => change.mutate(!on)}
@@ -28,7 +28,7 @@ export function WatchButton({ kind = "record", id }: { kind?: WatchKind; id: str
         {t("editor:watch.watch")}
       </button>
       {change.isError && (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-danger">
           {errorMessage(change.error) ?? t("editor:watch.failed")}
         </p>
       )}

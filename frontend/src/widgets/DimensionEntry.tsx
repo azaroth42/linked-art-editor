@@ -6,7 +6,7 @@ import { removeValue, setScalar, type YMap } from "../crdt/paths.ts";
 import { anchorOf, CommentOnButton } from "./commentAnchor.tsx";
 import { useValue, useWidgetEnv } from "./environment.ts";
 import { PartMeasuredSelect } from "./PartMeasuredSelect.tsx";
-import { ENTRY, ERROR, FIELD, INPUT, LABEL, ROW, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, ERROR, FIELD, INPUT, LABEL, ROW, REMOVE_BUTTON } from "./styles.ts";
 import { TermSelect } from "./TermSelect.tsx";
 import { TYPE_FIELD, UNIT_FIELD } from "./vocab.ts";
 
@@ -104,7 +104,7 @@ export function DimensionEntry({
           vocabulary={partVocabulary}
           claimsAll={partClaimsAll}
         />
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
         <CommentOnButton anchorIri={anchorIri} name={name} />

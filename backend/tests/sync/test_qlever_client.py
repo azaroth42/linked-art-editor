@@ -78,6 +78,41 @@ async def test_query_posts_the_form_and_asks_for_qlever_json() -> None:
     assert parse_qs(request.content.decode()) == {"query": ["SELECT ?s WHERE { ?s ?p ?o }"]}
 
 
+async def test_a_query_carries_its_timeout_and_an_update_never_does() -> None:
+    seen: list[dict[str, list[str]]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(parse_qs(request.content.decode()))
+        return httpx.Response(200, json={"selected": [], "res": []})
+
+    async with client_for(handle) as http:
+        client = QLeverClient(QUERY_URL, UPDATE_URL, "secret", http_client=http, query_timeout=9.5)
+        await client.query("ASK {}")
+        await client.query_cells("ASK {}")
+        await client.update("CLEAR DEFAULT")
+    assert seen == [
+        {"query": ["ASK {}"], "timeout": ["9500ms"]},
+        {"query": ["ASK {}"], "timeout": ["9500ms"]},
+        {"update": ["CLEAR DEFAULT"]},
+    ]
+
+
+async def test_a_timeout_above_the_servers_own_is_left_out() -> None:
+    """QLever refuses it (403) without the access token; its own, shorter limit then applies."""
+    seen: list[dict[str, list[str]]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(parse_qs(request.content.decode()))
+        if "timeout" in seen[-1]:
+            return httpx.Response(403, json={"exception": "timeout was higher"})
+        return httpx.Response(200, json={"selected": ["?s"], "res": [["<urn:s>"]]})
+
+    async with client_for(handle) as http:
+        client = QLeverClient(QUERY_URL, http_client=http, query_timeout=9.5)
+        assert await client.query("SELECT") == [{"s": "urn:s"}]
+    assert [sorted(form) for form in seen] == [["query", "timeout"], ["query"]]
+
+
 async def test_update_posts_to_the_update_url_with_the_token() -> None:
     seen: list[httpx.Request] = []
 

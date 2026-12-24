@@ -12,7 +12,13 @@ import {
   useDraftReview,
   usePublish,
 } from "../api/hooks/publishing.ts";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import {
+  DIALOG,
+  PANEL_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+} from "../app/styles.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { ERROR, FIELD, HELP, LABEL, TEXTAREA } from "../widgets/styles.ts";
 import { ChangeList } from "./diff/ChangeList.tsx";
@@ -273,7 +279,7 @@ export function PublishDialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className="m-auto w-full max-w-3xl rounded-lg p-6 shadow-xl backdrop:bg-slate-900/50"
+      className={`${DIALOG} max-w-3xl`}
       data-testid="publish-dialog"
     >
       <form
@@ -285,10 +291,10 @@ export function PublishDialog({
           }
         }}
       >
-        <h2 id={titleId} className="text-xl font-semibold text-slate-900">
+        <h2 id={titleId} className={SECTION_HEADING}>
           {t("editor:publish.title")}
         </h2>
-        {review.isFetching && <p className="text-slate-700">{t("editor:publish.loading")}</p>}
+        {review.isFetching && <p className="text-ink-muted">{t("editor:publish.loading")}</p>}
         {review.isError && !review.isFetching && (
           <div className="flex flex-col items-start gap-2">
             <p className={ERROR}>
@@ -308,11 +314,11 @@ export function PublishDialog({
         {shown && review.data !== undefined && (
           <>
             <section aria-labelledby={`${titleId}-changes`} className="flex flex-col gap-2">
-              <h3 id={`${titleId}-changes`} className="text-lg font-semibold text-slate-900">
+              <h3 id={`${titleId}-changes`} className={PANEL_HEADING}>
                 {t("editor:publish.changes", { count: review.data.diff.changes.length })}
               </h3>
               {review.data.diff.changes.length === 0 ? (
-                <p className="text-slate-700">{t("editor:publish.no_changes")}</p>
+                <p className="text-ink-muted">{t("editor:publish.no_changes")}</p>
               ) : (
                 <div className="max-h-72 overflow-auto">
                   <ChangeList
@@ -325,7 +331,7 @@ export function PublishDialog({
             </section>
             {violations.length > 0 && (
               <section aria-labelledby={`${titleId}-errors`} className="flex flex-col gap-2">
-                <h3 id={`${titleId}-errors`} className="text-lg font-semibold text-slate-900">
+                <h3 id={`${titleId}-errors`} className={PANEL_HEADING}>
                   {t("editor:publish.errors_heading")}
                 </h3>
                 <p className={HELP}>{t("editor:publish.blocked")}</p>
@@ -334,14 +340,15 @@ export function PublishDialog({
             )}
             {warnings.length > 0 && (
               <fieldset className="flex flex-col gap-2">
-                <legend className="text-lg font-semibold text-slate-900">
-                  {t("editor:publish.warnings_heading")}
-                </legend>
+                <legend className={PANEL_HEADING}>{t("editor:publish.warnings_heading")}</legend>
                 <p className={HELP}>{t("editor:publish.warnings_help")}</p>
                 {warnings.map((item) => {
                   const key = warningKey(item);
                   return (
-                    <label key={key} className="flex min-h-6 items-start gap-2 text-slate-900">
+                    <label
+                      key={key}
+                      className="flex min-h-6 items-start gap-2 rounded-control border border-s-4 border-warning-line bg-warning-tint px-3 py-2 text-ink"
+                    >
                       <input
                         type="checkbox"
                         className="mt-1 size-5 shrink-0"

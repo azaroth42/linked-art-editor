@@ -14,7 +14,7 @@ import {
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { EDTF_TYPE, parseEdtf, parseInstant } from "./edtfBounds.ts";
-import { ERROR, FIELD, HELP, INPUT, LABEL } from "./styles.ts";
+import { ERROR, FIELD, HELP, INPUT, SLOT_LABEL } from "./styles.ts";
 import { readReference } from "./vocab.ts";
 
 /** Bounds the widget replaces: the EDTF text describes the whole span. */
@@ -128,7 +128,7 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
 
   return (
     <div className={FIELD}>
-      <label htmlFor={id} className={LABEL}>
+      <label htmlFor={id} className={SLOT_LABEL}>
         {slot.required ? t("widgets.required_label", { label }) : label}
       </label>
       <input

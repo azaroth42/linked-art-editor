@@ -4,7 +4,15 @@ import { useTranslation } from "react-i18next";
 import { intlLocale } from "../../i18n/formatters.ts";
 import { useLanguage } from "../../widgets/environment.ts";
 import { LANGUAGE_URIS } from "../../widgets/languages.ts";
-import { FIELD, INPUT, LABEL, PILL, SELECT, SMALL_BUTTON, TEXTAREA } from "../../widgets/styles.ts";
+import {
+  FIELD,
+  INPUT,
+  LABEL,
+  PILL,
+  SELECT,
+  REMOVE_BUTTON,
+  TEXTAREA,
+} from "../../widgets/styles.ts";
 import { type LangMap, langTags, REQUIRED_LANGUAGE, setLangEntry } from "./editing.ts";
 
 interface LangMapFieldProps {
@@ -115,7 +123,7 @@ export function LangMapField({
           {selected !== REQUIRED_LANGUAGE && text !== "" && (
             <button
               type="button"
-              className={SMALL_BUTTON}
+              className={REMOVE_BUTTON}
               disabled={disabled}
               onClick={() => {
                 onChange(setLangEntry(value, selected, ""));

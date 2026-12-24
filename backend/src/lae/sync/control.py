@@ -4,7 +4,8 @@ Subprocess calls of qlever-control with ``deploy/Qleverfile`` (``lae.bootstrap.i
 
 - ``build``: ``run_qlever_index`` (``qlever index`` in a fresh directory; the output in
   ``qlever-index-command-output.txt``; a stop request terminates the subprocess it started,
-  through its own process handle). A failure is ``LAE-QLEVER-005`` with the last 20 lines.
+  through its own process handle), at a lower CPU priority (``BUILD_NICE``). A failure is
+  ``LAE-QLEVER-005`` with the last 20 lines.
 - ``start``: ``start_qlever`` (``qlever start --persist-updates``, then ``/ping``); a failure is
   ``LAE-QLEVER-006`` (``check: start``).
 - ``stop``: exactly ``stop_command(name, port)`` (``qlever stop --name <name> --cmdline-regex
@@ -42,6 +43,7 @@ from lae.net.internal import internal_sync_client
 from lae.settings import Settings
 from lae.sync.active import access_token
 from lae.sync.rebuild import (
+    BUILD_NICE,
     GREEN_NOT_READY,
     INDEX_FAILED,
     NOT_CONFIGURED,
@@ -102,6 +104,7 @@ class QLeverControl:
                 name,
                 access_token=self.token,
                 should_stop=should_stop or (lambda: False),
+                nice=BUILD_NICE,
             )
         except IndexStopped as stopped:
             raise RebuildStoppedError(str(stopped)) from stopped

@@ -13,7 +13,10 @@ PGPORT      ?= 5432
 LAE_DB      ?= lae
 QLEVER_PORT ?= 7010
 QLEVER_DIR  ?= deploy/data/qlever
-# deploy/Qleverfile reads QLEVER_PORT (and QLEVER_INPUT_FILES, LAE_QLEVER_ACCESS_TOKEN if set).
+# deploy/Qleverfile reads QLEVER_PORT (and QLEVER_INPUT_FILES, LAE_QLEVER_ACCESS_TOKEN if set), and
+# the server's sizes, from the environment or the command line, e.g. for a small laptop
+# `make up QLEVER_NUM_THREADS=4 QLEVER_MEMORY_FOR_QUERIES=4G QLEVER_CACHE_MAX_SIZE=2G`
+# (deploy/README.md, "Sizing QLever"). `make up` does not read .env.
 export PGPORT QLEVER_PORT
 
 # PostgreSQL client tools: Postgres.app's when it is installed, otherwise those on PATH.

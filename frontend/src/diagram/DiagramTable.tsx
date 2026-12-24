@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { TABLE } from "../app/styles.ts";
 import { SMALL_BUTTON } from "../widgets/styles.ts";
 import type { DiagramModel, DiagramNode } from "./toMermaid.ts";
 
@@ -24,41 +25,27 @@ export function DiagramTable({ model, onShow }: DiagramTableProps) {
   }
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full border-collapse text-start text-sm" data-testid="diagram-table">
+      <table className={TABLE} data-testid="diagram-table">
         <caption className="sr-only">
           {t("diagram.table_caption", { count: model.nodes.length })}
         </caption>
         <thead>
-          <tr className="border-b border-slate-300 text-slate-900">
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("diagram.column_node")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("diagram.column_class")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("diagram.column_label")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("diagram.column_from")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-start">
-              {t("diagram.column_actions")}
-            </th>
+          <tr>
+            <th scope="col">{t("diagram.column_node")}</th>
+            <th scope="col">{t("diagram.column_class")}</th>
+            <th scope="col">{t("diagram.column_label")}</th>
+            <th scope="col">{t("diagram.column_from")}</th>
+            <th scope="col">{t("diagram.column_actions")}</th>
           </tr>
         </thead>
         <tbody>
           {model.nodes.map((node) => (
-            <tr
-              key={node.alias}
-              className="border-b border-slate-200 align-top text-slate-900"
-              data-diagram-row={node.alias}
-            >
-              <th scope="row" className="px-2 py-1 text-start font-mono font-normal">
+            <tr key={node.alias} data-diagram-row={node.alias}>
+              <th scope="row" className="font-mono">
                 {node.alias}
               </th>
-              <td className="px-2 py-1">{node.type ?? ""}</td>
-              <td className="px-2 py-1">
+              <td>{node.type ?? ""}</td>
+              <td>
                 <ul>
                   {node.label !== null && <li>{node.label}</li>}
                   {node.reference !== null && <li className="break-all">{node.reference}</li>}
@@ -70,14 +57,14 @@ export function DiagramTable({ model, onShow }: DiagramTableProps) {
                   )}
                 </ul>
               </td>
-              <td className="px-2 py-1">
+              <td>
                 <ul>
                   {(incoming.get(node.alias) ?? []).map((link, index) => (
                     <li key={`${link}-${String(index)}`}>{link}</li>
                   ))}
                 </ul>
               </td>
-              <td className="px-2 py-1">
+              <td>
                 <button
                   type="button"
                   className={SMALL_BUTTON}

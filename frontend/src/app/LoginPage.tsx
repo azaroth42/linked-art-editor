@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from "react-router";
 
 import { LoginOptions } from "./LoginOptions.tsx";
 import { safeNext } from "./loginPaths.ts";
-import { PAGE_HEADING, SECONDARY_BUTTON } from "./styles.ts";
+import { CARD, PAGE_HEADING, SECONDARY_BUTTON } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
 import { useDocumentTitle } from "./useDocumentTitle.ts";
 
@@ -23,13 +23,13 @@ export function LoginPage() {
     return <Navigate to={next} replace />;
   }
   return (
-    <div className="flex max-w-prose flex-col items-start gap-4">
+    <div className={`${CARD} mx-auto mt-10 flex max-w-md flex-col items-start gap-5 p-8`}>
       <h1 className={PAGE_HEADING}>{t("login.title")}</h1>
-      {status === "loading" && <p className="text-slate-700">{t("status.loading")}</p>}
+      {status === "loading" && <p className="text-ink-muted">{t("status.loading")}</p>}
       {status === "anonymous" && <LoginOptions next={next} />}
       {status === "error" && (
         <>
-          <p className="text-slate-900">{t("error.unavailable")}</p>
+          <p className="text-ink">{t("error.unavailable")}</p>
           <button type="button" className={SECONDARY_BUTTON} onClick={retry}>
             {t("action.retry")}
           </button>

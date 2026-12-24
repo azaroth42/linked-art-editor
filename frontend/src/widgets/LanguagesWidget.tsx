@@ -8,7 +8,7 @@ import { referencesAt, removeReference } from "./edits.ts";
 import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { FIELD, HELP, LABEL, ROW, SELECT, SMALL_BUTTON } from "./styles.ts";
+import { FIELD, HELP, LABEL, ROW, SELECT, REMOVE_BUTTON, SMALL_BUTTON } from "./styles.ts";
 import { referenceLabel } from "./vocab.ts";
 
 /**
@@ -69,10 +69,10 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
             );
             return (
               <li key={key ?? reference.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-slate-900">{name}</span>
+                <span className="text-ink">{name}</span>
                 <button
                   type="button"
-                  className={SMALL_BUTTON}
+                  className={REMOVE_BUTTON}
                   disabled={env.disabled}
                   onClick={() =>
                     removeReference(env.doc, slot.path, key, { base, origin: env.origin })

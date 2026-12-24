@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { parsePath } from "../crdt/pathSyntax.ts";
 import { removeValue, setScalar } from "../crdt/paths.ts";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
-import { FIELD, HELP, INPUT, LABEL, TEXTAREA } from "./styles.ts";
+import { FIELD, HELP, INPUT, SLOT_LABEL, TEXTAREA } from "./styles.ts";
 import { useBoundText } from "./useBoundText.ts";
 import { useSmartPaste } from "./useSmartPaste.tsx";
 
@@ -39,7 +39,7 @@ export function TextWidget({ slot, base }: WidgetProps) {
 
   return (
     <div className={FIELD}>
-      <label htmlFor={id} className={LABEL}>
+      <label htmlFor={id} className={SLOT_LABEL}>
         {slot.required ? t("widgets.required_label", { label }) : label}
       </label>
       {multiline ? (

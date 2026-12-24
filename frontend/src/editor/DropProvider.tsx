@@ -341,7 +341,7 @@ export function DropProvider({
         {children}
         <DragOverlay dropAnimation={null}>
           {dragged === null ? null : (
-            <div className="rounded border border-slate-400 bg-white px-3 py-1 text-slate-900 shadow-lg">
+            <div className="rounded-control border border-accent bg-surface px-3 py-1 text-ink shadow-popover">
               {dragged._label}
             </div>
           )}

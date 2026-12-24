@@ -85,7 +85,7 @@ async def _in_session(
     """Run ``work`` in one session and transaction, commit, and return its summary."""
     from lae.db.session import create_engine, create_sessionmaker
 
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     try:
         async with create_sessionmaker(engine)() as session:
             summary = await work(session)

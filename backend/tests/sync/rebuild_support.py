@@ -239,7 +239,10 @@ class Clock:
 
 
 class _ThreadPool(concurrent.futures.ThreadPoolExecutor):
-    def __init__(self, workers: int, mp_context: Any = None) -> None:
+    def __init__(
+        self, workers: int, mp_context: Any = None, initializer: Any = None, initargs: Any = ()
+    ) -> None:
+        # The initializer (os.nice) is for a process of its own, never for the test process.
         super().__init__(workers)
 
 

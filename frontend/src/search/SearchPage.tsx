@@ -3,7 +3,13 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 
 import { searchQuery, useSearch } from "../api/hooks/search.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../app/styles.ts";
+import {
+  CARD,
+  PAGE_HEADING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_HEADING,
+} from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { gridPathForSearch } from "../grid/gridParams.ts";
@@ -62,7 +68,7 @@ export function SearchPage() {
   const statusFiltered = params.getAll(STATUS_PARAM).length > 0;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <h1 className={PAGE_HEADING}>{t("title")}</h1>
       <form role="search" onSubmit={submit} className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-0 grow flex-col gap-1">
@@ -82,8 +88,8 @@ export function SearchPage() {
         </button>
       </form>
 
-      <div className="flex flex-col gap-6 md:flex-row">
-        <aside className="flex shrink-0 flex-col gap-4 md:w-64" aria-label={t("filters")}>
+      <div className="flex flex-col gap-6 md:flex-row md:items-start">
+        <aside className={`${CARD} flex shrink-0 flex-col gap-5 md:w-64`} aria-label={t("filters")}>
           {hasFilters(params) && (
             <button
               type="button"
@@ -116,7 +122,7 @@ export function SearchPage() {
           aria-labelledby={`${inputId}-results`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id={`${inputId}-results`} className="text-lg font-semibold text-slate-900">
+            <h2 id={`${inputId}-results`} className={SECTION_HEADING}>
               {result === undefined ? t("results_heading") : t("results", { total: result.total })}
             </h2>
             <Link to={gridPathForSearch(params)} className={SECONDARY_BUTTON}>
@@ -124,7 +130,7 @@ export function SearchPage() {
             </Link>
           </div>
           {statusFiltered && <p className={HELP}>{t("status_note")}</p>}
-          {search.isPending && <p className="text-slate-700">{t("loading")}</p>}
+          {search.isPending && <p className="text-ink-muted">{t("loading")}</p>}
           {search.isError && (
             <p className={ERROR}>{errorMessage(search.error) ?? t("unavailable")}</p>
           )}
@@ -139,7 +145,7 @@ export function SearchPage() {
               >
                 {t("pagination.previous")}
               </button>
-              <span className="text-sm text-slate-700">
+              <span className="text-sm text-ink-muted">
                 {t("pagination.page", { page, pages })}
               </span>
               <button

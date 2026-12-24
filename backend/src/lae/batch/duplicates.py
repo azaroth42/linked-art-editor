@@ -3,12 +3,14 @@
 A create item is a probable duplicate of a published entity of its class whose default label is
 its own, ignoring case and runs of whitespace: ``entity_labels`` rows with ``status =
 published``, ``type`` equal to the item's ``type`` and ``lower(default_label) = lower(label)``
-(the expression index ``ix_entity_labels_type_lower_label``), from any source (local records,
-AAT, ULAN, …). The label is the item's root ``_label`` after ``with_derived_label``, normalized
-(``normalize_label``); an item without one is not checked. URIs minted by the same batch are
-never candidates. Candidates are ordered local first, then ``usage_count`` descending, then URI,
-at most ``MAX_CANDIDATES``. This is the autocomplete overlay's table and normalization as an
-exact match: staging makes no QLever query, so it works without the index.
+(found through ``ix_entity_labels_type_label_prefix``, which holds only the first
+``LABEL_PREFIX_LENGTH`` characters, so the query compares those and the whole label), from any
+source (local records, AAT, ULAN, …). The label is the item's root ``_label`` after
+``with_derived_label``, normalized (``normalize_label``); an item without one is not checked.
+URIs minted by the same batch are never candidates. Candidates are ordered local first, then
+``usage_count`` descending, then URI, at most ``MAX_CANDIDATES``. This is the
+autocomplete overlay's table and normalization as an exact match: staging makes no QLever query,
+so it works without the index.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lae.db.models import LABEL_PREFIX_LENGTH
 from lae.labels.derive import normalize_label
 
 MAX_CANDIDATES: Final = 5
@@ -30,12 +33,15 @@ LOCAL_SOURCE: Final = "local"
 QUERY_CHUNK: Final = 1000
 
 _CANDIDATES: Final = text(
-    """
+    f"""
     SELECT q.idx, e.uri, e.type, e.default_label, e.source, e.usage_count
     FROM unnest(CAST(:types AS text[]), CAST(:labels AS text[]))
          WITH ORDINALITY AS q(type, label, idx)
     JOIN entity_labels AS e
-      ON e.type = q.type AND lower(e.default_label) = lower(q.label)
+      ON e.type = q.type
+     AND left(lower(e.default_label), {LABEL_PREFIX_LENGTH})
+       = left(lower(q.label), {LABEL_PREFIX_LENGTH})
+     AND lower(e.default_label) = lower(q.label)
     WHERE e.status = 'published'
     """
 )

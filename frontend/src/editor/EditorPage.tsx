@@ -8,9 +8,16 @@ import { useProfile, useProfileClasses } from "../api/hooks/editing.ts";
 import type { DiscardResult, PublishResult } from "../api/hooks/publishing.ts";
 import { useEditorRecord } from "../api/hooks/records.ts";
 import { useRevisions } from "../api/hooks/revisions.ts";
-import { PAGE_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON, STANDALONE_LINK } from "../app/styles.ts";
+import {
+  MESSAGE_ERROR,
+  MESSAGE_INFO,
+  MESSAGE_WARNING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  STANDALONE_LINK,
+  TOOLBAR,
+} from "../app/styles.ts";
 import { useAuth } from "../app/useAuth.ts";
-import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { RawInspector } from "../crdt/RawInspector.tsx";
@@ -39,6 +46,7 @@ import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./link
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
+import { RecordHeading } from "./RecordHeading.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
@@ -95,7 +103,6 @@ export function EditorPage() {
   const location = useLocation();
   const errorMessage = useErrorMessage();
   const { user, can } = useAuth();
-  useDocumentTitle(t("page.title"));
   const record = useEditorRecord(id);
   /** Deleted by this page, or found deleted (410): no draft is opened. */
   const [deletedHere, setDeletedHere] = useState(false);
@@ -261,10 +268,14 @@ export function EditorPage() {
       disabled={!canEdit || !live.synced || deleted}
       onAnnounce={setAnnouncement}
     >
-      <div className="flex w-full flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
-          <h1 className={PAGE_HEADING}>{t("page.title")}</h1>
-          <p className="text-slate-700">{t("page.record_id", { id })}</p>
+      <div className="flex w-full flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex max-w-5xl min-w-0 flex-1 flex-col items-start gap-4">
+          <RecordHeading
+            id={id}
+            jsonld={deleted ? null : (jsonld ?? null)}
+            doc={!deleted && live.synced ? doc : null}
+            labelLanguage={labelLanguage}
+          />
           {!deleted && user !== null && (
             <div className="flex flex-wrap items-start gap-2">
               <WatchButton id={id} />
@@ -276,15 +287,12 @@ export function EditorPage() {
             {announcement}
           </div>
           {reverted !== null && reverted.draftEpoch === epoch && (
-            <p
-              className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-slate-900"
-              data-testid="reverted"
-            >
+            <p className={MESSAGE_WARNING} data-testid="reverted">
               {t("revert.notice", { version: reverted.version })}
             </p>
           )}
           {published !== null && (
-            <p className="text-slate-700" data-testid="published">
+            <p className="text-ink-muted" data-testid="published">
               {t("publish.done", { version: published.version })}{" "}
               <a
                 href={publicRecordPath(id)}
@@ -297,112 +305,117 @@ export function EditorPage() {
             </p>
           )}
           {deleted && (
-            <p
-              className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900"
-              data-testid="deleted"
-            >
+            <p className={MESSAGE_INFO} data-testid="deleted">
               {t("deleted.notice")}
             </p>
           )}
           {record.isError && !deleted && (
-            <p className="text-red-800">{errorMessage(record.error) ?? t("page.load_error")}</p>
+            <p className="text-danger">{errorMessage(record.error) ?? t("page.load_error")}</p>
           )}
           {!deleted && live.session !== null && doc !== null && labelLanguage !== null && (
             <>
-              <p className="text-slate-700" data-testid="connection-status">
-                {ending ? t("publish.reloading") : status}
-              </p>
-              {live.readOnly && <p className="text-slate-700">{t("read_only")}</p>}
-              {live.editsPaused && (
-                <p
-                  role="status"
-                  className="rounded border border-amber-400 bg-amber-50 px-3 py-2 text-slate-900"
-                  data-testid="edits-paused"
-                >
-                  {t("maintenance.edits_paused")}
-                </p>
-              )}
-              <PresenceList peers={live.peers} />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={SECONDARY_BUTTON}
-                  onClick={live.undo}
-                  disabled={!canEdit || !live.canUndo}
-                >
-                  {t("undo")}
-                </button>
-                <button
-                  type="button"
-                  className={SECONDARY_BUTTON}
-                  onClick={live.redo}
-                  disabled={!canEdit || !live.canRedo}
-                >
-                  {t("redo")}
-                </button>
-                <button
-                  type="button"
-                  className={SECONDARY_BUTTON}
-                  aria-expanded={inspecting}
-                  aria-controls={INSPECTOR_ID}
-                  onClick={() => setInspecting((open) => !open)}
-                >
-                  {t(inspecting ? "raw_inspector.hide" : "raw_inspector.show")}
-                </button>
-                {mayPublish && (
-                  <>
-                    <button
-                      ref={publishButton}
-                      type="button"
-                      className={PRIMARY_BUTTON}
-                      disabled={!usable || ending}
-                      onClick={() => setPublishing(true)}
-                    >
-                      {t("publish.open")}
-                    </button>
-                    <DiscardButton
+              <div className={TOOLBAR} data-sticky-toolbar>
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm text-ink-muted" data-testid="connection-status">
+                    <span
+                      aria-hidden="true"
+                      className={`me-2 inline-block size-2 rounded-full ${
+                        live.connected && live.closeCode === null
+                          ? "bg-success"
+                          : "border-2 border-warning-line"
+                      }`}
+                    />
+                    {ending ? t("publish.reloading") : status}
+                  </p>
+                  {live.readOnly && <p className="text-ink-muted">{t("read_only")}</p>}
+                  {live.editsPaused && (
+                    <p role="status" className={MESSAGE_WARNING} data-testid="edits-paused">
+                      {t("maintenance.edits_paused")}
+                    </p>
+                  )}
+                  <PresenceList peers={live.peers} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON}
+                    onClick={live.undo}
+                    disabled={!canEdit || !live.canUndo}
+                  >
+                    {t("undo")}
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON}
+                    onClick={live.redo}
+                    disabled={!canEdit || !live.canRedo}
+                  >
+                    {t("redo")}
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON}
+                    aria-expanded={inspecting}
+                    aria-controls={INSPECTOR_ID}
+                    onClick={() => setInspecting((open) => !open)}
+                  >
+                    {t(inspecting ? "raw_inspector.hide" : "raw_inspector.show")}
+                  </button>
+                  {mayPublish && (
+                    <>
+                      <button
+                        ref={publishButton}
+                        type="button"
+                        className={PRIMARY_BUTTON}
+                        disabled={!usable || ending}
+                        onClick={() => setPublishing(true)}
+                      >
+                        {t("publish.open")}
+                      </button>
+                      <DiscardButton
+                        recordId={id}
+                        draftEpoch={epoch}
+                        disabled={!usable || ending}
+                        onStart={() => setEndingEpoch(epoch)}
+                        onDiscarded={onDiscarded}
+                        onFailed={() => setEndingEpoch(null)}
+                      />
+                    </>
+                  )}
+                  {mayDelete && wasPublished && (
+                    <DeleteButton
                       recordId={id}
                       draftEpoch={epoch}
                       disabled={!usable || ending}
-                      onStart={() => setEndingEpoch(epoch)}
-                      onDiscarded={onDiscarded}
+                      onStart={() => {
+                        setRefusal(null);
+                        setEndingEpoch(epoch);
+                      }}
+                      onDeleted={onDeleted}
+                      onReferenced={onReferenced}
+                      onSuperseded={() => setSuperseded(true)}
                       onFailed={() => setEndingEpoch(null)}
                     />
-                  </>
-                )}
-                {mayDelete && wasPublished && (
-                  <DeleteButton
-                    recordId={id}
-                    draftEpoch={epoch}
-                    disabled={!usable || ending}
-                    onStart={() => {
-                      setRefusal(null);
-                      setEndingEpoch(epoch);
-                    }}
-                    onDeleted={onDeleted}
-                    onReferenced={onReferenced}
-                    onSuperseded={() => setSuperseded(true)}
-                    onFailed={() => setEndingEpoch(null)}
-                  />
-                )}
-                {mayUnmerge && wasPublished && (
-                  <UnmergeButton
-                    recordId={id}
-                    disabled={!usable || ending}
-                    onStart={() => setEndingEpoch(epoch)}
-                    onUnmerged={() => {
-                      void record.refetch(); // the unmerge ended the draft's epoch
-                      void revisions.refetch();
-                    }}
-                    onFailed={() => setEndingEpoch(null)}
-                  />
-                )}
+                  )}
+                  {mayUnmerge && wasPublished && (
+                    <UnmergeButton
+                      recordId={id}
+                      disabled={!usable || ending}
+                      onStart={() => setEndingEpoch(epoch)}
+                      onUnmerged={() => {
+                        void record.refetch(); // the unmerge ended the draft's epoch
+                        void revisions.refetch();
+                      }}
+                      onFailed={() => setEndingEpoch(null)}
+                    />
+                  )}
+                </div>
               </div>
               {refusal !== null && (
                 <p
                   ref={refusalRef}
                   tabIndex={-1}
-                  className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-900"
+                  className={MESSAGE_ERROR}
                   data-testid="delete-refused"
                 >
                   {refusal}
@@ -462,11 +475,11 @@ export function EditorPage() {
                 onJump={jump}
               />
               {profile.isError && (
-                <p className="text-red-800">
+                <p className="text-danger">
                   {errorMessage(profile.error) ?? t("profile.load_error")}
                 </p>
               )}
-              {bundle.isError && <p className="text-red-800">{t("profile.vocab_error")}</p>}
+              {bundle.isError && <p className="text-danger">{t("profile.vocab_error")}</p>}
               {profile.data !== undefined && (
                 <div className="w-full" data-anchor-iri={recordUri === "" ? undefined : recordUri}>
                   <CommentAnchorContext.Provider value={mayEdit ? anchors : null}>

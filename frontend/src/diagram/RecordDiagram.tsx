@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
 import type { UiProfile } from "../api/hooks/editing.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { focusSlotFrame } from "../editor/slotFocus.ts";
@@ -250,11 +250,11 @@ export function RecordDiagram({
   return (
     <aside
       aria-labelledby={headingId}
-      className="flex w-full max-w-4xl flex-col gap-3 rounded border border-slate-300 p-3"
+      className={`${CARD} flex w-full flex-col gap-3`}
       data-testid="diagram-drawer"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+        <h2 id={headingId} className={PANEL_HEADING}>
           {t("diagram.title")}
         </h2>
         <button
@@ -316,7 +316,7 @@ export function RecordDiagram({
             </div>
             <p className={HELP}>{t("diagram.help")}</p>
             {copied === "failed" && (
-              <p className="text-sm text-red-800">{t("diagram.copy_failed")}</p>
+              <p className="text-sm text-danger">{t("diagram.copy_failed")}</p>
             )}
             {cut && (
               <p className={HELP} data-testid="diagram-cut">
@@ -327,7 +327,7 @@ export function RecordDiagram({
             {view === "diagram" && (
               <>
                 {drawing && <p className={HELP}>{t("diagram.drawing")}</p>}
-                {failed && <p className="text-sm text-red-800">{t("diagram.failed")}</p>}
+                {failed && <p className="text-sm text-danger">{t("diagram.failed")}</p>}
                 <div
                   ref={frame}
                   // A scrollable region must be reachable by keyboard (WCAG 2.1.1, axe
@@ -336,7 +336,7 @@ export function RecordDiagram({
                   tabIndex={0}
                   role="region"
                   aria-label={t("diagram.frame")}
-                  className="max-h-[70vh] w-full overflow-auto rounded border border-slate-200 bg-white"
+                  className="max-h-[70vh] w-full overflow-auto rounded-control border border-line bg-surface"
                   data-testid="diagram-frame"
                 />
               </>

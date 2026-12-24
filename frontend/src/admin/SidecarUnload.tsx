@@ -35,7 +35,7 @@ export function SidecarUnload({ dataset }: { dataset: SidecarDataset }) {
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded border border-red-300 p-2">
+    <div className="flex flex-col gap-2 rounded-control border border-danger-line bg-danger-tint p-3">
       <p className="text-sm">{t("sidecars.unload_confirm", { dataset: name })}</p>
       <div className="flex gap-2">
         <button

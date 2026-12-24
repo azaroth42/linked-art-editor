@@ -118,6 +118,7 @@ from uuid import UUID
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -161,7 +162,7 @@ from lae.crdt.system import (
 )
 from lae.db.session import create_engine, create_sessionmaker
 from lae.logging import RequestContextMiddleware, get_logger
-from lae.ops.errors import MAINTENANCE
+from lae.ops.errors import MAINTENANCE, pool_exhausted_handler
 from lae.projection import ProjectionError
 from lae.settings import Settings
 from lae.settings_store import SettingsStore
@@ -689,7 +690,7 @@ def create_crdt_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        engine = create_engine(settings.database_url)
+        engine = create_engine(settings)
         sessionmaker = create_sessionmaker(engine)
         store = SettingsStore(sessionmaker, settings)
         channel = SystemChannel()
@@ -742,6 +743,7 @@ def create_crdt_app(
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_exception_handler(ApiError, api_error_handler)
+    app.add_exception_handler(PoolTimeoutError, pool_exhausted_handler)
     app.include_router(health_router)
     app.include_router(internal_router)
     app.add_api_websocket_route("/ws/rooms/{record_id}", serve_room)

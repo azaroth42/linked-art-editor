@@ -14,7 +14,7 @@
  *   one-item array) that is an object with `type` `"Name"` and a string `content` holding a
  *   non-whitespace character (Python's whitespace, {@link WHITESPACE_CLASS}).
  * - **Selection**: the first usable name classified as Primary Name (`aat:300404670` in any AAT
- *   spelling) whose language ({@link primaryLanguageOf} of its first `language` entry) is the
+ *   spelling) whose language ({@link languageTagOf} of its first `language` entry) is the
  *   label language; else the first one classified as Primary Name; else the first usable name.
  * - The label is that name's `content` normalized ({@link normalizeLabel}); without a usable
  *   name the document is left as it is (its own `_label` kept, an absent one absent).
@@ -25,7 +25,14 @@
  */
 import type * as Y from "yjs";
 
-import { aatId, primaryLanguageOf, stripWhitespace, WHITESPACE_CLASS } from "./langtags.ts";
+import {
+  aatId,
+  languageTagOf,
+  primaryLanguage,
+  stripWhitespace,
+  UNDETERMINED,
+  WHITESPACE_CLASS,
+} from "./langtags.ts";
 import { project } from "./project.ts";
 import { isObject, type JsonObject, own } from "./rules.ts";
 
@@ -65,15 +72,18 @@ export function isPrimaryName(name: JsonObject): boolean {
   });
 }
 
-/** One usable name: its content, its primary language and whether it is a Primary Name. */
-interface UsableName {
+/** One usable name: its content, its language and whether it is a Primary Name. */
+export interface UsableName {
   content: string;
+  /** The whole BCP-47 tag. */
+  tag: string;
+  /** Its first subtag. */
   language: string;
   primary: boolean;
 }
 
 /** The usable names of the record, in array order (Python's `iter_names`). */
-function usableNames(jsonld: JsonObject): UsableName[] {
+export function usableNames(jsonld: JsonObject): UsableName[] {
   const names: UsableName[] = [];
   for (const name of asList(own(jsonld, "identified_by"))) {
     if (!isObject(name) || own(name, "type") !== "Name") {
@@ -84,9 +94,11 @@ function usableNames(jsonld: JsonObject): UsableName[] {
       continue;
     }
     const languages = asList(own(name, "language"));
+    const tag = languages.length > 0 ? languageTagOf(languages[0]) : UNDETERMINED;
     names.push({
       content,
-      language: languages.length > 0 ? primaryLanguageOf(languages[0]) : "und",
+      tag,
+      language: primaryLanguage(tag),
       primary: isPrimaryName(name),
     });
   }

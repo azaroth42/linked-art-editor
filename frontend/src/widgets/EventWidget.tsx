@@ -13,7 +13,7 @@ import {
 } from "./events.ts";
 import { EventSubFields } from "./EventSubFields.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
-import { ENTRY, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, REMOVE_BUTTON } from "./styles.ts";
 import { boundVocabularyIds } from "./vocab.ts";
 
 interface EventWidgetProps extends WidgetProps {
@@ -93,7 +93,7 @@ export function EventWidget({ slot, base, only, nodeClass }: EventWidgetProps) {
             <div>
               <button
                 type="button"
-                className={SMALL_BUTTON}
+                className={REMOVE_BUTTON}
                 disabled={env.disabled}
                 onClick={() => removeEntry(env.doc, slot.path, key, { base, origin: env.origin })}
               >

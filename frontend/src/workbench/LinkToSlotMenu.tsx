@@ -11,7 +11,7 @@ const NO_URIS: string[] = [];
 
 /** One item of the menu: a button with the `menuitem` role. */
 const MENU_ITEM =
-  "flex min-h-6 w-full items-center px-3 py-1 text-start text-slate-900 hover:bg-blue-50 focus:bg-blue-100 focus:outline-none aria-disabled:text-slate-700";
+  "flex min-h-6 w-full items-center px-3 py-1 text-start text-ink hover:bg-accent-tint focus:bg-accent-tint-strong focus:outline-none aria-disabled:text-ink-muted";
 
 /**
  * "Link to slot…" of one workbench item (spec §6.9): the keyboard and single-pointer equivalent
@@ -99,7 +99,7 @@ export function LinkToSlotMenu({ payload }: { payload: RefPayload }) {
           id={menuId}
           role="menu"
           aria-label={t("workbench.menu", { name: payload._label })}
-          className="absolute end-0 top-full z-20 mt-1 flex min-w-64 flex-col rounded border border-slate-400 bg-white py-1 shadow-lg"
+          className="absolute end-0 top-full z-20 mt-1 flex min-w-64 flex-col rounded-control border border-line-strong bg-surface py-1 shadow-popover"
           onKeyDown={onMenuKeyDown}
           onBlur={(event) => {
             const next = event.relatedTarget;

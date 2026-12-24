@@ -29,7 +29,7 @@ export function DateRangeFilter({ from, to, onApply }: DateRangeFilterProps) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 font-semibold text-slate-900">{t("dates.legend")}</legend>
+        <legend className="mb-1 font-semibold text-ink">{t("dates.legend")}</legend>
         <div className="flex gap-2">
           <div className={FIELD}>
             <label htmlFor={fromId} className={LABEL}>

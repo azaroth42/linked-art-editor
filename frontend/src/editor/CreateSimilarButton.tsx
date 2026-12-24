@@ -37,9 +37,9 @@ export function CreateSimilarButton({ recordId }: { recordId: string }) {
       <span id={helpId} className="sr-only">
         {t("editor:create_similar.help")}
       </span>
-      {clone.isPending && <p className="text-slate-700">{t("editor:create_similar.pending")}</p>}
+      {clone.isPending && <p className="text-ink-muted">{t("editor:create_similar.pending")}</p>}
       {clone.isError && (
-        <p role="alert" className="text-red-800">
+        <p role="alert" className="text-danger">
           {errorMessage(clone.error) ?? t("editor:create_similar.failed")}
         </p>
       )}

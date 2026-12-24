@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import os
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,29 @@ async def test_green_is_built_from_the_export_settled_watermark(world: World, db
     green = await world.active_store()
     await world.assert_exact(green, [late_id, done_id])
     assert await world.conn.fetchval("SELECT version FROM records WHERE id = $1", late_id) == 2
+
+
+async def test_the_export_leaves_cpus_to_the_live_index(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #309: half the CPUs by default, or the setting; the workers at a lower priority."""
+    pools: list[tuple[int, Any, Any]] = []
+    thread_pool: Any = export_module.ProcessPoolExecutor
+
+    def pool(workers: int, **kwargs: Any) -> Any:
+        pools.append((workers, kwargs["initializer"], kwargs["initargs"]))
+        return thread_pool(workers, **kwargs)
+
+    monkeypatch.setattr(export_module, "ProcessPoolExecutor", pool)
+    monkeypatch.setattr(rebuild, "EXPORT_WORKERS", None)
+    world.settings = world.settings.model_copy(update={"qlever_rebuild_export_workers": 3})
+    await world.to_phase(RebuildPhase.BUILDING)
+    assert pools == [(3, os.nice, (rebuild.BUILD_NICE,))]
+
+    default = world.settings.model_copy(update={"qlever_rebuild_export_workers": None})
+    for cpus, workers in ((18, 9), (3, 1), (1, 1), (None, 1)):
+        monkeypatch.setattr(os, "cpu_count", lambda cpus=cpus: cpus)
+        assert rebuild.export_workers(default) == workers
 
 
 async def test_a_never_published_record_is_not_exported(world: World) -> None:

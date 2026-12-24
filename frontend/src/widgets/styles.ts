@@ -1,34 +1,45 @@
 /**
- * Tailwind class lists shared by the widgets. Every control is at least 24×24 CSS px
- * (`min-h-6 min-w-6`, WCAG 2.5.8); only logical direction utilities are used (conventions §5).
+ * Tailwind class lists shared by the widgets (docs/design.md). Every control is at least 24×24
+ * CSS px (`min-h-6 min-w-6`, WCAG 2.5.8); only logical direction utilities are used (conventions
+ * §5).
  */
 
-/** A slot: a fieldset whose legend is the slot label. */
-export const SLOT = "flex w-full min-w-0 flex-col gap-2 rounded border border-slate-300 p-3";
+/**
+ * A slot: a fieldset whose legend is the slot label. The section's card holds it, so it has no
+ * box of its own; a slot inside another (an identifier's "Assigned by") is set off by a rule at
+ * its start edge. Inside an entry the entry's own box does that, so deeper slots get no rule and no
+ * indent, and a nested entry changes ground instead: the levels do not become a staircase.
+ */
+export const SLOT =
+  "flex w-full min-w-0 flex-col gap-2 in-[fieldset]:border-s-2 in-[fieldset]:border-line in-[fieldset]:ps-3 [.entry_&]:border-s-0 [.entry_&]:ps-0 [fieldset+&]:mt-4";
 
 /** The legend of a slot. */
-export const SLOT_LEGEND = "px-1 font-semibold text-slate-900";
+export const SLOT_LEGEND = "mb-1 font-semibold text-ink";
+
+/** The label of a slot that is one control: as a legend; inside another slot, as a label. */
+export const SLOT_LABEL = "font-semibold text-ink in-[fieldset]:text-sm in-[fieldset]:font-medium";
 
 /** Help text under a legend or label. */
-export const HELP = "text-sm text-slate-700";
+export const HELP = "text-sm text-ink-muted";
 
 /** A label above a control. */
-export const LABEL = "text-sm font-medium text-slate-900";
+export const LABEL = "text-sm font-medium text-ink";
+
+const CONTROL =
+  "rounded-control border border-line-strong bg-surface text-ink hover:border-ink-muted aria-invalid:border-danger aria-invalid:bg-danger-tint disabled:cursor-not-allowed disabled:border-line disabled:bg-sunken disabled:text-ink-muted";
 
 /** A one-line text or number input. */
-export const INPUT =
-  "min-h-6 w-full rounded border border-slate-500 px-2 py-1 text-slate-900 disabled:bg-slate-100";
+export const INPUT = `min-h-6 w-full px-2.5 py-1.5 ${CONTROL}`;
 
 /** A multi-line text input. */
-export const TEXTAREA =
-  "min-h-16 w-full rounded border border-slate-500 px-2 py-1 text-slate-900 disabled:bg-slate-100";
+export const TEXTAREA = `min-h-16 w-full px-2.5 py-1.5 ${CONTROL}`;
 
 /** A select. */
-export const SELECT =
-  "min-h-6 rounded border border-slate-500 bg-white px-2 py-1 text-slate-900 disabled:bg-slate-100";
+export const SELECT = `min-h-6 max-w-full py-1.5 ps-2.5 pe-8 ${CONTROL}`;
 
 /** One entry of a multi-valued slot. */
-export const ENTRY = "flex flex-col gap-2 rounded border border-slate-200 bg-slate-50 p-2";
+export const ENTRY =
+  "entry flex flex-col gap-3 rounded-control border border-line bg-sunken p-3 [.entry_&]:bg-surface";
 
 /** A row of controls that wraps. */
 export const ROW = "flex flex-wrap items-end gap-3";
@@ -36,27 +47,32 @@ export const ROW = "flex flex-wrap items-end gap-3";
 /** A labelled control in a {@link ROW}. */
 export const FIELD = "flex flex-col gap-1";
 
-/** A small secondary button (add, remove). */
+/** A small secondary button (add). */
 export const SMALL_BUTTON =
-  "inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-slate-500 bg-white px-2 py-1 text-sm font-medium text-slate-900 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-control border border-line-strong bg-surface px-2.5 py-1 text-sm font-medium text-ink hover:border-accent hover:bg-accent-tint hover:text-accent active:bg-accent-tint-strong disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-faint";
+
+/** Removing one entry or value: quiet, because a long record has one beside everything. */
+export const REMOVE_BUTTON =
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-control px-2 py-1 text-sm font-medium text-ink-muted underline decoration-line-strong underline-offset-4 hover:bg-danger-tint hover:text-danger hover:decoration-current disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline";
 
 /** A toggle pill; `aria-pressed` styles the pressed state. */
 export const PILL =
-  "inline-flex min-h-6 min-w-6 items-center rounded-full border border-slate-500 bg-white px-3 py-1 text-sm text-slate-900 hover:bg-slate-100 aria-pressed:border-blue-800 aria-pressed:bg-blue-700 aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-6 min-w-6 items-center rounded-full border border-line-strong bg-surface px-3 py-1 text-sm text-ink hover:border-accent hover:bg-accent-tint aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-white aria-pressed:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60";
 
 /** An inline error under a control. */
-export const ERROR = "text-sm text-red-800";
+export const ERROR = "text-sm font-medium text-danger";
 
 /** A removable value chip (a button: click, `Delete` or `Backspace` removes it). */
 export const CHIP =
-  "inline-flex min-h-6 min-w-6 items-center gap-1 rounded-full border border-blue-800 bg-blue-50 px-3 py-1 text-sm text-slate-900 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-6 min-w-6 items-center gap-1.5 rounded-full border border-accent-line bg-accent-tint px-3 py-1 text-sm text-ink hover:border-accent hover:bg-accent-tint-strong disabled:cursor-not-allowed disabled:opacity-60";
 
 /** A small status badge inside a pill or chip ("deprecated"). */
-export const BADGE = "rounded border border-current px-1 text-xs font-medium";
+export const BADGE = "rounded-control border border-current px-1 text-xs font-medium";
 
 /** A drop-down list of options under a combobox. */
 export const LISTBOX =
-  "absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-auto rounded border border-slate-400 bg-white shadow-lg";
+  "absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-auto rounded-control border border-line-strong bg-surface py-1 shadow-popover";
 
 /** One option of a {@link LISTBOX}; `aria-selected` marks the active one. */
-export const OPTION = "min-h-6 cursor-pointer px-3 py-1 text-slate-900 aria-selected:bg-blue-100";
+export const OPTION =
+  "min-h-6 cursor-pointer px-3 py-1.5 text-ink hover:bg-accent-tint aria-selected:bg-accent-tint-strong";

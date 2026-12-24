@@ -8,7 +8,7 @@ import { useWidgetEnv } from "./environment.ts";
 import type { EventField } from "./events.ts";
 import { eventSubSlots } from "./events.ts";
 import { EventSubFields } from "./EventSubFields.tsx";
-import { ENTRY, SMALL_BUTTON } from "./styles.ts";
+import { ENTRY, REMOVE_BUTTON } from "./styles.ts";
 
 interface ActivityEntryProps {
   /** The slot (`used_for[Activity]`, `carried_out[Activity]`). */
@@ -56,7 +56,7 @@ export function ActivityEntry({
         typePath={typePath}
       />
       <div>
-        <button type="button" className={SMALL_BUTTON} disabled={env.disabled} onClick={onRemove}>
+        <button type="button" className={REMOVE_BUTTON} disabled={env.disabled} onClick={onRemove}>
           {t("widgets.remove", { name })}
         </button>
       </div>

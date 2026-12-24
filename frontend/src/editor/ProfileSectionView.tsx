@@ -3,7 +3,7 @@ import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from "react-i18next";
 
 import type { ProfileSection, ProfileSlot } from "../api/hooks/editing.ts";
-import { SECONDARY_BUTTON } from "../app/styles.ts";
+import { CARD, SECONDARY_BUTTON, SECTION_HEADING } from "../app/styles.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { localized } from "../widgets/vocab.ts";
 import { carriesPayload } from "../workbench/refPayload.ts";
@@ -53,7 +53,7 @@ function SlotFrame({ slot }: { slot: ProfileSlot }) {
       data-slot={slot.id}
       data-drop-valid={zone.dragging ? String(highlighted) : undefined}
       tabIndex={-1}
-      className={`w-full ${zoneClass(zone.dragging, highlighted, zone.isOver)}`}
+      className={`w-full border-line not-first-of-type:border-t not-first-of-type:pt-5 ${zoneClass(zone.dragging, highlighted, zone.isOver)}`}
       aria-busy={urlDrop.busy || undefined}
       onDragOver={(event) => {
         zone.handlers.onDragOver(event);
@@ -149,12 +149,12 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
       ref={expandZone.setNodeRef}
       aria-labelledby={headingId}
       data-section={section.id}
-      className="flex w-full flex-col gap-3"
+      className={`${CARD} flex w-full flex-col gap-5 sm:p-6`}
       onDragEnter={expandZone.onDragEnter}
       onDragLeave={expandZone.onDragLeave}
       onDrop={expandZone.onDrop}
     >
-      <h2 id={headingId} className="text-xl font-semibold text-slate-900">
+      <h2 id={headingId} className={SECTION_HEADING}>
         {localized(section.label, language)}
       </h2>
       {visible.map(renderSlot)}
@@ -174,7 +174,7 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
               {t(expanded ? "profile.hide_details" : "profile.add_details")}
             </button>
           </div>
-          <div id={detailsId} hidden={!expanded} className="flex w-full flex-col gap-3">
+          <div id={detailsId} hidden={!expanded} className="flex w-full flex-col gap-5">
             {expanded && hidden.map(renderSlot)}
           </div>
         </>

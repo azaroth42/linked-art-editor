@@ -287,7 +287,7 @@ export function IIIFViewer({ manifestId, imageService, name, onAddFragment }: II
       {failed && <p className={ERROR}>{t("iiif.failed")}</p>}
       {!loaded && !failed && <p className={HELP}>{t("iiif.loading")}</p>}
       {loaded && (
-        <div className="overflow-hidden rounded border border-slate-300">
+        <div className="overflow-hidden rounded-control border border-line-strong">
           <canvas-panel
             ref={panel}
             height={VIEWER_HEIGHT}
@@ -375,7 +375,7 @@ export function IIIFViewer({ manifestId, imageService, name, onAddFragment }: II
             >
               {t("iiif.mute")}
             </button>
-            <p className="text-slate-900" data-testid="media-time">
+            <p className="text-ink" data-testid="media-time">
               {t("iiif.time", { current: seconds.format(time), total: seconds.format(duration) })}
             </p>
           </div>

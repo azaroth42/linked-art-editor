@@ -69,7 +69,7 @@ async def _stage(args: argparse.Namespace, settings: Settings) -> dict[str, Any]
     from lae.batch.sources import ImportSource
     from lae.db.session import create_engine, create_sessionmaker
 
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     try:
         sessions = create_sessionmaker(engine)
         async with sessions() as session:

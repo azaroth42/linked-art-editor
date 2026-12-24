@@ -9,6 +9,10 @@ The questions that still need an owner answer are listed, with options, in
 [`docs/owner-questions.md`](owner-questions.md); this file keeps the full detail of every item
 and the record of the answers below.
 
+**Answered 2026-12-23** (owner-questions B45, QLever sizes): for now the built-in defaults are sized for
+the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
+away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
+
 **Answered 2026-12-23** (owner-questions A13, Step 2.20): option (c), 3M on the development
 Mac; the LUX JSON Lines dump is no longer on disk, so the 3M records were sampled from the LUX
 merged LMDB store (`lux/instance/data/merged.lmdb`, 44,021,243 records, `meta.store` format 1;
@@ -3366,3 +3370,22 @@ results in `docs/perf/phase-2-load.md`. None of these blocks the PR; the gate st
    publishing on a non-default port; without them every publish answers 503 `LAE-CRDT-009` or
    401 `LAE-CRDT-001`. `docs/spikes/P1-exit-measurements.md` §5 does not list them. Noted in the
    reproduction section of the new report.
+
+## Performance quick fixes
+
+Issues #302, #303, #309 and part of #306 (ADR-0071). Defaults implemented; none blocks the PR.
+
+1. **QLever's default sizes are for an assumed server** of 8 cores and 32 GB that also runs
+   PostgreSQL and the `lae` processes: 8 threads, 8 GB (4 GB of it cache, 1 GB for one result),
+   10,000 cache entries. No production host has been named. They were not benchmarked: the 3M
+   index was not loaded again for this change. A larger host should set the `QLEVER_*` variables
+   (`deploy/README.md`, "Sizing QLever").
+2. **Database pool 10 + 15 connections** for each of `api`, `crdt-ws` and `scheduler`, against a
+   stock `max_connections` of 100. With more `api` processes raise `max_connections` first.
+3. **QLever's limit is 9.5 s, the API's 10 s**, for each query of autocomplete, search and the
+   gazetteer. A shorter limit would free QLever sooner but refuse more broad searches until #304
+   and #305 make them cheaper.
+4. **`nice` on Linux.** With autogroup scheduling on (the default on Debian and Ubuntu), a nice
+   value counts only within one session, so a rebuild run by `lae-scheduler` is not lowered
+   against `qlever.service`; `deploy/README.md` gives the `sysctl` that changes it. The smaller
+   number of workers works everywhere. Not verified on a Linux host.

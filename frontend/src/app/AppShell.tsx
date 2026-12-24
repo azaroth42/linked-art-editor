@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 
 import { IMPORT_PATH } from "../batch/importPaths.ts";
 import { BACKUPS_PATH } from "../admin/backupPaths.ts";
@@ -13,11 +13,29 @@ import { LOGIN_PATH, loginPageUrl } from "./loginPaths.ts";
 import { MaintenanceNotice } from "./MaintenanceNotice.tsx";
 import { NotificationBell } from "./NotificationBell.tsx";
 import { RequirePermission } from "./RequirePermission.tsx";
-import { SECONDARY_BUTTON, STANDALONE_LINK } from "./styles.ts";
+import { HEADER_BUTTON, NAV_ITEM } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
 import { useSystemChannel } from "./useSystemChannel.ts";
 
 const MAIN_CONTENT_ID = "main-content";
+
+/**
+ * "Signed in as <name> (<roles>)" on two lines: the name, then the roles, smaller. The text is one
+ * translated message, so the line breaks at the space before the roles, whatever the language puts
+ * around them; `::first-line` sets the first line apart without splitting the text.
+ */
+function SignedIn({ text, roles }: { text: string; roles: string }) {
+  const at = roles === "" ? -1 : text.lastIndexOf(" ", text.lastIndexOf(roles));
+  return (
+    <p
+      className="max-w-72 min-w-0 flex-1 overflow-hidden text-end text-xs leading-4 font-light text-ellipsis whitespace-pre text-white/85 first-line:text-sm first-line:font-medium first-line:text-white"
+      title={text}
+      data-testid="current-user"
+    >
+      {at < 0 ? text : `${text.slice(0, at)}\n${text.slice(at + 1)}`}
+    </p>
+  );
+}
 
 /**
  * The layout of every SPA route: skip link, header with the user's session, and `<main>`. A
@@ -40,76 +58,78 @@ export function AppShell() {
   const { formatList } = useFormatters();
   const { status, user, logout, loggingOut } = useAuth();
   const location = useLocation();
+  const roles = formatList(user?.roles ?? []);
   const maintenance = useSystemChannel({ enabled: status === "authenticated" && user !== null });
 
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-paper text-ink">
       <a
         href={`#${MAIN_CONTENT_ID}`}
-        className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-10 focus:rounded focus:bg-white focus:px-3 focus:py-2"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-10 focus:rounded focus:bg-surface focus:px-3 focus:py-2 focus:text-accent"
       >
         {t("app.skip_to_main")}
       </a>
-      <header className="border-b border-slate-300 bg-slate-50">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+      <header className="bg-accent text-white [--focus-ring:var(--color-white)]">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 sm:px-6">
           <Link
             to="/"
-            className="inline-flex min-h-6 items-center text-lg font-semibold text-slate-900"
+            className="inline-flex min-h-8 items-center font-serif text-2xl font-semibold tracking-tight text-white"
           >
             {t("app.title")}
           </Link>
           {status === "authenticated" && user !== null && (
-            <nav aria-label={t("nav.label")} className="flex flex-wrap items-center gap-x-4">
-              <Link to={SEARCH_PATH} className={STANDALONE_LINK}>
+            <nav
+              aria-label={t("nav.label")}
+              className="flex items-center gap-1 max-lg:w-full max-lg:overflow-x-auto lg:flex-wrap"
+            >
+              <NavLink to={SEARCH_PATH} className={NAV_ITEM}>
                 {t("nav.search")}
-              </Link>
+              </NavLink>
               <RequirePermission permission="publish">
-                <Link to={INBOX_PATH} className={STANDALONE_LINK}>
+                <NavLink to={INBOX_PATH} className={NAV_ITEM}>
                   {t("nav.inbox")}
-                </Link>
+                </NavLink>
               </RequirePermission>
               <RequirePermission permission="publish">
-                <Link to={IMPORT_PATH} className={STANDALONE_LINK}>
+                <NavLink to={IMPORT_PATH} className={NAV_ITEM}>
                   {t("nav.import")}
-                </Link>
+                </NavLink>
               </RequirePermission>
               <RequirePermission permission="manage_vocabularies">
-                <Link to="/admin/vocab" className={STANDALONE_LINK}>
+                <NavLink to="/admin/vocab" className={NAV_ITEM}>
                   {t("nav.vocab_manager")}
-                </Link>
+                </NavLink>
               </RequirePermission>
               <RequirePermission permission="manage_system">
-                <Link to="/admin/sidecars" className={STANDALONE_LINK}>
+                <NavLink to="/admin/sidecars" className={NAV_ITEM}>
                   {t("nav.sidecars")}
-                </Link>
-                <Link to={HEALTH_PATH} className={STANDALONE_LINK}>
+                </NavLink>
+                <NavLink to={HEALTH_PATH} className={NAV_ITEM}>
                   {t("nav.health")}
-                </Link>
-                <Link to={SETTINGS_PATH} className={STANDALONE_LINK}>
+                </NavLink>
+                <NavLink to={SETTINGS_PATH} className={NAV_ITEM}>
                   {t("nav.settings")}
-                </Link>
+                </NavLink>
               </RequirePermission>
               <RequirePermission permission="manage_backups">
-                <Link to={BACKUPS_PATH} className={STANDALONE_LINK}>
+                <NavLink to={BACKUPS_PATH} className={NAV_ITEM}>
                   {t("nav.backups")}
-                </Link>
+                </NavLink>
               </RequirePermission>
             </nav>
           )}
-          <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="ms-auto flex min-w-0 items-center gap-x-3 max-lg:w-full">
             {status === "authenticated" && user !== null && (
               <>
                 <CommandPalette />
                 <NotificationBell />
-                <p className="text-sm text-slate-700" data-testid="current-user">
-                  {t("auth.signed_in_as", {
-                    name: user.display_name,
-                    roles: formatList(user.roles),
-                  })}
-                </p>
+                <SignedIn
+                  text={t("auth.signed_in_as", { name: user.display_name, roles })}
+                  roles={roles}
+                />
                 <button
                   type="button"
-                  className={SECONDARY_BUTTON}
+                  className={`${HEADER_BUTTON} shrink-0`}
                   onClick={() => void logout()}
                   disabled={loggingOut}
                 >
@@ -120,7 +140,7 @@ export function AppShell() {
             {status === "anonymous" && location.pathname !== LOGIN_PATH && (
               <Link
                 to={loginPageUrl(location.pathname + location.search + location.hash)}
-                className={STANDALONE_LINK}
+                className={HEADER_BUTTON}
               >
                 {t("auth.sign_in")}
               </Link>
@@ -129,7 +149,11 @@ export function AppShell() {
         </div>
       </header>
       <MaintenanceNotice status={maintenance} />
-      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6 outline-none">
+      <main
+        id={MAIN_CONTENT_ID}
+        tabIndex={-1}
+        className="mx-auto max-w-[90rem] px-4 pt-8 pb-16 outline-none sm:px-6"
+      >
         <Suspense fallback={null}>
           <Outlet />
         </Suspense>

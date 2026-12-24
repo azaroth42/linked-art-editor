@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+
+import { displayLabel, localeChain } from "./displayLabel.ts";
+import { languageTagOf, normalizeTag } from "./langtags.ts";
+import type { JsonObject } from "./rules.ts";
+
+const PRIMARY = [{ id: "http://vocab.getty.edu/aat/300404670", type: "Type" }];
+
+function name(content: string, notation: string | null, primary = false): JsonObject {
+  return {
+    type: "Name",
+    content,
+    ...(notation !== null && { language: [{ type: "Language", notation }] }),
+    ...(primary && { classified_as: PRIMARY }),
+  };
+}
+
+function label(names: JsonObject[], chain: string[], rest: JsonObject = {}) {
+  return displayLabel({ identified_by: names, ...rest }, "en", chain);
+}
+
+// The same rules as backend/tests/labels/test_transclude.py and test_extract.py.
+describe("displayLabel", () => {
+  const night = [name("The Night Watch", "en-GB", true), name("La Ronde de nuit", "fr", true)];
+
+  it("takes the first range of the chain that matches", () => {
+    expect(label(night, ["fr", "en"])).toEqual({ text: "La Ronde de nuit", language: "fr" });
+    expect(label(night, ["de", "en"])).toEqual({ text: "The Night Watch", language: "en-GB" });
+    // en-US does not match en-GB, nor fr-CA fr.
+    expect(label(night, ["en-US", "fr-CA", "fr"])?.text).toBe("La Ronde de nuit");
+  });
+
+  it("prefers an exact tag, then the alphabetically first longer one", () => {
+    const names = [name("US", "en-US"), name("GB", "en-GB"), name("Plain", "en")];
+    expect(label(names, ["en"])?.text).toBe("Plain");
+    expect(label(names.slice(0, 2), ["en"])?.text).toBe("GB");
+  });
+
+  it("prefers a primary name in the same language", () => {
+    expect(label([name("Other", "fr"), name("Main", "fr", true)], ["fr"])?.text).toBe("Main");
+  });
+
+  it("falls back to the default name, then to the stored label, then to none", () => {
+    expect(label([name("Nachtwache", "de")], ["en"])).toEqual({
+      text: "Nachtwache",
+      language: "de",
+    });
+    expect(label([name("Untagged", null)], ["en"])).toEqual({ text: "Untagged", language: null });
+    expect(label([], ["en"], { _label: " Stored  label " })?.text).toBe("Stored label");
+    expect(label([name("  ", "en")], ["en"], { _label: " " })).toBeNull();
+    expect(label([], ["en"])).toBeNull();
+  });
+});
+
+describe("localeChain", () => {
+  it("adds the base language as browsers do, and ends with en", () => {
+    expect(localeChain(["fr-CA"])).toEqual(["fr-CA", "fr", "en"]);
+    expect(localeChain(["en-GB", "en-US", "de"])).toEqual(["en-GB", "en-US", "en", "de", "en"]);
+    expect(localeChain([])).toEqual(["en"]);
+  });
+});
+
+describe("normalizeTag", () => {
+  it("gives the canonical form, as the server does", () => {
+    expect(normalizeTag(" ENG-gb ")).toBe("en-GB");
+    expect(normalizeTag("zh-hant-tw")).toBe("zh-Hant-TW");
+    expect(normalizeTag("en-x-GB")).toBe("en-x-gb");
+    expect(normalizeTag("not a tag")).toBeNull();
+    expect(languageTagOf({ id: "http://vocab.getty.edu/aat/300388306" })).toBe("fr");
+  });
+});

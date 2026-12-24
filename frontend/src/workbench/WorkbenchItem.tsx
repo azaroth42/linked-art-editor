@@ -47,7 +47,7 @@ export function WorkbenchItem({ entity, list, pinned, onTogglePin }: WorkbenchIt
   const label = <span className="break-words">{entity._label}</span>;
   return (
     <li
-      className={`flex flex-col gap-2 rounded border border-slate-300 bg-white p-2 ${
+      className={`flex flex-col gap-2 rounded-control border border-line bg-paper p-2 ${
         isDragging ? "opacity-60" : ""
       }`}
       data-testid="workbench-item"
@@ -56,7 +56,7 @@ export function WorkbenchItem({ entity, list, pinned, onTogglePin }: WorkbenchIt
         <span
           ref={setNodeRef}
           {...listeners}
-          className="flex min-h-6 min-w-6 cursor-grab touch-none items-center justify-center text-slate-700"
+          className="flex min-h-6 min-w-6 cursor-grab touch-none items-center justify-center text-ink-muted"
           data-testid="workbench-grip"
         >
           <GripIcon />
@@ -67,7 +67,7 @@ export function WorkbenchItem({ entity, list, pinned, onTogglePin }: WorkbenchIt
           ) : (
             <Link
               to={`/edit/${entity.recordId}`}
-              className="text-blue-700 underline underline-offset-2 hover:text-blue-900"
+              className="font-medium text-accent underline decoration-accent-line underline-offset-4 hover:text-accent-hover hover:decoration-current"
               draggable
               onDragStart={(event) => {
                 writeDragData(event.dataTransfer, payload);
@@ -78,7 +78,7 @@ export function WorkbenchItem({ entity, list, pinned, onTogglePin }: WorkbenchIt
               {label}
             </Link>
           )}
-          <span className="text-sm text-slate-700">{className}</span>
+          <span className="text-sm text-ink-muted">{className}</span>
         </div>
       </div>
       <div className="flex flex-wrap gap-2">

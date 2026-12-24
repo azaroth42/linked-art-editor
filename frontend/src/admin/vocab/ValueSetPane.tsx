@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { SECONDARY_BUTTON } from "../../app/styles.ts";
+import { SECONDARY_BUTTON, SECTION_HEADING } from "../../app/styles.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { localized } from "../../widgets/vocab.ts";
 import { useLanguage } from "../../widgets/environment.ts";
@@ -34,7 +34,7 @@ export function ValueSetPane({ id, bundle }: { id: string; bundle: VocabBundle |
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-semibold text-slate-900">{title}</h2>
+        <h2 className={SECTION_HEADING}>{title}</h2>
         <p className={HELP}>
           {t("pane.summary", {
             id: valueSet.id,

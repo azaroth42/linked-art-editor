@@ -114,14 +114,14 @@ export function ChangeList({ changes, recordUri, profile }: ChangeListProps) {
           <li
             // Changes have no identity of their own; the list is replaced, never edited.
             key={index}
-            className="flex flex-col rounded border border-slate-200 bg-slate-50 px-3 py-2"
+            className="flex flex-col rounded-control border border-line bg-sunken px-3 py-2"
             data-kind={change.kind}
           >
-            <span className="text-slate-900">
+            <span className="text-ink">
               {t("diff.in_field", { field: label ?? change.path, change: describe(change) })}
             </span>
             {label !== null && (
-              <code dir="ltr" className="text-xs break-all text-slate-700">
+              <code dir="ltr" className="text-xs break-all text-ink-muted">
                 {change.path}
               </code>
             )}

@@ -20,37 +20,43 @@
 <link rel="alternate" type="{{ media_type }}" href="{{ href }}">
 {% endfor %}
 <style>
-:root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;color:#1a1a1a;background:#fff}
+{#- The look of the editor (frontend/src/index.css, docs/design.md), by value: this page loads no app CSS. -#}
+:root{color-scheme:light;font:1.0625rem/1.55 "Source Sans 3",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#231f1a;background:#faf7f0}
 body{margin:0}
 [hidden]{display:none!important}
-a{color:#0b57a4}
-a:focus-visible,canvas-panel:focus-visible,main:focus-visible{outline:3px solid #0b57a4;outline-offset:2px}
+a{color:#00356b;text-decoration-color:#9dbbd9;text-underline-offset:.2em}
+a:hover{color:#144a85;text-decoration-color:currentColor}
+a:focus-visible,canvas-panel:focus-visible,main:focus-visible{outline:3px solid #286dc0;outline-offset:2px}
+.site a:focus-visible{outline-color:currentColor}
 .skip{position:absolute;inset-inline-start:-100vw}
 .skip:focus{position:static;display:inline-block;padding:.5rem 1rem}
-.site{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;padding:.75rem 1.5rem;background:#f4f4f2}
-header.site{border-block-end:1px solid #d8d8d4}
-footer.site{border-block-start:1px solid #d8d8d4;margin-block-start:3rem;color:#4a4a4a}
+.site{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;padding:.625rem max(1.5rem,calc(50vw - 29.5rem))}
+header.site{background:#00356b;color:#fff}
+footer.site{border-block-start:1px solid #ded6c7;margin-block-start:3rem;color:#5a5248}
 .site p{margin:0}
-.site-name{font-weight:600}
-.edit{display:inline-block;padding:.25rem .75rem;border:1px solid #0b57a4;border-radius:.25rem}
-main{max-inline-size:60rem;margin-inline:auto;padding:1.5rem}
-h1{font-size:2rem;line-height:1.2;margin-block:.5rem}
-.class{color:#4a4a4a;margin-block:0 1.5rem}
-h2{font-size:1.25rem;margin-block:2rem .5rem;padding-block-end:.25rem;border-block-end:1px solid #d8d8d4}
-dl{display:grid;grid-template-columns:minmax(8rem,14rem) 1fr;gap:.375rem 1rem;margin:0}
+.site-name,h1,h2{font-family:"Source Serif 4","Iowan Old Style",Palatino,Georgia,serif;font-weight:600;letter-spacing:-.01em}
+.site-name{font-size:1.5rem}
+.edit{display:inline-block;padding:.25rem .75rem;border:1px solid rgb(255 255 255/.5);border-radius:.25rem;color:#fff;text-decoration:none}
+.edit:hover{color:#fff;background:rgb(255 255 255/.15)}
+main{max-inline-size:62rem;margin-inline:auto;padding:2rem 1.5rem;box-sizing:border-box}
+h1{font-size:2.25rem;line-height:1.2;margin-block:0 .5rem;text-wrap:balance}
+.class{display:inline-block;padding:0 .5rem;border:1px solid #ded6c7;border-radius:.25rem;background:#f6f1e7;color:#5a5248;font-size:.875rem;margin-block:0 1.5rem}
+section{background:#fffefb;border:1px solid #ded6c7;border-radius:.5rem;padding:1rem 1.5rem 1.25rem;margin-block-start:1.25rem}
+h2{font-size:1.25rem;line-height:1.3;margin-block:0 .75rem}
+dl{display:grid;grid-template-columns:minmax(8rem,14rem) 1fr;gap:.5rem 1.5rem;margin:0}
 dt{grid-column:1;font-weight:600}
-dd{grid-column:2;margin:0}
+dd{grid-column:2;margin:0;overflow-wrap:anywhere}
 ul{margin:0;padding-inline-start:1.25rem}
 li{padding-block:.25rem}
-.note{color:#4a4a4a}
-.banner{background:#fff4d6;border:1px solid #9a7500;padding:.75rem 1rem;margin-block-end:1rem}
+.note{color:#5a5248}
+.banner{background:#fcf0d2;border:1px solid #a87514;border-inline-start-width:4px;border-radius:.25rem;padding:.75rem 1rem;margin-block-end:1.5rem}
 .banner p{margin:0}
 .media{margin:0 0 1.5rem}
-canvas-panel{display:block;overflow:hidden;block-size:{{ viewer_height }}px;background:#eeeeec}
+canvas-panel{display:block;overflow:hidden;block-size:{{ viewer_height }}px;background:#e9e2d3;border-radius:.5rem}
 canvas-panel:not(:defined),canvas-panel:not(:defined)+.help{display:none}
 .fallback{display:block;max-inline-size:100%;max-block-size:{{ viewer_height }}px;block-size:auto}
-.help{font-size:.875rem;color:#4a4a4a;margin-block:.5rem 0}
-@media (max-width:40rem){dl{grid-template-columns:1fr}dt,dd{grid-column:1}dd{margin-block-end:.25rem}}
+.help{font-size:.875rem;color:#5a5248;margin-block:.5rem 0}
+@media (max-width:40rem){h1{font-size:1.75rem}section{padding-inline:1rem}dl{grid-template-columns:1fr;gap:0}dt,dd{grid-column:1}dd{margin-block-end:.5rem}}
 </style>
 {% if page.script_src %}
 <script type="module" src="{{ page.script_src }}"></script>

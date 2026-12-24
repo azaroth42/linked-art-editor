@@ -4,7 +4,7 @@
  * draft (`useRecordDoc`) is replaced by a local document: no WebSocket.
  */
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Suspense } from "react";
 import { I18nextProvider } from "react-i18next";
@@ -16,6 +16,7 @@ import { EDITOR, stubFetch } from "../api/testing.ts";
 import { App } from "../app/App.tsx";
 import { routes } from "../app/routes.tsx";
 import { hydrate } from "../crdt/hydrate.ts";
+import { getPath } from "../crdt/paths.ts";
 import { project } from "../crdt/project.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import type { RecordDoc } from "../crdt/useRecordDoc.ts";
@@ -87,8 +88,8 @@ function liveDraft(doc: Y.Doc): RecordDoc {
   };
 }
 
-function renderEditor(labelLanguage: string) {
-  const doc = hydrate(RECORD);
+function renderEditor(labelLanguage: string, document: JsonObject = RECORD) {
+  const doc = hydrate(document);
   mocked.live = liveDraft(doc);
   mocked.checked = [];
   stubFetch({
@@ -144,6 +145,50 @@ describe("EditorPage", () => {
     expect(await rawLabel()).toBe("The Night Watch");
     await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
     expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
+  });
+});
+
+describe("EditorPage heading (#314)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is the record's label in the reader's language, with the class and the id", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-CA"]);
+    renderEditor("en");
+    const heading = await screen.findByRole("heading", { level: 1, name: "La Ronde de nuit" });
+    expect(heading.getAttribute("lang")).toBe("fr");
+    expect(heading.getAttribute("title")).toBe("La Ronde de nuit");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const group = heading.closest("hgroup") as HTMLElement;
+    expect(within(group).getByText("Editing")).toBeTruthy();
+    expect(within(group).getByText("Object")).toBeTruthy();
+    expect(within(group).getByText(`Record ${ID}`)).toBeTruthy();
+    await waitFor(() => expect(document.title).toBe("Edit: La Ronde de nuit – Laertes"));
+  });
+
+  it("follows the draft as the title is edited", async () => {
+    const doc = renderEditor("en");
+    await screen.findByRole("heading", { level: 1, name: "The Night Watch" });
+    act(() => {
+      const contents = getPath(doc, "identified_by.content") as Y.Text[];
+      contents[0]?.insert("The Night Watch".length, " (copy)");
+    });
+    await screen.findByRole("heading", { level: 1, name: "The Night Watch (copy)" });
+    await waitFor(() => expect(document.title).toBe("Edit: The Night Watch (copy) – Laertes"));
+  });
+
+  it("falls back to the stored label of a record without names", async () => {
+    renderEditor("en", { ...RECORD, identified_by: [] });
+    await screen.findByRole("heading", { level: 1, name: "Stored label" });
+    // The live draft has been read by now, too.
+    expect(await rawLabel()).toBe("Stored label");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Stored label");
+  });
+
+  it("says Untitled record when there is no label yet", async () => {
+    renderEditor("en", { "@context": CONTEXT, id: RECORD_URI, type: "HumanMadeObject" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Untitled record" });
+    expect(heading.hasAttribute("title")).toBe(false);
+    await waitFor(() => expect(document.title).toBe("Edit: Untitled record – Laertes"));
   });
 });
 
