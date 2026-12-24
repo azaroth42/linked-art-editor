@@ -683,11 +683,15 @@ async def burst_run(
     users: list[UUID | None] = [None, *(uuid4() for _ in range(USERS - 1))]
     replicas = [copy_of(BASE) for _ in users]
     order_items: list[tuple[int, int]] = []
+    behind: set[int] = set()  # users whose server copy misses something: they reconnect
     stats = fuzz.stats
 
     def item(u: int, live: Doc[Any]) -> tuple[str, bytes]:
         """One update of user ``u``: its kind and bytes (empty if there is nothing to send)."""
         choice = rng.random()
+        if u in behind:
+            behind.remove(u)
+            return "honest", replicas[u].get_update(live.get_state())
         if not honest and choice < 0.15:  # a client id of its own: its first clocks
             return Hostile(rng).update(live, order_items)
         if choice < 0.25:  # the replica's sync step 2: also what earlier bursts lost
@@ -835,8 +839,15 @@ async def burst_run(
                 if isinstance(m.future.exception(), UnprojectableUpdateError)
                 and kinds[m.update] == "honest"
             }
+            unsaved = {
+                m.user_id
+                for m in enqueued
+                if m.future.exception() is not None and kinds[m.update] == "honest"
+            }
             for u, user in enumerate(users):
                 live = fuzz.room.ydoc
+                if user in unsaved and rng.random() < 0.8:
+                    behind.add(u)
                 if user in refused:  # the editor discards its copy after a 4422
                     replicas[u] = copy_of(live.get_update())
                     stats["resets"] += 1

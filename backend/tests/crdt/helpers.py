@@ -430,6 +430,7 @@ async def settle(manager: InMemoryRoomManager) -> None:
     """Wait until the manager's background tasks are done (a retirement at the row bound)."""
     while manager._tasks:
         await asyncio.gather(*list(manager._tasks), return_exceptions=True)
+        await asyncio.sleep(0)  # gather of finished tasks does not yield: let them be discarded
 
 
 async def eventually(
