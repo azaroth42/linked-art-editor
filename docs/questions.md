@@ -3635,3 +3635,38 @@ earliest time a batch was read (the migration's, for the first build). The other
 Unloading or pruning a large sidecar dataset, whose rows now go by three cascades (TGN: about 30M
 rows in one transaction). A second API process. The frontend. (Checked on the way: a sidecar load
 indexes its names in transactions of its own, not inside the load's.)
+
+## Search on flattened triples
+
+Issue #305, contract `docs/contracts/2.20d-search-flattened.md`, ADR-0074. Items 1 to 3 need the owner
+(owner-questions B49); none blocks the implementation.
+
+1. **What `/sparql` shows.** The search triples are in the graph `urn:graph:search`. QLever's default
+   is the union of all graphs, so without a measure everybody asking for everything about a record
+   would get them too (31 rows instead of 14 for one record looked at). Naming the other graphs in the
+   request hides them. Measured on 5.3M records: lookups, joins and label filters cost the same;
+   records by class 8 → 161 ms; all triples 25 → 810 ms. A query with its own `FROM` can still use
+   them. Default: hide.
+2. **`ql:contains-word` and `ql:has-word`** in public queries find nothing once an index without a text
+   index is live. Nothing in Laertes will use them. Keeping them would cost about 3.5 GB and 11 minutes
+   for each rebuild (spike), only for `/sparql`. Default: drop.
+3. **The first rebuild.** Stopping the sync worker and the scheduler, rebuilding with the new code and
+   then restarting keeps search available; publishes wait in the queue, and delete checks work up to
+   5,000 waiting records. The simple way (restart, then rebuild) leaves search at "being prepared" for
+   the time of the rebuild. The time is an estimate: 29 min export and 2 min build measured here without
+   the Getty data, plus checks and replay. Default: the first way.
+4. **For information: what else changes for users.** Accents, apostrophes and special letters no longer
+   matter, as in autocomplete (B48). Results of a word search are ordered by the length of the record's
+   label. A record deleted a moment ago disappears from the list instead of being shown as "No longer
+   available"; the number of results may count it for a few seconds.
+5. **For information: scripts where a vowel has two parts** (Kannada, Sinhala, Tamil, Thai, Lao, Bengali,
+   Malayalam, Oriya). An unfinished word that ends in the first part of such a vowel misses some
+   words (115 of 7,832 prefixes tested). The text index misses them today as well.
+6. **The `la` difference of the spike** is explained (contract §0.2): 12 records with İlahiyat or İlân,
+   an effect of the spike's simpler rule for words.
+7. **Updates cost per operation** (contract §0.2). Replacing one record takes 17 operations today, and
+   1.8 s once 250,000 triples have been added; with three operations 0.3 s. The contract
+   therefore also combines the events of a batch, which amends ADR-0034 item 7. This is the riskiest
+   part of the work and has its own property test.
+8. **Not verified:** anything through the API; the Getty graphs beside the search graph; 10M records;
+   a Linux server.
