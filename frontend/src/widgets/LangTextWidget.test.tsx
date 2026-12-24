@@ -13,6 +13,7 @@ import {
   draft,
   ENGLISH,
   FRENCH,
+  optionReady,
   ORIGIN,
   PRIMARY_NAME,
   projected,
@@ -108,6 +109,7 @@ describe("LangTextWidget", () => {
     renderWidget(<LangTextWidget slot={TITLE} base={null} />, doc);
     const select = await screen.findByLabelText("Type of Title 1");
     expect(select).toHaveProperty("value", PRIMARY_NAME);
+    await optionReady(select, "Alternate Title");
     await user.selectOptions(select, ALTERNATE_TITLE);
     expect(
       (projected(doc).identified_by as { classified_as: object[] }[])[0]?.classified_as,

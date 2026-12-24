@@ -121,7 +121,12 @@
       "new_tab": "(opens in a new tab)"
     },
     "term": {
-      "none": "Not set"
+      "none": "Not set",
+      "option": "{term} ({reason})"
+    },
+    "already": {
+      "added": "already added",
+      "added_as": "already added as {name}"
     },
     "language": {
       "none": "No language"

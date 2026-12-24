@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import type { UiProfile } from "../api/hooks/editing.ts";
 import { AAT, BUNDLE, draft, ORIGIN, projected, slot } from "../widgets/testing.tsx";
 import type { RefPayload } from "../workbench/refPayload.ts";
-import { applyDrop, dropTargets, entryTargetKey, validTargets } from "./dropTargets.ts";
+import {
+  applyDrop,
+  comparedUris,
+  dropTargets,
+  entryTargetKey,
+  validTargets,
+} from "./dropTargets.ts";
 
 const PERSON: RefPayload = {
   id: "https://data.test/id/rembrandt",
@@ -252,6 +258,21 @@ describe("applyDrop", () => {
       { id: PAINTING.id, type: "Type" },
       { id: BAROQUE.id, type: "Type", _label: "Baroque" },
     ]);
+  });
+
+  it("leaves a list that has the same concept by another address (issue #359)", () => {
+    const local = "https://data.test/id/01a2a4c4-0af4-7464-a5cb-fd3cf8aaf6e3";
+    const held = [{ id: local, type: "Type" }];
+    const doc = draft({ classified_as: held, produced_by: { type: "Production" } });
+    const style = target(doc, BAROQUE, "style");
+    expect(comparedUris(doc, style, BAROQUE)).toEqual([BAROQUE.id, local]);
+    const equivalentsOf = (uri: string) => (uri === local ? [BAROQUE.id] : []);
+    expect(applyDrop(doc, style, BAROQUE, ORIGIN, equivalentsOf)).toBe("present");
+    expect(projected(doc).classified_as).toEqual(held);
+    // Nothing to compare: an empty list, or a list that is not one of concepts.
+    expect(comparedUris(draft(), style, BAROQUE)).toEqual([]);
+    const owned = draft({ current_owner: [{ id: GROUP.id, type: "Group" }] });
+    expect(comparedUris(owned, target(owned, PERSON, "current_owner"), PERSON)).toEqual([]);
   });
 
   it("keeps no label that is only the URI", () => {

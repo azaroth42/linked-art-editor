@@ -13,6 +13,7 @@ import {
   BUNDLE,
   ENGLISH,
   FRENCH,
+  optionReady,
   PRIMARY_NAME,
   projected,
   RECORD_URI,
@@ -208,6 +209,7 @@ describe("a select that shows one of several references", () => {
     });
     const others = await screen.findByRole("list", { name: "Also in Language" });
     expect(within(others).getByText("Middle English")).toBeTruthy();
+    await optionReady(screen.getByLabelText("Language"), "French");
     await user.selectOptions(screen.getByLabelText("Language"), "French");
     expect(projected(doc).language).toEqual([language(FRENCH), language(LUX_ENGLISH)]);
     await user.click(screen.getByRole("button", { name: "Remove Middle English" }));
@@ -224,6 +226,7 @@ describe("a select that shows one of several references", () => {
     typeSelect(doc, () => true);
     const others = await screen.findByRole("list", { name: "Also in Type" });
     expect(within(others).getByText("bone")).toBeTruthy();
+    await optionReady(screen.getByLabelText("Type"), "Alternate Title");
     await user.selectOptions(screen.getByLabelText("Type"), "Alternate Title");
     expect(projected(doc).classified_as).toEqual([type(ALTERNATE_TITLE), type(BONE)]);
   });

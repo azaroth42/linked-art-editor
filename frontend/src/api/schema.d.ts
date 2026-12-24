@@ -761,7 +761,7 @@ export interface paths {
         };
         /**
          * Vocab Entity Labels
-         * @description Class, label, Value Set memberships and metatypes of each known URI, in URI order.
+         * @description Class, label, Value Sets, metatypes and equivalents of each known URI, in URI order.
          */
         get: operations["vocab_entity_labels_api_vocab_entity_labels_get"];
         put?: never;
@@ -2962,6 +2962,8 @@ export interface components {
             vocab_ids: string[];
             /** Metatype Uris */
             metatype_uris: string[];
+            /** Equivalents */
+            equivalents?: string[];
         };
         /**
          * Facet

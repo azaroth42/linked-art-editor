@@ -1,6 +1,6 @@
 /** Test helpers for the widgets: a live document, a small bundle, and a rendering harness. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { type ReactNode, Suspense } from "react";
 import { I18nextProvider } from "react-i18next";
 import type * as Y from "yjs";
@@ -151,4 +151,17 @@ export function renderWidget(ui: ReactNode, doc: Y.Doc, env: Partial<WidgetEnv> 
       </QueryClientProvider>
     </I18nextProvider>,
   );
+}
+
+/**
+ * Wait until the option `name` of `select` can be chosen: an option waits until the equivalents of
+ * the list's other values are known, or cannot be (`useAlreadyGiven.ts`).
+ */
+export async function optionReady(select: HTMLElement, name: string): Promise<void> {
+  const option = within(select).getByRole<HTMLOptionElement>("option", { name });
+  await waitFor(() => {
+    if (option.disabled) {
+      throw new Error(`${name} cannot be chosen`);
+    }
+  });
 }

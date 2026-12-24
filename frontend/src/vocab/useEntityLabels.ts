@@ -50,6 +50,34 @@ async function fetchFacts(asked: string[], signal: AbortSignal): Promise<Answer>
   return { asked, facts };
 }
 
+/** The query of the facts of `asked` (distinct, sorted). */
+const factsQuery = (asked: string[]) => ({
+  queryKey: [...FACTS_KEY, asked],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchFacts(asked, signal),
+  staleTime: 60 * 1000,
+  retry: false,
+});
+
+/**
+ * A function that answers with the equivalents of each of the URIs it is given (at most
+ * {@link MAX_FACT_URIS} are asked about), for a write that must know them first. Nothing is known
+ * of any when the server cannot be asked.
+ */
+export function useFetchEquivalents(): (
+  uris: readonly string[],
+) => Promise<(uri: string) => readonly string[]> {
+  const client = useQueryClient();
+  return useCallback(
+    async (uris) => {
+      const asked = [...new Set(uris)].sort().slice(0, MAX_FACT_URIS);
+      const answer = await client.fetchQuery(factsQuery(asked)).catch(() => null);
+      const found = new Map(answer?.facts.map((row) => [row.uri, row.equivalents ?? []]));
+      return (uri) => found.get(uri) ?? [];
+    },
+    [client],
+  );
+}
+
 /** The facts of `uris` (see the module comment). */
 export function useEntityLabels(uris: readonly string[]): EntityLabels {
   const [asked, unasked] = useMemo(() => {
@@ -57,11 +85,8 @@ export function useEntityLabels(uris: readonly string[]): EntityLabels {
     return [unique.slice(0, MAX_FACT_URIS), unique.slice(MAX_FACT_URIS)];
   }, [uris]);
   const answer = useQuery({
-    queryKey: [...FACTS_KEY, asked],
-    queryFn: ({ signal }) => fetchFacts(asked, signal),
+    ...factsQuery(asked),
     placeholderData: keepPreviousData,
-    staleTime: 60 * 1000,
-    retry: false,
   });
   const remembered = useQuery({
     queryKey: REMEMBERED_KEY,

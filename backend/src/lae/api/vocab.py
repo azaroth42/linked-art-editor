@@ -10,10 +10,11 @@
   (``lae.vocab.service.search_terms``), labels in the caller's locale chain, default labels
   under ``Settings.label_language``. 404
   ``LAE-VOCAB-001`` for an unknown id.
-- ``GET /api/vocab/entity-labels?uri=&uri=``: the class, label, ``vocab_ids`` and
-  ``metatype_uris`` of each URI with an ``entity_labels`` row (``entity_label_facts``; Step 2.3,
-  ADR-0041), at most ``MAX_FACT_URIS`` URIs per request (422 beyond). The editor routes
-  ``classified_as`` values to Value Set cards with them.
+- ``GET /api/vocab/entity-labels?uri=&uri=``: the class, label, ``vocab_ids``,
+  ``metatype_uris`` and ``equivalents`` of each URI with an ``entity_labels`` row
+  (``entity_label_facts``; Step 2.3, ADR-0041), at most ``MAX_FACT_URIS`` URIs per request (422
+  beyond). The editor routes ``classified_as`` values to Value Set cards with them, and its
+  pickers do not add a concept that a list already has under another address (ADR-0079).
 
 Both need a signed-in user (``current_user``); any role may read the vocabularies.
 """
@@ -89,7 +90,7 @@ async def vocab_entity_labels(
         Query(max_length=MAX_FACT_URIS, description="Entity URIs (repeat the parameter)"),
     ],
 ) -> list[EntityLabelFacts]:
-    """Class, label, Value Set memberships and metatypes of each known URI, in URI order."""
+    """Class, label, Value Sets, metatypes and equivalents of each known URI, in URI order."""
     bind_log_context(user_id=user.id)
     return await entity_label_facts(session, uri, chain)
 

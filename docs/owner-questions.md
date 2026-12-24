@@ -316,6 +316,18 @@ alternative is to refuse to open such a draft at all, so that it can only be dis
 draft cannot be read at all, the editor says so and offers to discard it. No draft like this is
 known to exist. Default: as described (read-only).
 
+**B52. The same classification twice** (issue #359, detail: `questions.md` "Issue #359"; ADR-0079).
+The editor no longer lets one be added, a local copy of an AAT concept included. Three defaults:
+1. Where a repeat comes from elsewhere (an import, the raw JSON-LD, data already loaded), the check
+   gives a **warning** that must be accepted to publish, not an error. About 7 in 1,000 of the loaded
+   records have one already, and an error would stop their publishing until it is removed. Should it
+   be an error for records made here?
+2. A local copy of an AAT concept does not count as that concept elsewhere: a title with your local
+   "preferred terms" still gets "should be classified as Primary Name", and its type is listed below
+   the select, not in it. Should local copies count as the AAT concept there too?
+3. The rule covers types, materials, techniques and languages. Not "broader" and "equivalent", nor
+   people and places.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
