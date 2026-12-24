@@ -28,6 +28,13 @@ export const STANDALONE_LINK =
 export const PAGE_HEADING =
   "font-serif text-2xl leading-tight font-semibold tracking-tight sm:text-3xl";
 
+/**
+ * The class of the record a page is about ("Linguistic Object"), above its title: large enough to
+ * be seen at a glance, and marked like a label on a spine, not filled like a button.
+ */
+export const CLASS_LABEL =
+  "inline-flex items-center rounded-control border-s-4 border-accent bg-sunken-strong px-3 py-1 text-lg leading-6 font-semibold text-ink";
+
 /** The heading of a section of a page or form. */
 export const SECTION_HEADING = "font-serif text-xl leading-snug font-semibold text-ink";
 

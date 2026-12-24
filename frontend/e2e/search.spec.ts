@@ -126,7 +126,7 @@ test("search a known label, filter by class, open the record; axe passes", async
 
   const filters = page.getByRole("complementary", { name: "Filters" });
   // The box follows the URL, which changes just after the click.
-  await filters.getByRole("checkbox", { name: "Object (3)" }).click();
+  await filters.getByRole("checkbox", { name: "Human-Made Object (3)" }).click();
   await expect(page).toHaveURL("/search?q=kylix&class=HumanMadeObject");
   await expect(page.getByRole("heading", { level: 2, name: "3 records found" })).toBeVisible();
   await expect(results.getByRole("link", { name: "Douris" })).toHaveCount(0);
@@ -143,7 +143,7 @@ test("search a known label, filter by class, open the record; axe passes", async
   await expect(page.getByRole("heading", { level: 1, name: "Red-figure kylix" })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL("/search?q=kylix&class=HumanMadeObject");
-  await expect(filters.getByRole("checkbox", { name: "Object (3)" })).toBeChecked();
+  await expect(filters.getByRole("checkbox", { name: "Human-Made Object (3)" })).toBeChecked();
 });
 
 test("the command palette opens a record with the keyboard alone; axe passes", async ({ page }) => {

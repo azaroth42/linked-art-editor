@@ -16,6 +16,7 @@ Each UI Profile had its own order. "Identification" mixed names, identifiers and
 3. **For objects, provenance comes last,** since it is rare: Ownership and Location is the last section, and the panel of provenance events ends the entry fields instead of preceding the form.
 4. **Section ids, slot ids and slot paths are unchanged.** Only the order, the labels and two `advanced` flags per profile at most differ, so stored data, Grid columns, import mappings and drop targets are not affected.
 5. **The editor page separates the entry fields from the tools** (the owner's request): one raised sheet for the entry fields; flat, sunken areas above it for checks and diagram, for adding from a web address, and for references and comments. This replaces "a section is a card" in point 5 of ADR-0072: a section is now a part of the sheet. `docs/design.md` has the details.
+6. **The class of the record is prominent and has its proper name** (the owner's request): "Linguistic Object", "Human-Made Object", "Visual Item" and "Propositional Object" instead of "Text", "Object", "Visual work" and "Abstract work". The names have one source for the whole editing application, `classes` in `locales/<lang>/editor.json`; `Type` stays "Concept". The class is in the page's title and, for screen readers, in its `<h1>`. The Public Reader keeps its own plainer names (`reader.json`).
 
 This replaces the layout in point 2 of ADR-0043 for `digital` and for the type of a place or concept, and the section lists in ADR-0060, 0061, 0064, 0066 and 0068.
 

@@ -240,7 +240,7 @@ test("an acquisition with a payment is written by keyboard as linked.art models 
   // Keyboard only: "Add acquisition", its object, from and to; Person is the first class.
   await parts.getByRole("button", { name: "Add acquisition" }).focus();
   await page.keyboard.press("Enter");
-  await link("Object (Acquisition 1)", SPRING, "Object", 1);
+  await link("Object (Acquisition 1)", SPRING, "Human-Made Object", 1);
   await link("Ownership from (Acquisition 1)", MANET, "Person", 1);
   await link("Ownership to (Acquisition 1)", PROUST, "Person", 1);
 

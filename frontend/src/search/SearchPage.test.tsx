@@ -127,7 +127,8 @@ describe("SearchPage", () => {
     const filters = screen.getByRole("complementary", { name: "Filters" });
     const classes = within(filters).getByRole("group", { name: "Class" });
     expect(
-      within(classes).getByRole<HTMLInputElement>("checkbox", { name: "Object (40)" }).checked,
+      within(classes).getByRole<HTMLInputElement>("checkbox", { name: "Human-Made Object (40)" })
+        .checked,
     ).toBe(true);
     const types = within(filters).getByRole("group", { name: "Classification" });
     within(types).getByRole("checkbox", { name: "paintings (30)" });
@@ -164,7 +165,7 @@ describe("SearchPage", () => {
     await user.click(within(filters).getByRole("checkbox", { name: "Person (5)" }));
     params = new URLSearchParams(router.state.location.search);
     expect(params.getAll("class")).toEqual(["HumanMadeObject", "Person"]);
-    await user.click(within(filters).getByRole("checkbox", { name: "Object (40)" }));
+    await user.click(within(filters).getByRole("checkbox", { name: "Human-Made Object (40)" }));
     params = new URLSearchParams(router.state.location.search);
     expect(params.getAll("class")).toEqual(["Person"]);
     await user.click(within(filters).getByRole("checkbox", { name: "Has a representation (3)" }));

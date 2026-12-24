@@ -67,7 +67,7 @@ Page heading 30 px (24 on narrow screens), section 20, panel 16 semibold, text a
 
 ## Records and their titles
 
-A record is headed by its label in the serif: the `<h1>` of the editor and of the Public Reader, with the class as a chip and, in the editor, "Editing" above it and the id below in `RECORD_ADDRESS`. The label follows one rule everywhere (search results, references, the grid, the reader, the editor): the name in the reader's language, else the installation's default label. The browser's copy of the rule is `frontend/src/crdt/displayLabel.ts`; `editor/RecordHeading.tsx` applies it to the live draft. A record without a label is "Untitled record", muted and italic. Long titles are cut after three lines (four on narrow screens), with the whole title in `title`.
+A record is headed by its label in the serif: the `<h1>` of the editor and of the Public Reader, with the class above it (in the editor after "Editing", in `CLASS_LABEL`: 18 px semibold on `sunken-strong`, ink 12.8:1, with a Yale Blue start edge; in the reader a chip) and the id below in `RECORD_ADDRESS`. The label follows one rule everywhere (search results, references, the grid, the reader, the editor): the name in the reader's language, else the installation's default label. The browser's copy of the rule is `frontend/src/crdt/displayLabel.ts`; `editor/RecordHeading.tsx` applies it to the live draft. A record without a label is "Untitled record", muted and italic. Long titles are cut after three lines (four on narrow screens), with the whole title in `title`.
 
 In the editor, the bar with the connection state and the record's actions (`TOOLBAR`) stays at the top of the window on wide screens. Focused fields are kept clear of it by `scroll-padding` in `index.css`.
 

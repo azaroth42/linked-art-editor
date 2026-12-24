@@ -531,7 +531,7 @@ export function EditorPage() {
               >
                 <h2
                   id={`${ids}-fields`}
-                  className="px-4 py-4 font-serif text-2xl leading-snug font-semibold text-accent sm:px-8"
+                  className="px-4 py-4 font-serif text-2xl leading-snug font-semibold text-ink sm:px-8"
                 >
                   {t("areas.fields")}
                 </h2>
