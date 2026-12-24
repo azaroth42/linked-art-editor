@@ -18,6 +18,9 @@ export const ELSEWHERE_ID = "01937a4e-0000-7000-8000-00000000f004";
 /** `bone`, the only term of the AAT the e2e database has ({@link GETTY_TERMS}). */
 export const GETTY_CONCEPT = "http://vocab.getty.edu/aat/300011798";
 
+/** The local record of `aat:300404670`, which the Value Set of title types calls Primary Name. */
+export const PREFERRED_TERMS_ID = "01937a4e-0000-7000-8000-00000000f005";
+
 /** A concept nothing here knows. */
 export const OUTSIDE_CONCEPT = "https://elsewhere.example.org/data/concept/af07aba1";
 
@@ -96,5 +99,8 @@ export const REFERENCE_RECORDS: object[] = [
   }),
   concept(ELSEWHERE_ID, "Bone carving", {
     broader: [{ id: GETTY_CONCEPT, type: "Type" }],
+  }),
+  concept(PREFERRED_TERMS_ID, "preferred terms", {
+    equivalent: [{ id: "http://vocab.getty.edu/aat/300404670", type: "Type" }],
   }),
 ];

@@ -334,6 +334,7 @@ def test_lux_records_validate_without_an_engine_failure() -> None:
     assert "object-c1b6648b-caf8-4a1f-b28d-43ce8c83a852.json" in ok, "the BCE tetradrachm"
     assert codes == {
         "LAE-RDF-006": 8,
+        "LAE-RULE-006": 2,
         "LAE-SCHEMA-additionalProperties": 2,
         "LAE-SCHEMA-anyOf": 2,
         "LAE-SHACL-002": 3,

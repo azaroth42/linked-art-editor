@@ -24,7 +24,7 @@ owner's words:
 - And: "primary name is primary, then language within primary names"
 
 So: one order everywhere; every place that knows a concept by its address resolves `equivalent`
-(this also answers B21 item 3); a user can store their languages; the language order chooses among
+(this also answers B21 item 3 and B52 item 2); a user can store their languages; the language order chooses among
 the Primary Names, and other names count only when there is none. Contract
 `docs/contracts/1.19c-language-and-equivalents.md`, ADR-0082; the details left open are
 "Issue #368" below (owner-questions B56).
@@ -4219,6 +4219,32 @@ owner (owner-questions B51); it does not block anything.
    both in a form Yjs reads, so a browser that connects afterwards gets the document. What a
    browser that was connected does with the update it cannot read was not tested. This is the
    known class of item 4.
+
+## Issue #359
+
+The same classification twice, a local copy of an external concept included (owner question B52;
+ADR-0079). Measured by reading the UAT database (a sample of 3M LUX records with the records they
+refer to), with SELECT only.
+
+1. **How the owner's case arises.** The title's type "preferred terms" is the local record
+   `…/id/01a2a3e7-fb04-75fb-8ff6-b44cf2ebd645`, whose `equivalent` names `aat:300404670`, a Wikidata
+   item, and two LUX and Peabody addresses. "Primary Name" is the curated label of `aat:300404670`
+   in `vocab:work_title_types`. The guess in the report was right.
+2. **Warning or error?** In a random sample of 20,754 records, 177 of the 16,321 type lists of
+   names and identifiers with two or more entries repeat an address; none of the lists of the
+   record's own types, its materials or its statements' types does. No list there repeats a concept
+   through an `equivalent`, and no two concept records of the whole instance share one. In a second
+   sample 146 of 21,347 records (7 in 1,000) have a repeat. So an error for repeats through an
+   equivalent would have blocked nothing in those samples, while an error for the same address
+   would block those 7 in 1,000. One severity for both was chosen because a later edit of a
+   concept's `equivalent` can make a repeat in records nobody touched. This also answers B8 (should
+   imported duplicates be reported?) for lists of concepts: they are, at validation, though no
+   sweep over all records exists yet.
+3. **Local copies elsewhere.** The primary name rules (the warning of `HumanMadeObject.ttl`, the
+   derived label) and Value Set membership compare the AAT address only. Before this change a user
+   could satisfy them by adding Primary Name beside the local copy; now they remove the local copy
+   first. Counting local copies there would change the derived labels of loaded records, so it was
+   not done here. *Answered 2026-12-24: local copies count everywhere ("Issue #368"; not built yet).*
 
 ## Issue #360
 

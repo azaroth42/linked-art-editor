@@ -93,6 +93,8 @@ In a form, a slot inside a slot has a rule at its start edge; inside an entry th
 
 Every value of a property is shown, in the record's order, whatever is known about it (issue #346). `widgets/ReferenceList.tsx` gives each reference a boxed row (`REFERENCE`): its label, its class and, under them, its own address as a link. Without a label the address stands in its place, with a neutral badge: "Not known here" (the server has no entry for it), "No published record" (an address of this installation without one) or "Described in this record" (never with its internal address). Classification chips carry the same badges. A control that shows one value of several (a select, a web address field) lists the others under it (`widgets/OtherReferences.tsx`), and changes only the one it shows.
 
+A picker shows what the list already has, but disabled and with the reason: "already added", or "already added as preferred terms" when it is there under another address (ADR-0079). It uses `widgets/useAlreadyGiven.ts`; so should any new control that adds to a list.
+
 ### The card of a reference
 
 `widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, its records in AAT, ULAN, TGN, LCSH and LCNAF (`STANDALONE_LINK`, "AAT 300404670"), address, and the links to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.

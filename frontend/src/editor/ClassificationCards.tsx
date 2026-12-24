@@ -143,6 +143,8 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
         values={(partition.claimed.get(vocabulary.id) ?? []).map((value) =>
           pickerValue(value, vocabulary),
         )}
+        path={slot.path}
+        held={values}
         disabled={env.disabled}
         onAdd={(term) => add(vocabulary, term)}
         onRemove={remove}

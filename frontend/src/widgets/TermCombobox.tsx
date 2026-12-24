@@ -6,6 +6,8 @@ import { useVocabTerms } from "../vocab/useVocabTerms.ts";
 import { useLanguage } from "./environment.ts";
 import { labelMatches, type PickerTerm, pickerTerm } from "./pickerTerms.ts";
 import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION } from "./styles.ts";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
+import type { Reference } from "./vocab.ts";
 
 /** Wait this long after the last keystroke before searching a rule Value Set (milliseconds). */
 export const TERM_SEARCH_DEBOUNCE = 150;
@@ -14,8 +16,9 @@ interface TermComboboxProps {
   /** The card label (the input is "Search terms for {label}"). */
   label: string;
   vocabulary: BundleVocabulary;
-  /** URIs the record already has: not offered again. */
-  present: ReadonlySet<string>;
+  /** The path of the list a pick is added to, and what it holds: not to be picked again. */
+  path: string;
+  held: readonly Reference[];
   disabled: boolean;
   onPick: (term: PickerTerm) => void;
 }
@@ -33,12 +36,21 @@ function useDebounced(value: string, delay: number): string {
  * A combobox that adds a term of one Value Set. An enumerated set's terms are filtered in the
  * browser; a rule set is searched with `GET /api/vocab/{id}/terms?q=` 150 ms after the last
  * keystroke, its pinned terms that match listed first (they are known without a request). On
- * focus, with nothing typed, the list shows the pinned shortlist. Deprecated terms and terms
- * the record has are never offered. Keyboard: `ArrowDown`/`ArrowUp` open the list and move
- * through it, `Enter` adds the active term, `Escape` closes the list (and, when it is closed,
- * clears the input). Each option shows its scope note on hover and through `aria-describedby`.
+ * focus, with nothing typed, the list shows the pinned shortlist. Deprecated terms are never
+ * offered. A term the list already has, also by another address, is shown but cannot be picked,
+ * with the reason (`useAlreadyGiven.ts`); found terms wait until that is known. Keyboard:
+ * `ArrowDown`/`ArrowUp` open the list and move through it, `Enter` adds the active term, `Escape`
+ * closes the list (and, when it is closed, clears the input). Each option shows its scope note on
+ * hover and through `aria-describedby`.
  */
-export function TermCombobox({ label, vocabulary, present, disabled, onPick }: TermComboboxProps) {
+export function TermCombobox({
+  label,
+  vocabulary,
+  path,
+  held,
+  disabled,
+  onPick,
+}: TermComboboxProps) {
   const { t } = useTranslation("editor");
   const language = useLanguage();
   const inputId = useId();
@@ -61,14 +73,18 @@ export function TermCombobox({ label, vocabulary, present, disabled, onPick }: T
           .filter((term) => !term.deprecated)
           .map((term) => ({ uri: term.uri, label: term.label, scopeNote: term.scope_note ?? "" }))
       : [];
-  const options = [...local, ...remote].filter(
-    (term, index, all) =>
-      !present.has(term.uri) && all.findIndex((other) => other.uri === term.uri) === index,
+  const found = [...local, ...remote].filter(
+    (term, index, all) => all.findIndex((other) => other.uri === term.uri) === index,
   );
+  const given = useAlreadyGiven(path, held, open ? found.map((term) => term.uri) : []);
+  const options = found.filter((term) => given.settled(term.uri));
   const expanded = open && options.length > 0;
   const optionId = (index: number) => `${listId}-${String(index)}`;
 
   const pick = (term: PickerTerm) => {
+    if (given.find(term.uri) !== null) {
+      return;
+    }
     onPick(term);
     setQuery("");
     setActive(-1);
@@ -109,9 +125,11 @@ export function TermCombobox({ label, vocabulary, present, disabled, onPick }: T
   let status = "";
   if (rule && open && search.isError) {
     status = t("widgets.value_set.search_failed");
+  } else if (open && options.length < found.length) {
+    status = t("widgets.value_set.searching");
   } else if (rule && open && typed !== "" && (search.isFetching || debounced.trim() !== typed)) {
     status = t("widgets.value_set.searching");
-  } else if (open && typed !== "" && options.length === 0) {
+  } else if (open && typed !== "" && found.length === 0) {
     status = t("widgets.value_set.no_results");
   }
 
@@ -159,6 +177,7 @@ export function TermCombobox({ label, vocabulary, present, disabled, onPick }: T
       >
         {options.map((term, index) => {
           const noteId = `${optionId(index)}-note`;
+          const reason = given.reason(term.uri);
           return (
             // The input owns the keyboard (arrows, Enter, Escape through aria-activedescendant).
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events
@@ -167,6 +186,7 @@ export function TermCombobox({ label, vocabulary, present, disabled, onPick }: T
               id={optionId(index)}
               role="option"
               aria-selected={index === active}
+              aria-disabled={reason === null ? undefined : true}
               aria-describedby={term.scopeNote === "" ? undefined : noteId}
               title={term.scopeNote === "" ? undefined : term.scopeNote}
               className={OPTION}
@@ -174,7 +194,9 @@ export function TermCombobox({ label, vocabulary, present, disabled, onPick }: T
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(term)}
             >
-              {term.label}
+              {reason === null
+                ? term.label
+                : t("widgets.term.option", { term: term.label, reason })}
             </li>
           );
         })}

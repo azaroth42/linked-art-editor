@@ -319,6 +319,7 @@ def test_corpus_has_no_violation_beyond_the_known_schema_failures() -> None:
     assert schema_failures == KNOWN_FAILURES
     # docs/spikes/S4-shacl.md, Appendix C lists these; update both together.
     assert warnings == {
+        "LAE-RULE-006": 2,
         "LAE-SHACL-001": 45,
         "LAE-SHACL-002": 7,
         "LAE-SHACL-014": 1,
@@ -448,6 +449,13 @@ def test_jobs_carry_only_their_own_facts() -> None:
     _, _, own, version = engine._job(base(), None, facts, 1)
     assert own == ReferenceFacts({MATERIAL: "Type"}, frozenset({PERSON}))
     assert version == 1
+
+
+def test_jobs_carry_the_equivalents_of_their_own_references() -> None:
+    same = frozenset({"https://example.org/same"})
+    facts = ReferenceFacts(equivalents={MATERIAL: same, "https://example.org/other": same})
+    _, _, own, _ = engine._job(base(), None, facts, 1)
+    assert own.equivalents == {MATERIAL: same}
 
 
 def test_warm_up_loads_every_schema_and_the_shapes() -> None:

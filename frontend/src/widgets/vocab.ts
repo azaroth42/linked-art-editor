@@ -96,6 +96,8 @@ export interface Reference {
   label: string | null;
   /** `id`s of the reference's own `classified_as` (inline metatypes, ADR-0032). */
   metatypes: string[];
+  /** `id`s of the `equivalent` the reference itself states, if any. */
+  equivalents?: string[];
   /** For a thing described in place, without a `_label`: the text of its first name. */
   embeddedName?: string;
 }
@@ -131,6 +133,12 @@ export function readReference(json: unknown): Reference | null {
       .map((entry) => readReference(entry)?.id)
       .filter((id): id is string => id !== undefined),
   };
+  const equivalents = asArray(object.equivalent)
+    .map((entry) => (entry as { id?: unknown } | null)?.id)
+    .filter((id): id is string => typeof id === "string");
+  if (equivalents.length > 0) {
+    reference.equivalents = equivalents;
+  }
   const embeddedName = reference.label === null ? firstName(object.identified_by) : undefined;
   return embeddedName === undefined ? reference : { ...reference, embeddedName };
 }

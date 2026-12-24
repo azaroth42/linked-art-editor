@@ -57,7 +57,7 @@ export const REMOVE_BUTTON =
 
 /** A toggle pill; `aria-pressed` styles the pressed state. */
 export const PILL =
-  "inline-flex min-h-6 min-w-6 items-center rounded-full border border-line-strong bg-surface px-3 py-1 text-sm text-ink hover:border-accent hover:bg-accent-tint aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-white aria-pressed:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-6 min-w-6 items-center rounded-full border border-line-strong bg-surface px-3 py-1 text-sm text-ink hover:border-accent hover:bg-accent-tint aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-white aria-pressed:hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:border-line aria-disabled:text-ink-muted aria-disabled:hover:border-line aria-disabled:hover:bg-surface";
 
 /** An inline error under a control. */
 export const ERROR = "text-sm font-medium text-danger";
@@ -75,7 +75,7 @@ export const LISTBOX =
 
 /** One option of a {@link LISTBOX}; `aria-selected` marks the active one. */
 export const OPTION =
-  "min-h-6 cursor-pointer px-3 py-1.5 text-ink hover:bg-accent-tint aria-selected:bg-accent-tint-strong";
+  "min-h-6 cursor-pointer px-3 py-1.5 text-ink hover:bg-accent-tint aria-selected:bg-accent-tint-strong aria-disabled:cursor-not-allowed aria-disabled:text-ink-muted aria-disabled:hover:bg-transparent aria-disabled:aria-selected:bg-accent-tint";
 
 /** One reference of a field: a row of its own, so that its address is not read with another's. */
 export const REFERENCE =

@@ -316,6 +316,19 @@ alternative is to refuse to open such a draft at all, so that it can only be dis
 draft cannot be read at all, the editor says so and offers to discard it. No draft like this is
 known to exist. Default: as described (read-only).
 
+**B52. The same classification twice** (issue #359, detail: `questions.md` "Issue #359"; ADR-0079).
+The editor no longer lets one be added, a local copy of an AAT concept included. Three defaults:
+1. Where a repeat comes from elsewhere (an import, the raw JSON-LD, data already loaded), the check
+   gives a **warning** that must be accepted to publish, not an error. About 7 in 1,000 of the loaded
+   records have one already, and an error would stop their publishing until it is removed. Should it
+   be an error for records made here?
+2. A local copy of an AAT concept does not count as that concept elsewhere: a title with your local
+   "preferred terms" still gets "should be classified as Primary Name", and its type is listed below
+   the select, not in it. *Answered 2026-12-24: they count everywhere (#368, contract 1.19c; not
+   built yet).*
+3. The rule covers types, materials, techniques and languages. Not "broader" and "equivalent", nor
+   people and places.
+
 **B55. Values behind "Add details"** (issue #361, detail: `questions.md` "Issue #361"; ADR-0081).
 Fields with a value now come first in each section, but a field behind "Add details" stays there
 even when it holds a value (a person's Gender; the sections Relationships, Events and so on), and

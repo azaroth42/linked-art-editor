@@ -9,7 +9,16 @@ import { recordMap } from "../crdt/project.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
 import { DimensionWidget } from "./DimensionWidget.tsx";
 import { DIMENSION_STATEMENT, MEASURING, partPath, statementsPath } from "./dimensions.ts";
-import { AAT, BUNDLE, draft, ORIGIN, projected, renderWidget, slot } from "./testing.tsx";
+import {
+  AAT,
+  BUNDLE,
+  draft,
+  optionReady,
+  ORIGIN,
+  projected,
+  renderWidget,
+  slot,
+} from "./testing.tsx";
 
 const HEIGHT = `${AAT}300055644`;
 const WIDTH = `${AAT}300055647`;
@@ -256,6 +265,7 @@ describe("DimensionWidget: Part measured (issue #240)", () => {
     render(doc);
     const part = await partSelect();
     expect(part.value).toBe("");
+    await optionReady(part, "Frame");
     await user.selectOptions(part, "Frame");
     expect(dimensions(doc)[0]?.assigned_by).toEqual([
       {

@@ -198,6 +198,7 @@ from lae.validation.engine import with_inline_metatypes
 from lae.validation.expansion import expansion_diagnostic
 from lae.validation.rules import RULE_DELETED_REFERENCE
 from lae.validation.schema import SCHEMA_CODE_PREFIX
+from lae.vocab.equivalents import with_stated_equivalents
 
 PUBLISH_PERMISSION: Final = "publish"
 
@@ -484,7 +485,11 @@ async def _validate(
             types[document.uri] = declared
     # Likewise a concept the bundle publishes has the metatypes its own draft states.
     metatypes = with_inline_metatypes(known.metatypes, [doc.jsonld for doc in bundle.values()])
-    facts = replace(known, types=types, metatypes=metatypes)
+    # And the equivalents its own draft gives (``LAE-RULE-006``).
+    equivalents = with_stated_equivalents(
+        known.equivalents, [doc.jsonld for doc in bundle.values()]
+    )
+    facts = replace(known, types=types, metatypes=metatypes, equivalents=equivalents)
     for document in bundle.values():
         document.diagnostics = await asyncio.to_thread(
             validate_document,
