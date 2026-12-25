@@ -17,6 +17,8 @@ import {
   SECONDARY_BUTTON,
   SHEET,
   STANDALONE_LINK,
+  BADGE_DANGER,
+  BADGE_WARNING,
   TOOL_AREA,
   TOOLBAR,
 } from "../app/styles.ts";
@@ -51,7 +53,9 @@ import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./link
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
+import { mayCarryUrl } from "./introspection.ts";
 import { RecordHeading } from "./RecordHeading.tsx";
+import { type RecordTool, RecordToolsBar } from "./RecordTools.tsx";
 import { type NavTarget, SectionNav, sectionSelector } from "./SectionNav.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
@@ -64,6 +68,10 @@ import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
+/** The tools above the form (`RecordToolsBar`): checks and diagram, add from a web address, context. */
+type ToolId = "checks" | "add" | "context";
+const NO_TOOLS: ReadonlySet<ToolId> = new Set();
+const ADD_TOOL: ToolId = "add";
 /** Final close codes the page explains (ADR-0027); others get a generic message. */
 const KNOWN_CLOSE_CODES = new Set([
   4400,
@@ -158,9 +166,38 @@ export function EditorPage() {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [superseded, setSuperseded] = useState(false);
   const [commentAnchor, setCommentAnchor] = useState<PendingAnchor | null>(null);
+  // The tools above the form start closed, as one bar (issue #392); each opens under it.
+  const [openTools, setOpenTools] = useState<ReadonlySet<ToolId>>(NO_TOOLS);
+  const showTool = useCallback((tool: ToolId) => {
+    setOpenTools((open) => (open.has(tool) ? open : new Set([...open, tool])));
+  }, []);
+  const toggleTool = useCallback((tool: string) => {
+    setOpenTools((open) => {
+      const next = new Set(open);
+      if (!next.delete(tool as ToolId)) {
+        next.add(tool as ToolId);
+      }
+      return next;
+    });
+  }, []);
+  const [findings, setFindings] = useState({ violations: 0, warnings: 0 });
+  const [droppedUrl, setDroppedUrl] = useState<{ url: string; nonce: number } | null>(null);
+  const dropUrl = useCallback(
+    (url: string) => {
+      setDroppedUrl((previous) => ({ url, nonce: (previous?.nonce ?? 0) + 1 }));
+      showTool("add");
+    },
+    [showTool],
+  );
   const anchors = useMemo<CommentAnchors>(
-    () => ({ start: (anchorIri, name) => setCommentAnchor({ anchorIri, name }) }),
-    [],
+    () => ({
+      // A comment on a field is written in the comments, so they are shown.
+      start: (anchorIri, name) => {
+        setCommentAnchor({ anchorIri, name });
+        showTool("context");
+      },
+    }),
+    [showTool],
   );
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
@@ -192,6 +229,34 @@ export function EditorPage() {
   useEffect(() => {
     setEndingEpoch(null);
   }, [epoch]);
+
+  // A link dragged in from outside the window shows where it can be dropped. A drag that began in
+  // this page (selected text, a link of the form) is not one to add.
+  useEffect(() => {
+    if (!canEdit) {
+      return undefined;
+    }
+    let own = false;
+    const started = () => {
+      own = true;
+    };
+    const ended = () => {
+      own = false;
+    };
+    const entered = (event: DragEvent) => {
+      if (!own && mayCarryUrl(event.dataTransfer)) {
+        showTool("add");
+      }
+    };
+    globalThis.addEventListener("dragstart", started);
+    globalThis.addEventListener("dragend", ended);
+    globalThis.addEventListener("dragenter", entered);
+    return () => {
+      globalThis.removeEventListener("dragstart", started);
+      globalThis.removeEventListener("dragend", ended);
+      globalThis.removeEventListener("dragenter", entered);
+    };
+  }, [canEdit, showTool]);
 
   const jump = useCallback((slotId: string) => {
     setFocusRequest((previous) => ({ slotId, nonce: (previous?.nonce ?? 0) + 1 }));
@@ -265,6 +330,7 @@ export function EditorPage() {
   };
   const onReferenced = (message: string) => {
     setRefusal(message);
+    showTool("context");
     setBacklinksOpen(true);
     setBacklinksReload((n) => n + 1);
   };
@@ -289,13 +355,52 @@ export function EditorPage() {
     status = t(live.doc === null ? "connection.connecting" : "connection.offline");
   }
   const ending = endingEpoch !== null && endingEpoch === epoch;
+  const tools: RecordTool[] = [
+    {
+      id: "checks",
+      label: t("areas.checks"),
+      controls: `${ids}-tool-checks`,
+      open: openTools.has("checks"),
+      // What the checks find is said here while they are closed: nothing is found unseen.
+      note: (findings.violations > 0 || findings.warnings > 0) && (
+        <span className="flex gap-1.5" data-testid="tool-findings">
+          {findings.violations > 0 && (
+            <span className={BADGE_DANGER}>
+              {t("areas.errors", { count: findings.violations })}
+            </span>
+          )}
+          {findings.warnings > 0 && (
+            <span className={BADGE_WARNING}>
+              {t("areas.warnings", { count: findings.warnings })}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    ...(mayEdit && canEdit && live.synced
+      ? [
+          {
+            id: "add",
+            label: t("introspect.heading"),
+            controls: `${ids}-tool-add`,
+            open: openTools.has("add"),
+          },
+        ]
+      : []),
+    {
+      id: "context",
+      label: t("areas.context"),
+      controls: `${ids}-tool-context`,
+      open: openTools.has("context"),
+    },
+  ];
   const navTargets = useMemo<NavTarget[]>(() => {
     const sections = profile.data?.sections ?? [];
     if (sections.length === 0) {
       return [];
     }
     return [
-      { id: "area:checks", label: t("areas.checks"), selector: '[data-testid="checks-area"]' },
+      { id: "area:tools", label: t("areas.tools"), selector: '[data-testid="record-tools"]' },
       ...sections.map((section) => ({
         id: `section:${section.id}`,
         label: localized(section.label, i18n.language),
@@ -492,10 +597,17 @@ export function EditorPage() {
                   {refusal}
                 </p>
               )}
-              <div className="@container w-full">
+              <RecordToolsBar
+                tools={tools}
+                onToggle={toggleTool}
+                onDropUrl={canEdit && live.synced ? dropUrl : null}
+              />
+              <div className="@container w-full" hidden={openTools.size === 0}>
                 {/* One column while the diagram is open: it needs the width, and its button stays put. */}
                 <div className="grid grid-cols-1 gap-4 @3xl:not-has-[[data-testid=diagram-drawer][data-open]]:grid-cols-2">
                   <section
+                    id={`${ids}-tool-checks`}
+                    hidden={!openTools.has("checks")}
                     aria-labelledby={`${ids}-checks`}
                     className={TOOL_AREA}
                     data-testid="checks-area"
@@ -515,6 +627,7 @@ export function EditorPage() {
                           ready={live.synced}
                           onJump={jump}
                           onAnnounce={setAnnouncement}
+                          onCounts={setFindings}
                         />
                       </ReferenceNamesContext.Provider>
                     )}
@@ -528,8 +641,16 @@ export function EditorPage() {
                       onJump={jump}
                     />
                   </section>
-                  {mayEdit && <UrlDropZone />}
+                  {mayEdit && (
+                    <UrlDropZone
+                      id={`${ids}-tool-add`}
+                      hidden={!openTools.has(ADD_TOOL)}
+                      incoming={droppedUrl}
+                    />
+                  )}
                   <section
+                    id={`${ids}-tool-context`}
+                    hidden={!openTools.has("context")}
                     aria-labelledby={`${ids}-context`}
                     className={`${TOOL_AREA} col-span-full`}
                   >

@@ -1,7 +1,7 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { openEditor } from "./editing.ts";
+import { openEditor, openTool } from "./editing.ts";
 import { READER_BASE_URI } from "./readerRecords.ts";
 import { PREFERRED_TERMS_ID } from "./referenceRecords.ts";
 
@@ -176,6 +176,7 @@ test("a type a name has as a local record of it cannot be added, and is reported
   await openEditor(page, await create([{ id: `${AAT}300404670`, type: "Type" }, local]));
   const remove = form.getByRole("button", { name: "Remove preferred terms" });
   await expect(remove).toBeVisible();
+  await openTool(page, "Checks and diagram");
   const drawer = page.getByRole("complementary", { name: "Checks" });
   await drawer.getByRole("button", { name: "Validate" }).click();
   const finding = drawer.getByRole("listitem").filter({ hasText: "both are the same concept" });

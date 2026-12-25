@@ -4483,3 +4483,27 @@ blocks the work. Measurements: contract §0.2.
 Settled in the contract without a question: jobs are not started from a screen of their own;
 revoking a token cancels the jobs it started; one agent acting for one person runs one job at a time.
 Left for later: whether the commit of a large batch or import should become a job ("Step 2.8" item 17).
+
+## Issue #383
+
+The UX audit of December 2026 (`docs/ux-audit-2026-12.md`). Its open questions are owner-questions
+B59, B60 and B62; each has a default and none blocks the work.
+
+**Answered 2026-12-25 (owner-questions B61, audit finding 13; issue #392).** The question: at
+1280 × 900 the action bar, Checks and diagram, Add from a web address and References and comments
+took the first 830 px, and the form began under them; should each be closed until it is used? The
+owner's answer, from testing: the import, diagram and checks boxes start **collapsed into one
+bar**, styled like the blue "Connected" bar above them. Built in #392:
+
+1. One bar, "Tools", with three buttons: Checks and diagram, Add from a web address, References
+   and comments. Each opens its area under the bar and closes it again; several may be open. The
+   form now starts about 400 px from the top instead of 830 px.
+2. **What the checks find while closed.** The checks go on running. The bar counts what they find
+   on the button ("1 error", "4 warnings"); it does not open the area by itself. Opening it by
+   itself would push the form down again on every new record, whose name is missing until it is
+   typed. Publish lists every error in its dialog in any case.
+3. **What opens an area by itself:** a link dragged into the window from outside, or dropped on the
+   bar (Add from a web address, where the dropped address is looked up); "Comment on …" at a
+   field, and a delete refused because other records refer to this one (References and comments).
+4. The areas start closed on every record; what was open is not remembered. To be asked if it
+   turns out to be wanted.

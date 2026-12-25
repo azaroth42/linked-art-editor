@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, openEditor, publishDraft } from "./editing.ts";
+import { createRecord, openEditor, openTool, publishDraft } from "./editing.ts";
 
 // Issue #209: the provenance event (docs/pattern-ranking.md, Wave 3 item 8), an Activity record
 // classified as Provenance Activity whose parts are acquisitions, payments and transfers of
@@ -303,6 +303,7 @@ test("an acquisition with a payment is written by keyboard as linked.art models 
     })
     .toBe("ok");
   // The browser check uses provenance.json too: no finding about `part`.
+  await openTool(page, "Checks and diagram");
   await expect(
     page.getByText("No structural problems. Validate to run every check."),
   ).toBeVisible();

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, openEditor, publishDraft } from "./editing.ts";
+import { createRecord, openEditor, openTool, publishDraft } from "./editing.ts";
 
 // Issue #175 (ADR-0043): every property of the model has a slot; the new ones wait behind
 // "Add details". On a HumanMadeObject, a web page (`subject_of`) and an image (`representation`)
@@ -192,7 +192,14 @@ test("the entry fields are an area of their own, reached without passing the too
   const id = await createRecord(browser, `Editor areas ${String(Date.now())}`);
   const page = await (await browser.newContext()).newPage();
   await openEditor(page, id);
-  for (const name of ["Checks and diagram", "Add from a web address", "References and comments"]) {
+  // The tools are one bar, each closed until it is used (issue #392); opened, each is a region.
+  for (const name of [
+    "Checks and diagram",
+    "Add from a web address",
+    "References and comments",
+  ] as const) {
+    await expect(page.getByRole("region", { name })).toBeHidden();
+    await openTool(page, name);
     await expect(page.getByRole("region", { name })).toBeVisible();
   }
   const fields = page.getByRole("region", { name: "Entry fields" });

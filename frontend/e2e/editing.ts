@@ -26,6 +26,19 @@ export async function openEditor(page: Page, id: string): Promise<void> {
   await expect(page.getByTestId("connection-status")).toHaveText(/^Connected/);
 }
 
+/** The tools above the form start closed (issue #392): the names of their buttons on the bar. */
+export type RecordToolName =
+  "Checks and diagram" | "Add from a web address" | "References and comments";
+
+/** Open one of the record's tools from the bar above the form, if it is not open already. */
+export async function openTool(page: Page, name: RecordToolName): Promise<void> {
+  const button = page.getByRole("group", { name: "Tools" }).getByRole("button", { name });
+  if ((await button.getAttribute("aria-expanded")) !== "true") {
+    await button.click();
+  }
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
 interface DiffChange {
   kind: string;
   property: string;
