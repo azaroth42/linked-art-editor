@@ -4390,3 +4390,49 @@ name today against the order of §2.1, and in brackets with PR 2 alone, which ke
 
 The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
 not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.
+
+**Implementation notes, PR 3 (stored rows).** None needs an answer from the owner. Items 1 to 4 are
+where the code does not do what contract §5.1 says word for word; the contract is corrected there.
+
+1. *When the files of the sidecars are read.* The contract reads them only when `LABELS_VERSION`
+   changed. They are also read when the label language changed (the default label of an AAT entity
+   depends on which of its terms is best, which the row does not say), and by every plain `lae
+   relabel`, so that a row that `--check` finds wrong can be put right by the command it names. Only
+   the daily job (`--if-stale`) leaves them out when nothing but a concept here changed. They cost
+   3 minutes for AAT, ULAN and TGN in full.
+2. *Fewer locks.* 1.19b locked every row it looked at. Now rows and records are first compared
+   without a lock, in one snapshot, and only rows that differ are locked, read again and written.
+   A pass that finds nothing changes no row, and a publish waits only if its own record is in the
+   batch. The order "lock the row, then read the record" (1.19b invariant 4) is as it was.
+3. *A file that is not the one that was loaded* is an error like a missing one: when more rows are
+   missing from it than the load recorded as left over (`manifest.stale`). Left-over rows of an earlier
+   version themselves are counted (`not_in_file`) and stay as they are: nothing says what their names
+   were. The owner's test database has 215 of them, from the AAT list of the bootstrap.
+4. *One run at a time* (an advisory lock), and none while `lae bootstrap load` runs; a run that a new
+   version of a dataset overtakes begins that dataset again. `--since` also takes the 10 minutes before
+   the given time, because `updated_at` is when a transaction began. Run Now of `labels_refresh`
+   on the Health page only says whether labels are stale: the work belongs to the scheduler.
+5. *What `--check` compares.* `entity_labels` with the rule, by the concepts here now. Never the root
+   `_label` of a document: it may be older than the row in good order (PR 2, item 4), and only a
+   publish changes it. The other cases of PR 2: a bundle that publishes a language first together with
+   a name that uses it writes the row a relabel would write; older records that use that language
+   differ until the relabel, and the state says "stale" for the same reason; a bulk load (item 6)
+   prints `relabel_needed: true`, and the relabel corrects what it could not know. An import (item 5)
+   may count a concept of its file that was then refused: such a row differs although nothing is
+   stale, so only `--check` finds it, and a plain `lae relabel` corrects it.
+6. *PR 2, item 3 ("running `lae relabel` before PR 3 would undo this").* The former command took the
+   default label of a sidecar entity from the row's own labels: the one tagged exactly `en`, so
+   "fore-choirs", although the preferred term is "antechoirs" (`en-US`). It now computes these rows
+   as a load does, by the same function, from the same file. Without the file the row stays as it is;
+   it is never computed from its labels. Do not run the command of the code between PR 2 and PR 3.
+7. *Autocomplete needs nothing*, as contract §5.1 says: checked on the test database for 28,601 AAT,
+   ULAN and TGN entities, whose new labels are all among the names it holds. This is so because its tables were built
+   from the same files. Entities that were filled from their labels only (`labels_only`, when the file was
+   missing) may lack a new label; `lae autocomplete audit --all --repair` reports and corrects that.
+   One thing outside PostgreSQL does take stored labels: `lae bootstrap export-nt` writes the labels
+   of the AAT list of the bootstrap (not of loaded datasets) into the index it builds. That list
+   does not change.
+
+*Measured* (contract §5.2 has the table): on a copy with 875,314 records and all of AAT, ULAN and TGN. The TGN
+labels that change are 31 %, as contract §0.2 says, not the 5.1 % of PR 2, whose sample was the
+start of the file.

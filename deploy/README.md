@@ -391,6 +391,7 @@ reason to reach.
 `/health/ready` answers 503 only when PostgreSQL or QLever cannot answer within 2 s; a lagging
 sync queue or an open dead letter makes it `"status": "degraded"` with 200, so a load balancer
 keeps the `api` in rotation while the dashboard and the `outbox_failed` alert tell the operator.
+`labels: "stale"` changes neither: see "Recomputing the stored labels".
 
 ### Blue/green rebuilds
 
@@ -571,29 +572,74 @@ work.
    ```
 
 3. Restart `api` and `crdt-ws` together: `sudo systemctl restart lae-api lae-crdt-ws`.
-4. **After** the restart, recompute `entity_labels.default_label` under the new value (a process
-   still running with the old value would write old-language labels behind it):
+4. **After** the restart, recompute the stored labels under the new value (a process still running
+   with the old value would write old-language labels behind it): `lae relabel`, as in the next
+   section. The files of the sidecar datasets are read again, because the default label of an
+   AAT, ULAN or TGN entity depends on names the database does not hold.
+5. No second restart and no QLever rebuild.
 
-   ```sh
-   sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/lae relabel'
-   ```
+`lae relabel` has no language option: it relabels under the value the installation is configured
+with. Switching back and running it again restores the previous default labels. The Public Reader
+title follows the setting by itself. **Published records keep their stored `_label`** (in the raw
+JSON-LD, the revisions, and `rdfs:label` in QLever) until they are next published.
 
-   It prints a JSON summary. Expect exit code 0; exit code 1 means some rows were locked by
-   other transactions (or the run failed): run it again. Options: `--batch N` (rows per
-   transaction, 1 to 10 000, default 500), `--report PATH` (one JSON line per row changed).
-5. No second restart and no QLever rebuild. Do not run it while `lae bootstrap load`,
-   `lae bootstrap aat-labels` or a `lae vocab` command runs: their rows would be skipped as
-   locked.
+### Recomputing the stored labels
 
-`lae relabel` has no language option: it relabels under the value the installation is
-configured with. It may be repeated at any time and changes nothing the second time; switching
-back and running it again restores the previous default labels. It changes only
-`entity_labels.default_label` (what reference labels, suggestions, the drafts list and the
-vocabulary bundle show; running `api` processes pick up the new bundle without a restart). The
-Public Reader title follows the setting by itself. **Published records keep their stored
-`_label`** (in the raw JSON-LD, the revisions, and `rdfs:label` in QLever) until they are next
-published. AAT rows take the AAT label in the new language when they have one, else the English
-preferred name (the Phase 1 AAT CSV is English only, so they stay English).
+`entity_labels` holds the name each entity is shown by, for each language. Publishing and loading
+keep it right. It has to be computed again when the rule changes (an upgrade says so), when
+`LAE_LABEL_LANGUAGE` changes, and when a concept of yours is published that states another language,
+or Primary Name, as its `equivalent`. Run the commands as the other `lae` commands, with the
+environment of `/etc/lae/lae.env`:
+
+```sh
+sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/lae relabel'
+```
+
+| Command | What it does |
+| :-- | :-- |
+| `lae relabel` | computes every row and writes those that differ |
+| `lae relabel --dry-run [--report FILE]` | writes nothing and says what would change; with a report, one JSON line for each row |
+| `lae relabel --since TIME` | only the records published since `TIME` (and 10 minutes before) |
+| `lae relabel --if-stale` | nothing, if the last complete run used the same code, language and concepts |
+| `lae relabel --check [--sample N]` | writes nothing and compares all rows, or `N` at random, with what this code would write; lists the first 20 differences |
+
+- **Users keep working.** It writes in transactions of at most 500 rows (`--batch`) and waits for
+  nobody; a publish of a record in the same batch waits some milliseconds and wins. It changes only
+  the two label columns of `entity_labels`: no record, no revision, nothing in QLever or in
+  autocomplete.
+- **It may be interrupted** (Ctrl-C, a restart) at any time. Run it again: it passes over what is
+  right, and a run that finds nothing to do changes no row.
+- **Exit code 1** means that something is left undone or differs; stderr says what. Rows that other
+  transactions held: run it again. Not during `lae bootstrap load`, `lae bootstrap rewrite-refs`
+  or another `lae relabel`: it refuses.
+- **Sidecar datasets** are read from the file they were loaded from (`sidecar_datasets.manifest`, key
+  `source`). Keep those files. If one is gone, cannot be read to its end, or is not the file that was
+  loaded, that dataset's other rows stay as they are, the rest is done, and the command exits 1
+  and names the file. Put it back, or load the dataset again (`lae sidecar load`), then run
+  `lae relabel` again. Rows that an earlier version left and the present file does not have
+  (`not_in_file`) stay as they are; load with `--prune` to be rid of them.
+- `GET /health/ready` shows `labels: "stale"` until a complete run matches the code, the setting and
+  the concepts. That does not make it fail. A new installation shows it until its first run.
+  The daily job `labels_refresh` (03:30 UTC) runs `--if-stale`, so a changed language concept
+  reaches older records within a day.
+
+**Upgrading a database that has data** (the release with migration `0021`; contract 1.19c §5.2):
+
+1. Check that the files of the sidecar datasets are there:
+   `psql -d lae -c "SELECT id, manifest ->> 'source' FROM sidecar_datasets WHERE graph_iri IS NOT NULL"`.
+2. With the new code installed and the old processes still running: `lae migrate`.
+3. `lae relabel`. Note the `started_at` it prints. Do not load a sidecar dataset or records with the old
+   code from here to step 4.
+4. Restart `api`, `crdt-ws`, `sync-worker` and `scheduler` together.
+5. `lae relabel --since <started_at>`, for what the old processes published meanwhile.
+6. `lae relabel --check --sample 100000`. Expect exit code 0.
+
+Step 3 takes 12 to 16 minutes for 5.3M records with AAT, ULAN and TGN, and 19 to 26 for 10M; step 6
+about one minute; a check of everything 6 to 9 and 10 to 13. These are extrapolated from a run on 0.9M
+records and all three datasets (contract 1.19c §5.2 says how). Expect 11 to 15 GB of write-ahead log. Until
+step 4 people see what they saw before, except that a record may already show its better name. Going back
+to the old version is safe: it reads the new rows. Afterwards `VACUUM (ANALYZE) entity_labels`
+is useful, not necessary: autovacuum does the same.
 
 ### Names index of autocomplete
 
