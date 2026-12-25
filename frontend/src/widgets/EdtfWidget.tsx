@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
@@ -14,7 +14,8 @@ import {
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { EDTF_TYPE, parseEdtf, parseInstant } from "./edtfBounds.ts";
-import { ERROR, FIELD, HELP, INPUT, SLOT_LABEL } from "./styles.ts";
+import { suggestEdtf } from "./edtfSuggest.ts";
+import { ERROR, FIELD, HELP, INPUT, SLOT_LABEL, SMALL_BUTTON } from "./styles.ts";
 import { readReference } from "./vocab.ts";
 
 /** Bounds the widget replaces: the EDTF text describes the whole span. */
@@ -38,6 +39,9 @@ function edtfName(doc: Y.Doc, namesPath: string, base: YMap | null): [string, YM
  * inner bounds are removed) and is kept as the span's display name, a `Name` classified as EDTF
  * (`http://id.loc.gov/datatypes/edtf`), all in one transaction. A string edtf.js rejects is shown
  * with an inline error and not written. The stored bounds are shown in the UI's locale.
+ *
+ * The error says what to type in words, and a date written the usual way ("c. 1905",
+ * "1905-1910") is offered as the EDTF it means, one button away (`suggestEdtf`, issue #383).
  */
 export function EdtfWidget({ slot, base }: WidgetProps) {
   const { t } = useTranslation("editor");
@@ -62,6 +66,8 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
   const trimmed = text.trim();
   const result = trimmed === "" ? null : parseEdtf(trimmed);
   const error = result !== null && !result.ok ? result.error : null;
+  const suggestion = error === null ? null : suggestEdtf(trimmed);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const write = (next: string) => {
     const parsed = next === "" ? null : parseEdtf(next);
@@ -133,6 +139,7 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
       </label>
       <input
         id={id}
+        ref={inputRef}
         type="text"
         className={INPUT}
         value={text}
@@ -154,6 +161,23 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
         <p id={errorId} className={ERROR}>
           {t(`widgets.edtf.${error}`)}
         </p>
+      )}
+      {suggestion !== null && (
+        <div>
+          <button
+            type="button"
+            className={SMALL_BUTTON}
+            disabled={env.disabled}
+            data-testid={`${slot.id}-suggestion`}
+            onClick={() => {
+              setText(suggestion);
+              write(suggestion);
+              inputRef.current?.focus();
+            }}
+          >
+            {t("widgets.edtf.use", { suggestion })}
+          </button>
+        </div>
       )}
       <p id={boundsId} className={HELP} data-testid={`${slot.id}-bounds`}>
         {bounds}
