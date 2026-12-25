@@ -23,9 +23,11 @@ import type { BatchView } from "../../api/hooks/batches.ts";
 import { CARD, PANEL_HEADING, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../../app/styles.ts";
 import { useAuth } from "../../app/useAuth.ts";
 import { useErrorMessage } from "../../app/useErrorMessage.ts";
+import { useLanguageOrder } from "../../app/useLanguageOrder.ts";
 import { BatchReviewDialog } from "../../grid/BatchReviewDialog.tsx";
-import { useLanguage } from "../../widgets/environment.ts";
+import type { VocabBundle } from "../../vocab/useVocabBundle.ts";
 import { ERROR, FIELD, HELP, INPUT, LABEL } from "../../widgets/styles.ts";
+import { findTerm } from "../../widgets/vocab.ts";
 import {
   type AdminValueSet,
   type EditedTerm,
@@ -48,10 +50,18 @@ const URI = /^https?:\/\/\S+$/;
  * remove. Usage counts come from `GET /api/vocab/{id}/usage`. **Replace Across Records** (with
  * `publish`) stages a `vocab_migrate` batch edit for a saved term and reviews it (Step 2.8).
  */
-export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
+export function TermList({
+  valueSet,
+  bundle,
+}: {
+  valueSet: AdminValueSet;
+  bundle: VocabBundle | null;
+}) {
   const { t } = useTranslation("vocab_admin");
   const errorMessage = useErrorMessage();
-  const language = useLanguage();
+  const order = useLanguageOrder();
+  const shownTitle = (term: EditedTerm) =>
+    termTitle(term, order, findTerm(bundle, term.uri)?.label);
   const ids = useId();
   const stored = useMemo(() => editedTerms(valueSet), [valueSet]);
   const [terms, setTerms] = useState<EditedTerm[]>(stored);
@@ -74,7 +84,7 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
   const dirty = JSON.stringify(terms.map(termBody)) !== JSON.stringify(stored.map(termBody));
   const titleOf = (id: UniqueIdentifier) => {
     const term = terms.find((item) => item.uri === id);
-    return term === undefined ? String(id) : termTitle(term, language);
+    return term === undefined ? String(id) : shownTitle(term);
   };
   const positionOf = (id: UniqueIdentifier) => terms.findIndex((item) => item.uri === id) + 1;
 
@@ -165,7 +175,7 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
               <SortableTermRow
                 key={term.uri}
                 term={term}
-                title={termTitle(term, language)}
+                title={shownTitle(term)}
                 index={index}
                 count={terms.length}
                 usage={usage.isSuccess ? (counts.get(term.uri) ?? 0) : undefined}
@@ -236,10 +246,10 @@ export function TermList({ valueSet }: { valueSet: AdminValueSet }) {
       </div>
       {replacing !== null && (
         <ReplaceTermDialog
-          term={{ uri: replacing.uri, title: termTitle(replacing, language) }}
+          term={{ uri: replacing.uri, title: shownTitle(replacing) }}
           others={stored
             .filter((item) => item.uri !== replacing.uri)
-            .map((item) => ({ uri: item.uri, title: termTitle(item, language) }))}
+            .map((item) => ({ uri: item.uri, title: shownTitle(item), label: item.default_label }))}
           onStaged={(batch) => {
             setReplacing(null);
             setReview(batch);

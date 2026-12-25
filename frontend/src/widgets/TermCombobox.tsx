@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import type { BundleVocabulary } from "../vocab/useVocabBundle.ts";
 import { useVocabTerms } from "../vocab/useVocabTerms.ts";
-import { useLanguage } from "./environment.ts";
 import { labelMatches, type PickerTerm, pickerTerm } from "./pickerTerms.ts";
 import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION } from "./styles.ts";
 import { useAlreadyGiven } from "./useAlreadyGiven.ts";
@@ -52,7 +52,7 @@ export function TermCombobox({
   onPick,
 }: TermComboboxProps) {
   const { t } = useTranslation("editor");
-  const language = useLanguage();
+  const order = useLanguageOrder();
   const inputId = useId();
   const listId = useId();
   const statusId = useId();
@@ -65,7 +65,7 @@ export function TermCombobox({
 
   const local = vocabulary.terms
     .filter((term) => !term.deprecated)
-    .map((term) => pickerTerm(term, language))
+    .map((term) => pickerTerm(term, order))
     .filter((term) => labelMatches(term.label, query));
   const remote: PickerTerm[] =
     rule && search.data !== undefined

@@ -17,7 +17,7 @@ that is ``http(s)``.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
@@ -28,11 +28,12 @@ from babel.numbers import format_decimal
 from lae.ids import record_id_from_uri, record_uri
 from lae.labels.extract import labels_from_record
 from lae.labels.langtags import UNDETERMINED, language_tags
-from lae.labels.transclude import label_language, resolve_label
+from lae.labels.transclude import label_language, match_label, resolve_label
 from lae.reader.dates import describe
 from lae.reader.i18n import Catalogue, Direction
 from lae.reader.iiif import IiifResource, as_list, fallback_image, find_iiif, http_url
-from lae.vocab.equivalents import Equivalents
+from lae.vocab.equivalents import Equivalents, concept_key, stands_for
+from lae.vocab.recognised import DESCRIPTION_TYPES
 
 LABEL: Final = "_label"
 PUBLIC_PATH: Final = "/id/"
@@ -71,6 +72,9 @@ HANDLED: Final = frozenset(
     }
 )
 """Top-level properties with a section (or none) of their own; the rest are "related"."""
+
+DESCRIPTIONS: Final = frozenset(map(concept_key, DESCRIPTION_TYPES))
+"""Description and summary, as ``stands_for`` takes them."""
 
 
 @dataclass(frozen=True)
@@ -157,11 +161,15 @@ class _Builder:
         base_uri: str,
         label_languages: Mapping[str, str],
         known: Equivalents,
+        chain: Sequence[str],
+        preferred_language: str,
     ) -> None:
         self.catalogue = catalogue
         self.base_uri = base_uri
         self.label_languages = label_languages
         self.known = known
+        self.chain = chain
+        self.preferred_language = preferred_language
 
     # --- values -------------------------------------------------------------------------------
 
@@ -203,7 +211,9 @@ class _Builder:
         content = node.get("content")
         if not isinstance(content, str) or not content.strip():
             return None
-        tag = language_tags(node, self.known)[0]
+        tags = language_tags(node, self.known)
+        # In several languages: marked as the one the reader asks for.
+        tag = match_label({tag: tag for tag in tags}, self.chain) or tags[0]
         return Value(content, None if tag == UNDETERMINED else tag)
 
     # --- sections -----------------------------------------------------------------------------
@@ -235,11 +245,7 @@ class _Builder:
 
     def date(self, timespan: Mapping[str, Any]) -> Value | None:
         """A ``TimeSpan``: its display name (if any) and the period its bounds describe."""
-        names = [
-            value
-            for node in as_list(timespan.get("identified_by"))
-            if isinstance(node, Mapping) and (value := self.text(node)) is not None
-        ]
+        names, default = labels_from_record(timespan, self.preferred_language, self.known)
         period = describe(timespan, self.catalogue.locale)
         period_text = None
         if period is not None:
@@ -249,7 +255,8 @@ class _Builder:
                 else self.catalogue.t(f"date.{period.kind}", date=period.text)
             )
         if names:
-            name = names[0]
+            shown = resolve_label(names, default, self.chain)
+            name = Value(shown, label_language(names, shown, self.chain))
             note = None
             if period_text is not None and period_text != name.text:
                 note = self.catalogue.t("value.note", note=period_text)
@@ -309,14 +316,30 @@ class _Builder:
         return self.grouped(items())
 
     def statements(self, record: Mapping[str, Any]) -> tuple[Entry, ...]:
-        """Entries for the texts in ``referred_to_by``, by classification."""
+        """Entries for the texts in ``referred_to_by``, by classification, those of an entry in
+        the reader's order of languages. All are shown. Descriptions are one entry, and summaries
+        one, whichever concept that stands for the type they are given."""
+        terms: dict[str, tuple[str, str | None]] = {}
 
         def items() -> Iterator[tuple[tuple[str, str | None], Value]]:
             for node in as_list(record.get("referred_to_by")):
-                if isinstance(node, Mapping) and (value := self.text(node)) is not None:
-                    yield self.first_label(node, "statement.untyped"), value
+                if not isinstance(node, Mapping) or (value := self.text(node)) is None:
+                    continue
+                term = self.first_label(node, "statement.untyped")
+                types = (t for t in as_list(node.get("classified_as")) if isinstance(t, Mapping))
+                concept = stands_for(next(types, {}), DESCRIPTIONS, self.known)
+                yield (term if concept is None else terms.setdefault(concept, term)), value
 
-        return self.grouped(items())
+        return tuple(
+            replace(entry, values=tuple(sorted(entry.values, key=self.rank)))
+            for entry in self.grouped(items())
+        )
+
+    def rank(self, value: Value) -> int:
+        """How early the reader's order of languages finds ``value``; last if it does not."""
+        tag = {value.lang or UNDETERMINED: value.text}
+        ranks = (rank for rank, wanted in enumerate(self.chain) if match_label(tag, (wanted,)))
+        return next(ranks, len(self.chain))
 
     def related(self, record: Mapping[str, Any]) -> tuple[Entry, ...]:
         """Entries for every other top-level property with references, and cited documents."""
@@ -409,7 +432,7 @@ def build_page(
     """
     t = catalogue.t
     locale = catalogue.locale
-    builder = _Builder(catalogue, base_uri, label_languages, known)
+    builder = _Builder(catalogue, base_uri, label_languages, known, chain, preferred_language)
     title = record_title(record, chain, catalogue, preferred_language, known)
     kind = record.get("type")
     class_label = None

@@ -21,7 +21,6 @@ import yaml
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from lae.api.entities import DESCRIPTION_TYPES
 from lae.autocomplete.store import driver_connection
 from lae.db.migrate import downgrade, upgrade
 from lae.db.models import Record, RecordAlias, RecordStatus
@@ -102,7 +101,6 @@ def test_the_list_is_the_shared_one_and_has_no_repeats() -> None:
 
 
 def test_the_list_agrees_with_what_the_server_uses() -> None:
-    assert recognised.DESCRIPTION_TYPES == tuple(f"{AAT}{one}" for one in DESCRIPTION_TYPES)
     value_sets = yaml.safe_load((VOCAB_DIR / "identifier_types.yaml").read_text())["value_sets"]
     unique = {
         term["uri"]

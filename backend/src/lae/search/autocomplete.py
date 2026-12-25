@@ -21,9 +21,9 @@ record is found by all its names as soon as it is published, whatever QLever doe
    ``autocomplete_words``, whose indexes are in rank order. Several are looked up as the start of a
    name and, if that does not fill the list, as words of a name in any order; of these, a word of
    one or two letters is only checked, not looked up, because too many names have one.
-4. *Labels*: the label for the caller's locale chain (``Accept-Language``, with ``locale`` put
-   first), the dataset, the active record's id, and ``context``: birth and death years of a
-   ``Person`` (``1606–1669``, ``1606–``, ``–1669``), the label of the parent of a ``Place``
+4. *Labels*: the label for the caller's order of languages (``lae.api.deps``; ``locale`` instead of
+   the caller's own), the dataset, the active record's id, and ``context``: birth and death years
+   of a ``Person`` (``1606–1669``, ``1606–``, ``–1669``), the label of the parent of a ``Place``
    (``part_of``) or a concept (``broader``, ``part_of``).
 
 **Order.** The best ``limit`` entities are those with a name that starts with the typed text, then
@@ -47,7 +47,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lae.api.deps import locale_chain
+from lae.api.deps import locale_chain_or_parameter
 from lae.api.errors import ApiError
 from lae.api.records import RECORD_TYPES
 from lae.auth import CurrentUser, current_user
@@ -66,7 +66,6 @@ from lae.search.common import (
     LabelRow,
     normalize_query,
     parent_label,
-    with_locale,
 )
 
 DEFAULT_LIMIT: Final = 20
@@ -385,15 +384,12 @@ async def autocomplete(
     request: Request,
     user: Annotated[CurrentUser, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    chain: Annotated[list[str], Depends(locale_chain)],
+    chain: Annotated[list[str], Depends(locale_chain_or_parameter)],
     q: Annotated[str, Query(description="What was typed; at least 2 characters.")] = "",
     types: Annotated[
         str | None, Query(description="Record classes, comma-separated (default: all).")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-    locale: Annotated[
-        str | None, Query(description="BCP 47 tag tried before Accept-Language.")
-    ] = None,
 ) -> list[AutocompleteResult]:
     """Published entities with a name that matches ``q``, best first (see the module docstring)."""
     started = time.perf_counter()
@@ -406,7 +402,6 @@ async def autocomplete(
             {"min_length": MIN_QUERY_LENGTH, "max_length": MAX_QUERY_LENGTH},
         )
     names = requested_types(types)
-    chain = with_locale(chain, locale)
     await _require_ready(request.app, session)
     words = fold_words(q)
     # Opens the transaction the limits hold for; the statements below run in it.

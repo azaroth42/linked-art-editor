@@ -5,15 +5,13 @@ tell which "Cognition" it is without leaving the form. Any signed-in user may as
 a record (``current_user``).
 
 **PostgreSQL only, three statements by index**: the entity (``_ENTITY``), the labels of its
-classes and parents (``_LABELS``), and the concepts here that stand for a language or for Primary
-Name (``lae.vocab.recognised``). Nothing outside is fetched; an image is
+classes and parents (``label_rows``), and the concepts here that stand for a language or for a kind
+of description (``lae.vocab.recognised``). Nothing outside is fetched; an image is
 only an address, which the browser asks for a thumbnail of. Every list and text is cut
 (``MAX_*``), whatever the record holds.
 
-**Language** (issue #360): every name and description is the first there is of: the languages the
-caller asks for, no language, English, the default label (``card_chain``). A record's names are
-read from the record itself (``labels_of``), so that a card is right also where the ``labels`` of
-``entity_labels`` were stored before a language or type was recognised.
+**Language** (issue #360): every name and description is the first there is in the order of
+languages of every other text (``lae.api.deps.locale_chain``), names from ``entity_labels``.
 
 **Equivalents**: the entity's addresses in AAT, ULAN, TGN, LCSH and LCNAF, its own included; no
 other address is given (``equivalents_of``).
@@ -35,29 +33,27 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
 from enum import StrEnum
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Text, Uuid, bindparam, text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy import Uuid, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lae.api.deps import FALLBACK_LOCALE, parse_accept_language
+from lae.api.deps import locale_chain
 from lae.auth import CurrentUser, current_user
 from lae.autocomplete.facts import life_dates
 from lae.db.session import get_session
-from lae.labels.extract import labels_from_record
-from lae.labels.langtags import UNDETERMINED, aat_id, language_tags, primary_language
+from lae.labels.langtags import language_tags
 from lae.labels.transclude import match_label, resolve_label
 from lae.logging import bind_log_context
 from lae.reader.iiif import as_list, find_iiif
-from lae.search.common import LabelRow, parent_label
-from lae.vocab.equivalents import Equivalents
-from lae.vocab.recognised import recognised_in
+from lae.search.common import LabelRow, label_rows, parent_label
+from lae.vocab.equivalents import Equivalents, concept_key, stands_for
+from lae.vocab.recognised import DESCRIPTION_TYPES, recognised_in
 
 MAX_URI: Final = 2048
 MAX_CLASSIFICATIONS: Final = 6
@@ -67,9 +63,6 @@ MAX_TEXT: Final = 200
 MAX_DESCRIPTION: Final = 300
 MAX_PARENTS: Final = 50
 """Parents whose labels are read to find the one shown."""
-
-DESCRIPTION_TYPES: Final = ("300435416", "300026032")
-"""AAT ids of the statement types that describe an entity, best first: description, summary."""
 
 THUMBNAIL: Final = "/full/200,/0/default.jpg"
 """IIIF Image API 2 and 3 request for a small image; a width alone is in compliance level 1."""
@@ -91,9 +84,6 @@ SELECT r.id AS record_id, r.uri AS record_uri, r.type AS record_type, r.version,
          jsonb_path_query_array(r.data, 'lax $.identified_by[*] ? (@.type == "Identifier")'),
          'lax $[0 to 2]') AS identifiers,
        jsonb_path_query_array(
-         jsonb_path_query_array(r.data, 'lax $.identified_by[*] ? (@.type == "Name")'),
-         'lax $[0 to 299]') AS names,
-       jsonb_path_query_array(
          jsonb_path_query_array(r.data, 'lax $.equivalent[*].id ? (@ like_regex
            "^https?://(vocab[.]getty[.]edu/(aat|ulan|tgn)|id[.]loc[.]gov/authorities)/")'),
          'lax $[0 to 49]') AS equivalents,
@@ -111,7 +101,6 @@ LEFT JOIN autocomplete_entities a ON a.uri = e.uri
     record_id=Uuid,
     classified_as=JSONB,
     identifiers=JSONB,
-    names=JSONB,
     equivalents=JSONB,
     statements=JSONB,
     representation=JSONB,
@@ -120,22 +109,6 @@ LEFT JOIN autocomplete_entities a ON a.uri = e.uri
 )
 """The record or label row of an address, and the first few of each property the card shows (of
 ``equivalent``, 50 of the authorities' addresses; ``equivalents_of`` checks each in full)."""
-
-_LABELS: Final = (
-    text(
-        """
-SELECT e.uri, e.type, e.labels, e.default_label, e.source, e.usage_count,
-       jsonb_path_query_array(
-         jsonb_path_query_array(r.data, 'lax $.identified_by[*] ? (@.type == "Name")'),
-         'lax $[0 to 299]') AS names
-FROM entity_labels e LEFT JOIN records r ON r.uri = e.uri AND e.source = 'local'
-WHERE e.uri = ANY(:uris)
-"""
-    )
-    .bindparams(bindparam("uris", type_=ARRAY(Text)))
-    .columns(labels=JSONB, names=JSONB)
-)
-"""The label rows of the concepts and places a card names, with the names of the records here."""
 
 _GETTY: Final = re.compile(r"https?://vocab\.getty\.edu/(aat|ulan|tgn)/([0-9]{1,20})")
 _LOC: Final = re.compile(
@@ -236,49 +209,13 @@ def _uri(node: Mapping[str, Any]) -> str | None:
     return uri if isinstance(uri, str) and uri else None
 
 
-def _aat_ids(node: Mapping[str, Any]) -> set[str]:
-    """The AAT concepts ``node`` is classified as, itself or by ``equivalent`` (LUX's types)."""
-    uris = [
-        _uri(concept)
-        for given in _objects(node.get("classified_as"))
-        for concept in (given, *_objects(given.get("equivalent")))
-    ]
-    return {found for uri in uris if uri is not None and (found := aat_id(uri)) is not None}
-
-
-def card_chain(asked: Sequence[str]) -> list[str]:
-    """The order a card's texts are chosen in, as language ranges for ``match_label``, from the
-    ranges the caller asks for: theirs, then ``und`` (no language), then English.
-
-    A range is followed by its base language (``fr-CA``, ``fr``), after the last of its variants.
-    English asked for after another language is the usual end of a browser's list, not the
-    language of its user, so ``und`` goes before it.
-    """
-    chain: list[str] = []
-    for index, tag in enumerate(asked):
-        base = primary_language(tag)
-        last = all(primary_language(other) != base for other in asked[index + 1 :])
-        chain.extend(item for item in ((tag, base) if last else (tag,)) if item not in chain)
-    if not chain or primary_language(chain[0]) != FALLBACK_LOCALE:
-        english = (i for i, tag in enumerate(chain) if primary_language(tag) == FALLBACK_LOCALE)
-        chain.insert(next(english, len(chain)), UNDETERMINED)
-    else:
-        chain.append(UNDETERMINED)
-    if FALLBACK_LOCALE not in chain:
-        chain.append(FALLBACK_LOCALE)
-    return chain
-
-
-def reader_languages(request: Request) -> list[str]:
-    """FastAPI dependency: ``card_chain`` of the caller's ``Accept-Language``."""
-    return card_chain(parse_accept_language(request.headers.get("accept-language")))
-
-
-def labels_of(names: Any, stored: Mapping[str, str], known: Equivalents) -> dict[str, str]:
-    """Tag to label, from an entity's ``Name`` nodes by the rule of ``labels_from_record``;
-    ``stored`` (the ``entity_labels`` row) for an entity without names here."""
-    found, _ = labels_from_record({"identified_by": names}, FALLBACK_LOCALE, known)
-    return found or dict(stored)
+def _describes(node: Mapping[str, Any], wanted: str, known: Equivalents) -> bool:
+    """True if ``node`` is classified as the concept ``wanted`` (a ``concept_key``), by its address
+    or by a concept that names it as ``equivalent``."""
+    return any(
+        stands_for(concept, (wanted,), known) is not None
+        for concept in _objects(node.get("classified_as"))
+    )
 
 
 def equivalents_of(uris: Iterable[Any]) -> list[CardEquivalent]:
@@ -308,7 +245,7 @@ def description_of(statements: Any, chain: Sequence[str], known: Equivalents) ->
     for wanted in DESCRIPTION_TYPES:
         by_language: dict[str, str] = {}
         for node, content in texts:
-            if wanted in _aat_ids(node):
+            if _describes(node, concept_key(wanted), known):
                 for tag in language_tags(node, known):
                     by_language.setdefault(tag, content)
         if by_language:
@@ -348,25 +285,11 @@ class _Concepts:
         return None if uri is None and named is None else CardConcept(uri=uri, label=named)
 
 
-async def _label_rows(
-    session: AsyncSession, uris: Iterable[str], known: Equivalents
-) -> dict[str, LabelRow]:
-    """The label rows of ``uris`` (one query), by URI, their labels as ``labels_of`` has them."""
-    wanted = sorted(set(uris))
-    if not wanted:
-        return {}
-    rows = {}
-    for *columns, names in await session.execute(_LABELS, {"uris": wanted}):
-        row = LabelRow(*columns)
-        rows[row.uri] = replace(row, labels=labels_of(names, row.labels, known))
-    return rows
-
-
 @router.get("/card")
 async def entity_card(
     user: Annotated[CurrentUser, Depends(current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    chain: Annotated[list[str], Depends(reader_languages)],
+    chain: Annotated[list[str], Depends(locale_chain)],
     uri: Annotated[
         str,
         Query(
@@ -402,13 +325,13 @@ async def entity_card(
     kinds = [next(_objects(node.get("classified_as")), None) for node, _ in identifiers]
     parents = dict(list((row.parents or {}).items())[:MAX_PARENTS])
     wanted = {found for node in (*classes, *kinds) if node is not None and (found := _uri(node))}
-    rows = await _label_rows(session, wanted | parents.keys(), known)
+    rows = await label_rows(session, wanted | parents.keys())
     concepts = _Concepts(rows, chain)
 
     label = (
         row.record_label
         if row.labels is None
-        else resolve_label(labels_of(row.names, row.labels, known), row.default_label, chain)
+        else resolve_label(row.labels, row.default_label, chain)
     )
     context = life_dates(row.born, row.died) or parent_label(parents, rows, chain)
     address = uri if row.record_id is None else row.record_uri

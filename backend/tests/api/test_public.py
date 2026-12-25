@@ -135,12 +135,12 @@ def test_negotiate(accept: str | None, expected: str) -> None:
 
 def test_entity_tag_and_if_none_match() -> None:
     etag = entity_tag("abc123", Representation.TURTLE)
-    assert etag == 'W/"abc123-ttl"'
-    assert if_none_match('W/"abc123-ttl"', etag)
-    assert if_none_match('"abc123-ttl"', etag)
-    assert if_none_match('"other", W/"abc123-ttl"', etag)
+    assert etag == 'W/"abc123-ttl-l2"'
+    assert if_none_match('W/"abc123-ttl-l2"', etag)
+    assert if_none_match('"abc123-ttl-l2"', etag)
+    assert if_none_match('"other", W/"abc123-ttl-l2"', etag)
     assert if_none_match("*", etag)
-    assert not if_none_match('W/"abc123-jsonld"', etag)
+    assert not if_none_match('W/"abc123-jsonld-l2"', etag)
     assert not if_none_match(None, etag)
     # An etag value that may not stand between quotes is hashed.
     assert entity_tag('a "quoted" tag', Representation.HTML).startswith('W/"')
@@ -324,7 +324,7 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         assert edit in signed_in.text
         assert signed_in.headers["vary"] == "Accept, Accept-Language, Accept-Datetime, Cookie"
         # The two pages have different tags, so a cached anonymous page is not reused.
-        assert signed_in.headers["etag"] == anonymous.headers["etag"][:-1] + '-edit"'
+        assert signed_in.headers["etag"] != anonymous.headers["etag"]
         revalidated = await served.client.get(
             path_of(uri), headers={"If-None-Match": anonymous.headers["etag"]}
         )
@@ -333,7 +333,7 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         # JSON-LD and Turtle do not depend on the session.
         jsonld = await served.client.get(path_of(uri), params={"format": "jsonld"})
         assert jsonld.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
-        assert not jsonld.headers["etag"].endswith('-edit"')
+        assert "-edit" not in jsonld.headers["etag"]
         await served.client.post("/auth/logout")
         assert edit not in (await served.client.get(path_of(uri))).text
 
@@ -552,7 +552,7 @@ async def test_etag_and_if_none_match(served: Served, db_engine: AsyncEngine) ->
     jsonld = {"Accept": "application/ld+json"}
     first = await served.client.get(path_of(uri), headers=jsonld)
     etag = first.headers["etag"]
-    assert etag == f'W/"{record_etag(data)}-jsonld"'
+    assert etag == f'W/"{record_etag(data)}-jsonld-l2"'
     assert first.headers["last-modified"] == format_datetime(a_while_ago(), usegmt=True)
     assert first.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
 
@@ -574,7 +574,7 @@ async def test_etag_and_if_none_match(served: Served, db_engine: AsyncEngine) ->
         path_of(uri), headers={"Accept": "text/turtle", "If-None-Match": etag}
     )
     assert turtle.status_code == 200
-    assert turtle.headers["etag"] == f'W/"{record_etag(data)}-ttl"'
+    assert turtle.headers["etag"] == f'W/"{record_etag(data)}-ttl-l2"'
 
 
 async def test_versioned_etag(served: Served, db_engine: AsyncEngine) -> None:

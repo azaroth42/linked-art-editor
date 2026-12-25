@@ -2,7 +2,7 @@
 and 10). What an address stands for is in ``tests/vocab``; publishing these records in
 ``tests/publish/test_recognised_names.py``.
 
-"Seen by" is the choice a card makes (``card_chain``), which is the order of §2.1.
+"Seen by" is the choice every screen makes, by the order of §2.1.
 """
 
 from __future__ import annotations
@@ -12,11 +12,11 @@ from typing import Any, Final
 
 import pytest
 
-from lae.api.entities import card_chain
 from lae.autocomplete.facts import search_names
 from lae.labels.derive import derive_label
 from lae.labels.extract import labels_from_record
-from lae.labels.transclude import resolve_label
+from lae.labels.order import asked_for, language_order
+from lae.labels.transclude import match_label, resolve_label
 from lae.sidecar.build import BuiltEntity, build_entity
 
 AAT: Final = "http://vocab.getty.edu/aat/"
@@ -52,7 +52,10 @@ def record(*names: dict[str, Any]) -> dict[str, Any]:
 
 def seen(document: dict[str, Any], *languages: str) -> list[str]:
     labels, default = labels_from_record(document, "en", KNOWN)
-    return [resolve_label(labels, default, card_chain([asked])) for asked in languages]
+    return [
+        resolve_label(labels, default, language_order(asked_for([tag], chosen=False), "en"))
+        for tag in languages
+    ]
 
 
 HEADING, THOMAS, TOM = (
@@ -134,6 +137,7 @@ def test_an_aat_concept_has_its_best_term_in_each_language() -> None:
     labels, default = built("aat", *PRESS)
     assert labels == {
         "en-US": "metal presses",
+        "en": "metal presses",
         "de": "Metallpressen",
         "fr": "presse à métal",
         "nl": "metaalpers",
@@ -155,7 +159,26 @@ def test_the_marked_term_is_the_default_before_another_english_one() -> None:
         tagged("colour", "en-GB", f"{TERM}Descriptor"),
         tagged("color", "en-US", PRIMARY, f"{TERM}Descriptor"),
     )
-    assert (labels, default) == ({"en-GB": "colour", "en-US": "color"}, "color")
+    assert (labels, default) == (
+        {"en-GB": "colour", "en-US": "color", "en": "color"},
+        "color",
+    )
+    assert resolve_label(labels, default, ["fr", "und", "en"]) == "color"
+
+
+def test_plain_english_is_the_marked_term_and_not_an_abbreviation() -> None:
+    """Issue #375: ``m/s`` is tagged ``en``, the preferred term ``en-US``."""
+    labels, _ = built(
+        "aat",
+        tagged("m/s", "en", f"{TERM}AlternateDescriptor"),
+        tagged("metres per second", "en-GB", f"{TERM}AlternateDescriptor"),
+        tagged("meters per second", "en-US", PRIMARY, f"{TERM}Descriptor"),
+    )
+    assert [match_label(labels, [tag]) for tag in ("en", "en-US", "en-GB")] == [
+        "meters per second",
+        "meters per second",
+        "metres per second",
+    ]
 
 
 @pytest.mark.parametrize("dataset_id", ["ulan", "tgn"])

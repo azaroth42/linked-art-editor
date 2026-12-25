@@ -1,12 +1,13 @@
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { claims } from "./classifications.ts";
 import { referencesAt, replaceOneReference, setReference } from "./edits.ts";
-import { useLanguage, useWidgetEnv } from "./environment.ts";
+import { useWidgetEnv } from "./environment.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
 import { SelectedReference } from "./SelectedReference.tsx";
@@ -63,7 +64,7 @@ export function TermSelect({
   const { t } = useTranslation("editor");
   const id = useId();
   const env = useWidgetEnv();
-  const language = useLanguage();
+  const order = useLanguageOrder();
   const { json } = useYPath(env.doc, property, { base });
   // `json` changes whenever the references do.
   const held = useMemo(
@@ -130,7 +131,7 @@ export function TermSelect({
           const isCurrent = term.uri === current?.id;
           const reason = isCurrent ? null : given.reason(term.uri);
           const waits = !isCurrent && !given.settled(term.uri);
-          const name = termLabel(term, language);
+          const name = termLabel(term, order);
           return (
             <option key={term.uri} value={term.uri} disabled={reason !== null || waits}>
               {reason === null ? name : t("widgets.term.option", { term: name, reason })}

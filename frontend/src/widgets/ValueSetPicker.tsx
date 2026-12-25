@@ -1,5 +1,5 @@
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import type { BundleVocabulary } from "../vocab/useVocabBundle.ts";
-import { useLanguage } from "./environment.ts";
 import { MAX_PILLS, type PickerTerm, type PickerValue, pickerTerm } from "./pickerTerms.ts";
 import { TermCombobox } from "./TermCombobox.tsx";
 import { TermPills } from "./TermPills.tsx";
@@ -49,10 +49,10 @@ export function ValueSetPicker({
   onAdd,
   onRemove,
 }: ValueSetPickerProps) {
-  const language = useLanguage();
+  const order = useLanguageOrder();
   const offered = vocabulary.terms
     .filter((term) => !term.deprecated)
-    .map((term) => pickerTerm(term, language));
+    .map((term) => pickerTerm(term, order));
   const pills = vocabulary.mode === "enumerated" && offered.length <= MAX_PILLS;
   const given = useAlreadyGiven(path, held, pills ? offered.map((term) => term.uri) : []);
   if (pills) {

@@ -32,7 +32,8 @@ def match_label(labels: Mapping[str, str], locale_chain: Sequence[str]) -> str |
 
     Matching is RFC 4647 basic filtering, case-insensitive: range ``en`` matches ``en`` and
     ``en-GB``, but ``en-GB`` does not match ``en``. An exact match beats a longer tag; among
-    longer tags the alphabetically first wins, so the choice is deterministic.
+    longer tags the alphabetically first wins, so the choice is deterministic. ``und`` (no
+    language) matches only itself.
     """
     tags = sorted(labels, key=str.lower)
     for language_range in locale_chain:
@@ -40,6 +41,8 @@ def match_label(labels: Mapping[str, str], locale_chain: Sequence[str]) -> str |
         exact = [tag for tag in tags if tag.lower() == wanted]
         if exact:
             return labels[exact[0]]
+        if wanted == UNDETERMINED:
+            continue
         for tag in tags:
             if tag.lower().startswith(wanted + "-"):
                 return labels[tag]

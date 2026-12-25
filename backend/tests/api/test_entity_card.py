@@ -13,13 +13,14 @@ from lae.api.entities import (
     MAX_DESCRIPTION,
     MAX_TEXT,
     MAX_URI,
-    card_chain,
     description_of,
     equivalents_of,
     thumbnail_of,
 )
 from lae.db.models import Record, RecordAlias, RecordStatus
+from lae.labels.extract import labels_from_record
 from lae.vocab.equivalents import NOTHING_KNOWN
+from lae.vocab.recognised import recognised_in
 from tests.api.conftest import AAT, CONTEXT_URL, auth_headers, id_of, insert_record, new_uri
 from tests.auth.conftest import Served
 from tests.search.conftest import put_label
@@ -255,6 +256,25 @@ def test_only_a_description_is_a_description() -> None:
     assert description_of(only_german, ["en"], NOTHING_KNOWN) == "Eine Schale."
 
 
+async def test_a_description_is_one_by_what_its_type_stands_for(
+    served: Served, db_engine: AsyncEngine, viewer: dict[str, str]
+) -> None:
+    """§3, place 3: by any spelling of the address, or a concept record here; in the order."""
+    local = new_uri()
+    stated = {"id": f"https://vocab.getty.edu/aat/{DESCRIPTION['id'][-9:]}", "type": "Type"}
+    data = {"@context": CONTEXT_URL, "id": local, "type": "Type", "equivalent": [stated]}
+    await insert_record(db_engine, data)
+    texts = [
+        statement("A cup.", {"id": local, "type": "Type"}),
+        statement("Une coupe.", stated, language=FRENCH),
+        {"type": "LinguisticObject", "content": "Kylix", "classified_as": [DESCRIPTION]},
+    ]
+    uri = await person(db_engine, referred_to_by=texts)
+    for asked, shown in (("en", "A cup."), ("fr", "Une coupe."), ("de", "Kylix")):
+        found = await card(served, viewer, uri, **{"Accept-Language": asked})
+        assert found["description"] == shown
+
+
 def test_an_image_is_a_thumbnail_of_a_iiif_service_or_none() -> None:
     def shown(address: str, **more: Any) -> list[dict[str, Any]]:
         image = {"type": "DigitalObject", "access_point": [{"id": address}], **more}
@@ -287,23 +307,6 @@ async def test_it_reads_labels_in_two_statements(
     assert len([sql for sql in statements if "entity_labels" in sql]) == 2
 
 
-@pytest.mark.parametrize(
-    ("asked", "chain"),
-    [
-        ("en", ["en", "und"]),
-        ("en-GB", ["en-GB", "en", "und"]),
-        ("fr", ["fr", "und", "en"]),
-        ("fr-CA,fr-FR,fr,en-US,en", ["fr-CA", "fr-FR", "fr", "und", "en-US", "en"]),
-        ("de,fr", ["de", "fr", "und", "en"]),
-        ("en,fr", ["en", "fr", "und"]),
-        ("", ["und", "en"]),
-    ],
-)
-def test_the_order_of_languages(asked: str, chain: list[str]) -> None:
-    """The user's, each with its base; no language; English, also where a browser's list ends."""
-    assert card_chain([tag for tag in asked.split(",") if tag]) == chain
-
-
 def name(content: str, language: str | None = None, *, primary: bool = False) -> dict[str, Any]:
     """A Name as a loaded record has it: its language and type are records here, and only their
     ``equivalent`` is a term of the AAT."""
@@ -328,13 +331,20 @@ NAMES = [
 
 
 async def named_concept(engine: AsyncEngine, names: list[dict[str, Any]]) -> str:
-    """A published concept whose label row is what a load writes: all under ``und``."""
+    """A published concept with the label row that publishing writes for it."""
     uri = new_uri()
     data = {"@context": CONTEXT_URL, "id": uri, "type": "Type", "identified_by": names}
     await insert_record(engine, data)
-    first = names[0]["content"]
-    await put_label(engine, uri, "Type", first, labels={"und": first})
+    await label_as_published(engine, data)
     return uri
+
+
+async def label_as_published(
+    engine: AsyncEngine, data: dict[str, Any], *, parents: dict[str, str | None] | None = None
+) -> None:
+    async with AsyncSession(engine) as session:
+        labels, default = labels_from_record(data, "en", await recognised_in(session))
+    await put_label(engine, data["id"], data["type"], default, labels=labels, parents=parents)
 
 
 @pytest.mark.parametrize(
@@ -364,20 +374,17 @@ async def test_names_are_in_the_users_language(
     reference = {"id": concept, "type": "Type"}
     uri = new_uri()
     identifier = {"type": "Identifier", "content": "1", "classified_as": [reference]}
-    await insert_record(
-        db_engine,
-        {
-            "@context": CONTEXT_URL,
-            "id": uri,
-            "type": "Type",
-            "classified_as": [reference],
-            "identified_by": [*names, identifier],
-        },
-    )
-    await put_label(db_engine, uri, "Type", "stored", labels={}, parents={concept: None})
+    data = {
+        "@context": CONTEXT_URL,
+        "id": uri,
+        "type": "Type",
+        "classified_as": [reference],
+        "identified_by": [*names, identifier],
+    }
+    await insert_record(db_engine, data)
+    await label_as_published(db_engine, data, parents={concept: None})
     found = await card(served, viewer, uri, **{"Accept-Language": asked})
-    # Only the default label is left for a name in none of the languages: the row's own.
-    assert found["label"] == ("stored" if label == "Wissen" else label)
+    assert found["label"] == label
     assert found["classifications"][0]["label"] == label
     assert found["identifiers"][0]["type"]["label"] == label
     assert found["context"] == label
@@ -422,17 +429,6 @@ async def test_regional_names_of_a_sidecar_entity(
     labels = {"en-GB": "colour", "en-US": "color", "nl": "kleur", "und": "x"}
     await put_label(db_engine, uri, "Type", "colour", labels=labels, source="aat")
     assert (await card(served, viewer, uri, **{"Accept-Language": asked}))["label"] == label
-
-
-def test_a_description_follows_the_order_of_languages() -> None:
-    untold = {"type": "LinguisticObject", "content": "Untold.", "classified_as": [DESCRIPTION]}
-    here = {"id": "https://data.test/id/1", "type": "Language", "equivalent": [FRENCH]}
-    french = statement("Une coupe.", DESCRIPTION, language=here)
-    english = statement("A cup.", DESCRIPTION)
-    chain = card_chain(["fr"])
-    assert description_of([english, untold, french], chain, NOTHING_KNOWN) == "Une coupe."
-    assert description_of([english, untold], chain, NOTHING_KNOWN) == "Untold."
-    assert description_of([english], chain, NOTHING_KNOWN) == "A cup."
 
 
 GETTY, LOC = "vocab.getty.edu", "id.loc.gov/authorities"

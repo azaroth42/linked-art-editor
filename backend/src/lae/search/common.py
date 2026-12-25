@@ -24,7 +24,6 @@ from lae.api.records import RECORD_TYPES
 from lae.autocomplete.facts import NOT_AT_START
 from lae.bootstrap.export import class_iri
 from lae.db.models import EntityLabel, Record, RecordStatus
-from lae.labels.langtags import normalize_tag
 from lae.labels.transclude import resolve_label
 from lae.settings import Settings
 from lae.sync.active import ActiveIndexError, active_client
@@ -179,14 +178,6 @@ async def label_rows(session: AsyncSession, uris: Iterable[str]) -> dict[str, La
         ).where(EntityLabel.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))))
     )
     return {row.uri: LabelRow(*row) for row in rows}
-
-
-def with_locale(chain: Sequence[str], locale: str | None) -> list[str]:
-    """``chain`` with ``locale`` (a BCP 47 tag) moved to the front; a malformed one is ignored."""
-    tag = normalize_tag(locale) if locale else None
-    if tag is None:
-        return list(chain)
-    return [tag, *(item for item in chain if item != tag)]
 
 
 async def qlever_client(

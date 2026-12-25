@@ -352,9 +352,10 @@ def label_matches(labels: Mapping[str, str], default_label: str, q: str) -> bool
 
 
 def _localized(value: Mapping[str, str] | None, chain: Sequence[str]) -> str | None:
+    """The text of a ``LangMap`` for ``chain``, else its first: none is hidden for its language."""
     if not value:
         return None
-    return match_label(value, chain) or value.get("en")
+    return match_label(value, chain) or next(iter(value.values()))
 
 
 async def _enumerated_terms(

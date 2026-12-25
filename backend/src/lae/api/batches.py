@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lae.api.curation import get_qlever
+from lae.api.deps import locale_chain
 from lae.api.publish import session_factory
 from lae.app import get_app_settings
 from lae.auth import CurrentUser, current_user, require
@@ -67,6 +68,7 @@ from lae.batch.service import (
 from lae.batch.sources import ImportFormat, ImportSource, inspect_csv
 from lae.crdt.client import CrdtWsClient, crdt_client
 from lae.db.models import EditBatchKind
+from lae.labels.transclude import resolve_labels
 from lae.ops.maintenance import MaintenanceGate
 from lae.settings import Settings
 from lae.sync.active import IndexClients
@@ -281,6 +283,7 @@ async def read_import_items(
     _user: Annotated[CurrentUser, Depends(current_user)],
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(session_factory)],
     settings: Annotated[Settings, Depends(get_app_settings)],
+    chain: Annotated[list[str], Depends(locale_chain)],
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=ITEMS_PAGE_MAX)] = 100,
     severity: Severity | None = None,
@@ -289,10 +292,11 @@ async def read_import_items(
     duplicates: bool | None = None,
     outcome: Annotated[str | None, Query(max_length=40)] = None,
 ) -> ItemPage:
-    """A page of an import's items in ``seq`` order, filtered."""
+    """A page of an import's items in ``seq`` order, filtered. A duplicate candidate has its label
+    for the caller, as in any list; the one kept with the batch if it is gone since."""
     async with sessions() as session:
         await import_batch(session, batch_id)
-        return await list_items(
+        page = await list_items(
             session,
             batch_id,
             offset=offset,
@@ -306,6 +310,11 @@ async def read_import_items(
             ),
             settings=settings,
         )
+        candidates = [candidate for item in page.items for candidate in item.candidates]
+        labels = await resolve_labels({c.uri for c in candidates}, chain, session)
+        for candidate in candidates:
+            candidate.label = labels.get(candidate.uri, candidate.label)
+        return page
 
 
 @router.put("/{batch_id}/decisions", responses=DECISION_ERRORS)

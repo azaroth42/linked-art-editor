@@ -30,7 +30,7 @@ from sqlalchemy import Text, any_, bindparam, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lae.api.deps import locale_chain
+from lae.api.deps import locale_chain_or_parameter
 from lae.api.errors import ApiError
 from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, current_user
@@ -51,7 +51,6 @@ from lae.search.common import (
     parent_label,
     qlever_client,
     rank_key,
-    with_locale,
 )
 from lae.settings import Settings
 from lae.sparql.terms import iri
@@ -164,10 +163,9 @@ async def gazetteer(
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
     http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-    chain: Annotated[list[str], Depends(locale_chain)],
+    chain: Annotated[list[str], Depends(locale_chain_or_parameter)],
     q: Annotated[str, Query(description="Place name typed; omit to ask only `available`.")] = "",
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-    locale: Annotated[str | None, Query(description="BCP 47 tag tried first.")] = None,
 ) -> GazetteerAnswer:
     """TGN and GeoNames places with a geometry, by name (see the module docstring)."""
     bind_log_context(user_id=user.id)
@@ -194,7 +192,6 @@ async def gazetteer(
     found = [uri for uri in uris if uri in wkt][:limit]
     parents = {parent for uri in found if uri in contexts for parent in contexts[uri].parents}
     labels = await label_rows(session, [*found, *parents])
-    chain = with_locale(chain, locale)
     results = []
     for uri in found:
         row = labels.get(uri)

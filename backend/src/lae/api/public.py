@@ -18,7 +18,10 @@ version N (``lae.api.records.load_version``) in any of the three representations
 
 Every representation is made from one public document: the stored JSON-LD after
 ``strip_internal_iris`` (applied here and nowhere else on this path, conventions §4), with
-``_label`` transcluded for the caller's ``Accept-Language`` (``hydrate_labels``). Embedded nodes
+``_label`` transcluded for the languages asked for (``hydrate_labels``): those of
+``Accept-Language``, and for the HTML page of a signed-in session the user's stored list before
+them (``lae.api.deps.public_chain``). JSON-LD and Turtle are public documents, the same for
+everybody. Embedded nodes
 are therefore anonymous (blank nodes in Turtle). Derived node IRIs (ADR-0021) exist only in the
 RDF sent to QLever, never in JSON-LD, so they cannot appear either; an embedded node that came
 with an ``id`` of its own keeps that original ``id``, as stored.
@@ -50,8 +53,10 @@ comparison, or ``*``) is answered with 304. ``Last-Modified`` is when the versio
 ``Vary: Accept, Accept-Language`` (and ``Accept-Datetime`` without ``?version``). The HTML page
 also depends on the reader's own code, template and strings, and shows an "Edit" link to a
 signed-in session, so its tag carries ``lae.reader.render.fingerprint()`` and, for a session,
-``-edit``; the session middleware adds ``Cookie`` to its ``Vary`` because it reads the session
-(ADR-0031).
+``-edit`` and a digest of the order of languages, so that a user who changes their stored list is
+not answered with 304. Every tag ends in the version of the rule labels are derived by
+(``LABELS_VERSION``): the same record shows others when it changes. The session middleware adds
+``Cookie`` to its ``Vary`` because it reads the session (ADR-0031).
 
 ``GET /id/{uuid}/node/{nid}`` answers 303 with the record URI for any node id that
 ``lae.ids.record_id_from_uri`` accepts: a UUIDv7 internal node id or a UUIDv5 derived one
@@ -64,6 +69,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from collections.abc import Sequence
 from datetime import UTC
 from email.utils import format_datetime
 from enum import StrEnum
@@ -75,7 +81,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.aliases import resolve_local_alias
-from lae.api.deps import locale_chain
+from lae.api.deps import public_chain
 from lae.api.records import (
     INVALID_ACCEPT_DATETIME,
     JSONLD_MEDIA_TYPE,
@@ -94,10 +100,11 @@ from lae.api.versions import (
     resolve_version,
 )
 from lae.app import get_app_settings
-from lae.auth.oidc import has_signed_in_session
+from lae.auth.oidc import has_signed_in_session, session_principal
 from lae.db.models import Record
 from lae.db.session import get_session
 from lae.ids import record_id_from_uri, record_uri
+from lae.labels.extract import LABELS_VERSION
 from lae.labels.transclude import hydrate_labels
 from lae.logging import bind_log_context, get_logger
 from lae.projection import strip_internal_iris
@@ -223,12 +230,16 @@ def negotiate(accept: str | None) -> Representation:
 def entity_tag(version_etag: str, representation: Representation, variant: str = "") -> str:
     """Return the weak ``ETag`` of one representation (and ``variant``) of a stored version."""
     opaque = version_etag if _ETAGC.fullmatch(version_etag) else _hash(version_etag)
-    return f'W/"{opaque}-{representation.value}{variant}"'
+    return f'W/"{opaque}-{representation.value}{variant}-l{LABELS_VERSION}"'
 
 
-def html_variant(signed_in: bool) -> str:
-    """The part of the HTML entity tag that is not the record: reader build, session."""
-    return f"-{fingerprint()}{EDIT_VARIANT if signed_in else ''}"
+def html_variant(signed_in: bool, chain: Sequence[str]) -> str:
+    """The part of the HTML entity tag that is not the record: reader build and, for a signed-in
+    session, the "Edit" link and the order of languages ``chain``."""
+    if not signed_in:
+        return f"-{fingerprint()}"
+    order = hashlib.sha256(" ".join(chain).encode()).hexdigest()[:8]
+    return f"-{fingerprint()}{EDIT_VARIANT}-{order}"
 
 
 def memento_headers(uri: str, resolved: Resolved) -> dict[str, str]:
@@ -396,7 +407,6 @@ async def dereference(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_app_settings)],
-    chain: Annotated[list[str], Depends(locale_chain)],
     version: Annotated[int | None, Query(description="Serve this stored version")] = None,
     format_: Annotated[
         Representation | None, Query(alias="format", description="Overrides Accept")
@@ -427,8 +437,12 @@ async def dereference(
     representation = format_ or negotiate(request.headers.get("accept"))
     is_html = representation is Representation.HTML
     signed_in = is_html and has_signed_in_session(request)
+    reader = await session_principal(request, session) if signed_in else None
+    chain = public_chain(request, reader, settings)
     headers = {
-        "ETag": entity_tag(found.etag, representation, html_variant(signed_in) if is_html else ""),
+        "ETag": entity_tag(
+            found.etag, representation, html_variant(signed_in, chain) if is_html else ""
+        ),
         "Last-Modified": format_datetime(found.modified.astimezone(UTC), usegmt=True),
         **memento_headers(record.uri, resolved),
     }

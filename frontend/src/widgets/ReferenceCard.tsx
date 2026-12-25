@@ -1,10 +1,11 @@
 import { type MouseEvent, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import { BADGE_NEUTRAL, RECORD_ADDRESS, STANDALONE_LINK } from "../app/styles.ts";
 import { editorPath, publicRecordPath } from "../editor/links.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
-import { useLanguage, useWidgetEnv } from "./environment.ts";
+import { useWidgetEnv } from "./environment.ts";
 import { HELP, SMALL_BUTTON } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
 import { type EntityCard, useEntityCard } from "./useEntityCard.ts";
@@ -75,12 +76,12 @@ export function ReferenceCard({ uri, name }: { uri: string; name: string }) {
 function Details({ card, asked, name }: { card: EntityCard; asked: string; name: string }) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
-  const language = useLanguage();
+  const order = useLanguageOrder();
   const { formatList } = useFormatters();
   const [imageFailed, setImageFailed] = useState(false);
   const conceptName = (concept: { uri: string | null; label: string | null }): string => {
     const term = concept.uri === null ? null : findTerm(env.bundle, concept.uri);
-    return concept.label ?? (term === null ? (concept.uri ?? "") : termLabel(term, language));
+    return concept.label ?? (term === null ? (concept.uri ?? "") : termLabel(term, order));
   };
   const source = card.source ?? "";
   const origin =

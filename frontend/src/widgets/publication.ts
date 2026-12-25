@@ -6,6 +6,7 @@
  * `publication` widget lists every activity at its path; this module says which of them are
  * publications, what a new one starts as, and what a Grid cell shows of each.
  */
+import { nameFrom, type Reader } from "../crdt/displayLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { isOfKind, isTypeOf, newActivity, PUBLICATION_KIND, PUBLISHING } from "./activityKinds.ts";
 
@@ -65,15 +66,14 @@ function yearOf(value: unknown): string | null {
   return match?.[1] === undefined ? null : String(Number(match[1]));
 }
 
-/** A time-span as one line: its first name's content, else its `_label`, else its years. */
-export function timespanText(timespan: unknown): string | null {
+/** A time-span as one line: its name for `reader`, else its `_label`, else its years. */
+export function timespanText(timespan: unknown, reader: Reader): string | null {
   if (!isObject(timespan)) {
     return null;
   }
-  for (const name of asArray(timespan.identified_by)) {
-    if (isObject(name) && typeof name.content === "string" && name.content !== "") {
-      return name.content;
-    }
+  const name = nameFrom(timespan.identified_by, reader);
+  if (name !== null) {
+    return name;
   }
   if (typeof timespan._label === "string" && timespan._label !== "") {
     return timespan._label;
@@ -93,6 +93,7 @@ export function timespanText(timespan: unknown): string | null {
 export function publicationSummaries(
   activities: readonly unknown[],
   label: (reference: unknown) => string | null,
+  reader: Reader,
 ): PublicationSummary[] {
   const labels = (values: unknown) =>
     asArray(values)
@@ -103,6 +104,6 @@ export function publicationSummaries(
     types: labels(asArray(activity.classified_as).filter((type) => !isPublishingType(type))),
     agents: labels(activity.carried_out_by),
     places: labels(activity.took_place_at),
-    date: timespanText(activity.timespan),
+    date: timespanText(activity.timespan, reader),
   }));
 }

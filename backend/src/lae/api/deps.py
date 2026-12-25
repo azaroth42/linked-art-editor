@@ -1,21 +1,30 @@
-"""FastAPI dependencies shared by the API routers.
+"""FastAPI dependencies shared by the API routers: the languages of a request.
 
-``locale_chain`` turns ``Accept-Language`` into the ordered list of language ranges that label
-transclusion (``lae.labels.transclude``) matches with RFC 4647 basic filtering. The chain always
-ends with ``en``, the language every configured string and most labels have (decision C6).
+``locale_chain`` is the order the texts of an answer are chosen in (contract 1.19c §2.1; the order
+itself is ``lae.labels.order``), as language ranges for ``lae.labels.transclude``. The languages
+asked for are, the first there is of:
+
+1. the ``locale`` query parameter, on the routes that have one (``locale_chain_or_parameter``);
+2. the signed-in user's stored list (``stored_languages``);
+3. ``Accept-Language``;
+4. nothing: the installation's label language.
+
+A public document at ``/id/{uuid}`` does not depend on who asks for it, except its HTML page
+(``public_chain``). No other code builds such a list (``tests/labels/test_order.py``).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import Annotated, Final
 
-from fastapi import Request
+from fastapi import Depends, Query, Request
 
+from lae.app import get_app_settings
+from lae.auth import CurrentUser, optional_user
 from lae.labels.langtags import normalize_tag
-
-FALLBACK_LOCALE: Final = "en"
-"""The last entry of every locale chain."""
+from lae.labels.order import Asked, asked_for, language_order
+from lae.settings import Settings
 
 _QVALUE_RE: Final = re.compile(r"0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?")
 """RFC 9110 §12.4.2 ``qvalue``."""
@@ -55,9 +64,50 @@ def parse_accept_language(header: str | None) -> list[str]:
     return chain
 
 
-def locale_chain(request: Request) -> list[str]:
-    """FastAPI dependency: the ``Accept-Language`` ranges, best first, ending with ``en``."""
-    chain = parse_accept_language(request.headers.get("accept-language"))
-    if not chain or chain[-1] != FALLBACK_LOCALE:
-        chain.append(FALLBACK_LOCALE)
-    return chain
+def stored_languages(user: CurrentUser | None) -> tuple[str, ...]:
+    """The languages ``user`` has stored, best first; none for an anonymous caller.
+
+    **PR 5 of contract 1.19c fills this in**: it returns ``user.languages`` once migration 0022 and
+    ``CurrentUser.languages`` exist. Until then nobody has a stored list.
+    """
+    return ()
+
+
+def asked_languages(locale: str | None, user: CurrentUser | None, header: str | None) -> Asked:
+    """The languages asked for: ``locale``, else the stored list of ``user``, else ``header``
+    (``Accept-Language``). One without a usable tag counts as absent."""
+    for tags in ((locale,) if locale else (), stored_languages(user)):
+        asked = asked_for(tags, chosen=True)
+        if asked.ranges:
+            return asked
+    return asked_for(parse_accept_language(header), chosen=False)
+
+
+def public_chain(request: Request, user: CurrentUser | None, settings: Settings) -> list[str]:
+    """``locale_chain`` of a public document, for a ``user`` the caller has looked up (``None`` for
+    a representation that is the same for everybody)."""
+    asked = asked_languages(None, user, request.headers.get("accept-language"))
+    return language_order(asked, settings.label_language)
+
+
+def locale_chain(
+    request: Request,
+    user: Annotated[CurrentUser | None, Depends(optional_user)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> list[str]:
+    """FastAPI dependency: the order of languages for this caller, as language ranges."""
+    return public_chain(request, user, settings)
+
+
+def locale_chain_or_parameter(
+    request: Request,
+    user: Annotated[CurrentUser | None, Depends(optional_user)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    locale: Annotated[
+        str | None,
+        Query(description="BCP 47 tag asked for instead of the caller's own languages."),
+    ] = None,
+) -> list[str]:
+    """``locale_chain`` for a route with a ``locale`` parameter; a malformed one is ignored."""
+    asked = asked_languages(locale, user, request.headers.get("accept-language"))
+    return language_order(asked, settings.label_language)

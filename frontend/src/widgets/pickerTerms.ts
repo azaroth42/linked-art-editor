@@ -3,13 +3,13 @@
  * a record already has, each with its label, scope note and deprecation.
  */
 import type { BundleTerm, BundleVocabulary } from "../vocab/useVocabBundle.ts";
-import { localized, termLabel } from "./vocab.ts";
+import { termLabel, termScopeNote } from "./vocab.ts";
 
 /** A term a picker offers. */
 export interface PickerTerm {
   uri: string;
   label: string;
-  /** In the UI language; `""` when the term has none. */
+  /** `""` when the term has none. */
   scopeNote: string;
 }
 
@@ -31,12 +31,12 @@ export interface PickerValue {
 /** Most terms shown as segmented pills; more become a searchable list. */
 export const MAX_PILLS = 6;
 
-/** A bundle term as a {@link PickerTerm} in `language`. */
-export function pickerTerm(term: BundleTerm, language: string): PickerTerm {
+/** A bundle term as a {@link PickerTerm} for a reader's `order` of languages. */
+export function pickerTerm(term: BundleTerm, order: readonly string[]): PickerTerm {
   return {
     uri: term.uri,
-    label: termLabel(term, language),
-    scopeNote: localized(term.scope_note ?? null, language),
+    label: termLabel(term, order),
+    scopeNote: termScopeNote(term, order),
   };
 }
 

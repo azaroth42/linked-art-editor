@@ -10,10 +10,14 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
+import { nameFrom } from "../crdt/displayLabel.ts";
 import { isInternalNodeIri } from "../crdt/hydrate.ts";
+import { ENGLISH } from "../crdt/languageOrder.ts";
 import { recordMap } from "../crdt/project.ts";
 import { type EntityLabels, useEntityLabels } from "../vocab/useEntityLabels.ts";
-import { useLanguage, useWidgetEnv } from "./environment.ts";
+import { useKnownConcepts } from "../vocab/useRecognisedConcepts.ts";
+import { useWidgetEnv } from "./environment.ts";
 import { localRecordId } from "./exhibition.ts";
 import { type Reference, referenceLabel } from "./vocab.ts";
 
@@ -48,14 +52,15 @@ export function useReferenceNames(
 ): (reference: Reference) => ReferenceName {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
-  const language = useLanguage();
+  const order = useLanguageOrder();
+  const known = useKnownConcepts();
   const root = recordMap(env.doc).get("id");
   const recordUri = typeof root === "string" ? root : "";
 
   const embedded = (reference: Reference) =>
     recordUri !== "" && isInternalNodeIri(reference.id, recordUri);
   const given = (reference: Reference): string | null => {
-    const label = referenceLabel(reference, env.bundle, env.refLabels, language);
+    const label = referenceLabel(reference, env.bundle, env.refLabels, order);
     return label === reference.id || label === "" ? null : label;
   };
   const missing = (labels === null ? references : [])
@@ -72,6 +77,7 @@ export function useReferenceNames(
       const cls = reference.type ?? "";
       const name =
         label ??
+        nameFrom(reference.names, { order, labelLanguage: ENGLISH, known }) ??
         reference.embeddedName ??
         t("widgets.reference.unnamed", { class: t(`classes.${cls}`, { defaultValue: cls }) });
       return { name, status: "embedded", uri: null };
