@@ -57,6 +57,7 @@ from tests.curation.conftest import waiting
 from tests.merge.conftest import Park, current_user, merged, published_person, services, subjects_of
 from tests.publish.conftest import Caller, Network, add_alias, edit, open_draft
 from tests.publish.test_publish import add_name
+from tests.search.conftest import word
 
 pytestmark = pytest.mark.usefixtures("fresh_index")
 
@@ -889,3 +890,36 @@ def test_every_import_code_has_an_english_message() -> None:
     messages = json.loads(ERRORS_JSON.read_text())
     assert {key for key in messages if key.startswith("LAE-IMPORT-")} == set(errors.IMPORT_CODES)
     assert len(set(errors.IMPORT_CODES)) == len(errors.IMPORT_CODES)
+
+
+# -- contract 1.19c ------------------------------------------------------------------------------
+
+
+async def test_the_concepts_of_a_file_count_for_its_labels(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """A type of the file is Primary Name by its ``equivalent``: for the label staged and for the
+    label stored with it, in one commit."""
+    primary, address = src("preferred"), "http://vocab.getty.edu/aat/300404670"
+    concept = {
+        **person_doc("Preferred terms", primary),
+        "type": "Type",
+        "equivalent": [{"id": address, "type": "Type", "_label": "preferred terms"}],
+    }
+    key = word()  # a name another test has used is a duplicate, and skipped
+    names = [
+        {"type": "Name", "content": f"{key}, T."},
+        {
+            "type": "Name",
+            "content": f"Thomas {key}",
+            "classified_as": [{"id": primary, "type": "Type", "_label": "Preferred terms"}],
+        },
+    ]
+    person = person_doc(f"Thomas {key}", src("cole"), identified_by=names)
+    view = await staged_import(curated, editor, jsonl(concept, person))
+    items = await import_items(curated, editor, view["id"])
+    assert items[1]["record"]["_label"] == f"Thomas {key}"
+    result = await commit_reviewed(curated, editor, view["id"], accept_warnings=True)
+    assert result["refused"] == []
+    (row,) = await rows(db_engine, EntityLabel, EntityLabel.uri == items[1]["record"]["id"])
+    assert (row.labels, row.default_label) == ({"und": f"Thomas {key}"}, f"Thomas {key}")

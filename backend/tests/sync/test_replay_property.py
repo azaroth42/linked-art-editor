@@ -33,6 +33,7 @@ from lae.labels.refs import reference_ids
 from lae.projection import canonical_json
 from lae.rdf import expand_to_ntriples, owned_subjects
 from lae.sync.events import Mode, build_index_update, render, subjects_of
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.sync.conftest import (
     copy_store,
     expected_search,
@@ -516,6 +517,7 @@ class Model:
             source_label=self.data(a).get("_label"),
             label_language="en",
             mint=lambda: node_iri(b),
+            known=NOTHING_KNOWN,
         ).data
         self.write(b, merged)
         batch["b_after"] = self.version(b)

@@ -191,8 +191,8 @@ async def test_a_rolled_back_publish_leaves_the_tables(
     real = publish_module.upsert_entity_labels_for_record
     seen: list[bool] = []
 
-    async def crash(session: Any, record: Any, language: str) -> None:
-        await real(session, record, language)
+    async def crash(session: Any, record: Any, language: str, known: Any) -> None:
+        await real(session, record, language, known)
         seen.append(True)
         raise RuntimeError("after the names were written")
 

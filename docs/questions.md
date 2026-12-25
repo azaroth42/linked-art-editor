@@ -4350,3 +4350,43 @@ concept reaches the stored labels within a day.
   such rows and the contract keeps them unchanged, so it was left as it is. Today that affects
   only the warning `LAE-RULE-006` and the pickers. PR 6 should add `version > 0` there before more
   places use it, and change those tests.
+
+**Implementation notes, PR 2 (names).** None needs an answer from the owner; items 1 and 2 are
+where the contract is silent.
+
+1. *GeoNames and Wikidata.* The table of §2.3 names ULAN, TGN and AAT only. Read as for records,
+   a GeoNames place would keep its one main name, in the local language, and lose "Cologne" for
+   "Köln". So `sidecar_names` lets every name of these two count, the main one first within a
+   language, which is what their rows hold today.
+2. *The language of a title* (`lang` in the reader). A name now has several languages, so
+   `label_language` takes the reader's languages and gives the one they asked for; it gave the
+   alphabetically first, `de` for an English reader of "Paracryphiaceae".
+3. *AAT in one order.* The terms of a concept are put in the order of §2.3 and all count. The first
+   of a language is then its best, and the default label follows without a rule of its own. It is
+   the term typed 300404670 also where a British one sorts first: "antechoirs", not "fore-choirs".
+   `lae relabel` works from the stored labels and would give "fore-choirs" back until PR 3.
+4. *The draft's own `_label` in a bundle.* `crdt-ws` derives it from published concepts. When a
+   language or type is published for the first time together with a record that uses it, the stored
+   label row counts it and the record's root `_label` does not until the record is published again.
+5. *An import* counts the concepts of its own file, at the addresses the file gives them.
+6. *A bulk load* knows the concepts that were here when it started, not those it loads itself.
+   References in LUX data state their equivalents inline, so nothing is missed there; the refresh
+   of PR 3 covers the rest.
+7. *Without migration 0021 the lookup takes 1.1 to 1.3 s* on the test database (load average 11 to
+   17), and every publish, room snapshot, new record and card does one. Migrate before restarting.
+
+*§7.6 on the test database* (2026-12-24, read only): `labels` of 16,059 records and of 6,623 AAT,
+7,000 ULAN and 7,000 TGN entities (every ninth line from the start of each Getty file) by the new
+code against an independent reading: **0 differences**. The table of §0.2 again, each user's first
+name today against the order of §2.1, and in brackets with PR 2 alone, which keeps today's order:
+
+| | Records here | AAT | ULAN | TGN |
+| :-- | --: | --: | --: | --: |
+| `labels` that change | 17.9 % | 10.6 % | 28.6 % | 5.1 % |
+| `default_label` that change | 0.01 % | 2.0 % | 0.56 % | 0.19 % |
+| Shown name, English | 0.4 % (0.4) | 0.02 % (0.02) | 0.6 % (0.6) | 2.3 % (0.2) |
+| Shown name, French | 10.4 % (0.5) | 1.6 % (0.9) | 0.9 % (0.9) | 3.2 % (0.3) |
+| Shown name, German | 10.9 % (0.7) | 10.0 % (9.4) | 0.7 % (0.7) | 3.2 % (0.2) |
+
+The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
+not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.

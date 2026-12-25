@@ -25,6 +25,7 @@ from lae.crdt.rooms import (
 )
 from lae.db.models import CrdtUpdate, Record
 from lae.projection import ops, project
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import (
     change,
     crash,
@@ -99,7 +100,7 @@ async def test_a_publish_cannot_commit_between_the_two_reads_of_a_load(
         monkeypatch.undo()
         # The load won: a consistent draft of version 1 at epoch 0 ...
         assert (room.draft_epoch, room.base_version) == (0, 1)
-        assert MARKER not in room.snapshot().jsonld
+        assert MARKER not in room.snapshot(NOTHING_KNOWN).jsonld
         # ... which the publish, queued behind it, then cleared.
         await asyncio.wait_for(publishing[0], 5)
         assert await record_epoch(db_engine, record_id) == 1
@@ -107,7 +108,7 @@ async def test_a_publish_cannot_commit_between_the_two_reads_of_a_load(
         fresh = await manager.open(record_id)
         assert fresh is not room
         assert (fresh.draft_epoch, fresh.base_version) == (1, 2)
-        assert fresh.snapshot().jsonld[MARKER] == "Published meanwhile"
+        assert fresh.snapshot(NOTHING_KNOWN).jsonld[MARKER] == "Published meanwhile"
 
 
 async def test_a_write_during_a_publish_waits_and_is_refused_without_a_deadlock(
@@ -140,7 +141,7 @@ async def test_a_publish_waits_for_a_write_in_flight(db_engine: AsyncEngine) -> 
     sessions = sessions_of(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
-        before = room.snapshot()
+        before = room.snapshot(NOTHING_KNOWN)
         payload = change(replica_of(room.ydoc), add_name("Just in time"))
         async with sessions() as writer:
             await store.append_update(writer, record_id, 0, payload, None)  # not committed yet
@@ -173,7 +174,7 @@ async def test_last_update_id_tells_a_publish_about_edits_that_compaction_folded
     sessions = sessions_of(db_engine)
     async with manager_for(db_engine, retire_rows=2) as manager:
         room = await manager.open(record_id)
-        assert room.snapshot().last_update_id == 0
+        assert room.snapshot(NOTHING_KNOWN).last_update_id == 0
         await manager.apply_update(record_id, change(replica_of(room.ydoc), add_name("A")), None)
         validated = await manager.snapshot(record_id)  # what the publisher validated
         assert validated.last_update_id > 0

@@ -9,6 +9,7 @@ import { PROFILE } from "../editor/validation/testing.ts";
 import { draft, renderWidget } from "../widgets/testing.tsx";
 import { DIAGRAM_DELAY, RecordDiagram } from "./RecordDiagram.tsx";
 import type { SvgText } from "./renderMermaid.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const ID = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
 const LANGUAGE = "en";
@@ -54,6 +55,7 @@ function renderDiagram(doc = draft({ identified_by: [{ type: "Name", content: "A
       recordId={ID}
       doc={doc}
       labelLanguage={LANGUAGE}
+      known={NOTHING_KNOWN}
       ready
       profile={PROFILE}
       onJump={onJump}

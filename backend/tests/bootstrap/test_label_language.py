@@ -19,6 +19,7 @@ from lae.labels.extract import labels_from_record
 from lae.labels.relabel import relabel
 from lae.projection import strip_internal_iris
 from lae.settings import Settings
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.bootstrap.conftest import (
     BROWN_TEA_POT,
     NIGHT_WATCH,
@@ -80,8 +81,8 @@ async def test_the_load_computes_default_labels_in_the_label_language(
         # records.data is the same under both languages, the source _label kept in both.
         assert en_data == fr_data, name
         assert en_data.get("_label") == original.get("_label"), name
-        assert en_default == labels_from_record(original, "en")[1], name
-        assert fr_default == labels_from_record(original, "fr")[1], name
+        assert en_default == labels_from_record(original, "en", NOTHING_KNOWN)[1], name
+        assert fr_default == labels_from_record(original, "fr", NOTHING_KNOWN)[1], name
         if en_default != fr_default:
             differing.add(name)
     # Only where a French primary name exists.

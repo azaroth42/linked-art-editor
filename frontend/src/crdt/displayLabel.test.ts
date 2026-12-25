@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { displayLabel, localeChain } from "./displayLabel.ts";
 import { languageTagOf, normalizeTag } from "./langtags.ts";
 import type { JsonObject } from "./rules.ts";
@@ -16,7 +17,7 @@ function name(content: string, notation: string | null, primary = false): JsonOb
 }
 
 function label(names: JsonObject[], chain: string[], rest: JsonObject = {}) {
-  return displayLabel({ identified_by: names, ...rest }, "en", chain);
+  return displayLabel({ identified_by: names, ...rest }, "en", chain, NOTHING_KNOWN);
 }
 
 // The same rules as backend/tests/labels/test_transclude.py and test_extract.py.
@@ -36,8 +37,23 @@ describe("displayLabel", () => {
     expect(label(names.slice(0, 2), ["en"])?.text).toBe("GB");
   });
 
-  it("prefers a primary name in the same language", () => {
+  it("chooses among the primary names, if there are any", () => {
     expect(label([name("Other", "fr"), name("Main", "fr", true)], ["fr"])?.text).toBe("Main");
+    expect(label([name("Autre", "fr"), name("Main", "en", true)], ["fr", "en"])).toEqual({
+      text: "Main",
+      language: "en",
+    });
+  });
+
+  it("counts a name for each of its languages", () => {
+    const languages = ["de", "en", "fr"].map((notation) => ({ type: "Language", notation }));
+    const names = [
+      name("angiosperms", null, true),
+      { ...name("Paracryphiaceae", null, true), language: languages },
+    ];
+    for (const language of ["de", "en", "fr"]) {
+      expect(label(names, [language])).toEqual({ text: "Paracryphiaceae", language });
+    }
   });
 
   it("falls back to the default name, then to the stored label, then to none", () => {
@@ -66,6 +82,6 @@ describe("normalizeTag", () => {
     expect(normalizeTag("zh-hant-tw")).toBe("zh-Hant-TW");
     expect(normalizeTag("en-x-GB")).toBe("en-x-gb");
     expect(normalizeTag("not a tag")).toBeNull();
-    expect(languageTagOf({ id: "http://vocab.getty.edu/aat/300388306" })).toBe("fr");
+    expect(languageTagOf({ id: "http://vocab.getty.edu/aat/300388306" }, NOTHING_KNOWN)).toBe("fr");
   });
 });
