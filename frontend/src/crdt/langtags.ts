@@ -1,16 +1,18 @@
 /**
- * The language of a Linked Art `language` entry, as the server reads it: the TypeScript mirror
- * of what `deriveLabel` and `displayLabel` need of `backend/src/lae/labels/langtags.py` (Step 1.19a).
+ * The languages of a Linked Art name or text, as the server reads them: the TypeScript mirror of
+ * what `deriveLabel` and `displayLabel` need of `backend/src/lae/labels/langtags.py` (Step 1.19a,
+ * contract 1.19c).
  *
- * {@link primaryLanguageOf} equals Python's `primary_language(language_tag(entry))` for every
- * JSON value: the `notation`, if it is a well-formed tag once stripped, decides alone (its first
- * subtag, lower case, shortened through {@link ISO_639_2_TO_1}); otherwise the `id`, if it is an
- * AAT language concept of the table (`AAT_LANGUAGE_TAGS` in `widgets/languages.ts`, the
- * frontend's only copy of it); otherwise `"und"`. {@link languageTagOf} gives the whole tag.
- * `derived_label_cases.json` proves both tables equal to Python's.
+ * {@link languageTagOf} equals Python's `language_tag(entry, known)` for every JSON value: the
+ * `notation`, if it is a well-formed tag once stripped, decides alone (shortened through
+ * {@link ISO_639_2_TO_1}); otherwise the first address the entry stands for that is an AAT
+ * language concept of the table (`AAT_LANGUAGE_TAGS` in `widgets/languages.ts`, the frontend's
+ * only copy of it); otherwise `"und"`. `derived_label_cases.json` proves both tables equal to
+ * Python's.
  */
+import { conceptKey, type EquivalentsOf, standsFor } from "../vocab/concepts.ts";
 import { AAT_LANGUAGE_TAGS } from "../widgets/languages.ts";
-import { isObject, own } from "./rules.ts";
+import { isObject, type JsonObject, own } from "./rules.ts";
 
 /** The tag of a language that is not stated or not recognised. */
 export const UNDETERMINED = "und";
@@ -29,13 +31,6 @@ const EDGE_WHITESPACE = new RegExp(`^[${WHITESPACE_CLASS}]+|[${WHITESPACE_CLASS}
 export function stripWhitespace(text: string): string {
   return text.replace(EDGE_WHITESPACE, "");
 }
-
-/** The AAT namespace spellings accepted for concept URIs (Python's `AAT_PREFIXES`). */
-export const AAT_PREFIXES: readonly string[] = [
-  "http://vocab.getty.edu/aat/",
-  "https://vocab.getty.edu/aat/",
-  "aat:",
-];
 
 /**
  * ISO 639-2 (bibliographic and terminology) codes of the table's languages → their ISO 639-1
@@ -59,17 +54,6 @@ export const ISO_639_2_TO_1: ReadonlyMap<string, string> = new Map(
 
 /** A well-formed tag (Python's `_TAG_RE`, matched in full). */
 const TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
-
-/** The numeric id of an AAT URI in one of the three spellings (ASCII digits only), else `null`. */
-export function aatId(uri: string): string | null {
-  for (const prefix of AAT_PREFIXES) {
-    if (uri.startsWith(prefix)) {
-      const local = uri.slice(prefix.length);
-      return /^[0-9]+$/.test(local) ? local : null;
-    }
-  }
-  return null;
-}
 
 /** The first subtag of a tag, lower case (Python's `primary_language`). */
 export function primaryLanguage(tag: string): string {
@@ -100,8 +84,16 @@ export function normalizeTag(tag: string): string | null {
   return subtags.join("-");
 }
 
-/** The BCP-47 tag of one `language` entry (Python's `language_tag`). */
-export function languageTagOf(entry: unknown): string {
+/** The `conceptKey` of each AAT language of the table → its tag. */
+const TAG_OF: ReadonlyMap<string, string> = new Map(
+  [...AAT_LANGUAGE_TAGS].map(([concept, tag]) => [conceptKey(`aat:${concept}`), tag]),
+);
+
+/**
+ * The BCP-47 tag of one `language` entry (Python's `language_tag`): its notation, else the first
+ * of the addresses it stands for that is an AAT language of the table, else `und`.
+ */
+export function languageTagOf(entry: unknown, known: EquivalentsOf): string {
   if (!isObject(entry)) {
     return UNDETERMINED;
   }
@@ -110,16 +102,16 @@ export function languageTagOf(entry: unknown): string {
   if (tag !== null) {
     return tag;
   }
-  const id = own(entry, "id");
-  const concept = typeof id === "string" ? aatId(id) : null;
-  return (concept === null ? undefined : AAT_LANGUAGE_TAGS.get(concept)) ?? UNDETERMINED;
+  const concept = standsFor(entry, TAG_OF, known);
+  return (concept === null ? undefined : TAG_OF.get(concept)) ?? UNDETERMINED;
 }
 
-/**
- * The primary language of one `language` entry: Python's
- * `primary_language(language_tag(entry))` (`"en"` for a notation `en-GB` or `eng`, or the AAT
- * English concept without one; `"und"` when neither says).
- */
-export function primaryLanguageOf(entry: unknown): string {
-  return primaryLanguage(languageTagOf(entry));
+/** Every language of a name or text without repeats, `und` only if none is known (Python's
+ * `language_tags`). */
+export function languageTagsOf(node: JsonObject, known: EquivalentsOf): string[] {
+  const stated = own(node, "language");
+  const entries: unknown[] = Array.isArray(stated) ? stated : [stated];
+  const tags = new Set(entries.map((entry) => languageTagOf(entry, known)));
+  tags.delete(UNDETERMINED);
+  return tags.size > 0 ? [...tags] : [UNDETERMINED];
 }

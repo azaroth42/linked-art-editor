@@ -198,7 +198,8 @@ from lae.validation.engine import with_inline_metatypes
 from lae.validation.expansion import expansion_diagnostic
 from lae.validation.rules import RULE_DELETED_REFERENCE
 from lae.validation.schema import SCHEMA_CODE_PREFIX
-from lae.vocab.equivalents import with_stated_equivalents
+from lae.vocab.equivalents import Equivalents, with_stated_equivalents
+from lae.vocab.recognised import recognised_in
 
 PUBLISH_PERMISSION: Final = "publish"
 
@@ -738,11 +739,13 @@ async def _write_record(
     bundle_uris: set[str],
     context_version: int,
     label_language: str,
+    recognised: Equivalents,
 ) -> None:
     """Write the next version of one locked record from its validated snapshot.
 
     ``record`` is locked ``FOR UPDATE`` and its draft was found unchanged in this transaction.
-    ``label_language`` (``Settings.label_language``) chooses the ``entity_labels`` default label.
+    ``label_language`` (``Settings.label_language``) chooses the ``entity_labels`` default label;
+    ``recognised`` is what the concept records say with this bundle published.
     """
     snapshot = document.snapshot
     previous_version = record.version
@@ -807,7 +810,7 @@ async def _write_record(
     )
     await session.flush()
     # Also harvests the metatypes of inline Type references onto existing rows (ADR-0032).
-    await upsert_entity_labels_for_record(session, record, label_language)
+    await upsert_entity_labels_for_record(session, record, label_language, recognised)
     await _resolve_schema_findings(session, record.id, user.id)
     epoch = await store.delete_draft(session, record.id)
     if epoch != record.draft_epoch:
@@ -927,6 +930,8 @@ async def _write_bundle(
             gone.add(row.uri)
     if gone:
         raise errors.validation_failed(_deleted_target_diagnostics(bundle, gone))
+    # Once for the bundle, whose own concepts count: a language published with a name in it.
+    recognised = await recognised_in(session, [doc.jsonld for doc in bundle.values()])
     for record_id in order:
         await _write_record(
             session,
@@ -937,6 +942,7 @@ async def _write_bundle(
             bundle_uris=bundle_uris,
             context_version=context_version,
             label_language=label_language,
+            recognised=recognised,
         )
     return records
 

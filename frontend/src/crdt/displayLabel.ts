@@ -5,9 +5,10 @@
  * named by the same rule as the published record.
  *
  * The label is the record's name for the first language range of the reader's locale chain that
- * matches a name (a primary name before another one in the same language); else the installation's
+ * matches a name (of its primary names, if it has any); else the installation's
  * default ({@link deriveLabel}); else the stored root `_label`; else none.
  */
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { deriveLabel, LABEL_KEY, normalizeLabel, usableNames } from "./derivedLabel.ts";
 import { normalizeTag, UNDETERMINED } from "./langtags.ts";
 import { type JsonObject, own } from "./rules.ts";
@@ -45,16 +46,16 @@ export function localeChain(languages: readonly string[] = navigator.languages):
   return chain;
 }
 
-/** The names by language tag: a primary name before others, else the first one. */
-function labelsByLanguage(jsonld: JsonObject): Map<string, string> {
+/** The names by language tag, the first of each: of the primary names, if there are any. */
+function labelsByLanguage(jsonld: JsonObject, known: EquivalentsOf): Map<string, string> {
+  const names = usableNames(jsonld, known);
+  const primaries = names.filter((name) => name.primary);
   const labels = new Map<string, string>();
-  const primaries = new Set<string>();
-  for (const { tag, content, primary } of usableNames(jsonld)) {
-    if (primary && !primaries.has(tag)) {
-      labels.set(tag, content);
-      primaries.add(tag);
-    } else if (!labels.has(tag)) {
-      labels.set(tag, content);
+  for (const { languages, content } of primaries.length > 0 ? primaries : names) {
+    for (const tag of languages) {
+      if (!labels.has(tag)) {
+        labels.set(tag, content);
+      }
     }
   }
   return labels;
@@ -79,14 +80,15 @@ export function displayLabel(
   jsonld: JsonObject,
   labelLanguage: string,
   chain: readonly string[],
+  known: EquivalentsOf,
 ): DisplayLabel | null {
-  const labels = labelsByLanguage(jsonld);
+  const labels = labelsByLanguage(jsonld, known);
   const tags = [...labels.keys()].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1));
   const matched = matchTag(tags, chain);
   if (matched !== null) {
     return { text: normalizeLabel(labels.get(matched) ?? ""), language: matched };
   }
-  const derived = deriveLabel(jsonld, labelLanguage);
+  const derived = deriveLabel(jsonld, labelLanguage, known);
   if (derived !== null) {
     const tag = tags.find((key) => normalizeLabel(labels.get(key) ?? "") === derived);
     return { text: derived, language: tag === undefined || tag === UNDETERMINED ? null : tag };

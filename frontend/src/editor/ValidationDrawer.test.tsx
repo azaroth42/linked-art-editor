@@ -9,6 +9,7 @@ import { hydrate } from "../crdt/hydrate.ts";
 import { draft, RECORD_URI, renderWidget } from "../widgets/testing.tsx";
 import { finding, PROFILE, servedSchema } from "./validation/testing.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const ID = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
 const CLASS = "HumanMadeObject";
@@ -32,6 +33,7 @@ function renderDrawer(
       recordClass={CLASS}
       doc={doc}
       labelLanguage={labelLanguage}
+      known={NOTHING_KNOWN}
       profile={PROFILE}
       ready
       onJump={onJump}
@@ -270,6 +272,7 @@ describe("ValidationDrawer", () => {
         recordClass={ACTIVITY}
         doc={doc}
         labelLanguage={EN}
+        known={NOTHING_KNOWN}
         profile={PROFILE}
         ready
         onJump={vi.fn()}

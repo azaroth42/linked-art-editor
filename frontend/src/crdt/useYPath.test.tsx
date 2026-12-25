@@ -9,6 +9,7 @@ import { hydrate } from "./hydrate.ts";
 import { addNode, listEntries, moveEntry, setScalar } from "./paths.ts";
 import { RawInspector, REFRESH_INTERVAL } from "./RawInspector.tsx";
 import { useYPath } from "./useYPath.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const INSPECTOR_ID = "inspector";
 const LABEL_LANGUAGE = "en";
@@ -77,7 +78,12 @@ describe("RawInspector", () => {
     render(
       <I18nextProvider i18n={i18n}>
         <Suspense fallback={null}>
-          <RawInspector doc={doc} id={INSPECTOR_ID} labelLanguage={LABEL_LANGUAGE} />
+          <RawInspector
+            doc={doc}
+            id={INSPECTOR_ID}
+            labelLanguage={LABEL_LANGUAGE}
+            known={NOTHING_KNOWN}
+          />
         </Suspense>
       </I18nextProvider>,
     );

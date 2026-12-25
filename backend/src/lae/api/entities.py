@@ -4,15 +4,16 @@ What the editor's reference card shows of the entity a record refers to, so that
 tell which "Cognition" it is without leaving the form. Any signed-in user may ask, as for reading
 a record (``current_user``).
 
-**PostgreSQL only, two statements by primary or unique key**: the entity (``_ENTITY``) and the
-labels of its classes and parents (``_LABELS``). Nothing outside is fetched; an image is
+**PostgreSQL only, three statements by index**: the entity (``_ENTITY``), the labels of its
+classes and parents (``_LABELS``), and the concepts here that stand for a language or for Primary
+Name (``lae.vocab.recognised``). Nothing outside is fetched; an image is
 only an address, which the browser asks for a thumbnail of. Every list and text is cut
 (``MAX_*``), whatever the record holds.
 
 **Language** (issue #360): every name and description is the first there is of: the languages the
-caller asks for, no language, English, the default label (``card_chain``). A language is read
-from the record's own names, also through the ``equivalent`` of a language that is a record here
-(``labels_of``): the ``labels`` of ``entity_labels`` have such a name under ``und``.
+caller asks for, no language, English, the default label (``card_chain``). A record's names are
+read from the record itself (``labels_of``), so that a card is right also where the ``labels`` of
+``entity_labels`` were stored before a language or type was recognised.
 
 **Equivalents**: the entity's addresses in AAT, ULAN, TGN, LCSH and LCNAF, its own included; no
 other address is given (``equivalents_of``).
@@ -50,11 +51,13 @@ from lae.auth import CurrentUser, current_user
 from lae.autocomplete.facts import life_dates
 from lae.db.session import get_session
 from lae.labels.extract import labels_from_record
-from lae.labels.langtags import UNDETERMINED, aat_id, language_tag, primary_language
+from lae.labels.langtags import UNDETERMINED, aat_id, language_tags, primary_language
 from lae.labels.transclude import match_label, resolve_label
 from lae.logging import bind_log_context
 from lae.reader.iiif import as_list, find_iiif
 from lae.search.common import LabelRow, parent_label
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 MAX_URI: Final = 2048
 MAX_CLASSIFICATIONS: Final = 6
@@ -271,35 +274,11 @@ def reader_languages(request: Request) -> list[str]:
     return card_chain(parse_accept_language(request.headers.get("accept-language")))
 
 
-def _language(node: Mapping[str, Any]) -> str:
-    """The tag of ``node``'s first language: as ``language_tag`` has it, else as it has one of
-    that language's ``equivalent`` (a loaded record names a language that is a record here)."""
-    language = next(_objects(node.get("language")), None)
-    if language is None:
-        return UNDETERMINED
-    tags = (language_tag(given) for given in (language, *_objects(language.get("equivalent"))))
-    return next((tag for tag in tags if tag != UNDETERMINED), UNDETERMINED)
-
-
-def labels_of(names: Any, stored: Mapping[str, str]) -> dict[str, str]:
-    """Tag to label, from an entity's ``Name`` nodes by the rule of ``labels_from_record``, with
-    the languages and the Primary Name type that only an ``equivalent`` tells; ``stored`` (the
-    ``entity_labels`` row) for the rest, and for an entity without names here."""
-    read = [
-        {
-            **name,
-            "language": {"notation": _language(name)},
-            "classified_as": [
-                concept
-                for given in _objects(name.get("classified_as"))
-                for concept in (given, *_objects(given.get("equivalent")))
-            ],
-        }
-        for name in _objects(names)
-    ]
-    found, _ = labels_from_record({"identified_by": read}, FALLBACK_LOCALE)
-    kept = {tag: label for tag, label in stored.items() if not found or tag != UNDETERMINED}
-    return {**kept, **found}
+def labels_of(names: Any, stored: Mapping[str, str], known: Equivalents) -> dict[str, str]:
+    """Tag to label, from an entity's ``Name`` nodes by the rule of ``labels_from_record``;
+    ``stored`` (the ``entity_labels`` row) for an entity without names here."""
+    found, _ = labels_from_record({"identified_by": names}, FALLBACK_LOCALE, known)
+    return found or dict(stored)
 
 
 def equivalents_of(uris: Iterable[Any]) -> list[CardEquivalent]:
@@ -321,7 +300,7 @@ def equivalents_of(uris: Iterable[Any]) -> list[CardEquivalent]:
     return [found[key] for key in sorted(found)]
 
 
-def description_of(statements: Any, chain: Sequence[str]) -> str | None:
+def description_of(statements: Any, chain: Sequence[str], known: Equivalents) -> str | None:
     """The text that describes the entity: of the best type there is, in the first language of
     ``chain`` it is written in, else its first. No other statement (a credit line, the
     provenance) stands in for a description."""
@@ -330,7 +309,8 @@ def description_of(statements: Any, chain: Sequence[str]) -> str | None:
         by_language: dict[str, str] = {}
         for node, content in texts:
             if wanted in _aat_ids(node):
-                by_language.setdefault(_language(node), content)
+                for tag in language_tags(node, known):
+                    by_language.setdefault(tag, content)
         if by_language:
             found = match_label(by_language, chain) or next(iter(by_language.values()))
             return _cut(found, MAX_DESCRIPTION)
@@ -368,7 +348,9 @@ class _Concepts:
         return None if uri is None and named is None else CardConcept(uri=uri, label=named)
 
 
-async def _label_rows(session: AsyncSession, uris: Iterable[str]) -> dict[str, LabelRow]:
+async def _label_rows(
+    session: AsyncSession, uris: Iterable[str], known: Equivalents
+) -> dict[str, LabelRow]:
     """The label rows of ``uris`` (one query), by URI, their labels as ``labels_of`` has them."""
     wanted = sorted(set(uris))
     if not wanted:
@@ -376,7 +358,7 @@ async def _label_rows(session: AsyncSession, uris: Iterable[str]) -> dict[str, L
     rows = {}
     for *columns, names in await session.execute(_LABELS, {"uris": wanted}):
         row = LabelRow(*columns)
-        rows[row.uri] = replace(row, labels=labels_of(names, row.labels))
+        rows[row.uri] = replace(row, labels=labels_of(names, row.labels, known))
     return rows
 
 
@@ -411,6 +393,7 @@ async def entity_card(
     if row.record_id is None and row.type is None:
         return EntityCard(uri=uri, kind=EntityKind.UNKNOWN, equivalents=equivalents_of([uri]))
 
+    known = await recognised_in(session)
     main_type = row.primary_classification
     classes = list(_objects(row.classified_as)) or ([{"id": main_type}] if main_type else [])
     identifiers = [
@@ -419,13 +402,13 @@ async def entity_card(
     kinds = [next(_objects(node.get("classified_as")), None) for node, _ in identifiers]
     parents = dict(list((row.parents or {}).items())[:MAX_PARENTS])
     wanted = {found for node in (*classes, *kinds) if node is not None and (found := _uri(node))}
-    rows = await _label_rows(session, wanted | parents.keys())
+    rows = await _label_rows(session, wanted | parents.keys(), known)
     concepts = _Concepts(rows, chain)
 
     label = (
         row.record_label
         if row.labels is None
-        else resolve_label(labels_of(row.names, row.labels), row.default_label, chain)
+        else resolve_label(labels_of(row.names, row.labels, known), row.default_label, chain)
     )
     context = life_dates(row.born, row.died) or parent_label(parents, rows, chain)
     address = uri if row.record_id is None else row.record_uri
@@ -448,6 +431,6 @@ async def entity_card(
             for (_, content), kind in zip(identifiers, kinds, strict=True)
         ],
         equivalents=equivalents_of([address, *(row.equivalents or [])]),
-        description=description_of(row.statements, chain),
+        description=description_of(row.statements, chain, known),
         image=thumbnail_of(row.representation),
     )

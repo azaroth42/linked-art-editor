@@ -2,7 +2,9 @@
 
 A ``Name`` states its language as a reference to an AAT language concept, optionally with a
 ``notation`` such as ``"en"``. ``language_tag`` turns that into a BCP-47 tag: the notation if it is
-a well-formed tag, else the tag of a common AAT language, else ``und`` (undetermined).
+a well-formed tag, else the tag of the common AAT language it is or stands for through
+``equivalent`` (contract 1.19c §2.3), else ``und`` (undetermined). ``language_tags`` does so for
+every language of a name.
 
 Sources for ``AAT_LANGUAGE_TAGS`` (data, not code): AAT ids and codes from
 ``linked-art/linked.art/scripts/language_key_map.md`` @ 3badf90, each id checked against
@@ -18,6 +20,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from typing import Any, Final
+
+from lae.vocab.equivalents import Equivalents, concept_key, stands_for
 
 UNDETERMINED: Final = "und"
 """BCP-47 tag for a name whose language is not stated or not recognised."""
@@ -144,20 +148,29 @@ def aat_id(uri: str) -> str | None:
     return None
 
 
-def aat_language_tag(uri: str) -> str | None:
-    """Return the BCP-47 tag of a known AAT language concept URI; else ``None``."""
-    concept = aat_id(uri)
-    return None if concept is None else AAT_LANGUAGE_TAGS.get(concept)
+_TAG_OF: Final[Mapping[str, str]] = {
+    concept_key(f"{AAT_PREFIXES[0]}{concept}"): tag for concept, tag in AAT_LANGUAGE_TAGS.items()
+}
+"""``concept_key`` of each AAT language above → its tag."""
 
 
-def language_tag(language: Any) -> str:
-    """Return the BCP-47 tag of one ``language`` entry: notation, else AAT id, else ``und``."""
+def language_tag(language: Any, known: Equivalents) -> str:
+    """Return the BCP-47 tag of one ``language`` entry: its notation, else the first of the
+    addresses it stands for that is an AAT language (``lae.vocab.equivalents``), else ``und``."""
     if not isinstance(language, Mapping):
         return UNDETERMINED
     notation = language.get("notation")
     if isinstance(notation, str) and (tag := normalize_tag(notation)) is not None:
         return tag
-    uri = language.get("id")
-    if isinstance(uri, str) and (tag := aat_language_tag(uri)) is not None:
-        return tag
-    return UNDETERMINED
+    concept = stands_for(language, _TAG_OF, known)
+    return UNDETERMINED if concept is None else _TAG_OF[concept]
+
+
+def language_tags(node: Mapping[str, Any], known: Equivalents) -> tuple[str, ...]:
+    """Every language of ``node``, a name or a text, without repeats: ``und`` only if none of
+    them is known, or none is stated."""
+    stated = node.get("language")
+    entries = stated if isinstance(stated, list) else [stated]
+    tags = dict.fromkeys(language_tag(entry, known) for entry in entries)
+    tags.pop(UNDETERMINED, None)
+    return tuple(tags) or (UNDETERMINED,)

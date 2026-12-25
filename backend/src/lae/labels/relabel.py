@@ -47,6 +47,8 @@ from lae.bootstrap.common import asyncpg_dsn
 from lae.labels.defaults import LOCAL_SOURCE, SOURCE_LANGUAGES, default_label_from_labels
 from lae.labels.extract import labels_from_record
 from lae.logging import get_logger
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import load_recognised
 
 RELABEL_BATCH: Final = 500
 """URIs per batch (and per transaction)."""
@@ -159,7 +161,7 @@ class _Outcome:
 
 
 def _new_label(
-    row: asyncpg.Record, records: dict[str, str], label_language: str
+    row: asyncpg.Record, records: dict[str, str], label_language: str, known: Equivalents
 ) -> tuple[str | None, bool]:
     """``(new default label or None, whether the row is local without a record)``."""
     source: str = row["source"]
@@ -167,7 +169,7 @@ def _new_label(
         data = records.get(row["uri"])
         if data is None:
             return None, True
-        return labels_from_record(orjson.loads(data), label_language)[1], False
+        return labels_from_record(orjson.loads(data), label_language, known)[1], False
     labels = orjson.loads(row["labels"])
     if not isinstance(labels, dict):
         labels = {}
@@ -175,11 +177,14 @@ def _new_label(
 
 
 def _compute(
-    rows: Sequence[asyncpg.Record], records: dict[str, str], label_language: str
+    rows: Sequence[asyncpg.Record],
+    records: dict[str, str],
+    label_language: str,
+    known: Equivalents,
 ) -> _Outcome:
     outcome = _Outcome()
     for row in rows:
-        new, no_record = _new_label(row, records, label_language)
+        new, no_record = _new_label(row, records, label_language, known)
         if no_record:
             outcome.no_record += 1
         elif new is None:
@@ -201,7 +206,12 @@ def _local_uris(rows: Sequence[asyncpg.Record]) -> list[str]:
 
 
 async def _batch(
-    conn: asyncpg.Connection, uris: Sequence[str], label_language: str, *, dry_run: bool
+    conn: asyncpg.Connection,
+    uris: Sequence[str],
+    label_language: str,
+    known: Equivalents,
+    *,
+    dry_run: bool,
 ) -> tuple[_Outcome, list[str]]:
     """Relabel the rows of ``uris``; return the outcome and the URIs not obtained (deferred).
 
@@ -211,12 +221,12 @@ async def _batch(
     if dry_run:
         rows = await _lock(conn, uris, for_update=False)
         records = await _records(conn, _local_uris(rows))
-        outcome = _compute(rows, records, label_language)
+        outcome = _compute(rows, records, label_language, known)
     else:
         async with conn.transaction(isolation="read_committed"):
             rows = await _lock(conn, uris)
             records = await _records(conn, _local_uris(rows))
-            outcome = _compute(rows, records, label_language)
+            outcome = _compute(rows, records, label_language, known)
             await _apply(conn, outcome.changes)
     obtained = {row["uri"] for row in rows}
     return outcome, [uri for uri in uris if uri not in obtained]
@@ -367,6 +377,7 @@ async def _run(
     retry_pause: float,
 ) -> bool:
     """Page, relabel, retry the deferred rows, touch the registry; return whether it was."""
+    known = (await load_recognised(conn)).known
     deferred: list[str] = []
     after = ""
     batches = 0
@@ -376,7 +387,7 @@ async def _run(
             break
         tally.rows += len(uris)
         after = uris[-1]
-        outcome, missed = await _batch(conn, uris, label_language, dry_run=dry_run)
+        outcome, missed = await _batch(conn, uris, label_language, known, dry_run=dry_run)
         outcome.merge_into(tally)
         _write_lines(report, outcome.lines)
         if dry_run:
@@ -393,7 +404,7 @@ async def _run(
         await asyncio.sleep(retry_pause)
         still: list[str] = []
         for chunk in _chunks(deferred, batch):
-            outcome, missed = await _batch(conn, chunk, label_language, dry_run=False)
+            outcome, missed = await _batch(conn, chunk, label_language, known, dry_run=False)
             outcome.merge_into(tally)
             _write_lines(report, outcome.lines)
             tally.retried += len(chunk) - len(missed)
