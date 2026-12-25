@@ -351,6 +351,29 @@ are the rules. Five details have defaults:
 5. With local concepts recognised, about 6 % of the loaded objects get the check `LAE-SHACL-003`,
    which was silent before. Default: it stays a warning.
 
+**B58. A new record starts with an empty name** (issue #383, `ux-audit-2026-12.md` finding 11). A
+new record opens with nothing to type into: the required Title or Name needs "Add to Title" first.
+Should a new record start with one empty name, with the cursor in it? It changes what a new draft
+holds (an empty name, which the checks then report until it is filled). Default: no change; the
+button stays, and the focus now moves into the entry it adds.
+
+**B59. Opening a record from search starts a draft** (issue #383, finding 12). A search result
+opens the editor, which starts a draft at once. Every record anyone looks at is then in the Review
+Inbox as an open draft with "No edits yet" until it expires. Three ways out: (a) the result's title
+links to the read-only page and an "Edit" button opens the editor, as the card of a reference now
+does; (b) the Review Inbox leaves out drafts nobody has edited; (c) as now. Default: (c), nothing
+changed.
+
+**B60. The entry fields start below the first screen** (issue #383, finding 13). At 1280 × 900 the
+action bar, Checks and diagram, Add from a web address and References and comments take the first
+830 px; the form begins under them. You approved these areas above the form on 2026-12-24. Should
+each be closed to one line until it is used (the checks opening themselves when there is a
+finding)? Default: as approved, open; "On this page" beside the form now goes to any section.
+
+**B61. Long lists of names** (issue #383, finding 14). A person with 40 names shows 40 full
+entries of 300 px each before anything else on the form. Should an entry of a long list be closed
+to one line (its text, language and type) until it is chosen? Default: no change.
+
 ## C. Technical questions waiting on a yes/no
 
 **C1. `VALID_DATETIME` accepts non-ASCII digits** (Step 1.9 item 6). Validation already refuses
