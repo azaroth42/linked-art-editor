@@ -31,6 +31,7 @@ from lae.db.models import QaFindingStatus, Record
 from lae.labels import upsert
 from lae.projection import ops
 from lae.publish import errors, service
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.api.conftest import insert_record, new_uri, titled_record
 from tests.crdt.helpers import crash, eventually
 from tests.curation.conftest import (  # noqa: F401  (fixtures "curated", "index", "fresh_index")
@@ -197,6 +198,7 @@ async def test_bundles_that_share_stubs_lock_them_in_one_order(
             1,
             {**person("First workshop"), "member_of": [{"id": second_uri, "type": "Group"}]},
             label_language="en",
+            known=NOTHING_KNOWN,
         ),
     )
     one_id, _ = await new_draft(served, editor, "HumanMadeObject", painting("One", first_uri))
@@ -508,7 +510,7 @@ async def test_a_room_loaded_during_the_transaction_starts_from_the_published_ve
     assert response.status_code == 200, response.text
     room = await asyncio.wait_for(loading, 20)
     assert (room.draft_epoch, room.base_version) == (1, 1)
-    assert names(room.snapshot().jsonld) == ["Ada", "Second name"]
+    assert names(room.snapshot(NOTHING_KNOWN).jsonld) == ["Ada", "Second name"]
     after = await stored(db_engine, record_id)
     assert after.record is not None and after.draft is not None
     assert (after.record.version, after.record.draft_epoch) == (1, 1)
@@ -574,6 +576,7 @@ async def test_a_crash_before_the_commit_leaves_everything_as_it_was(
             1,
             painting("Engine", maker_uri),
             label_language="en",
+            known=NOTHING_KNOWN,
         ),
     )
     await edit(network, object_id, editor.id, add_name("Analytical Engine"))
@@ -802,7 +805,9 @@ async def published_with_draft(
     ``template``."""
     record_id, uri = await new_draft(app, who, "HumanMadeObject", painting("Engine"))
     assert (await publish(app, who, record_id, NO_PRIMARY_NAME)).status_code == 200
-    content = new_record_data("HumanMadeObject", uri, 1, template, label_language="en")
+    content = new_record_data(
+        "HumanMadeObject", uri, 1, template, label_language="en", known=NOTHING_KNOWN
+    )
     await net.rooms.open(record_id, content=content)
     return record_id, uri
 

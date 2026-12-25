@@ -13,34 +13,29 @@
  * - A **usable name** is an item of the root `identified_by` (a single object counts as a
  *   one-item array) that is an object with `type` `"Name"` and a string `content` holding a
  *   non-whitespace character (Python's whitespace, {@link WHITESPACE_CLASS}).
- * - **Selection**: the first usable name classified as Primary Name (`aat:300404670` in any AAT
- *   spelling) whose language ({@link languageTagOf} of its first `language` entry) is the
- *   label language; else the first one classified as Primary Name; else the first usable name.
+ * - **Selection**: the first usable name a type of which stands for Primary Name
+ *   (`aat:300404670`; {@link standsFor}) and one of whose languages ({@link languageTagsOf}) is
+ *   the label language; else the first one classified as Primary Name; else the first usable name.
  * - The label is that name's `content` normalized ({@link normalizeLabel}); without a usable
  *   name the document is left as it is (its own `_label` kept, an absent one absent).
  *
  * The label language is always an argument: the record's `labelLanguage`, which
  * `GET /api/records/{id}` sends as `X-Label-Language` (`fetchEditorRecord`). This module holds
- * no language of its own.
+ * no language of its own. So is `known`, what the concept records here state
+ * (`useRecognisedConcepts`).
  */
 import type * as Y from "yjs";
 
-import {
-  aatId,
-  languageTagOf,
-  primaryLanguage,
-  stripWhitespace,
-  UNDETERMINED,
-  WHITESPACE_CLASS,
-} from "./langtags.ts";
+import { conceptKey, type EquivalentsOf, standsFor } from "../vocab/concepts.ts";
+import { languageTagsOf, primaryLanguage, stripWhitespace, WHITESPACE_CLASS } from "./langtags.ts";
 import { project } from "./project.ts";
 import { isObject, type JsonObject, own } from "./rules.ts";
 
 /** The root key the derived label is stored under. */
 export const LABEL_KEY = "_label";
 
-/** AAT *preferred terms* (Linked Art's Primary Name), as the digits after `aat/`. */
-export const PRIMARY_NAME_AAT_ID = "300404670";
+/** AAT *preferred terms*: Linked Art's Primary Name. */
+const PRIMARY_NAME: ReadonlySet<string> = new Set([conceptKey("aat:300404670")]);
 
 const WHITESPACE_RUN = new RegExp(`[${WHITESPACE_CLASS}]+`, "gu");
 
@@ -61,29 +56,23 @@ function asList(value: unknown): unknown[] {
   return value === undefined || value === null ? [] : [value];
 }
 
-/** True if `name` is classified as Primary Name (Python's `is_primary_name`). */
-export function isPrimaryName(name: JsonObject): boolean {
-  return asList(own(name, "classified_as")).some((entry) => {
-    if (!isObject(entry)) {
-      return false;
-    }
-    const id = own(entry, "id");
-    return typeof id === "string" && aatId(id) === PRIMARY_NAME_AAT_ID;
-  });
+/** True if a type of `name` stands for Primary Name (Python's `is_primary_name`). */
+export function isPrimaryName(name: JsonObject, known: EquivalentsOf): boolean {
+  return asList(own(name, "classified_as")).some(
+    (entry) => standsFor(entry, PRIMARY_NAME, known) !== null,
+  );
 }
 
-/** One usable name: its content, its language and whether it is a Primary Name. */
+/** One usable name: its content, its languages and whether it is a Primary Name. */
 export interface UsableName {
   content: string;
-  /** The whole BCP-47 tag. */
-  tag: string;
-  /** Its first subtag. */
-  language: string;
+  /** Its BCP-47 tags, without repeats; `["und"]` if none is known. */
+  languages: string[];
   primary: boolean;
 }
 
 /** The usable names of the record, in array order (Python's `iter_names`). */
-export function usableNames(jsonld: JsonObject): UsableName[] {
+export function usableNames(jsonld: JsonObject, known: EquivalentsOf): UsableName[] {
   const names: UsableName[] = [];
   for (const name of asList(own(jsonld, "identified_by"))) {
     if (!isObject(name) || own(name, "type") !== "Name") {
@@ -93,13 +82,10 @@ export function usableNames(jsonld: JsonObject): UsableName[] {
     if (typeof content !== "string" || stripWhitespace(content) === "") {
       continue;
     }
-    const languages = asList(own(name, "language"));
-    const tag = languages.length > 0 ? languageTagOf(languages[0]) : UNDETERMINED;
     names.push({
       content,
-      tag,
-      language: primaryLanguage(tag),
-      primary: isPrimaryName(name),
+      languages: languageTagsOf(name, known),
+      primary: isPrimaryName(name, known),
     });
   }
   return names;
@@ -108,12 +94,22 @@ export function usableNames(jsonld: JsonObject): UsableName[] {
 /** The selected name (Python's `primary_name`), or `undefined` without a usable name. */
 function primaryName(names: UsableName[], labelLanguage: string): UsableName | undefined {
   const primaries = names.filter((name) => name.primary);
-  return primaries.find((name) => name.language === labelLanguage) ?? primaries[0] ?? names[0];
+  return (
+    primaries.find((name) =>
+      name.languages.some((tag) => primaryLanguage(tag) === labelLanguage),
+    ) ??
+    primaries[0] ??
+    names[0]
+  );
 }
 
 /** The label of `jsonld` in `labelLanguage`, or `null` when it has no usable name. */
-export function deriveLabel(jsonld: JsonObject, labelLanguage: string): string | null {
-  const name = primaryName(usableNames(jsonld), labelLanguage);
+export function deriveLabel(
+  jsonld: JsonObject,
+  labelLanguage: string,
+  known: EquivalentsOf,
+): string | null {
+  const name = primaryName(usableNames(jsonld, known), labelLanguage);
   return name === undefined ? null : normalizeLabel(name.content);
 }
 
@@ -122,8 +118,12 @@ export function deriveLabel(jsonld: JsonObject, labelLanguage: string): string |
  * usable name or the label is already that string, otherwise a shallow copy. The argument is
  * never modified.
  */
-export function withDerivedLabel(jsonld: JsonObject, labelLanguage: string): JsonObject {
-  const label = deriveLabel(jsonld, labelLanguage);
+export function withDerivedLabel(
+  jsonld: JsonObject,
+  labelLanguage: string,
+  known: EquivalentsOf,
+): JsonObject {
+  const label = deriveLabel(jsonld, labelLanguage, known);
   if (label === null || own(jsonld, LABEL_KEY) === label) {
     return jsonld;
   }
@@ -135,6 +135,6 @@ export function withDerivedLabel(jsonld: JsonObject, labelLanguage: string): Jso
  * reading of the draft as a document uses this, never `project` alone. It reads the document
  * only: no transaction, no update event, no undo entry.
  */
-export function projectDraft(doc: Y.Doc, labelLanguage: string): JsonObject {
-  return withDerivedLabel(project(doc), labelLanguage);
+export function projectDraft(doc: Y.Doc, labelLanguage: string, known: EquivalentsOf): JsonObject {
+  return withDerivedLabel(project(doc), labelLanguage, known);
 }

@@ -121,6 +121,8 @@ from lae.sparql import iri
 from lae.sync.active import IndexClients
 from lae.validation import Diagnostic
 from lae.validation.expansion import expansion_diagnostic
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 BATCH_PERMISSION: Final = "publish"
 """Staging, committing and reverting a batch publish versions: the ``publish`` permission."""
@@ -717,8 +719,10 @@ async def _write_version(
     batch_id: UUID,
     revert: bool,
     settings: Settings,
+    recognised: Equivalents,
 ) -> RowOutcome:
-    """Write ``record``'s next version from the checked document (``record`` is locked)."""
+    """Write ``record``'s next version from the checked document (``record`` is locked).
+    ``recognised`` is what the concept records say with the chunk written, for its label."""
     document = candidate.document
     if revert:  # the stored JSON of version_before, as unmerge restores (no normalize_refs)
         data = document.jsonld
@@ -765,7 +769,7 @@ async def _write_version(
         )
     )
     await session.flush()
-    await upsert_entity_labels_for_record(session, record, settings.label_language)
+    await upsert_entity_labels_for_record(session, record, settings.label_language, recognised)
     await _resolve_schema_findings(session, record.id, user.id)
     return RowOutcome(
         record_id=record.id,
@@ -840,6 +844,7 @@ async def _write_chunk(
     drafts: dict[UUID, _Draft] = await _lock_drafts(  # L2
         session, [candidate.record_id for candidate in pending]
     )
+    recognised = await recognised_in(session, [item.document.jsonld for item in pending])
     for candidate in pending:
         draft = drafts.get(candidate.record_id)
         if draft is not None and draft.edited:
@@ -859,6 +864,7 @@ async def _write_chunk(
             batch_id=batch_id,
             revert=revert,
             settings=settings,
+            recognised=recognised,
         )
         done.outcomes[candidate.record_id] = outcome
         if outcome.version_after is not None and draft is not None:

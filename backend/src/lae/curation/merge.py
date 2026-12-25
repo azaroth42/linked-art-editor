@@ -127,6 +127,8 @@ from lae.sync.active import IndexClients
 from lae.validation import Diagnostic, load_reference_facts, validate_document
 from lae.validation.diagnostics import ordered
 from lae.validation.expansion import expansion_diagnostic
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 MERGE_PERMISSION: Final = "merge"
 UNMERGE_PERMISSION: Final = "unmerge"
@@ -611,6 +613,7 @@ async def plan_merge(
             source_aliases=await _aliases(session, source.id),
             source_label=await _label_of(session, source),
             label_language=settings.label_language,
+            known=await recognised_in(session),
             mint=lambda: node_iri(target.uri),
         )
         facts = await load_reference_facts(session, reference_ids(merged.data))
@@ -749,6 +752,7 @@ async def _write_referrer(
     batch_id: UUID,
     drift_check: bool,
     settings: Settings,
+    known: Equivalents,
 ) -> None:
     """Item 13: R's next version, its ``merge_referrer`` revision, its event, its label row."""
     record = rewrite.record
@@ -783,7 +787,7 @@ async def _write_referrer(
         )
     )
     await session.flush()
-    await upsert_entity_labels_for_record(session, record, settings.label_language)
+    await upsert_entity_labels_for_record(session, record, settings.label_language, known)
 
 
 async def _drop_label(session: AsyncSession, uri: str) -> None:
@@ -800,6 +804,7 @@ async def _write_target(
     batch_id: UUID,
     drift_check: bool,
     settings: Settings,
+    known: Equivalents,
 ) -> None:
     """Item 13: B's next version from the plan, as publish's ``_write_record`` writes it."""
     data = normalize_refs(plan.merged, await known_reference_ids(session, plan.merged))
@@ -848,7 +853,7 @@ async def _write_target(
         )
     )
     await session.flush()
-    await upsert_entity_labels_for_record(session, target, settings.label_language)
+    await upsert_entity_labels_for_record(session, target, settings.label_language, known)
 
 
 async def _write_source(
@@ -1016,6 +1021,7 @@ async def _merge_transaction(
             manifest=manifest,
         ),
     )
+    known = await recognised_in(session, [plan.merged])  # for the labels of all it writes
     for rewrite in rewrites:  # 13, referrers ascending
         await _write_referrer(
             session,
@@ -1024,6 +1030,7 @@ async def _merge_transaction(
             batch_id=batch_id,
             drift_check=drift[rewrite.record.id],
             settings=settings,
+            known=known,
         )
     await _drop_label(session, source.uri)
     await _write_target(
@@ -1034,6 +1041,7 @@ async def _merge_transaction(
         batch_id=batch_id,
         drift_check=drift[target.id],
         settings=settings,
+        known=known,
     )
     await _write_source(
         session, source, target.id, user=user, batch_id=batch_id, drift_check=drift[source.id]
@@ -1368,6 +1376,7 @@ async def _unmerge_transaction(
         raise _DryRun(result)  # 38: rolls everything back
 
     previous = {r.record.id: r.record.version for r in restores}
+    known = await recognised_in(session, [restore.data for restore in restores])
     for restore in restores:  # 33: referrers ascending, then B, then A
         await _write_restored(
             session,
@@ -1376,6 +1385,7 @@ async def _unmerge_transaction(
             user=user,
             batch_id=batch_id,
             settings=settings,
+            known=known,
         )
     for record_id, epoch in sorted(to_discard.items()):  # 35
         record = records[record_id]
@@ -1437,6 +1447,7 @@ async def _write_restored(
     user: CurrentUser,
     batch_id: UUID,
     settings: Settings,
+    known: Equivalents,
 ) -> None:
     """Item 33: one restored record's next version, revision, event and label row."""
     record = restore.record
@@ -1464,7 +1475,7 @@ async def _write_restored(
         )
     )
     await session.flush()
-    await upsert_entity_labels_for_record(session, record, settings.label_language)
+    await upsert_entity_labels_for_record(session, record, settings.label_language, known)
 
 
 async def unmerge(

@@ -15,11 +15,12 @@ from lae.labels.langtags import (
     ISO_639_2_TO_1,
     UNDETERMINED,
     aat_id,
-    aat_language_tag,
     language_tag,
+    language_tags,
     normalize_tag,
     primary_language,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 ENGLISH = "http://vocab.getty.edu/aat/300388277"
 SPANISH = "http://vocab.getty.edu/aat/300389311"
@@ -59,8 +60,8 @@ def test_corpus_notations_agree_with_the_map() -> None:
     checked = 0
     for _, record in iter_corpus():
         for language in _languages(record):
-            tag = aat_language_tag(language.get("id", ""))
-            if "notation" in language and tag is not None:
+            tag = language_tag({"id": language.get("id", "")}, NOTHING_KNOWN)
+            if "notation" in language and tag != UNDETERMINED:
                 assert normalize_tag(language["notation"]) == tag, language
                 checked += 1
     assert checked >= 10
@@ -74,7 +75,10 @@ def test_every_aat_language_in_the_corpus_is_mapped() -> None:
         if aat_id(language.get("id", "")) is not None
     }
     assert aat_languages
-    assert {uri for uri in aat_languages if aat_language_tag(uri) is None} == set()
+    untold = {
+        uri for uri in aat_languages if language_tag({"id": uri}, NOTHING_KNOWN) == UNDETERMINED
+    }
+    assert untold == set()
 
 
 @pytest.mark.parametrize(
@@ -135,24 +139,63 @@ def test_aat_id(uri: str, expected: str | None) -> None:
     assert aat_id(uri) == expected
 
 
-def test_aat_language_tag() -> None:
-    assert aat_language_tag(ENGLISH) == "en"
-    assert aat_language_tag("https://vocab.getty.edu/aat/300388306") == "fr"
-    assert aat_language_tag("aat:300389311") == "es"
-    assert aat_language_tag("http://vocab.getty.edu/aat/300404670") is None
-    assert aat_language_tag("https://www.wikidata.org/entity/Q1860") is None
+HERE = "https://data.test/id/1"
+
+
+@pytest.mark.parametrize(
+    ("language", "known", "tag"),
+    [
+        ({"id": "https://vocab.getty.edu/aat/300388306"}, {}, "fr"),
+        ({"id": "aat:300389311"}, {}, "es"),
+        ({"id": HERE, "equivalent": [{"id": ENGLISH}]}, {}, "en"),
+        ({"id": HERE}, {HERE: {ENGLISH}}, "en"),
+        ({"id": HERE}, {}, "und"),
+        ({"id": HERE, "notation": "fr"}, {HERE: {ENGLISH}}, "fr"),  # the notation is first
+        ({"id": HERE, "equivalent": [{"id": SPANISH}]}, {HERE: {ENGLISH}}, "es"),
+        ({"id": ENGLISH, "equivalent": [{"id": SPANISH}]}, {}, "en"),
+        ({"id": HERE, "equivalent": [{"id": "https://x.test/1"}, {"id": SPANISH}]}, {}, "es"),
+    ],
+)
+def test_the_language_an_address_stands_for(
+    language: dict[str, Any], known: dict[str, set[str]], tag: str
+) -> None:
+    assert language_tag(language, known) == tag
+
+
+@pytest.mark.parametrize(
+    ("language", "tags"),
+    [
+        ([{"id": ENGLISH}, {"id": SPANISH}, {"notation": "en"}], ("en", "es")),
+        ([{"id": HERE}, {"id": SPANISH}, None], ("es",)),
+        ({"id": ENGLISH}, ("en",)),
+        ([{"id": HERE}, "en"], ("und",)),
+        ([], ("und",)),
+        (None, ("und",)),
+    ],
+)
+def test_every_language_counts(language: Any, tags: tuple[str, ...]) -> None:
+    assert language_tags({"language": language}, NOTHING_KNOWN) == tags
+    assert language_tags({}, NOTHING_KNOWN) == ("und",)
 
 
 def test_language_tag_prefers_the_notation() -> None:
-    assert language_tag({"id": ENGLISH, "type": "Language", "notation": "en-GB"}) == "en-GB"
-    assert language_tag({"id": "https://example.org/lang/1", "notation": "nl"}) == "nl"
-    assert language_tag({"id": ENGLISH, "notation": "eng"}) == "en"
+    assert (
+        language_tag({"id": ENGLISH, "type": "Language", "notation": "en-GB"}, NOTHING_KNOWN)
+        == "en-GB"
+    )
+    assert (
+        language_tag({"id": "https://example.org/lang/1", "notation": "nl"}, NOTHING_KNOWN) == "nl"
+    )
+    assert language_tag({"id": ENGLISH, "notation": "eng"}, NOTHING_KNOWN) == "en"
 
 
 def test_language_tag_falls_back_to_the_aat_id() -> None:
-    assert language_tag({"id": SPANISH, "type": "Language", "_label": "Spanish"}) == "es"
-    assert language_tag({"id": ENGLISH, "notation": "not a tag"}) == "en"
-    assert language_tag({"id": ENGLISH, "notation": ["en"]}) == "en"
+    assert (
+        language_tag({"id": SPANISH, "type": "Language", "_label": "Spanish"}, NOTHING_KNOWN)
+        == "es"
+    )
+    assert language_tag({"id": ENGLISH, "notation": "not a tag"}, NOTHING_KNOWN) == "en"
+    assert language_tag({"id": ENGLISH, "notation": ["en"]}, NOTHING_KNOWN) == "en"
 
 
 @pytest.mark.parametrize(
@@ -167,7 +210,7 @@ def test_language_tag_falls_back_to_the_aat_id() -> None:
     ],
 )
 def test_unknown_language_is_und(language: Any) -> None:
-    assert language_tag(language) == UNDETERMINED
+    assert language_tag(language, NOTHING_KNOWN) == UNDETERMINED
 
 
 def test_the_editor_offers_the_same_languages() -> None:

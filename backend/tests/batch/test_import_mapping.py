@@ -27,6 +27,7 @@ from lae.db.models import EntityLabel, EntityLabelStatus, Record, RecordStatus
 from lae.ids import NODE_PATH
 from lae.projection import ProjectionError, assign_node_iris, hydrate, ops, project
 from lae.validation.rules import EDTF_TYPE
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.api.conftest import BASE_URI
 from tests.batch.conftest import (
     Curated,
@@ -336,7 +337,7 @@ def test_each_widget_places_what_the_editor_writes(
     text, headers, cells, expected_ops, counts = ROWS[record_class]
     resolved = resolve_mapping(load_mapping(text.encode()), headers)
     uri = new_uri()
-    base = new_record_data(record_class, uri, 1, label_language="en")
+    base = new_record_data(record_class, uri, 1, label_language="en", known=NOTHING_KNOWN)
     called: list[str] = []
     for name in ("add_node", "add_reference", "set_object", "set_scalar"):
         real = getattr(ops, name)

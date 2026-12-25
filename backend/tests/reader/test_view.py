@@ -13,6 +13,7 @@ from lae.corpus import CORPUS_DIR, corpus_files, load_record
 from lae.reader.i18n import catalogue_for
 from lae.reader.render import render_page
 from lae.reader.view import PageVersion, RecordPage, Section, Value, build_page
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
 
 BASE = "https://data.test/id/"
 RECORD_ID = UUID("01937a4e-0000-7000-8000-000000000001")
@@ -108,6 +109,7 @@ def page_of(
     languages: dict[str, str] | None = None,
     version: PageVersion | None = None,
     signed_in: bool = False,
+    known: Equivalents = NOTHING_KNOWN,
 ) -> RecordPage:
     return build_page(
         record,
@@ -121,6 +123,7 @@ def page_of(
         signed_in=signed_in,
         script_src="/reader/assets/reader.js",
         jsonld_type=JSONLD_TYPE,
+        known=known,
     )
 
 
@@ -151,9 +154,23 @@ def test_sections_in_order() -> None:
     ]
 
 
+FRENCH_KYLIX = {
+    **KYLIX,
+    "identified_by": [
+        {**entry, "classified_as": KYLIX["identified_by"][0]["classified_as"]}
+        if entry["type"] == "Name"
+        else entry
+        for entry in KYLIX["identified_by"]
+    ],
+}
+"""Both names primary."""
+
+
 def test_title_in_the_callers_language() -> None:
     assert page_of(KYLIX).title == Value("Red-figure kylix", "en")
-    french = page_of(KYLIX, chain=("fr", "en"))
+    # The primary name is the title whatever the language; among primary names, the caller's.
+    assert page_of(KYLIX, chain=("fr", "en")).title == Value("Red-figure kylix", "en")
+    french = page_of(FRENCH_KYLIX, chain=("fr", "en"))
     assert french.title == Value("Coupe à figures rouges", "fr")
     assert french.page_title == "Coupe à figures rouges – Laertes"
     assert french.lang == "en"  # the reader has English strings only
@@ -166,6 +183,34 @@ def test_untitled_record() -> None:
     assert page.title == Value("Untitled record")
     assert page.class_label == "Person"
     assert page.sections == ()
+
+
+def test_the_title_and_the_names_are_read_with_the_concepts_here() -> None:
+    """A type and a language that are records here are Primary Name and French, for the title and
+    for the ``lang`` of a name (contract 1.19c)."""
+    primary, french = f"{BASE}preferred-terms", f"{BASE}french"
+    record = {
+        "id": URI,
+        "type": "HumanMadeObject",
+        "identified_by": [
+            {"type": "Name", "content": "Night Watch"},
+            {
+                "type": "Name",
+                "content": "La Ronde de nuit",
+                "classified_as": [ref(primary, "Preferred terms")],
+                "language": [ref(french, "Français", "Language")],
+            },
+        ],
+    }
+    known = {primary: frozenset({f"{AAT}300404670"}), french: frozenset({f"{AAT}300388306"})}
+    assert page_of(record, known=known).title == Value("La Ronde de nuit", "fr")
+    assert page_of(record).title == Value("Night Watch")
+    shown = [
+        value
+        for entry in section(page_of(record, known=known), "names").entries
+        for value in entry.values
+    ]
+    assert Value("La Ronde de nuit", "fr") in shown
 
 
 def test_names_and_identifiers() -> None:
@@ -298,7 +343,7 @@ def test_script_only_with_a_iiif_resource() -> None:
 
 
 def test_rendered_page() -> None:
-    page = page_of(KYLIX, chain=("fr", "en"), languages={ARTIST: "en"}, signed_in=True)
+    page = page_of(FRENCH_KYLIX, chain=("fr", "en"), languages={ARTIST: "en"}, signed_in=True)
     html = render_page(page, catalogue_for(["fr", "en"]))
     assert html.startswith('<!DOCTYPE html>\n<html lang="en" dir="ltr">\n')
     assert "<title>Coupe à figures rouges – Laertes</title>" in html

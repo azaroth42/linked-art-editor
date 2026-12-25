@@ -13,6 +13,9 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (where the reference card's link to a record goes; issue #374). The owner's
+words: "Lets do link to read only page, button to edit". Detail: "Issue #374" below.
+
 **Answered 2026-12-24** (owner-questions B53, language order and `equivalent`; issue #368). The
 owner's words:
 - To item 1 (should all of the product use the card's order?): "Yes, all languages should use the
@@ -28,6 +31,28 @@ So: one order everywhere; every place that knows a concept by its address resolv
 the Primary Names, and other names count only when there is none. Contract
 `docs/contracts/1.19c-language-and-equivalents.md`, ADR-0082; the details left open are
 "Issue #368" below (owner-questions B56).
+
+**Answered 2026-12-24** (owner-questions B51, B55 and B56 items 1, 2 and 4, and six points asked
+with them). The owner's words, to a numbered list: "1 yes, 2 yes, 3 yes. 4 the count. 5 open without
+harmful change. 6 discuss: maybe user pref, maybe menu on click, maybe link + button ? 7 yes. 8 yes
+delete old index. 9 leave it as local. 10 no need to check, all are throwaway. 11 wait."
+- 1, B56 item 1: in AAT the best term of each language counts as a Primary Name.
+- 2, B56 item 2: the language order stands as given, also where a library heading without a language
+  comes before the English name for French and German users.
+- 3, B56 item 4: English in a stored language list counts where the user put it.
+- 4, B55: fields behind "Add details" stay hidden, and the button says how many hold a value (issue
+  #373, ADR-0081 addendum).
+- 5, B51: a draft that already holds a harmful change opens read-only, without that change.
+- 6, where "Open record" on the reference card leads: to be discussed. Followed up in issue #374.
+- 7: the order of the fields is fixed when a record opens; nothing is sorted again during editing
+  (ADR-0081).
+- 8: the old QLever index files of the test instance may be deleted (not a repository matter).
+- 9: the test instance's QLever token that appeared in transcripts stays; the instance is local only.
+- 10: the test instance's records are not checked for damage by the bug fixed in #347; all are
+  throwaway.
+- 11: issue #362 (nested shared types can end `crdt-ws`) waits.
+
+B56 items 3 and 5 were not asked and stay open with their defaults.
 
 **Answered 2026-12-24** (owner-questions B45 to B49): the owner agrees with all defaults.
 - B45 (performance quick fixes, ADR-0071): QLever stops a search query at 9.5 s; 10 + 15 database
@@ -4161,8 +4186,8 @@ by #353); `backend` and `e2e` passed on the review's code.
 
 ## Issue #345
 
-Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 needs the
-owner (owner-questions B51); it does not block anything.
+Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 was
+owner-questions B51 (answered 2026-12-24: read-only, without the harmful change, as built).
 
 1. **Stored drafts with such rows.** They open read-only, without the refused rows and with
    everything that does not rest on them. The alternative was an error for the whole draft. Such a
@@ -4177,7 +4202,8 @@ owner (owner-questions B51); it does not block anything.
    reload. No such draft is known to exist (nothing was deployed before the fix).
 
 2. **Still open: deep nesting can end the process** (issue #362; the review confirmed it through
-   a room, and one update of 433 KB is enough for the nesting)**.** About 50,000 shared types nested in each other
+   a room, and one update of 433 KB is enough for the nesting; the owner deferred it on
+   2026-12-24)**.** About 50,000 shared types nested in each other
    (480 KB), then a delete of the outermost, overflow yrs's stack in its recursive delete; 5,000 are
    fine. The projection refuses nesting beyond 64 levels, but only under the root `record`: under
    another root type nobody sees it, and it can be built over many updates. It needs `edit_draft`
@@ -4280,8 +4306,7 @@ everywhere ("Issue #368"; not built yet).*
 
 ## Issue #361
 
-Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
-it blocks nothing.
+Existing values before empty entry fields, ADR-0081. Its one item was owner-questions B55.
 
 1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
    hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
@@ -4289,12 +4314,14 @@ it blocks nothing.
    field with a value is always shown, with the button for the rest, which lengthens the form of a
    rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
    what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
+   *Answered 2026-12-24: (c), "the count" (issue #373).*
 
 ## Issue #368
 
 One language order everywhere, and concepts recognised through `equivalent` (contract 1.19c,
 ADR-0082). The owner's answers are under "Answered 2026-12-24 (owner-questions B53)". What is left
-is owner-questions B56; every item has a default and none blocks the work. Measurements: contract
+is owner-questions B56; every item has a default and none blocks the work. *Items 1, 2 and 4
+answered 2026-12-24: the defaults stand; 3 and 5 are open.* Measurements: contract
 §0.2 (UAT database, a sample of 15,270 of 5.3M records, and lines from the start of the Getty
 files, 2026-12-24).
 
@@ -4350,3 +4377,49 @@ concept reaches the stored labels within a day.
   such rows and the contract keeps them unchanged, so it was left as it is. Today that affects
   only the warning `LAE-RULE-006` and the pickers. PR 6 should add `version > 0` there before more
   places use it, and change those tests.
+
+**Implementation notes, PR 2 (names).** None needs an answer from the owner; items 1 and 2 are
+where the contract is silent.
+
+1. *GeoNames and Wikidata.* The table of §2.3 names ULAN, TGN and AAT only. Read as for records,
+   a GeoNames place would keep its one main name, in the local language, and lose "Cologne" for
+   "Köln". So `sidecar_names` lets every name of these two count, the main one first within a
+   language, which is what their rows hold today.
+2. *The language of a title* (`lang` in the reader). A name now has several languages, so
+   `label_language` takes the reader's languages and gives the one they asked for; it gave the
+   alphabetically first, `de` for an English reader of "Paracryphiaceae".
+3. *AAT in one order.* The terms of a concept are put in the order of §2.3 and all count. The first
+   of a language is then its best, and the default label follows without a rule of its own. It is
+   the term typed 300404670 also where a British one sorts first: "antechoirs", not "fore-choirs".
+   `lae relabel` works from the stored labels and would give "fore-choirs" back until PR 3.
+4. *The draft's own `_label` in a bundle.* `crdt-ws` derives it from published concepts. When a
+   language or type is published for the first time together with a record that uses it, the stored
+   label row counts it and the record's root `_label` does not until the record is published again.
+5. *An import* counts the concepts of its own file, at the addresses the file gives them.
+6. *A bulk load* knows the concepts that were here when it started, not those it loads itself.
+   References in LUX data state their equivalents inline, so nothing is missed there; the refresh
+   of PR 3 covers the rest.
+7. *Without migration 0021 the lookup takes 1.1 to 1.3 s* on the test database (load average 11 to
+   17), and every publish, room snapshot, new record and card does one. Migrate before restarting.
+
+*§7.6 on the test database* (2026-12-24, read only): `labels` of 16,059 records and of 6,623 AAT,
+7,000 ULAN and 7,000 TGN entities (every ninth line from the start of each Getty file) by the new
+code against an independent reading: **0 differences**. The table of §0.2 again, each user's first
+name today against the order of §2.1, and in brackets with PR 2 alone, which keeps today's order:
+
+| | Records here | AAT | ULAN | TGN |
+| :-- | --: | --: | --: | --: |
+| `labels` that change | 17.9 % | 10.6 % | 28.6 % | 5.1 % |
+| `default_label` that change | 0.01 % | 2.0 % | 0.56 % | 0.19 % |
+| Shown name, English | 0.4 % (0.4) | 0.02 % (0.02) | 0.6 % (0.6) | 2.3 % (0.2) |
+| Shown name, French | 10.4 % (0.5) | 1.6 % (0.9) | 0.9 % (0.9) | 3.2 % (0.3) |
+| Shown name, German | 10.9 % (0.7) | 10.0 % (9.4) | 0.7 % (0.7) | 3.2 % (0.2) |
+
+The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
+not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.
+
+## Issue #374
+
+The reference card linked a record here to the editor ("Open record", which starts a draft) and to
+its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
+edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.

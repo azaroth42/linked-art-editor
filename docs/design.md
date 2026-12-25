@@ -85,7 +85,7 @@ A third tool area, **References and comments**, holds what others say about the 
 
 Every record form starts with the same sections: Names and Identifiers, Statements, Classifications, the event the entity began with, Images and Web Pages; then what is particular to the class, and "Add details" sections last (ADR-0076). On an object, Provenance is the last part of the sheet.
 
-Inside a section, fields that held a value when the record was opened come first, then a quiet "More fields" divider (`editor/MoreFields.tsx`), then the empty ones (ADR-0081). Nothing moves while the record is open.
+Inside a section, fields that held a value when the record was opened come first, then a quiet "More fields" divider (`editor/MoreFields.tsx`), then the empty ones (ADR-0081). Nothing moves while the record is open. Fields behind "Add details" stay hidden when they hold a value; the button says how many do ("Add details (2 with values)"), per section and kept current. Any new button that hides fields should do the same (`useFilledCount` in `editor/valuesFirst.ts`).
 
 In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
 
@@ -97,11 +97,12 @@ A picker shows what the list already has, but disabled and with the reason: "alr
 
 ### The card of a reference
 
-`widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, its records in AAT, ULAN, TGN, LCSH and LCNAF (`STANDALONE_LINK`, "AAT 300404670"), address, and the links to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.
+`widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, its records in AAT, ULAN, TGN, LCSH and LCNAF (`STANDALONE_LINK`, "AAT 300404670"), address, and the way to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.
 
 - It is a non-modal dialog: Escape, a click elsewhere, or Tab out of it closes it, and only one is open. Escape returns the focus to the button.
 - It is placed below the button, or above when there is no room, and always inside the window (`cardPosition.ts`).
 - Its texts are in the reader's language, else in no language, else in English. The rule for titles above does not have the middle step yet, so a card may name an entity otherwise than the form does; ADR-0082 (issue #368) gives both one rule.
+- For a record here it ends with "View record" (`STANDALONE_LINK`, the public page), then "Edit" (`SMALL_BUTTON` on a link, the editor). Reading is the plain link; editing, which starts a draft, is a deliberate act. A record never published has only "Edit" and says why; without `edit_draft` there is only "View record".
 - It says so while it loads, and offers "Try again" when that fails. An address nothing here knows still has a card.
 
 ## Adding a screen
