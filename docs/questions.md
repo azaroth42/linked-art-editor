@@ -4423,3 +4423,36 @@ not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, n
 The reference card linked a record here to the editor ("Open record", which starts a draft) and to
 its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
 edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.
+
+## Step 3.4
+
+Agent identities, audit log, limits, circuit breaker (contract `docs/contracts/3.4-agent-identities.md`,
+ADR-0083). A proposal; nothing is built. The items are owner-questions B57; every item has a default
+and none blocks the work. Measurements: contract §0.2.
+
+1. **Starting limits.** Not derived from use, as there is none. 60 calls a minute lets an agent edit
+   steadily (a drafting call makes one update; a room takes 500 a second) and stops a loop within a
+   minute. The spend limits are the most a runaway model can cost in a day per agent: $5 (Tier 1),
+   $10 (Tier 2). They matter only from Step 3.12 on, and local models cost 0. A limit for all agents
+   together is not proposed; with n agents the worst day costs the sum. **Default: the table in
+   contract §2.4.**
+2. **Who may stop and who may start.** Spec §9 speaks of an "Admin/Editor operations console".
+   Options: (a) Editors pause, System Admins resume and set limits; (b) both do both; (c) System
+   Admins only. With (c) the person who sees a bad edit has to find an administrator. **Default: (a).**
+3. **Retention.** Options: (a) keep everything; (b) remove the arguments after a year and keep who,
+   what and when; (c) remove rows after a time. (b) and (c) need a way around the protection against
+   changes. The log holds what agents wrote into drafts and, for chat, which person asked. If your
+   institution has a rule on how long such data may be kept, (b) is the one to build. **Default: (a).**
+4. **Token lifetime.** 1 to 365 days, 90 unless stated. `lae agents token rotate` gives a new token
+   and lets the old one work 24 hours more. **Default: 90 days.**
+5. **Trips without a person.** Exact rules in contract §2.5. A false alarm stops an agent until
+   somebody looks; without the rules a broken agent works through its daily limit. **Default: on.**
+6. **A person's own token at `/mcp`.** Useful for a cataloguer with a desktop AI program. The
+   program can then do what the MCP tools offer and the person may do; no tool publishes. Outside
+   `/mcp` a person's token stays what it is today, not limited by any of this. **Default: allowed.**
+
+Settled in the contract without a question: an agent has exactly one tier; every agent has a
+responsible person; agents are created from the command line only; reading records through `/mcp`
+counts and is recorded, like the tools. Related and still open: a database role for the running
+processes that does not own the tables ("Step 2.17", owner-questions B32), which would protect both
+audit logs from someone who has the application's database password.
