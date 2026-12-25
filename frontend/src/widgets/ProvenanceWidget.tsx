@@ -13,8 +13,7 @@ import {
 import { ProvenancePartEntry } from "./ProvenancePartEntry.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { HELP, ROW, SMALL_BUTTON } from "./styles.ts";
-import { useAlreadyGiven } from "./useAlreadyGiven.ts";
-import { boundVocabularyIds, readReference } from "./vocab.ts";
+import { boundVocabularyIds } from "./vocab.ts";
 
 /** The i18n key of each add button. */
 const ADD_KEYS: Record<PartClass, string> = {
@@ -44,13 +43,7 @@ export function ProvenanceWidget({ slot, base }: WidgetProps) {
   const { label, help } = useSlotText(slot);
   const entries = useEntries(env.doc, slot.path, base);
   const { json: recordTypes } = useYPath(env.doc, "classified_as", { base: null });
-  // Also by a local record of the concept: the button would add the same type again.
-  const given = useAlreadyGiven(
-    "classified_as",
-    recordTypes.map(readReference).filter((type) => type !== null),
-    [PROVENANCE_ACTIVITY],
-  );
-  const provenance = hasProvenanceType(recordTypes) || given.find(PROVENANCE_ACTIVITY) !== null;
+  const provenance = hasProvenanceType(recordTypes, env.known);
   const { json: parts } = useYPath(env.doc, slot.path, { base });
   const typePath = `${slot.path}.classified_as`;
   const typeValueSet =

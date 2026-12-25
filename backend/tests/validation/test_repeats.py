@@ -159,7 +159,7 @@ async def put(
     session: AsyncSession, uri: str, equivalents: list[Any], kind: str = "Type"
 ) -> Record:
     data = {"id": uri, "type": kind, "equivalent": equivalents}
-    record = Record(uri=uri, type=kind, etag="e", data=data, context_version=1)
+    record = Record(uri=uri, type=kind, version=1, etag="e", data=data, context_version=1)
     session.add(record)
     await session.flush()
     return record

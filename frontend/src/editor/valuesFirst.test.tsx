@@ -13,6 +13,7 @@ import { recordMap } from "../crdt/project.ts";
 import { AAT, BUNDLE, draft, ORIGIN, RECORD_URI, renderWidget, slot } from "../widgets/testing.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { slotHasValue } from "./valuesFirst.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const PAINTING = { id: `${AAT}300033618`, type: "Type" };
 const BAROQUE = { id: `${AAT}300021140`, type: "Type" };
@@ -54,6 +55,7 @@ function form(uiProfile: UiProfile, doc: Y.Doc, ready = true, disabled = false) 
   return (
     <ProfileRenderer
       profile={uiProfile}
+      known={NOTHING_KNOWN}
       doc={doc}
       origin={ORIGIN}
       disabled={disabled}

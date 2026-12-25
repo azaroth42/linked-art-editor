@@ -16,6 +16,7 @@ import {
 } from "./provenance.ts";
 import { ProvenanceWidget } from "./ProvenanceWidget.tsx";
 import { AAT, BUNDLE, ORIGIN, projected, RECORD_URI, renderWidget, slot } from "./testing.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // Issue #209: a provenance event's acquisitions, payments and transfers of custody, as the
 // linked.art Acquisition and Custody pages model them.
@@ -300,9 +301,15 @@ describe("ProvenanceWidget (issue #209)", () => {
 
 describe("provenance.ts", () => {
   it("tells a provenance event by its type", () => {
-    expect(isProvenanceActivity({ type: "Activity", classified_as: [PROVENANCE_TYPE] })).toBe(true);
-    expect(isProvenanceActivity({ type: "Activity", classified_as: [] })).toBe(false);
-    expect(isProvenanceActivity({ type: "Set", classified_as: [PROVENANCE_TYPE] })).toBe(false);
+    expect(
+      isProvenanceActivity({ type: "Activity", classified_as: [PROVENANCE_TYPE] }, NOTHING_KNOWN),
+    ).toBe(true);
+    expect(isProvenanceActivity({ type: "Activity", classified_as: [] }, NOTHING_KNOWN)).toBe(
+      false,
+    );
+    expect(
+      isProvenanceActivity({ type: "Set", classified_as: [PROVENANCE_TYPE] }, NOTHING_KNOWN),
+    ).toBe(false);
   });
 
   it("starts an object's provenance event with an acquisition of the object", () => {

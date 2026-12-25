@@ -8,7 +8,9 @@ Several Value Sets may share a path: Gender, Occupation and Nationality all bind
 
 1. **Member.** If any Value Set bound on the path contains the URI, it is fine. An enumerated set
    contains its terms; a rule set contains its ``vocabulary_membership`` rows (looked up for the
-   document's references by ``load_vocab_members``) and its pinned terms.
+   document's references by ``load_vocab_members``) and its pinned terms. A set contains a value
+   if it contains any address the value stands for (``lae.vocab.equivalents``): a local copy of
+   a term is that term (contract 1.19c §3).
 2. **Claim.** Otherwise the bindings that *claim* the value are found. On a path where every
    binding claims every value (``Rule.claims_all``, below), every binding claims it. Otherwise a
    ``rule`` Value Set claims a value whose metatypes meet its ``rule.metatype_uris``: a concept
@@ -16,7 +18,8 @@ Several Value Sets may share a path: Gender, Occupation and Nationality all bind
    ``broader_roots``. The metatypes of a value are its ``entity_labels.metatype_uris`` (which
    hold the metatypes records state inline, ADR-0032) together with those the validated document
    itself states inline on the reference (``lae.vocab.metatypes.inline_metatypes``), so a
-   draft's new inline typing counts before it is published.
+   draft's new inline typing counts before it is published. Here too every address counts, of
+   the value and of each metatype (``lae.vocab.facts``).
 3. **Unclaimed.** No claiming binding: no diagnostic. The editor shows the value under Other
    Classifications (decision C5).
 4. **Claimed.** ``LAE-VOCAB-002`` at the value, its severity from the strictest claiming binding
@@ -51,7 +54,7 @@ The same policy is written as SHACL for RDF and MCP consumers by ``lae.vocab.sha
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import Text, any_, bindparam, select
@@ -61,6 +64,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lae.db.models import VocabularyMembership
 from lae.profiles.paths import PathSegment, parse_path
 from lae.validation.diagnostics import Diagnostic, Severity, child, diagnostic
+from lae.vocab.equivalents import Equivalents, addresses, concept_key
+from lae.vocab.facts import ByAddress, all_spellings, held_of, metatype_keys
 
 if TYPE_CHECKING:
     from lae.vocab.service import VocabBundle
@@ -94,10 +99,21 @@ class BoundValueSet:
     """All terms of an enumerated set; the pinned terms of a rule set (always members)."""
     metatypes: frozenset[str]
     """``rule.metatype_uris`` of a rule set (empty for an enumerated one)."""
+    term_keys: frozenset[str] = field(init=False)
+    """The ``concept_key`` of each of ``terms``: what values are compared with."""
+    metatype_keys: frozenset[str] = field(init=False)
+    """The ``concept_key`` of each of ``metatypes``."""
 
-    def contains(self, uri: str, members: Collection[str]) -> bool:
-        """Whether ``uri`` is in the set; ``members`` are the rule sets that list it."""
-        return uri in self.terms or (self.mode == "rule" and self.vocabulary_id in members)
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "term_keys", frozenset(map(concept_key, self.terms)))
+        object.__setattr__(self, "metatype_keys", frozenset(map(concept_key, self.metatypes)))
+
+    def contains(self, keys: Collection[str], members: Collection[str]) -> bool:
+        """Whether a value with the addresses ``keys`` is in the set; ``members`` are the rule
+        sets that list one of them."""
+        return not self.term_keys.isdisjoint(keys) or (
+            self.mode == "rule" and self.vocabulary_id in members
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,8 +142,8 @@ class Rule:
         """Whether the document is a record of the rule's class."""
         return document.get("type") == self.entity_class
 
-    def values(self, document: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
-        """``(JSON Pointer, URI)`` of every value at the path that has a string ``id``."""
+    def values(self, document: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+        """``(JSON Pointer, reference)`` of every value at the path with a string ``id``."""
         current: list[tuple[Any, str]] = [(document, "")]
         for segment in self.segments:
             following: list[tuple[Any, str]] = []
@@ -149,38 +165,41 @@ class Rule:
             current = following
         for value, pointer in current:
             if isinstance(value, Mapping) and isinstance(value.get("id"), str):
-                yield pointer, value["id"]
+                yield pointer, value
 
     def claiming(self, metatypes: Collection[str]) -> list[BoundValueSet]:
-        """The Value Sets that claim a value with ``metatypes`` (see the module docstring)."""
+        """The Value Sets that claim a value with ``metatypes`` (their ``concept_key``s; see the
+        module docstring)."""
         if self.claims_all:
             return list(self.value_sets)
         return [
             value_set
             for value_set in self.value_sets
-            if value_set.mode == "rule" and not value_set.metatypes.isdisjoint(metatypes)
+            if value_set.mode == "rule" and not value_set.metatype_keys.isdisjoint(metatypes)
         ]
 
     def check(
         self,
         document: Mapping[str, Any],
-        members: Mapping[str, Collection[str]],
-        metatypes: Mapping[str, Collection[str]],
+        members: ByAddress,
+        metatypes: ByAddress,
+        known: Equivalents,
     ) -> Iterator[Diagnostic]:
         """The diagnostics of this rule for ``document`` (nothing if it is another class)."""
         if not self.applies_to(document):
             return
-        for pointer, uri in self.values(document):
-            listed = members.get(uri, ())
-            if any(value_set.contains(uri, listed) for value_set in self.value_sets):
+        for pointer, value in self.values(document):
+            keys = set(addresses(value, known))
+            listed = set(held_of(value, members, known))
+            if any(value_set.contains(keys, listed) for value_set in self.value_sets):
                 continue
-            claimed = self.claiming(metatypes.get(uri, ()))
+            claimed = self.claiming(metatype_keys(value, metatypes, known))
             if not claimed:
                 continue
             strictest = min(claimed, key=lambda v: (STRICTNESS[v.enforcement], v.vocabulary_id))
             params = {
                 "vocabulary_id": strictest.vocabulary_id,
-                "uri": uri,
+                "uri": value["id"],
                 "path": self.property_path,
             }
             severity = SEVERITY_BY_ENFORCEMENT[strictest.enforcement]
@@ -253,15 +272,17 @@ def rule_set_ids(rules: Collection[Rule]) -> list[str]:
 def validate_vocab(
     document: Mapping[str, Any],
     rules: Collection[Rule],
-    members: Mapping[str, Collection[str]],
-    metatypes: Mapping[str, Collection[str]],
+    members: ByAddress,
+    metatypes: ByAddress,
+    known: Equivalents,
 ) -> list[Diagnostic]:
     """The Value Set diagnostics of a record, rule by rule.
 
-    ``members`` maps a URI to the rule Value Sets whose ``vocabulary_membership`` lists it, and
-    ``metatypes`` a URI to its metatypes (``entity_labels`` plus what documents state inline).
+    ``members`` maps an address to the rule Value Sets whose ``vocabulary_membership`` lists it,
+    and ``metatypes`` one to its metatypes (``entity_labels`` plus what documents state inline);
+    ``known`` are the equivalents of the document's references and of their metatypes.
     """
-    return [item for rule in rules for item in rule.check(document, members, metatypes)]
+    return [item for rule in rules for item in rule.check(document, members, metatypes, known)]
 
 
 # --- database side ------------------------------------------------------------------------------
@@ -297,13 +318,15 @@ async def current_rules(session: AsyncSession) -> tuple[Rule, ...]:
 
 
 async def load_vocab_members(
-    session: AsyncSession, rules: Collection[Rule], uris: Collection[str]
+    session: AsyncSession, rules: Collection[Rule], uris: Collection[str], known: Equivalents
 ) -> dict[str, frozenset[str]]:
-    """URI → the bound rule Value Sets whose ``vocabulary_membership`` lists it (one query)."""
+    """Address → the bound rule Value Sets whose ``vocabulary_membership`` lists it, for every
+    address one of ``uris`` stands for (one query)."""
     ids = rule_set_ids(rules)
     if not ids or not uris:
         return {}
     found: dict[str, set[str]] = {}
-    for uri, vocabulary_id in await session.execute(_MEMBERS, {"ids": ids, "uris": sorted(uris)}):
+    asked = {"ids": ids, "uris": all_spellings(uris, known)}
+    for uri, vocabulary_id in await session.execute(_MEMBERS, asked):
         found.setdefault(uri, set()).add(vocabulary_id)
     return {uri: frozenset(ids) for uri, ids in found.items()}

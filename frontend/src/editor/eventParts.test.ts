@@ -6,6 +6,7 @@ import type { RefPayload } from "../workbench/refPayload.ts";
 import { applyDrop, dropTargets, validTargets } from "./dropTargets.ts";
 import { eventNodeClass, eventParts, withEventParts } from "./eventParts.ts";
 import { gridColumnsFor } from "./profileSlots.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // Issues #199 and #200: a single event slot (a birth, a formation) is one widget in the form; its
 // date, place and agents are slots of their own for the Grid, CSV import and drops. The same
@@ -143,8 +144,8 @@ describe("the parts in the Grid and for drops", () => {
       "birth",
       "born.took_place_at",
     ]);
-    expect(applyDrop(doc, target, PLACE, ORIGIN)).toBe("added");
-    expect(applyDrop(doc, target, PLACE, ORIGIN)).toBe("present");
+    expect(applyDrop(doc, target, PLACE, ORIGIN, NOTHING_KNOWN)).toBe("added");
+    expect(applyDrop(doc, target, PLACE, ORIGIN, NOTHING_KNOWN)).toBe("present");
     expect(projected(doc).born).toEqual({
       type: "Birth",
       id: "<node>",
@@ -162,7 +163,7 @@ describe("the parts in the Grid and for drops", () => {
       throw new Error("no target");
     }
     expect(target.slot.path).toBe("formed_by.carried_out_by");
-    applyDrop(doc, target, GROUP, ORIGIN);
+    applyDrop(doc, target, GROUP, ORIGIN, NOTHING_KNOWN);
     expect(projected(doc).formed_by).toEqual({
       type: "Formation",
       id: "<node>",

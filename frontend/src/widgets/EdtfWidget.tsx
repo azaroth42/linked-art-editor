@@ -12,20 +12,25 @@ import {
   type YMap,
 } from "../crdt/paths.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
 import { useSlotText, useValue, useWidgetEnv, type WidgetProps } from "./environment.ts";
 import { EDTF_TYPE, parseEdtf, parseInstant } from "./edtfBounds.ts";
 import { ERROR, FIELD, HELP, INPUT, SLOT_LABEL } from "./styles.ts";
-import { readReference } from "./vocab.ts";
 
 /** Bounds the widget replaces: the EDTF text describes the whole span. */
 const BOUNDS = ["begin_of_the_begin", "end_of_the_begin", "begin_of_the_end", "end_of_the_end"];
 
 /** The `TimeSpan`'s name classified as EDTF, as `[entry key, map]`, or `null`. */
-function edtfName(doc: Y.Doc, namesPath: string, base: YMap | null): [string, YMap] | null {
+function edtfName(
+  doc: Y.Doc,
+  namesPath: string,
+  base: YMap | null,
+  known: EquivalentsOf,
+): [string, YMap] | null {
   for (const [key, map] of listEntries(doc, namesPath, { base })) {
     const types = valueToJson(map) as { classified_as?: unknown };
     const list = Array.isArray(types.classified_as) ? types.classified_as : [];
-    if (list.some((entry) => readReference(entry)?.id === EDTF_TYPE)) {
+    if (list.some((entry) => isConcept(entry, EDTF_TYPE, known))) {
       return [key, map];
     }
   }
@@ -53,7 +58,7 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
   const begin = parseInstant(useValue(env.doc, `${slot.path}.begin_of_the_begin`, base));
   const end = parseInstant(useValue(env.doc, `${slot.path}.end_of_the_end`, base));
   // Re-read the EDTF name whenever the names change (`names` is the first one's JSON).
-  const storedEntry = names === undefined ? null : edtfName(env.doc, namesPath, base);
+  const storedEntry = names === undefined ? null : edtfName(env.doc, namesPath, base, env.known);
   const storedContent = storedEntry === null ? "" : valueToJson(storedEntry[1].get("content"));
   const stored = typeof storedContent === "string" ? storedContent : "";
   const [text, setText] = useState(stored);
@@ -85,7 +90,7 @@ export function EdtfWidget({ slot, base }: WidgetProps) {
           setScalar(doc, `${slot.path}.${bound}`, value, { base, origin });
         }
       }
-      const entry = edtfName(doc, namesPath, base);
+      const entry = edtfName(doc, namesPath, base, env.known);
       if (next === "") {
         if (entry !== null) {
           removeEntry(doc, namesPath, entry[0], { base, origin });

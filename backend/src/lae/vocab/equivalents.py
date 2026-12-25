@@ -15,7 +15,9 @@ the wanted addresses a reference stands for, if any. Addresses are compared by `
 
 The pure functions take step 3 as an argument, ``known``, that has no default: a caller that has
 no data says so with ``NOTHING_KNOWN``. The data comes from PostgreSQL only, for concept records
-(``CONCEPT_CLASSES``) of any status, since old references to a deleted or merged one stay:
+(``CONCEPT_CLASSES``) of any status, since old references to a deleted or merged one stay, but
+only for published ones (``version > 0``): the row of one that never was holds what it was created
+with, not what its draft says (issue #371):
 
 - ``load_equivalents``: from references to their addresses, by the unique index on
   ``records.uri`` and the primary key of ``record_aliases`` (issue #359, ADR-0079);
@@ -68,11 +70,11 @@ _EQUIVALENTS: Final = (
     text(
         """
 SELECT r.uri AS asked, r.uri, jsonb_path_query_array(r.data, 'lax $.equivalent[*].id') AS named
-FROM records r WHERE r.uri = ANY(:uris) AND r.type = ANY(:classes)
+FROM records r WHERE r.uri = ANY(:uris) AND r.type = ANY(:classes) AND r.version > 0
 UNION ALL
 SELECT a.alias_uri, r.uri, jsonb_path_query_array(r.data, 'lax $.equivalent[*].id')
 FROM record_aliases a JOIN records r ON r.id = a.record_id
-WHERE a.alias_uri = ANY(:uris) AND r.type = ANY(:classes)
+WHERE a.alias_uri = ANY(:uris) AND r.type = ANY(:classes) AND r.version > 0
 """
     )
     .bindparams(bindparam("uris", type_=ARRAY(Text)), bindparam("classes", type_=ARRAY(Text)))
@@ -80,19 +82,29 @@ WHERE a.alias_uri = ANY(:uris) AND r.type = ANY(:classes)
 )
 
 
+_ALIASES: Final = (
+    "ARRAY(SELECT a.alias_uri FROM record_aliases a WHERE a.record_id = records.id) AS aliases"
+)
+
+
 def naming_sql(parameter: str) -> str:
     """The published concept records whose ``equivalent`` names one of the addresses of the
     ``text[]`` ``parameter``, with their aliases and all they name."""
     return f"""
-SELECT uri, {NAMED} AS named,
-       ARRAY(SELECT a.alias_uri FROM record_aliases a WHERE a.record_id = records.id) AS aliases
+SELECT uri, {NAMED} AS named, {_ALIASES}
 FROM records
 WHERE type IN ({CONCEPT_TYPES}) AND version > 0 AND {NAMED} ?| {parameter}
 """
 
 
-_NAMING: Final = (
-    text(naming_sql(":addresses"))
+_NAMING_OR_AT: Final = (
+    text(
+        f"""{naming_sql(":addresses")}
+UNION ALL
+SELECT uri, jsonb_build_array(uri), {_ALIASES}
+FROM records WHERE uri = ANY(:addresses) AND type IN ({CONCEPT_TYPES}) AND version > 0
+"""
+    )
     .bindparams(bindparam("addresses", type_=ARRAY(Text)))
     .columns(uri=Text, named=JSONB, aliases=ARRAY(Text))
 )
@@ -114,7 +126,12 @@ def concept_key(uri: str) -> str:
 
 
 def spellings(uri: str) -> list[str]:
-    """The spellings a query must look for to find ``uri``, an address or a ``concept_key``."""
+    """The spellings a query must look for to find ``uri``, an address or a ``concept_key``.
+
+    Lower-case schemes only. ``concept_key`` ignores the case, so a record that writes ``HTTP:``
+    is matched where its own data is at hand, and not found by a query for these; none of the
+    581,836 links of the test database is written so.
+    """
     key = concept_key(uri)
     if not key.startswith("//"):
         return [key]
@@ -192,9 +209,11 @@ async def load_same(session: AsyncSession, uris: Collection[str]) -> dict[str, f
     """URI → every other address that stands for the same concept, for at most ``MAX_SAME``
     ``uris`` (two queries; only non-empty ones).
 
-    ``load_equivalents``, and the published concept records here (with their aliases) that name
-    the URI or an address the URI's own record names: the relation of ``LAE-RULE-006`` between
-    two references. What those records name besides is not included: nothing is followed through
+    Two addresses are the same concept when what they stand for (``addresses``) has one in common:
+    the relation of ``LAE-RULE-006`` between two references. So these are what
+    ``load_equivalents`` gives, and the published concept records here, with their aliases, that
+    name the URI or an address its own record names, or that are at one of those. It is symmetric,
+    and one step: what those records name besides is not included, and nothing is followed through
     a third. Addresses are as they are written; other spellings of them are not added.
     """
     if len(uris) > MAX_SAME:
@@ -208,7 +227,7 @@ async def load_same(session: AsyncSession, uris: Collection[str]) -> dict[str, f
             askers.setdefault(concept_key(address), set()).add(uri)
     asked = sorted({spelling for key in askers for spelling in spellings(key)})
     same = {uri: set(others) for uri, others in known.items()}
-    for uri, named, aliases in await session.execute(_NAMING, {"addresses": asked}):
+    for uri, named, aliases in await session.execute(_NAMING_OR_AT, {"addresses": asked}):
         for name in named:
             for asker in askers.get(concept_key(name), ()) if isinstance(name, str) else ():
                 same.setdefault(asker, set()).update((uri, *aliases))

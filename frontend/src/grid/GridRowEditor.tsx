@@ -13,6 +13,7 @@ import { widgetFor } from "../editor/widgets/registry.ts";
 import { WidgetEnvContext } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
 import { collectReferenceLabels } from "../widgets/vocab.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 
 interface GridRowEditorProps {
   recordId: string;
@@ -20,6 +21,8 @@ interface GridRowEditorProps {
   profile: UiProfile;
   columns: readonly GridColumnSlot[];
   bundle: VocabBundle | null;
+  /** What the concept records here state (`useRecognisedConcepts`, read once by the Grid). */
+  known: EquivalentsOf;
   profileClasses: ReadonlySet<string> | null;
   /** The row's selection checkbox cell (the same as when the row is closed). */
   selectCell: ReactNode;
@@ -33,6 +36,7 @@ interface OpenCellsProps {
   profile: UiProfile;
   columns: readonly GridColumnSlot[];
   bundle: VocabBundle | null;
+  known: EquivalentsOf;
   refLabels: ReadonlyMap<string, string>;
   profileClasses: ReadonlySet<string> | null;
 }
@@ -68,6 +72,7 @@ export function GridRowEditor({
   profile,
   columns,
   bundle,
+  known,
   profileClasses,
   selectCell,
   onClose,
@@ -124,6 +129,7 @@ export function GridRowEditor({
             profile={profile}
             columns={columns}
             bundle={bundle}
+            known={known}
             refLabels={refLabels}
             profileClasses={profileClasses}
           />

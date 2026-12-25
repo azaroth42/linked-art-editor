@@ -11,6 +11,7 @@ import {
   entryTargetKey,
   validTargets,
 } from "./dropTargets.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const PERSON: RefPayload = {
   id: "https://data.test/id/rembrandt",
@@ -167,8 +168,8 @@ describe("applyDrop", () => {
   it("adds a contributor part carried out by the person, once", () => {
     const doc = draft();
     const contributors = target(doc, PERSON, "production");
-    expect(applyDrop(doc, contributors, PERSON, ORIGIN)).toBe("added");
-    expect(applyDrop(doc, contributors, PERSON, ORIGIN)).toBe("present");
+    expect(applyDrop(doc, contributors, PERSON, ORIGIN, NOTHING_KNOWN)).toBe("added");
+    expect(applyDrop(doc, contributors, PERSON, ORIGIN, NOTHING_KNOWN)).toBe("present");
     expect(projected(doc).produced_by).toEqual({
       id: "<node>",
       type: "Production",
@@ -194,9 +195,13 @@ describe("applyDrop", () => {
       captureTimeout: 0,
     });
     // The group is already a contributor (old shape): nothing is written.
-    expect(applyDrop(doc, target(doc, GROUP, "production"), GROUP, ORIGIN)).toBe("present");
+    expect(applyDrop(doc, target(doc, GROUP, "production"), GROUP, ORIGIN, NOTHING_KNOWN)).toBe(
+      "present",
+    );
     expect(undo.undoStack).toHaveLength(0);
-    expect(applyDrop(doc, target(doc, PERSON, "production"), PERSON, ORIGIN)).toBe("added");
+    expect(applyDrop(doc, target(doc, PERSON, "production"), PERSON, ORIGIN, NOTHING_KNOWN)).toBe(
+      "added",
+    );
     const production = projected(doc).produced_by as Record<string, unknown>;
     expect(production.carried_out_by).toBeUndefined();
     expect(production.part).toEqual([
@@ -227,8 +232,8 @@ describe("applyDrop", () => {
     if (second === undefined) {
       throw new Error("no target");
     }
-    expect(applyDrop(doc, second, GROUP, ORIGIN)).toBe("added");
-    expect(applyDrop(doc, second, GROUP, ORIGIN)).toBe("present");
+    expect(applyDrop(doc, second, GROUP, ORIGIN, NOTHING_KNOWN)).toBe("added");
+    expect(applyDrop(doc, second, GROUP, ORIGIN, NOTHING_KNOWN)).toBe("present");
     const identifiers = projected(doc).identified_by as Record<string, unknown>[];
     expect(identifiers[0]?.assigned_by).toBeUndefined();
     expect(identifiers[1]?.assigned_by).toEqual([
@@ -243,9 +248,11 @@ describe("applyDrop", () => {
   it("adds a reference to a multi-valued slot once, and replaces a single-valued one", () => {
     const doc = draft({ current_location: { id: "https://data.test/id/paris", type: "Place" } });
     const owner = target(doc, PERSON, "current_owner");
-    expect(applyDrop(doc, owner, PERSON, ORIGIN)).toBe("added");
-    expect(applyDrop(doc, owner, PERSON, ORIGIN)).toBe("present");
-    expect(applyDrop(doc, target(doc, PLACE, "current_location"), PLACE, ORIGIN)).toBe("added");
+    expect(applyDrop(doc, owner, PERSON, ORIGIN, NOTHING_KNOWN)).toBe("added");
+    expect(applyDrop(doc, owner, PERSON, ORIGIN, NOTHING_KNOWN)).toBe("present");
+    expect(
+      applyDrop(doc, target(doc, PLACE, "current_location"), PLACE, ORIGIN, NOTHING_KNOWN),
+    ).toBe("added");
     const record = projected(doc);
     expect(record.current_owner).toEqual([{ id: PERSON.id, type: "Person", _label: "Rembrandt" }]);
     expect(record.current_location).toEqual({ id: PLACE.id, type: "Place", _label: "Leiden" });
@@ -253,7 +260,9 @@ describe("applyDrop", () => {
 
   it("adds a concept to its classification path", () => {
     const doc = draft({ classified_as: [{ id: PAINTING.id, type: "Type" }] });
-    expect(applyDrop(doc, target(doc, BAROQUE, "style"), BAROQUE, ORIGIN)).toBe("added");
+    expect(applyDrop(doc, target(doc, BAROQUE, "style"), BAROQUE, ORIGIN, NOTHING_KNOWN)).toBe(
+      "added",
+    );
     expect(projected(doc).classified_as).toEqual([
       { id: PAINTING.id, type: "Type" },
       { id: BAROQUE.id, type: "Type", _label: "Baroque" },
@@ -278,7 +287,7 @@ describe("applyDrop", () => {
   it("keeps no label that is only the URI", () => {
     const doc = draft();
     const bare: RefPayload = { ...PERSON, _label: PERSON.id };
-    applyDrop(doc, target(doc, bare, "current_owner"), bare, ORIGIN);
+    applyDrop(doc, target(doc, bare, "current_owner"), bare, ORIGIN, NOTHING_KNOWN);
     expect(projected(doc).current_owner).toEqual([{ id: PERSON.id, type: "Person" }]);
   });
 });

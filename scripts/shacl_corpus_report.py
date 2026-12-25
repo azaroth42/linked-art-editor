@@ -34,6 +34,7 @@ try:
     from lae.projection.hydrate import assign_node_iris
     from lae.validation import validate_document
     from lae.validation.shacl import validate_shacl
+    from lae.vocab.equivalents import NOTHING_KNOWN
 except ModuleNotFoundError as exc:  # pragma: no cover - wrong interpreter
     raise SystemExit(
         f"{exc}. Run with the backend environment: "
@@ -54,11 +55,11 @@ def measure(runs: int) -> dict[str, Any]:
         uri = doc.get("id") if isinstance(doc.get("id"), str) else ""
         hydrated = assign_node_iris(doc, uri) if uri else doc
         pipeline = validate_document(doc)
-        shacl = validate_shacl(hydrated, uri, {})
+        shacl = validate_shacl(hydrated, uri, {}, NOTHING_KNOWN)
         times = []
         for _ in range(runs):
             started = time.perf_counter()
-            validate_shacl(hydrated, uri, {})
+            validate_shacl(hydrated, uri, {}, NOTHING_KNOWN)
             times.append(time.perf_counter() - started)
         records[name] = {
             "bytes": path.stat().st_size,

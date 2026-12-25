@@ -22,8 +22,8 @@ places nothing. In an update, every slot that gets a non-empty cell first loses 
 values, then the cells' values are added (a column replaces the slot; an empty cell leaves it).
 When a ``classification`` slot shares its path with another slot of the profile (Person's
 ``occupation``, ``nationality`` and ``gender`` are all ``classified_as``), the slot's values are
-the entries its Value Set claims (``entity_labels.vocab_ids``), as the editor routes them; only
-those are replaced.
+the entries its Value Set claims (``entity_labels.vocab_ids``, under any address the entry stands
+for: ``lae.vocab.facts``), as the editor routes them; only those are replaced.
 
 A cell that cannot be placed adds ``LAE-IMPORT-011`` to the item (path: the slot's JSON Pointer)
 and places nothing; the other cells are placed. A cell is only ever string content, a URI
@@ -56,10 +56,12 @@ from lae.labels.derive import normalize_label
 from lae.profiles.event_parts import EventPart, event_parts
 from lae.profiles.validation import _StrictLoader
 from lae.projection import ProjectionError, hydrate, ops, project
+from lae.projection.project import project_entry
 from lae.sparql import iri
 from lae.validation import Diagnostic
 from lae.validation.edtf import is_edtf
 from lae.validation.rules import EDTF_TYPE
+from lae.vocab.facts import AddressFacts, load_address_facts
 
 MAPPING_MAX_BYTES: Final = 64 * 1024
 """Largest mapping (YAML or JSON) accepted."""
@@ -408,8 +410,8 @@ class CellFacts:
     terms: dict[tuple[str, str], list[tuple[str, str]]] = field(default_factory=dict)
     """``(value set, normalized label)`` → ``[(uri, type)]`` of the members whose default label
     equals it, ignoring case (``lower`` on both sides, in the database)."""
-    vocab_ids: dict[str, set[str]] = field(default_factory=dict)
-    """URI → the Value Sets it is a member of (shared-path classification slots)."""
+    current: AddressFacts = field(default_factory=AddressFacts)
+    """The Value Sets the current references are in (shared-path classification slots)."""
 
 
 _ACTIVE_LOCAL: Final = select(Record.uri, Record.type).where(
@@ -491,13 +493,7 @@ async def load_cell_facts(
         )
         for vid, label, uri, kind in result:
             facts.terms.setdefault((vid, label), []).append((uri, kind))
-    wanted = sorted(set(current_ids))
-    for start in range(0, len(wanted), 1000):
-        part = wanted[start : start + 1000]
-        result = await session.execute(
-            select(EntityLabel.uri, EntityLabel.vocab_ids).where(EntityLabel.uri.in_(part))
-        )
-        facts.vocab_ids.update({uri: set(ids) for uri, ids in result})
+    facts.current = await load_address_facts(session, set(current_ids))
     return facts
 
 
@@ -671,9 +667,9 @@ class _Placer:
             return
         for key, entry in entries:
             if column.shared_path and slot.value_set is not None:
-                target = entry.get("id")
-                if not isinstance(target, str) or slot.value_set not in self.facts.vocab_ids.get(
-                    target, set()
+                reference = project_entry(entry)
+                if not isinstance(reference, dict) or slot.value_set not in (
+                    self.facts.current.vocab_ids_of(reference)
                 ):
                     continue
             ops.remove_entry(self.doc, path, key)

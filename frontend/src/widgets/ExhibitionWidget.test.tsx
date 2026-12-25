@@ -30,6 +30,7 @@ import {
   renderWidget,
   slot,
 } from "./testing.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // Issue #208: an exhibition as the linked.art Exhibitions page models it: the activity, its
 // concept (a PropositionalObject it is influenced by), the set of the objects it shows, and the
@@ -108,12 +109,18 @@ afterEach(() => {
 
 describe("exhibition.ts", () => {
   it("recognises an exhibition at one or several venues", () => {
-    expect(hasExhibitionType([{ id: EXHIBITION, type: "Type" }])).toBe(true);
-    expect(hasExhibitionType([{ id: TRAVELLING_EXHIBITION, type: "Type" }])).toBe(true);
-    expect(hasExhibitionType([{ id: `${AAT}300055863`, type: "Type" }])).toBe(false);
-    expect(hasExhibitionType(undefined)).toBe(false);
-    expect(isExhibition({ type: "Activity", classified_as: [{ id: EXHIBITION }] })).toBe(true);
-    expect(isExhibition({ type: "Set", classified_as: [{ id: EXHIBITION }] })).toBe(false);
+    expect(hasExhibitionType([{ id: EXHIBITION, type: "Type" }], NOTHING_KNOWN)).toBe(true);
+    expect(hasExhibitionType([{ id: TRAVELLING_EXHIBITION, type: "Type" }], NOTHING_KNOWN)).toBe(
+      true,
+    );
+    expect(hasExhibitionType([{ id: `${AAT}300055863`, type: "Type" }], NOTHING_KNOWN)).toBe(false);
+    expect(hasExhibitionType(undefined, NOTHING_KNOWN)).toBe(false);
+    expect(
+      isExhibition({ type: "Activity", classified_as: [{ id: EXHIBITION }] }, NOTHING_KNOWN),
+    ).toBe(true);
+    expect(isExhibition({ type: "Set", classified_as: [{ id: EXHIBITION }] }, NOTHING_KNOWN)).toBe(
+      false,
+    );
   });
 
   it("tells records of this installation from others", () => {

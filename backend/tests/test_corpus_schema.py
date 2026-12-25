@@ -30,6 +30,7 @@ from lae.validation.schema_map import (
     schema_name_for,
     validator_for,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 KNOWN_FAILURES_MD = CORPUS_DIR / "KNOWN_FAILURES.md"
 
@@ -94,7 +95,7 @@ def test_record_validates_against_its_schema(
 ) -> None:
     record = load_record(path)
     record = strip_embedded_ids(strip_nested_contexts(record), record.get("id", ""))
-    errors = schema_error_summaries(validators[schema_name_for(record)], record)
+    errors = schema_error_summaries(validators[schema_name_for(record, NOTHING_KNOWN)], record)
     assert not errors, "\n".join(errors)
 
 

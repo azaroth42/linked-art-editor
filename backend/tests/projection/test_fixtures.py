@@ -16,6 +16,7 @@ from lae.projection.project import strip_internal_iris
 from lae.projection.rules import entry_key, parse_key
 from lae.validation.engine import validate_document
 from lae.validation.schema_map import schema_name_for
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.projection.build_fixtures import AAT, CASES, RECORD, n
 from tests.projection.fixture_runner import fixture_files, run_fixture
 
@@ -669,7 +670,7 @@ def test_provenance_acquisition() -> None:
     assert returns(fixture, "get_path") == [[francs], [proust]]
     assert errors(fixture) == []
 
-    assert schema_name_for(expected) == "provenance.json"
+    assert schema_name_for(expected, NOTHING_KNOWN) == "provenance.json"
     found = validate_document(expected, RECORD, context_version=1)
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
@@ -915,7 +916,7 @@ def test_exhibition_venue() -> None:
     assert returns(fixture, "get_path")[1] == [objects]
     assert errors(fixture) == []
 
-    assert schema_name_for(expected) == "event.json"
+    assert schema_name_for(expected, NOTHING_KNOWN) == "event.json"
     found = validate_document(expected, RECORD, context_version=1)
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
@@ -945,7 +946,7 @@ def test_exhibition_concept() -> None:
     assert expected["created_by"]["id"] == n(10)
     assert errors(fixture) == []
 
-    assert schema_name_for(expected) == "abstract.json"
+    assert schema_name_for(expected, NOTHING_KNOWN) == "abstract.json"
     found = validate_document(expected, RECORD, context_version=1)
     assert found.ok, [item.code for item in found.items]
     assert not [item for item in found.items if item.code.startswith("LAE-SHACL")]
@@ -1007,7 +1008,7 @@ def test_set_typical_member() -> None:
     assert returns(fixture, "get_path") == [[new_haven], [manet]]
     assert errors(fixture) == []
 
-    assert schema_name_for(expected) == "set.json"
+    assert schema_name_for(expected, NOTHING_KNOWN) == "set.json"
     _valid(expected)
 
 
@@ -1057,5 +1058,5 @@ def test_period_extent() -> None:
     assert returns(fixture, "get_path") == [[century], [europe]]
     assert errors(fixture) == []
 
-    assert schema_name_for(expected) == "event.json"
+    assert schema_name_for(expected, NOTHING_KNOWN) == "event.json"
     _valid(expected)

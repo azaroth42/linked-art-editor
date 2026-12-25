@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -191,7 +191,14 @@ describe("DimensionWidget: Part measured (issue #240)", () => {
       ],
     });
     render(doc);
-    await user.selectOptions(await partSelect(), "Sheet");
+    const select = await partSelect();
+    // Usable once the server has said what LUX's concept stands for (nothing, here).
+    await waitFor(() =>
+      expect(
+        within(select).getByRole<HTMLOptionElement>("option", { name: "Sheet" }).disabled,
+      ).toBe(false),
+    );
+    await user.selectOptions(select, "Sheet");
     expect(dimensions(doc)[0]?.assigned_by).toEqual([
       { type: "AttributeAssignment", id: "<node>", classified_as: [{ id: SHEET, type: "Type" }] },
     ]);

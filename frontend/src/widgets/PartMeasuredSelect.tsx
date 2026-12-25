@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import { conceptKey, type EquivalentsOf, keysOf } from "../vocab/concepts.ts";
 import {
   ASSIGNMENT,
   assignmentKey,
@@ -17,7 +18,8 @@ import { TermSelect } from "./TermSelect.tsx";
 import type { Reference } from "./vocab.ts";
 
 /** What the assignment is, not what was measured: not listed (see below). */
-const IMPLIED: ReadonlySet<string> = new Set([MEASURING]);
+const isMeasuring = (reference: Reference, known: EquivalentsOf) =>
+  keysOf(reference.id, reference.equivalents ?? [], known).includes(conceptKey(MEASURING));
 
 interface PartMeasuredSelectProps {
   /** The `Dimension` node. */
@@ -50,15 +52,15 @@ export function PartMeasuredSelect({
   // Subscribes to the assignments, so that this re-renders when one is added or removed.
   useYPath(env.doc, "assigned_by", { base: entry });
   const assignments = assignmentsOf(env.doc, entry);
-  const claim = (reference: Reference) =>
-    reference.id !== MEASURING &&
-    (claimsAll || (vocabulary !== null && claims(vocabulary, reference)));
+  const claim = (reference: Reference, known: EquivalentsOf) =>
+    !isMeasuring(reference, known) &&
+    (claimsAll || (vocabulary !== null && claims(vocabulary, reference, known)));
   const common = {
     vocabulary,
     property: "classified_as",
     referenceType: "Type",
     claim,
-    implied: IMPLIED,
+    implied: isMeasuring,
   };
   if (assignments.length <= 1) {
     return (

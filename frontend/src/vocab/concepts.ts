@@ -72,6 +72,11 @@ export function addresses(reference: unknown, known: EquivalentsOf): string[] {
   return keysOf(typeof id === "string" ? id : null, statedEquivalents(reference), known);
 }
 
+/** Whether `reference` (JSON) stands for the concept at `uri`. */
+export function isConcept(reference: unknown, uri: string, known: EquivalentsOf): boolean {
+  return addresses(reference, known).includes(conceptKey(uri));
+}
+
 /** The first of {@link addresses} that is in `wanted`, a set of {@link conceptKey}s, or `null`. */
 export function standsFor(
   reference: unknown,

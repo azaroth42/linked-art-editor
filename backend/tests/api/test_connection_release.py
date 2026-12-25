@@ -158,8 +158,9 @@ async def published_painting(
 
 def selection_of(selector: str, member_of: str, word: str) -> dict[str, Any]:
     """The body of a selection by ``selector``; ``member_of`` is the URI of a Set."""
-    if selector == "search":
-        return {"selector": {"search": {"q": word}}}
+    if selector == "search":  # a facet: the concepts of its value are read before QLever is asked
+        facet = {"facet.classified_as": ["http://vocab.getty.edu/aat/300033618"]}
+        return {"selector": {"search": {"q": word} | facet}}
     if selector == "set":
         return {"selector": {"set": str(id_of(member_of))}}
     return {"selector": {"uses": True}, "old_uris": [member_of]}

@@ -7,6 +7,7 @@ import { BUNDLE, draft, ORIGIN, renderWidget } from "../widgets/testing.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import type { SlotFocusRequest } from "./slotFocus.ts";
 import { PROFILE } from "./validation/testing.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 afterEach(() => {
   cleanup();
@@ -24,6 +25,7 @@ function Harness({ initial, onDone }: { initial: SlotFocusRequest; onDone: () =>
     <>
       <ProfileRenderer
         profile={PROFILE}
+        known={NOTHING_KNOWN}
         doc={doc}
         origin={ORIGIN}
         disabled={false}

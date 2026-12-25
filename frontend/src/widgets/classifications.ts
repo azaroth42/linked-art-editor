@@ -15,26 +15,34 @@ import type {
   UiProfile,
   VocabBundle,
 } from "../api/hooks/editing.ts";
+import { type EquivalentsOf, keysOf } from "../vocab/concepts.ts";
+import { namesOneOf, termWithKey } from "../vocab/useVocabBundle.ts";
 import { boundVocabularyIds, findVocabulary, type Reference } from "./vocab.ts";
 
 /**
  * Whether `vocabulary` claims `reference` as `TermSelect`'s value: one of its terms, or for a
  * rule set a reference with one of the rule's metatypes inline (`classified_as`, ADR-0032) or,
  * for a rule with neither metatypes nor broader roots, of one of the rule's `classes`. The
- * rule's `exclusions` are never claimed.
+ * rule's `exclusions` are never claimed. Every address counts that the reference, or a metatype of
+ * it, stands for.
  */
-export function claims(vocabulary: BundleVocabulary, reference: Reference): boolean {
+export function claims(
+  vocabulary: BundleVocabulary,
+  reference: Reference,
+  known: EquivalentsOf,
+): boolean {
   const rule = vocabulary.rule ?? null;
-  if (rule?.exclusions.includes(reference.id)) {
+  const keys = keysOf(reference.id, reference.equivalents ?? [], known);
+  if (rule !== null && namesOneOf(rule.exclusions, keys)) {
     return false;
   }
-  if (vocabulary.terms.some((term) => term.uri === reference.id)) {
+  if (termWithKey(vocabulary, keys) !== null) {
     return true;
   }
   if (vocabulary.mode !== "rule" || rule === null) {
     return false;
   }
-  if (reference.metatypes.some((uri) => rule.metatype_uris.includes(uri))) {
+  if (reference.metatypes.some((uri) => namesOneOf(rule.metatype_uris, keysOf(uri, [], known)))) {
     return true;
   }
   return (

@@ -103,9 +103,9 @@ def _objects(value: Any) -> Iterator[Mapping[str, Any]]:
             yield from _objects(item)
 
 
-def inline_metatypes(jsonld: Mapping[str, Any]) -> dict[str, set[str]]:
-    """Return concept URI → the metatype URIs ``jsonld`` gives it (see the module docstring)."""
-    found: dict[str, set[str]] = {}
+def metatype_references(jsonld: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    """``(concept URI, metatype reference)`` for each metatype ``jsonld`` gives a concept (see the
+    module docstring); the reference has a string ``id``."""
     for node in _objects(jsonld):
         concept, kind = node.get("id"), node.get("type")
         # A ``type`` that is not a string (a list, an object) is a schema violation, not a class.
@@ -115,7 +115,14 @@ def inline_metatypes(jsonld: Mapping[str, Any]) -> dict[str, set[str]]:
             continue
         for entry in _as_list(node.get(CLASSIFIED_AS)):
             if isinstance(entry, Mapping) and isinstance(entry.get("id"), str):
-                found.setdefault(concept, set()).add(entry["id"])
+                yield concept, entry
+
+
+def inline_metatypes(jsonld: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Return concept URI → the metatype URIs ``jsonld`` gives it (see the module docstring)."""
+    found: dict[str, set[str]] = {}
+    for concept, entry in metatype_references(jsonld):
+        found.setdefault(concept, set()).add(entry["id"])
     return found
 
 

@@ -11,6 +11,7 @@ import { stubLocaleFetch } from "../i18n/testing.ts";
 import { isPublication, publicationSummaries, timespanText } from "./publication.ts";
 import { PublicationWidget } from "./PublicationWidget.tsx";
 import { AAT, BUNDLE, ORIGIN, projected, RECORD_URI, renderWidget, slot } from "./testing.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // Issue #204: the publication of a text, `used_for` an Activity classified as Publishing with
 // its publisher, date and place (linked.art Document page, "Creation and Publication").
@@ -214,12 +215,15 @@ describe("PublicationWidget (issue #204)", () => {
 
 describe("publication.ts", () => {
   it("knows a publication by its type or the type's equivalent", () => {
-    expect(isPublication({ classified_as: [{ id: PUBLISHING }] })).toBe(true);
+    expect(isPublication({ classified_as: [{ id: PUBLISHING }] }, NOTHING_KNOWN)).toBe(true);
     expect(
-      isPublication({ classified_as: [{ id: LUX_PUBLISHING, equivalent: [{ id: PUBLISHING }] }] }),
+      isPublication(
+        { classified_as: [{ id: LUX_PUBLISHING, equivalent: [{ id: PUBLISHING }] }] },
+        NOTHING_KNOWN,
+      ),
     ).toBe(true);
-    expect(isPublication({ classified_as: [{ id: EDITING }] })).toBe(false);
-    expect(isPublication({})).toBe(false);
+    expect(isPublication({ classified_as: [{ id: EDITING }] }, NOTHING_KNOWN)).toBe(false);
+    expect(isPublication({}, NOTHING_KNOWN)).toBe(false);
   });
 
   it("summarises activities for a Grid cell", () => {
@@ -242,6 +246,7 @@ describe("publication.ts", () => {
           { classified_as: [{ id: EDITING, _label: "Editing" }] },
         ],
         label,
+        NOTHING_KNOWN,
       ),
     ).toEqual([
       {

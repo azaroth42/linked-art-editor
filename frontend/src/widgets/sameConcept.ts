@@ -8,7 +8,7 @@
  * It is a rule about two references: it is not followed through a third.
  */
 import { parsePath } from "../crdt/pathSyntax.ts";
-import { type EquivalentsOf, keysOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
+import { type EquivalentsOf, keysOf } from "../vocab/concepts.ts";
 import type { Reference } from "./vocab.ts";
 
 /**
@@ -33,7 +33,7 @@ export function isConceptList(path: string): boolean {
 export function findSame(
   held: readonly Reference[],
   uri: string,
-  equivalentsOf: EquivalentsOf = NOTHING_KNOWN,
+  equivalentsOf: EquivalentsOf,
 ): Reference | null {
   const wanted = new Set(keysOf(uri, [], equivalentsOf));
   return (

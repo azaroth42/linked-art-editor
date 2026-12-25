@@ -6,18 +6,18 @@ import { useYPath } from "../crdt/useYPath.ts";
 import { intlLocale } from "../i18n/formatters.ts";
 import { removeReference, valuesAt } from "./edits.ts";
 import { useLanguage, useSlotText, useWidgetEnv, type WidgetProps } from "./environment.ts";
-import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
+import { LANGUAGE_URIS } from "./languages.ts";
 import { ReferenceList } from "./ReferenceList.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { FIELD, HELP, LABEL, ROW, SELECT, SMALL_BUTTON } from "./styles.ts";
 import { useAlreadyGiven } from "./useAlreadyGiven.ts";
-import type { Reference } from "./vocab.ts";
+import { languageOf, type Reference } from "./vocab.ts";
 
 /**
  * `language` (issue #204): the languages of a text, `language` references to `Language`
- * concepts. Each is listed with a remove button, named by `Intl.DisplayNames` when it is one of
- * the AAT languages of `languages.ts` (the table the `Name` and statement language selects use),
- * else by its label; a language outside the table (LUX's and YUL's own concepts) is shown and
+ * concepts. Each is listed with a remove button, named by `Intl.DisplayNames` when it is, or
+ * stands for, one of the AAT languages of `languages.ts` (the table the `Name` and statement
+ * language selects use), else by its label; a language outside the table (LUX's and YUL's own concepts) is shown and
  * kept. "Add language" offers the table's languages by name, those already present
  * (`useAlreadyGiven.ts`) disabled, and adds the AAT concept: `{id, type: "Language"}`, one write
  * and one undo step.
@@ -52,8 +52,8 @@ export function LanguagesWidget({ slot, base }: WidgetProps) {
     [names, language],
   );
   const nameFor = (reference: Reference): string | null => {
-    const tag = LANGUAGE_TAGS.get(reference.id);
-    return tag === undefined ? null : (names.of(tag) ?? tag);
+    const tag = languageOf(reference, env.known);
+    return tag === null ? null : (names.of(tag) ?? tag);
   };
 
   const add = () => {
