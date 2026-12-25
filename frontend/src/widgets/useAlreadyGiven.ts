@@ -6,8 +6,9 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { useEntityLabels } from "../vocab/useEntityLabels.ts";
-import { findSame, isConceptList, NO_EQUIVALENTS } from "./sameConcept.ts";
+import { findSame, isConceptList } from "./sameConcept.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
 import type { Reference } from "./vocab.ts";
 
@@ -49,7 +50,7 @@ export function useAlreadyGiven(
 
   const equivalentsOf = compared
     ? (uri: string) => (values.facts.get(uri) ?? terms.facts.get(uri))?.equivalents ?? []
-    : NO_EQUIVALENTS;
+    : NOTHING_KNOWN;
   const find = (uri: string) => findSame(held, uri, equivalentsOf);
   return {
     find,

@@ -8,6 +8,7 @@
  * It is a rule about two references: it is not followed through a third.
  */
 import { parsePath } from "../crdt/pathSyntax.ts";
+import { type EquivalentsOf, keysOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import type { Reference } from "./vocab.ts";
 
 /**
@@ -28,29 +29,16 @@ export function isConceptList(path: string): boolean {
   return CONCEPT_LISTS.has(parsePath(path).at(-1)?.key ?? "");
 }
 
-/** `uri` for comparison: `http` and `https` are the same address. */
-export function conceptKey(uri: string): string {
-  return uri.replace(/^https?:/i, "");
-}
-
-/** What is known of the other addresses of a concept. */
-export type EquivalentsOf = (uri: string) => readonly string[];
-
-/** Nothing is known of any equivalents: only the same address is the same. */
-export const NO_EQUIVALENTS: EquivalentsOf = () => [];
-
 /** The first of `held` that names the same concept as `uri`, or `null`. */
 export function findSame(
   held: readonly Reference[],
   uri: string,
-  equivalentsOf: EquivalentsOf = NO_EQUIVALENTS,
+  equivalentsOf: EquivalentsOf = NOTHING_KNOWN,
 ): Reference | null {
-  const wanted = new Set([uri, ...equivalentsOf(uri)].map(conceptKey));
+  const wanted = new Set(keysOf(uri, [], equivalentsOf));
   return (
-    held.find((reference) =>
-      [reference.id, ...(reference.equivalents ?? []), ...equivalentsOf(reference.id)].some(
-        (address) => wanted.has(conceptKey(address)),
-      ),
+    held.find(({ id, equivalents = [] }) =>
+      keysOf(id, equivalents, equivalentsOf).some((key) => wanted.has(key)),
     ) ?? null
   );
 }

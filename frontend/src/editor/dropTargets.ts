@@ -37,13 +37,9 @@ import { addAssigner } from "../widgets/assignments.ts";
 import { classificationGroups, type ClassificationGroup } from "../widgets/classifications.ts";
 import { referencesAt, replaceReferences, setReference } from "../widgets/edits.ts";
 import { addAgentContributor, AGENT_CLASSES } from "../widgets/production.ts";
-import {
-  type EquivalentsOf,
-  findSame,
-  isConceptList,
-  NO_EQUIVALENTS,
-} from "../widgets/sameConcept.ts";
+import { findSame, isConceptList } from "../widgets/sameConcept.ts";
 import type { RefPayload } from "../workbench/refPayload.ts";
+import { type EquivalentsOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import {
   type EntityLabelRouting,
   getVocabulary,
@@ -299,7 +295,7 @@ export function applyDrop(
   target: DropTarget,
   payload: RefPayload,
   origin: object,
-  equivalentsOf: EquivalentsOf = NO_EQUIVALENTS,
+  equivalentsOf: EquivalentsOf = NOTHING_KNOWN,
 ): DropResult {
   const { slot } = target;
   const reference = newReference(payload);

@@ -772,6 +772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vocab/recognised-concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recognised Concepts
+         * @description The records here that stand for a language, Primary Name or another recognised concept.
+         */
+        get: operations["recognised_concepts_api_vocab_recognised_concepts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vocab/{vocabulary_id}/terms": {
         parameters: {
             query?: never;
@@ -3850,6 +3870,16 @@ export interface components {
             output_tail: string | null;
         };
         /**
+         * RecognisedConceptsBody
+         * @description The concept records here that stand for a recognised concept.
+         */
+        RecognisedConceptsBody: {
+            /** Known */
+            known: {
+                [key: string]: string[];
+            };
+        };
+        /**
          * RecordCreate
          * @description Body of ``POST /api/records``.
          */
@@ -6296,6 +6326,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    recognised_concepts_api_vocab_recognised_concepts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognisedConceptsBody"];
+                };
+            };
+            /** @description If-None-Match matched */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

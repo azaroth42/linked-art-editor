@@ -4326,3 +4326,27 @@ first (*Paracryphiaceae* has six, and "angiosperms", which has none, is also mar
 `equivalent` is followed one step; facets of the same concept are merged when they are read, so a
 record that holds both a concept and its copy is counted twice in that value; an edited language
 concept reaches the stored labels within a day.
+
+**Implementation notes, PR 1 (resolver).** None needs an answer from the owner.
+
+- *Where the list lives.* `RECOGNISED`, `RecognisedConcepts` and `load_recognised` are in
+  `lae.vocab.recognised`, not in `lae.vocab.equivalents` as contract §2.2 has it: `lae.labels` needs
+  the pure functions of the one, and the other needs the language table of `lae.labels`, so one
+  module would import itself. The constants for the EDTF datatype and the provenance activity
+  moved there, and `lae.validation` takes them from it.
+- *Unique identifier types.* The contract names one; Laertes ships two (accession number 300312355,
+  system number 300435704), and `lae.curation.clone` reads them from the flags of the installation's
+  Value Set, not from a constant. Both shipped ones are in the list. An installation that flags
+  another type is not covered by it, so place 12 of §3 should use `load_equivalents` for a clone.
+- *The index has `fastupdate = off`*, which the statement in contract §2.2.3 does not. With GIN's
+  default, each new version of a concept record waits in an unsorted list that every lookup reads
+  whole until the next vacuum. Measured on the 157,574 concepts of the test database (a copy, load
+  average 45 to 50): p50 / p95 of the lookup 35 / 42 ms right after a bulk load and 14 / 18 ms after
+  2,000 updates with the default, against 1.4 / 1.9 ms in the same state without the list. The bulk
+  load took 3.0 s either way. The limit of §8 is 5 ms.
+- *Never-published concepts.* The contract counts only published data. `load_recognised` and
+  `load_same` do. `load_equivalents` (#359) also reads the row of a concept that has never been
+  published, which can hold the `equivalent` of the template it was made from. Its tests insert
+  such rows and the contract keeps them unchanged, so it was left as it is. Today that affects
+  only the warning `LAE-RULE-006` and the pickers. PR 6 should add `version > 0` there before more
+  places use it, and change those tests.

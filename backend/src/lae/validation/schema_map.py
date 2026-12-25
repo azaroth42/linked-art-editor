@@ -24,9 +24,11 @@ from jsonschema import Draft7Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
+from lae.vocab import recognised
+
 SCHEMA_DIR: Final = Path(__file__).resolve().parents[4] / "profiles" / "schema"
 SCHEMA_BASE_URI: Final = "https://linked.art/api/1.0/schema/"
-PROVENANCE_ACTIVITY: Final = "http://vocab.getty.edu/aat/300055863"
+PROVENANCE_ACTIVITY: Final = recognised.PROVENANCE_ACTIVITY
 PROVENANCE_SCHEMA: Final = "provenance.json"
 
 SCHEMA_BY_TYPE: Final[Mapping[str, str]] = MappingProxyType(
