@@ -261,6 +261,19 @@ def any_string(text: str) -> bytes:
     return bytes([0x77]) + var_string(text)
 
 
+def any_integer(value: int) -> bytes:
+    """A lib0 "any" integer (tag 125) of any size: bit 6 of the first byte is the sign."""
+    rest = abs(value) >> 6
+    first = (0x40 if value < 0 else 0) | (abs(value) & 0x3F)
+    return bytes([0x7D, first | 0x80]) + var_uint(rest) if rest else bytes([0x7D, first])
+
+
+def subdocument(options: bytes) -> bytes:
+    """An item setting ``k`` of the root ``other`` to the subdocument ``g`` with an "any" value
+    as its options."""
+    return b"\x29\x01" + var_string("other") + var_string("k") + var_string("g") + options
+
+
 def section(client: int, clock: int, *structs: bytes) -> bytes:
     """One client's structs in a Yjs v1 update, the first at ``clock``."""
     return var_uint(len(structs)) + var_uint(client) + var_uint(clock) + b"".join(structs)

@@ -107,6 +107,7 @@ One attempt, no retry; pending tasks are drained for ``DRAIN_SECONDS`` when the 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import contextlib
@@ -186,6 +187,14 @@ CLOSE_UNAUTHENTICATED: Final = 4401
 CLOSE_NOT_FOUND: Final = 4404
 CLOSE_NOT_EDITABLE: Final = 4410
 CLOSE_UNREADABLE_DRAFT: Final = 4423
+
+GRACEFUL_SECONDS: Final = 15
+"""How long uvicorn waits for sockets and requests to end when the process stops; then it cancels
+them, and the rooms are stopped (``InMemoryRoomManager.stop``). Without it a socket whose updates
+wait for a database that does not answer would keep the process alive (issue #363)."""
+
+DISPOSE_SECONDS: Final = 5.0
+"""How long the process waits for its database connections to close when it stops."""
 
 TOKEN_REQUIRED_ENVS: Final = frozenset({"staging", "production"})
 """Environments in which ``LAE_INTERNAL_TOKEN`` must be set for ``crdt-ws`` to start."""
@@ -753,8 +762,10 @@ def create_crdt_app(
                 await channel.close_all()
                 await manager.stop()
         finally:
-            await lock.release()
-            await engine.dispose()
+            with contextlib.suppress(TimeoutError):  # PostgreSQL sees the connections end anyway
+                async with asyncio.timeout(DISPOSE_SECONDS):
+                    await lock.release()
+                    await engine.dispose()
 
     app = FastAPI(title="Laertes: crdt-ws", version=lae.__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -801,5 +812,6 @@ def main(settings: Settings) -> int:
         log_level=settings.log_level,
         access_log=False,
         server_header=False,
+        timeout_graceful_shutdown=GRACEFUL_SECONDS,
     )
     return 0

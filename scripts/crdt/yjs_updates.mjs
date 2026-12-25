@@ -27,7 +27,12 @@ function record(name, edit, { gc = true, clientID = 1 } = {}) {
 const values = {
   integers: [0, 1, 63, 64, -1, -64, 8191, 8192, 2 ** 31 - 1, -(2 ** 31 - 1), 2 ** 31, 2 ** 53 - 1],
   floats: [0.5, 1.1, -2.25, 1e300, Number.NaN, Infinity],
+  // Yjs writes an integer as such up to 2^31 - 1 and as a float beyond: none of these is refused.
+  "integers near 2^53": [2 ** 53 - 2, 2 ** 53, 2 ** 53 + 2, 2 ** 60 + 2 ** 10, 2 ** 63].flatMap(
+    (value) => [value, -value],
+  ),
   bigints: [1n, -1n, 2n ** 62n],
+  "bigints near 2^53": [2n ** 53n - 1n, 2n ** 53n + 1n, -(2n ** 53n) - 1n, 2n ** 63n - 1n],
   constants: [null, undefined, true, false],
   strings: ["", "a", "é", "日本", "😀", "x".repeat(300)],
   bytes: [new Uint8Array(0), new Uint8Array([1, 2, 255])],
@@ -47,6 +52,11 @@ record("shared types", (doc) => {
   map.set("element", new Y.XmlElement("p"));
   map.set("xmltext", new Y.XmlText("t"));
   map.set("subdocument", new Y.Doc({ guid: "g", autoLoad: true }));
+});
+record("subdocuments", (doc) => {
+  const map = doc.getMap("other");
+  const options = [{}, { gc: false }, { meta: null }, { meta: { a: 1 }, autoLoad: true }];
+  options.forEach((opts, i) => map.set(`k${i}`, new Y.Doc({ guid: `g${i}`, ...opts })));
 });
 for (const gc of [true, false]) {
   record(
