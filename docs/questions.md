@@ -13,6 +13,9 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (where the reference card's link to a record goes; issue #374). The owner's
+words: "Lets do link to read only page, button to edit". Detail: "Issue #374" below.
+
 **Answered 2026-12-24** (owner-questions B53, language order and `equivalent`; issue #368). The
 owner's words:
 - To item 1 (should all of the product use the card's order?): "Yes, all languages should use the
@@ -4436,3 +4439,9 @@ where the code does not do what contract §5.1 says word for word; the contract 
 *Measured* (contract §5.2 has the table): on a copy with 875,314 records and all of AAT, ULAN and TGN. The TGN
 labels that change are 31 %, as contract §0.2 says, not the 5.1 % of PR 2, whose sample was the
 start of the file.
+
+## Issue #374
+
+The reference card linked a record here to the editor ("Open record", which starts a draft) and to
+its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
+edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.
