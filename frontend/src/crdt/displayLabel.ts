@@ -35,6 +35,19 @@ function labelsByLanguage(jsonld: JsonObject, known: EquivalentsOf): Map<string,
   return labels;
 }
 
+/**
+ * The language of `text`, as `label_language` in `lae.labels.transclude`: `und` is none. A name in
+ * several languages has the first that `order` asks for.
+ */
+function languageOf(
+  labels: ReadonlyMap<string, string>,
+  text: string,
+  order: readonly string[],
+): string | null {
+  const tags = [...labels.keys()].filter((tag) => tag !== UNDETERMINED && labels.get(tag) === text);
+  return matchTag(tags, order);
+}
+
 /** The label of `jsonld` for `order`, or `null` for a record that has none yet. */
 export function displayLabel(
   jsonld: JsonObject,
@@ -45,10 +58,8 @@ export function displayLabel(
   const labels = labelsByLanguage(jsonld, known);
   const matched = matchTag(labels.keys(), order);
   if (matched !== null) {
-    return {
-      text: normalizeLabel(labels.get(matched) ?? ""),
-      language: matched === UNDETERMINED ? null : matched,
-    };
+    const text = labels.get(matched) ?? "";
+    return { text: normalizeLabel(text), language: languageOf(labels, text, order) };
   }
   const derived = deriveLabel(jsonld, labelLanguage, known);
   if (derived !== null) {

@@ -23,7 +23,8 @@ from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.recognised import recognised_in
 from tests.api.conftest import AAT, CONTEXT_URL, auth_headers, id_of, insert_record, new_uri
 from tests.auth.conftest import Served
-from tests.search.conftest import put_label
+from tests.autocomplete.support import set_state
+from tests.search.conftest import put_label, word
 
 CARD = "/api/entities/card"
 DESCRIPTION = {"id": f"{AAT}300435416", "type": "Type"}
@@ -388,6 +389,32 @@ async def test_names_are_in_the_users_language(
     assert found["classifications"][0]["label"] == label
     assert found["identifiers"][0]["type"]["label"] == label
     assert found["context"] == label
+
+
+@pytest.mark.parametrize("asked", ["en", "en-GB,en;q=0.9", "fr-FR,fr;q=0.9,en;q=0.8", "de", "ja"])
+async def test_the_card_and_the_lists_give_one_name(
+    served: Served, db_engine: AsyncEngine, db_url: str, viewer: dict[str, str], asked: str
+) -> None:
+    """Issue #368: the card had an order of its own, and a tenth of the names differed."""
+    await set_state(db_url)
+    key = word()
+    shapes = [
+        [name(f"{key} heading", primary=True), name(f"{key} English", EN, primary=True)],
+        [name(f"{key} English", EN, primary=True), name(f"{key} français", FR)],
+        [name(f"{key} Deutsch", DE), name(f"{key} français", FR)],
+        [name(f"{key} heading"), name(f"{key} English", EN), name(f"{key} français", FR)],
+    ]
+    uris = [await named_concept(db_engine, names) for names in shapes]
+    headers = {**viewer, "Accept-Language": asked}
+    cards = {uri: (await card(served, headers, uri))["label"] for uri in uris}
+    typed = await served.client.get(
+        "/api/search/autocomplete", params={"q": key, "types": "Type"}, headers=headers
+    )
+    assert {hit["id"]: hit["label"] for hit in typed.json()} == cards
+    # References in a record, as its form and the grid read them.
+    uri = await person(db_engine, classified_as=[{"id": uri, "type": "Type"} for uri in uris])
+    record = await served.client.get(f"/api/records/{id_of(uri)}", headers=headers)
+    assert {node["id"]: node["_label"] for node in record.json()["classified_as"]} == cards
 
 
 async def test_a_primary_name_is_shown_before_one_in_the_users_language(

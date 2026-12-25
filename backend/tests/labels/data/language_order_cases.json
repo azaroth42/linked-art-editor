@@ -1,5 +1,5 @@
 {
-  "about": "Shared by backend/tests/labels/test_order.py and frontend/src/crdt/languageOrder.test.ts (contract 1.19c §2.1, §7.1). `asked` is what a header, a stored list or the browser gives; `order` is language_order, separated by spaces.",
+  "about": "Shared by backend/tests/labels/test_order.py and frontend/src/crdt/languageOrder.test.ts (contract 1.19c §2.1, §7.1). `asked` is what a header, a stored list or the browser gives; `order` is language_order, separated by spaces. `labels`: what match_label takes. `records`: names as [content, language, primary], and the label and its language that the server and displayLabel.ts give a record.",
   "cases": [
     {"name": "en", "asked": ["en"], "chosen": false, "label_language": "en", "order": "en und"},
     {"name": "en-GB en", "asked": ["en-GB", "en"], "chosen": false, "label_language": "en", "order": "en-GB en und"},
@@ -32,5 +32,24 @@
     {"name": "stored regional English", "asked": ["en-GB"], "chosen": true, "label_language": "en", "order": "en-GB en und"},
     {"name": "stored English between", "asked": ["fr", "en-GB", "de"], "chosen": true, "label_language": "en", "order": "fr en-GB en de und"},
     {"name": "English labels do not matter once asked", "asked": ["ja"], "chosen": false, "label_language": "de", "order": "ja und en"}
+  ],
+  "labels": [
+    {"name": "plain English is the term the AAT prefers (#375)", "labels": {"en": "grayscale", "en-GB": "greyscale", "en-US": "grayscale"}, "order": "en und", "label": "grayscale"},
+    {"name": "and so is the English at the end of an order", "labels": {"en": "grayscale", "en-GB": "greyscale", "en-US": "grayscale"}, "order": "fr und en", "label": "grayscale"},
+    {"name": "a region asked for is given", "labels": {"en": "grayscale", "en-GB": "greyscale", "en-US": "grayscale"}, "order": "en-GB en und", "label": "greyscale"},
+    {"name": "the exact tag before a private one", "labels": {"en": "meters per second", "en-x-abbr": "m/s"}, "order": "fr und en", "label": "meters per second"},
+    {"name": "longer tags only: the alphabetically first", "labels": {"en-US": "color", "en-GB": "colour"}, "order": "en und", "label": "colour"},
+    {"name": "no language is not a script without a language", "labels": {"und-Latn": "x", "en": "y"}, "order": "fr und en", "label": "y"},
+    {"name": "none asked for", "labels": {"de": "x"}, "order": "fr und en", "label": null}
+  ],
+  "records": [
+    {"name": "no language has no language", "names": [["1234", null, true], ["Name", "en", true]], "order": "fr und en", "label": "1234", "language": null},
+    {"name": "one text with and without a language", "names": [["Name", null, true], ["Name", "en", true]], "order": "fr und en", "label": "Name", "language": "en"},
+    {"name": "one text in two languages", "names": [["Name", "en", true], ["Name", "fr", true]], "order": "fr und en", "label": "Name", "language": "fr"},
+    {"name": "a primary name before one asked for", "names": [["Nom", "fr", false], ["Name", "en", true]], "order": "fr und en", "label": "Name", "language": "en"},
+    {"name": "the first of a language", "names": [["Nom", "fr", true], ["Autre", "fr", true]], "order": "fr und en", "label": "Nom", "language": "fr"},
+    {"name": "a region of the language", "names": [["Autre", "de", true], ["Nom", "fr-CA", true]], "order": "fr und en", "label": "Nom", "language": "fr-CA"},
+    {"name": "none asked for: the default label", "names": [["Bild", "de", false], ["絵", "ja", false]], "order": "fr und en", "label": "Bild", "language": "de"},
+    {"name": "an empty name does not count", "names": [["", null, true], ["Bild", "de", true]], "order": "fr und en", "label": "Bild", "language": "de"}
   ]
 }

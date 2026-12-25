@@ -15,12 +15,13 @@ import lae
 from lae.api.entities import description_of
 from lae.labels.extract import labels_from_record
 from lae.labels.order import Asked, asked_for, language_order, widen
-from lae.labels.transclude import match_label, resolve_label
+from lae.labels.transclude import label_language, match_label, resolve_label
 from lae.vocab.equivalents import NOTHING_KNOWN
 
-CASES: Final[list[dict[str, Any]]] = json.loads(
+SHARED: Final[dict[str, list[dict[str, Any]]]] = json.loads(
     (Path(__file__).parent / "data" / "language_order_cases.json").read_text("utf-8")
-)["cases"]
+)
+CASES: Final = SHARED["cases"]
 PRIMARY: Final = {"id": "http://vocab.getty.edu/aat/300404670", "type": "Type"}
 DESCRIPTION: Final = {"id": "http://vocab.getty.edu/aat/300435416", "type": "Type"}
 
@@ -33,6 +34,23 @@ def order(*tags: str, chosen: bool = False, label_language: str = "en") -> list[
 def test_shared_cases(case: dict[str, Any]) -> None:
     asked = asked_for(case["asked"], chosen=case["chosen"])
     assert " ".join(language_order(asked, case["label_language"])) == case["order"]
+
+
+@pytest.mark.parametrize("case", SHARED["labels"], ids=lambda case: case["name"])
+def test_shared_choices(case: dict[str, Any]) -> None:
+    assert match_label(case["labels"], case["order"].split()) == case["label"]
+
+
+@pytest.mark.parametrize("case", SHARED["records"], ids=lambda case: case["name"])
+def test_shared_records(case: dict[str, Any]) -> None:
+    """The label of a record and its language, as ``displayLabel.ts`` gives them (#375)."""
+    names = [
+        text(content, tag, PRIMARY if primary else {}) for content, tag, primary in case["names"]
+    ]
+    chain = case["order"].split()
+    labels, default = labels_from_record({"identified_by": names}, "en", NOTHING_KNOWN)
+    label = resolve_label(labels, default, chain)
+    assert (label, label_language(labels, label, chain)) == (case["label"], case["language"])
 
 
 def test_asked_and_widen() -> None:

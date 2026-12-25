@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
+import { displayLabel } from "./displayLabel.ts";
 import {
   askedFor,
   chooseText,
@@ -17,11 +19,23 @@ interface Case {
   order: string;
 }
 
+interface SharedCases {
+  cases: Case[];
+  labels: { name: string; labels: Record<string, string>; order: string; label: string | null }[];
+  records: {
+    name: string;
+    names: [content: string, language: string | null, primary: boolean][];
+    order: string;
+    label: string;
+    language: string | null;
+  }[];
+}
+
 const [FILE] = Object.values(
-  import.meta.glob<{ cases: Case[] }>(
-    "../../../backend/tests/labels/data/language_order_cases.json",
-    { eager: true, import: "default" },
-  ),
+  import.meta.glob<SharedCases>("../../../backend/tests/labels/data/language_order_cases.json", {
+    eager: true,
+    import: "default",
+  }),
 );
 const CASES = FILE?.cases ?? [];
 
@@ -47,6 +61,26 @@ describe("languageOrder", () => {
 });
 
 describe("choosing", () => {
+  it.each(FILE?.labels ?? [])("shared: $name", ({ labels, order, label }) => {
+    expect(matchLabel(labels, order.split(" "))).toBe(label);
+  });
+
+  it.each(FILE?.records ?? [])("shared, of a record: $name", (shared) => {
+    const names = shared.names.map(([content, tag, primary]) => ({
+      type: "Name",
+      content,
+      ...(tag === null
+        ? {}
+        : { language: [{ id: `https://ex.org/${tag}`, type: "Language", notation: tag }] }),
+      ...(primary
+        ? { classified_as: [{ id: "http://vocab.getty.edu/aat/300404670", type: "Type" }] }
+        : {}),
+    }));
+    expect(
+      displayLabel({ identified_by: names }, "en", shared.order.split(" "), NOTHING_KNOWN),
+    ).toEqual({ text: shared.label, language: shared.language });
+  });
+
   it("prefers the exact tag, then the alphabetically first longer one", () => {
     expect(matchTag(["fr-FR", "fr", "fr-CA"], ["fr-CA", "fr"])).toBe("fr-CA");
     expect(matchTag(["fr-FR", "fr"], ["fr-CA", "fr"])).toBe("fr");
