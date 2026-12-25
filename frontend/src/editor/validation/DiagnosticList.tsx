@@ -1,4 +1,4 @@
-import { useCallback, useId } from "react";
+import { createContext, useCallback, useContext, useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ProfileSlot } from "../../api/hooks/editing.ts";
@@ -7,7 +7,7 @@ import { useFormatters } from "../../i18n/useFormatters.ts";
 import { SMALL_BUTTON } from "../../widgets/styles.ts";
 import { useLanguage } from "../../widgets/environment.ts";
 import { localized } from "../../widgets/vocab.ts";
-import { isMissingRootLabel, messageParams } from "./messages.ts";
+import { isMissingRootLabel, messageParams, TERM_NOT_OFFERED } from "./messages.ts";
 
 /** A diagnostic with the slot it is about (`locate.ts`), ready to list. */
 export interface LocatedDiagnostic {
@@ -15,7 +15,16 @@ export interface LocatedDiagnostic {
   slot: ProfileSlot | null;
   /** Another record of a publish bundle (a new record this one refers to); absent: this one. */
   recordId?: string | null;
+  /** The name the checked draft gives what the diagnostic points at (`nameAt`), if it has one. */
+  name?: string | null;
 }
+
+/**
+ * The names of the records and terms the record refers to, by address: what the server sent with
+ * the record when it was loaded (`collectReferenceLabels`). The editor provides it, so that a
+ * finding can name a term instead of printing its address; without it nothing is named.
+ */
+export const ReferenceNamesContext = createContext<ReadonlyMap<string, string>>(new Map());
 
 /** A stable key for a diagnostic: what publish matches accepted warnings by, and the params. */
 export function diagnosticKey(diagnostic: Diagnostic, recordId: string | null = null): string {
@@ -32,19 +41,42 @@ export function diagnosticKey(diagnostic: Diagnostic, recordId: string | null = 
  * The localized message of a diagnostic: the `errors` entry of its code with its params (ICU).
  * A code without an entry falls back to the server's `message_en`, then to the code. A missing
  * root `_label` asks for a name instead: the label is derived from it (Step 1.19a).
+ *
+ * A term the field's list does not have (`LAE-VOCAB-002`) is said in the user's words, with the
+ * term's name (`name`, else the name loaded with the record) instead of its address, the list's
+ * identifier and the property path (issue #383); {@link useTechnicalMessage} keeps those.
  */
-export function useDiagnosticMessage(): (diagnostic: Diagnostic) => string {
-  const { t, i18n } = useTranslation(["errors", "editor"]);
-  const { locale } = useFormatters();
+export function useDiagnosticMessage(): (diagnostic: Diagnostic, name?: string | null) => string {
+  const { t } = useTranslation(["errors", "editor"]);
+  const technical = useTechnicalMessage();
+  const names = useContext(ReferenceNamesContext);
   return useCallback(
-    (diagnostic: Diagnostic) => {
+    (diagnostic: Diagnostic, name: string | null = null) => {
       if (isMissingRootLabel(diagnostic)) {
         return t("editor:validation.missing_label");
       }
-      return i18n.exists(`errors:${diagnostic.code}`)
-        ? t(`errors:${diagnostic.code}`, messageParams(diagnostic.params, locale))
-        : diagnostic.message_en || diagnostic.code;
+      if (diagnostic.code === TERM_NOT_OFFERED) {
+        const uri = diagnostic.params.uri;
+        const term = name ?? (typeof uri === "string" ? (names.get(uri) ?? null) : null);
+        return term === null
+          ? t("editor:validation.term_not_offered_unnamed")
+          : t("editor:validation.term_not_offered", { term });
+      }
+      return technical(diagnostic);
     },
+    [t, technical, names],
+  );
+}
+
+/** The message of a diagnostic as its code words it: addresses, identifiers and paths included. */
+export function useTechnicalMessage(): (diagnostic: Diagnostic) => string {
+  const { t, i18n } = useTranslation(["errors", "editor"]);
+  const { locale } = useFormatters();
+  return useCallback(
+    (diagnostic: Diagnostic) =>
+      i18n.exists(`errors:${diagnostic.code}`)
+        ? t(`errors:${diagnostic.code}`, messageParams(diagnostic.params, locale))
+        : diagnostic.message_en || diagnostic.code,
     [t, i18n, locale],
   );
 }
@@ -80,7 +112,7 @@ export function DiagnosticList({ items, onJump = null }: DiagnosticListProps) {
 }
 
 function DiagnosticItem({
-  item: { diagnostic, slot, recordId = null },
+  item: { diagnostic, slot, recordId = null, name = null },
   onJump,
 }: {
   item: LocatedDiagnostic;
@@ -88,7 +120,10 @@ function DiagnosticItem({
 }) {
   const { t } = useTranslation("editor");
   const message = useDiagnosticMessage();
+  const technical = useTechnicalMessage();
   const language = useLanguage();
+  // What the plain sentence leaves out stays one click away, for whoever maintains the lists.
+  const details = diagnostic.code === TERM_NOT_OFFERED;
   const messageId = useId();
   return (
     <li
@@ -99,7 +134,7 @@ function DiagnosticItem({
       <span id={messageId} className="text-ink">
         {t("validation.item", {
           severity: t(`validation.severity.${diagnostic.severity}`),
-          message: message(diagnostic),
+          message: message(diagnostic, name),
         })}
       </span>
       {recordId !== null && (
@@ -122,8 +157,19 @@ function DiagnosticItem({
         <span className="text-sm text-ink-muted">
           {diagnostic.path === ""
             ? t("validation.whole_record")
-            : t("validation.location", { path: diagnostic.path })}
+            : details
+              ? t("validation.no_field")
+              : t("validation.location", { path: diagnostic.path })}
         </span>
+      )}
+      {details && (
+        <details className="text-sm text-ink-muted">
+          <summary className="w-fit cursor-pointer py-0.5">{t("validation.details")}</summary>
+          <p className="break-words" dir="ltr">
+            {technical(diagnostic)}
+          </p>
+          <p className="break-words">{t("validation.location", { path: diagnostic.path })}</p>
+        </details>
       )}
     </li>
   );

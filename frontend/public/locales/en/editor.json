@@ -458,7 +458,11 @@
     "whole_record": "This applies to the record as a whole.",
     "location": "Location in the record: {path}",
     "other_record": "In the new record {id}, which this record refers to.",
-    "missing_label": "Give the record a name; its label is taken from the name."
+    "missing_label": "Give the record a name; its label is taken from the name.",
+    "term_not_offered": "“{term}” is not one of the terms this field offers.",
+    "term_not_offered_unnamed": "A term that has no name here is not one of the terms this field offers.",
+    "no_field": "No field of this form shows it.",
+    "details": "Details"
   },
   "publish": {
     "open": "Publish…",
