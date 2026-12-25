@@ -121,13 +121,13 @@ async def read_labels(dsn: str) -> list[tuple[str, str]]:
     return [(row[1], row[2]) for row in sorted(rows, key=lambda row: row[0])]
 
 
-async def read_values(qlever: httpx.AsyncClient) -> dict[str, list[str]]:
-    """The 50 most frequent values of each reference facet."""
+async def read_values(qlever: httpx.AsyncClient, most: int = 50) -> dict[str, list[str]]:
+    """The ``most`` most frequent values of each reference facet."""
     found = {}
     for name in REFERENCE_FACETS:
         query = (
             f"SELECT ?v (COUNT(?s) AS ?n) WHERE {{ ?s <{SEARCH_NS}{name}> ?v }} "
-            "GROUP BY ?v ORDER BY DESC(?n) ?v LIMIT 50"
+            f"GROUP BY ?v ORDER BY DESC(?n) ?v LIMIT {most}"
         )
         headers = {"Accept": "application/sparql-results+json"}
         response = await qlever.post("/", data={"query": query}, headers=headers, timeout=300)
