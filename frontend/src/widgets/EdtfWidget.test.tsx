@@ -110,7 +110,11 @@ describe("EdtfWidget", () => {
     await user.clear(input);
     await user.type(input, "1503/1");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText(/^This is not an EDTF date/)).toBeTruthy();
+    expect(
+      screen.getByText(/^This date is not understood\. Examples: 1642 \(a year\)/),
+    ).toBeTruthy();
+    // Nothing this could mean is known, so nothing is offered.
+    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
     await user.clear(input);
     await user.type(input, "1519/1503");
     expect(screen.getByText("This interval ends before it starts.")).toBeTruthy();
@@ -130,6 +134,31 @@ describe("EdtfWidget", () => {
       begin_of_the_begin: "1503-01-01T00:00:00Z",
       end_of_the_end: "1519-12-31T23:59:59Z",
     });
+  });
+
+  it("offers the EDTF a date written the usual way means, and writes it when chosen", async () => {
+    const user = userEvent.setup();
+    const doc = draft();
+    renderWidget(<EdtfWidget slot={DATE} base={null} />, doc);
+    const input = await screen.findByLabelText("Production Date");
+    await user.type(input, "c. 1905");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(projected(doc).produced_by).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Use 1905~" }));
+    expect(input).toHaveProperty("value", "1905~");
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    expect(document.activeElement).toBe(input);
+    expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+    expect((projected(doc).produced_by as { timespan: object }).timespan).toMatchObject({
+      identified_by: [{ type: "Name", content: "1905~", classified_as: [EDTF_NAME] }],
+      begin_of_the_begin: "1905-01-01T00:00:00Z",
+      end_of_the_end: "1905-12-31T23:59:59Z",
+    });
+
+    await user.clear(input);
+    await user.type(input, "1880-1895");
+    await user.click(screen.getByRole("button", { name: "Use 1880/1895" }));
+    expect(input).toHaveProperty("value", "1880/1895");
   });
 
   it("clearing the field removes the dates and the EDTF name, keeping other names", async () => {

@@ -70,6 +70,11 @@ async function openPalette(user: ReturnType<typeof userEvent.setup>) {
   return { dialog, input };
 }
 
+/** A class in the "New record" list: its name, then what it is for. */
+const HUMAN_MADE_OBJECT =
+  "Human-Made Objecta painting, a print, a sculpture, a copy of a book: a physical thing";
+const PERSON = "Personan artist, an author, an owner";
+
 function optionNames(dialog: HTMLElement): string[] {
   return within(dialog)
     .queryAllByRole("option")
@@ -107,21 +112,16 @@ describe("CommandPalette", () => {
     renderApp();
     const { dialog } = await openPalette(user);
     // An Editor may create records but does not manage vocabularies.
-    expect(optionNames(dialog)).toEqual([
-      "New record",
-      "Search",
-      "Inbox(not available yet)",
-      "Administration(not available yet)",
-    ]);
-    const inbox = within(dialog).getByRole("option", { name: /Inbox/ });
-    expect(inbox.getAttribute("aria-disabled")).toBe("true");
+    // Only what exists is listed: nothing is "not available yet".
+    expect(optionNames(dialog)).toEqual(["New record", "Search", "Review Inbox"]);
+    expect(within(dialog).queryByRole("option", { name: /Administration/ })).toBeNull();
   });
 
   it("opens from the header button too, and Escape closes it", async () => {
     const user = userEvent.setup();
     renderApp();
     await screen.findByRole("heading", { level: 1, name: "Search" });
-    await user.click(screen.getByRole("button", { name: "Commands" }));
+    await user.click(screen.getByRole("button", { name: "Go to" }));
     const dialog = await screen.findByRole("dialog", { name: "Go to" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(within(dialog).queryByRole("combobox")).toBeNull());
@@ -156,16 +156,57 @@ describe("CommandPalette", () => {
     expect(router.state.location.pathname).toBe("/search");
   });
 
-  it("filters the actions and ignores an unavailable one", async () => {
+  it("puts an action first when the text begins its name, so that Enter runs it", async () => {
     const user = userEvent.setup();
     const { router } = renderApp();
     const { dialog, input } = await openPalette(user);
-    await user.type(input, "inb");
-    await user.keyboard("{ArrowDown}");
-    expect(activeOption(input)).toBe("Inbox(not available yet)");
+    await user.type(input, "inbox");
+    // In the middle of the name: the search for the text stays first.
+    expect(optionNames(dialog).slice(0, 2)).toEqual(["Search for “inbox”", "Review Inbox"]);
+    await user.clear(input);
+    await user.type(input, "rev");
+    expect(activeOption(input)).toBe("Review Inbox");
+    expect(optionNames(dialog).slice(0, 2)).toEqual(["Review Inbox", "Search for “rev”"]);
     await user.keyboard("{Enter}");
-    expect(router.state.location.pathname).toBe("/search");
-    expect(within(dialog).getByRole("combobox")).toBeDefined();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  });
+
+  it("starts a record when “new” is typed and Enter pressed", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp();
+    const { dialog, input } = await openPalette(user);
+    await user.type(input, "New rec");
+    expect(activeOption(input)).toBe("New record");
+    // The plain "Search" action is left out while there is text: "Search for …" is the search.
+    expect(optionNames(dialog).slice(0, 2)).toEqual(["New record", "Search for “New rec”"]);
+    await user.keyboard("{Enter}");
+    await within(dialog).findByRole("heading", { name: "New record" });
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("has a New record button in the header that opens the classes; Escape closes", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByRole("heading", { level: 1, name: "Search" });
+    await user.click(screen.getByRole("button", { name: "New record" }));
+    const dialog = await screen.findByRole("dialog", { name: "New record" });
+    const input = within(dialog).getByRole("combobox", {
+      name: "Class or template of the new record",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    // Each class says in a few words what it is for.
+    const person = await within(dialog).findByRole("option", { name: /^Person/ });
+    expect(person.textContent).toBe("Personan artist, an author, an owner");
+    // There is no list of actions behind it to go back to.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(within(dialog).queryByRole("combobox")).toBeNull());
+  });
+
+  it("offers New record only to those who may edit", async () => {
+    renderApp({ "GET /auth/me": () => Response.json({ ...EDITOR, permissions: [] }) });
+    await screen.findByRole("heading", { level: 1, name: "Search" });
+    expect(screen.getByRole("button", { name: "Go to" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "New record" })).toBeNull();
   });
 
   it("creates a new record of the chosen class and opens it", async () => {
@@ -174,13 +215,13 @@ describe("CommandPalette", () => {
     const { dialog, input } = await openPalette(user);
     await user.keyboard("{Enter}"); // "New record" is first
     await within(dialog).findByRole("heading", { name: "New record" });
-    await within(dialog).findByRole("option", { name: "Person" });
-    expect(optionNames(dialog)).toEqual(["Human-Made Object", "Person"]);
+    await within(dialog).findByRole("option", { name: /^Person/ });
+    expect(optionNames(dialog)).toEqual([HUMAN_MADE_OBJECT, PERSON]);
     // Escape goes back to the actions, not out of the palette.
     await user.keyboard("{Escape}");
     await within(dialog).findByRole("heading", { name: "Go to" });
     await user.keyboard("{Enter}");
-    await within(dialog).findByRole("option", { name: "Person" });
+    await within(dialog).findByRole("option", { name: /^Person/ });
     await user.type(within(dialog).getByRole("combobox"), "pers{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe(`/edit/${CREATED_ID}`));
     const post = requests.find((r) => r.method === "POST");
@@ -240,8 +281,8 @@ describe("CommandPalette", () => {
       renderApp(withTemplates);
       const dialog = await openNewRecord(user);
       expect(optionNames(dialog)).toEqual([
-        "Human-Made Object",
-        "Person",
+        HUMAN_MADE_OBJECT,
+        PERSON,
         "Object and its visual contentVisual Item + Human-Made Object",
         "PaintingHuman-Made Object",
       ]);
@@ -340,7 +381,7 @@ describe("CommandPalette while the page suspends (issue #258)", () => {
       </I18nextProvider>,
     );
     const page = await screen.findByRole("heading", { level: 1, name: LATE_PAGE });
-    await screen.findByRole("button", { name: "Commands" });
+    await screen.findByRole("button", { name: "Go to" });
     await user.keyboard("{Control>}k{/Control}");
     const dialog = await screen.findByRole("dialog", { name: "Go to" });
     const input = within(dialog).getByRole("combobox", { name: "Find a record or an action" });

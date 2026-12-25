@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 from lae.api.errors import ApiError
 from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, require
-from lae.db.session import get_session
+from lae.db.session import get_session, release_connection
 from lae.logging import bind_log_context, get_logger
 from lae.settings import Settings
 from lae.sidecar.datasets import (
@@ -214,18 +214,24 @@ async def load_sidecar(
         plan.qlever,
         user.id,
     )
-    return await get_dataset(session, dataset_id)
+    answer = await get_dataset(session, dataset_id)
+    # The request's session is closed only after the background task: without this the load would
+    # hold a connection of the pool to its end (its own connection is not of the pool).
+    await release_connection(session)
+    return answer
 
 
 @router.post("/{dataset_id}/unload", responses=_RESPONSES)
 async def unload_sidecar(
     dataset_id: DatasetId,
     user: SystemAdmin,
+    session: Session,
     settings: AppSettings,
     http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> SidecarDatasetView:
     """Remove the dataset's labels and graph."""
     bind_log_context(user_id=user.id)
+    await release_connection(session)  # it authenticated the caller; the unload has its own
     _known(dataset_id)
     engine = load_engine(settings)
     try:

@@ -4226,7 +4226,8 @@ owner-questions B51 (answered 2026-12-24: read-only, without the harmful change,
 
 5. **Seen on the way, not changed** (issue #363)**:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
    sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
-   the cancellation. The window is short (an idle room evicted during a shutdown).
+   the cancellation. The window is short (an idle room evicted during a shutdown). *Fixed
+   2026-12-24 (ADR-0085); a database that no longer answers cannot hold up a shutdown either.*
 
 6. **Found in review, fixed: a state that yrs wrote was refused at the next load.** A Yjs client
    that inserts inside a surrogate pair (`text.insert(1, "x")` on two emoji) sends updates the
@@ -4244,7 +4245,10 @@ owner-questions B51 (answered 2026-12-24: read-only, without the harmful change,
    both, and Yjs 13.6.33 throws when it applies the update itself. The state yrs then writes holds
    both in a form Yjs reads, so a browser that connects afterwards gets the document. What a
    browser that was connected does with the update it cannot read was not tested. This is the
-   known class of item 4.
+   known class of item 4. *Fixed 2026-12-25: both are refused (`4400`, `LAE-CRDT-006`; contract 1.8b
+   §3 item 14). The test applies what the walk accepts, and the integers it refuses, with the
+   browser's Yjs (`backend/tests/crdt/test_yjs_reads.py`). A stored row with either is left out
+   and the draft opens read-only, like the rows of #345.*
 
 ## Issue #359
 
@@ -4469,3 +4473,83 @@ start of the file.
 The reference card linked a record here to the editor ("Open record", which starts a draft) and to
 its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
 edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.
+
+## Step 3.4
+
+Agent identities, audit log, limits, circuit breaker (contract `docs/contracts/3.4-agent-identities.md`,
+ADR-0083). A proposal; nothing is built. The items are owner-questions B57; every item has a default
+and none blocks the work. Measurements: contract §0.2.
+
+1. **Starting limits.** Not derived from use, as there is none. 60 calls a minute lets an agent edit
+   steadily (a drafting call makes one update; a room takes 500 a second) and stops a loop within a
+   minute. The spend limits are the most a runaway model can cost in a day per agent: $5 (Tier 1),
+   $10 (Tier 2). They matter only from Step 3.12 on, and local models cost 0. A limit for all agents
+   together is not proposed; with n agents the worst day costs the sum. **Default: the table in
+   contract §2.4.**
+2. **Who may stop and who may start.** Spec §9 speaks of an "Admin/Editor operations console".
+   Options: (a) Editors pause, System Admins resume and set limits; (b) both do both; (c) System
+   Admins only. With (c) the person who sees a bad edit has to find an administrator. **Default: (a).**
+3. **Retention.** Options: (a) keep everything; (b) remove the arguments after a year and keep who,
+   what and when; (c) remove rows after a time. (b) and (c) need a way around the protection against
+   changes. The log holds what agents wrote into drafts and, for chat, which person asked. If your
+   institution has a rule on how long such data may be kept, (b) is the one to build. **Default: (a).**
+4. **Token lifetime.** 1 to 365 days, 90 unless stated. `lae agents token rotate` gives a new token
+   and lets the old one work 24 hours more. **Default: 90 days.**
+5. **Trips without a person.** Exact rules in contract §2.5. A false alarm stops an agent until
+   somebody looks; without the rules a broken agent works through its daily limit. **Default: on.**
+6. **A person's own token at `/mcp`.** Useful for a cataloguer with a desktop AI program. The
+   program can then do what the MCP tools offer and the person may do; no tool publishes. Outside
+   `/mcp` a person's token stays what it is today, not limited by any of this. **Default: allowed.**
+
+Settled in the contract without a question: an agent has exactly one tier; every agent has a
+responsible person; agents are created from the command line only; reading records through `/mcp`
+counts and is recorded, like the tools. Related and still open: a database role for the running
+processes that does not own the tables ("Step 2.17", owner-questions B32), which would protect both
+audit logs from someone who has the application's database password.
+## Step 3.7
+
+`agent_jobs`, the queue for long-running work (contract `docs/contracts/3.7-agent-jobs.md`, ADR-0084).
+A proposal; nothing is built. The items are owner-questions B58; every item has a default and none
+blocks the work. Measurements: contract §0.2.
+
+1. **How long results are kept.** An item takes about 0.5 KB; at 5,000 items a day 90 days are about
+   240 MB. After that the job still says how many items succeeded and failed, but not which.
+   **Default: 90 days for items, 365 days for jobs.**
+2. **An edit interrupted by a crash.** Before an item changes a draft it is marked in the database.
+   A crash before the mark is harmless and the item is repeated. The doubtful time is between the
+   mark and the confirmation, normally well under a second. Options: (a) report it and go on; (b)
+   repeat it, at the risk of a text added twice; (c) stop the whole job. A kind of job that can
+   safely be repeated says so and is repeated. **Default: (a).**
+3. **How many jobs at once.** Two per scheduler process: one place takes only jobs somebody waits
+   for, the other takes anything. More places mean more load on rooms, QLever and models; the limits
+   per agent hold in any case. **Default: two.**
+4. **Who sees jobs.** Names and parameters of jobs show what others work on. Options: (a) own jobs
+   for everybody, all for Editors and System Admins; (b) all for everybody signed in. **Default: (a).**
+
+Settled in the contract without a question: jobs are not started from a screen of their own;
+revoking a token cancels the jobs it started; one agent acting for one person runs one job at a time.
+Left for later: whether the commit of a large batch or import should become a job ("Step 2.8" item 17).
+
+## Issue #383
+
+The UX audit of December 2026 (`docs/ux-audit-2026-12.md`). Its open questions are owner-questions
+B59, B60 and B62; each has a default and none blocks the work.
+
+**Answered 2026-12-25 (owner-questions B61, audit finding 13; issue #392).** The question: at
+1280 × 900 the action bar, Checks and diagram, Add from a web address and References and comments
+took the first 830 px, and the form began under them; should each be closed until it is used? The
+owner's answer, from testing: the import, diagram and checks boxes start **collapsed into one
+bar**, styled like the blue "Connected" bar above them. Built in #392:
+
+1. One bar, "Tools", with three buttons: Checks and diagram, Add from a web address, References
+   and comments. Each opens its area under the bar and closes it again; several may be open. The
+   form now starts about 400 px from the top instead of 830 px.
+2. **What the checks find while closed.** The checks go on running. The bar counts what they find
+   on the button ("1 error", "4 warnings"); it does not open the area by itself. Opening it by
+   itself would push the form down again on every new record, whose name is missing until it is
+   typed. Publish lists every error in its dialog in any case.
+3. **What opens an area by itself:** a link dragged into the window from outside, or dropped on the
+   bar (Add from a web address, where the dropped address is looked up); "Comment on …" at a
+   field, and a delete refused because other records refer to this one (References and comments).
+4. The areas start closed on every record; what was open is not remembered. To be asked if it
+   turns out to be wanted.

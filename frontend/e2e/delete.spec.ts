@@ -60,13 +60,19 @@ test("a refused delete shows why, with the backlinks panel open", async ({ brows
 
   const panel = page.getByTestId("backlinks");
   const toggle = panel.getByRole("button", { name: /What refers to this record/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // References and comments is closed (issue #392); the refusal opens it, and the panel in it.
+  const context = page
+    .getByRole("group", { name: "Tools" })
+    .getByRole("button", { name: "References and comments" });
+  await expect(context).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toBeHidden();
   await page.getByRole("button", { name: "Delete record" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this record?" });
   await expectNoAxeViolations(page);
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(page.getByTestId("delete-refused")).toContainText("other records (1)");
+  await expect(context).toHaveAttribute("aria-expanded", "true");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(panel.getByRole("heading", { name: "carried_out_by (1 record)" })).toBeVisible();
   const unlink = panel.getByRole("link", { name: "Unlink in A referring object" });

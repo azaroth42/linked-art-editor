@@ -13,7 +13,7 @@ import { useYPath } from "../crdt/useYPath.ts";
 import { hasProvenanceType, PROVENANCE_ACTIVITY } from "../widgets/provenance.ts";
 import { HELP } from "../widgets/styles.ts";
 import { DiagnosticList, type LocatedDiagnostic } from "./validation/DiagnosticList.tsx";
-import { slotForDiagnostic } from "./validation/locate.ts";
+import { nameAt, slotForDiagnostic } from "./validation/locate.ts";
 import { checkSchema, compileSchemaCheck, type SchemaCheck } from "./validation/schemaCheck.ts";
 
 /** The browser's schema check runs this long after the last change (milliseconds). */
@@ -79,6 +79,7 @@ export function mergeFindings(
         diagnostic,
         slot: profile === null ? null : slotForDiagnostic(profile, findings.document, diagnostic),
         recordId: null,
+        name: nameAt(findings.document, diagnostic.path),
         order: located.length,
       });
     }
@@ -110,7 +111,7 @@ export function mergeFindings(
       seen.add(key);
       return true;
     })
-    .map(({ diagnostic, slot, recordId }) => ({ diagnostic, slot, recordId }));
+    .map(({ diagnostic, slot, recordId, name }) => ({ diagnostic, slot, recordId, name }));
 }
 
 type Live = { findings: Findings } | { error: string } | null;
@@ -150,6 +151,8 @@ interface ValidationDrawerProps {
   onJump: (slotId: string) => void;
   /** Announce a validation summary in the page's live region. */
   onAnnounce: (message: string) => void;
+  /** Told how many errors and warnings are listed, whenever that changes (issue #392). */
+  onCounts?: ((counts: { violations: number; warnings: number }) => void) | null;
 }
 
 /**
@@ -174,6 +177,7 @@ export function ValidationDrawer({
   ready,
   onJump,
   onAnnounce,
+  onCounts = null,
 }: ValidationDrawerProps) {
   const { t } = useTranslation(["editor", "errors"]);
   const headingId = useId();
@@ -264,6 +268,10 @@ export function ValidationDrawer({
   const liveFindings = live !== null && "findings" in live ? live.findings : null;
   const items = mergeFindings(liveFindings, server, profile);
   const counts = countSeverities(items.map((item) => item.diagnostic));
+  const { violations, warnings } = counts;
+  useEffect(() => {
+    onCounts?.({ violations, warnings });
+  }, [onCounts, violations, warnings]);
 
   return (
     <aside aria-labelledby={headingId} className={TOOL_PART} data-testid="validation-drawer">

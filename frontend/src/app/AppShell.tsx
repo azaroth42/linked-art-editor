@@ -28,7 +28,7 @@ function SignedIn({ text, roles }: { text: string; roles: string }) {
   const at = roles === "" ? -1 : text.lastIndexOf(" ", text.lastIndexOf(roles));
   return (
     <p
-      className="max-w-72 min-w-0 flex-1 overflow-hidden text-end text-xs leading-4 font-light text-ellipsis whitespace-pre text-white/85 first-line:text-sm first-line:font-medium first-line:text-white"
+      className="max-w-72 min-w-0 flex-1 overflow-hidden text-end max-[30rem]:hidden text-xs leading-4 font-light text-ellipsis whitespace-pre text-white/85 first-line:text-sm first-line:font-medium first-line:text-white"
       title={text}
       data-testid="current-user"
     >
@@ -129,7 +129,8 @@ export function AppShell() {
                 />
                 <button
                   type="button"
-                  className={`${HEADER_BUTTON} shrink-0`}
+                  className={`${HEADER_BUTTON} shrink-0 max-[30rem]:ms-auto`}
+                  title={t("auth.signed_in_as", { name: user.display_name, roles })}
                   onClick={() => void logout()}
                   disabled={loggingOut}
                 >

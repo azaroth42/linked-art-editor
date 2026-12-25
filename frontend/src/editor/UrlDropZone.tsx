@@ -1,4 +1,4 @@
-import { type DragEvent, useCallback, useId, useRef, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useIntrospect } from "../api/hooks/introspect.ts";
@@ -15,14 +15,26 @@ import {
   urlFromDataTransfer,
 } from "./introspection.ts";
 
+interface UrlDropZoneProps {
+  /** The area's `id`, for the button that shows it. */
+  id?: string;
+  hidden?: boolean;
+  /** An address dropped elsewhere; a new `nonce` looks it up (again). */
+  incoming?: { url: string; nonce: number } | null;
+}
+
 /**
  * The record header's drop zone for links (Step 2.12, spec §6.4): drop an image, IIIF Manifest,
  * IIIF image service, web page or linked-data URL here and the server looks it up
  * (`POST /api/introspect`); `DropDisambiguation` then asks whether to add it as a representation,
  * as `subject_of` or, for linked data, as `equivalent`. "Add from a web address" does the same
  * from the keyboard or with a single pointer. Shown only while the draft can be edited.
+ *
+ * It is one of the record's tools (`RecordToolsBar`, issue #392): `hidden` keeps it rendered and
+ * out of sight, and an address dropped on the bar arrives as `incoming` and is looked up as one
+ * dropped here.
  */
-export function UrlDropZone() {
+export function UrlDropZone({ id, hidden = false, incoming = null }: UrlDropZoneProps) {
   const { t } = useTranslation("editor");
   const drop = useEditorDrop();
   const introspect = useIntrospect();
@@ -41,10 +53,6 @@ export function UrlDropZone() {
     input.current?.focus();
   }, []);
 
-  if (drop === null || drop.disabled) {
-    return null;
-  }
-
   const lookUp = (value: string) => {
     setError(null);
     introspect.mutate(value.trim(), {
@@ -52,6 +60,23 @@ export function UrlDropZone() {
       onError: (failure) => setError(errorMessage(failure) ?? t("introspect.failed")),
     });
   };
+  // Each address handed in is looked up once: `handled` is the last one that was.
+  const usable = drop !== null && !drop.disabled;
+  const handled = useRef(0);
+  const lookUpRef = useRef(lookUp);
+  lookUpRef.current = lookUp;
+  useEffect(() => {
+    if (usable && incoming !== null && incoming.nonce !== handled.current) {
+      handled.current = incoming.nonce;
+      setUrl(incoming.url);
+      lookUpRef.current(incoming.url);
+    }
+  }, [usable, incoming]);
+
+  if (drop === null || drop.disabled) {
+    return null;
+  }
+
   const choose = (target: IntrospectTarget) => {
     if (result !== null) {
       drop.addUrl(result, target);
@@ -77,7 +102,7 @@ export function UrlDropZone() {
   };
 
   return (
-    <section aria-labelledby={headingId} className={TOOL_AREA}>
+    <section id={id} hidden={hidden} aria-labelledby={headingId} className={TOOL_AREA}>
       <h2 id={headingId} className={PANEL_HEADING}>
         {t("introspect.heading")}
       </h2>

@@ -86,9 +86,9 @@ describe("ReviewInbox", () => {
     const table = await screen.findByTestId("inbox-table");
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([
-      "Clean vaseHumanMadeObject",
-      "Broken vaseHumanMadeObject",
-      "Fresh vaseHumanMadeObject",
+      "Clean vaseHuman-Made Object",
+      "Broken vaseHuman-Made Object",
+      "Fresh vaseHuman-Made Object",
     ]);
     expect(within(rows[0] as HTMLElement).getByText("Passes")).toBeTruthy();
     expect(within(rows[1] as HTMLElement).getByText("2 violations")).toBeTruthy();

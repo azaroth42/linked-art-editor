@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, expectSavedNames, openEditor } from "./editing.ts";
+import { createRecord, expectSavedNames, openEditor, openTool } from "./editing.ts";
 
 // Step 1.19: the validation drawer and the Publish dialog against the real `lae api` and
 // `crdt-ws`: an edit produces a finding, the finding leads to its field, the fix clears it, the
@@ -14,6 +14,7 @@ test("an edit's finding leads to its field, and the fixed draft is published", a
   const context = await browser.newContext();
   const page = await context.newPage();
   await openEditor(page, id);
+  await openTool(page, "Checks and diagram");
   const drawer = page.getByRole("complementary", { name: "Checks" });
   const title = page.getByTestId("profile-form").getByLabel("Title 1", { exact: true });
   await expect(title).toHaveValue("Untitled vase");

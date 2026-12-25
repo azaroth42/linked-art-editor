@@ -187,6 +187,12 @@ stack and kill the process. 128 is what its JSON decoder allows; the projection 
 scalars and ``{"_json": text}`` anyway.
 """
 
+_INTEGER_END: Final = 2**54
+"""The first ``_long_uint`` of an integer value (tag 125) beyond +-(2^53 - 1), the integers a
+browser holds exactly. The sign is bit 6 of the first byte, so the number has one bit less than
+what ``_long_uint`` reads. Yjs throws on such a value or rounds it, depending on its length, and
+writes it as a float or a bigint itself, as yrs does."""
+
 _MAX_VAR_UINT_BYTES: Final = 10
 _NOT_AN_ITEM: Final = (0x00, 0x0A)
 """Info bytes of a garbage-collected range and of a skip (a gap): a length and nothing else."""
@@ -237,10 +243,12 @@ def _skip_values(data: bytes, pos: int, count: int) -> int:
                 length, pos = _long_uint(data, pos, length)
             pos += length
         elif tag == 125:  # integer
-            if data[pos] >= 0x80:  # signed, with the same continuation bits
-                _, pos = _long_uint(data, pos + 1, data[pos])
-            else:
-                pos += 1
+            length = data[pos]  # signed, with the same continuation bits
+            pos += 1
+            if length >= 0x80:
+                length, pos = _long_uint(data, pos, length)
+                if length >= _INTEGER_END:
+                    raise ProtocolError("an integer beyond 53 bits")
         elif tag == 123 or tag == 122:  # float64, bigint
             pos += 8
         elif tag == 124:  # float32
@@ -274,7 +282,8 @@ def check_ranges(update: bytes, *, written_by_yrs: bool = False) -> None:
     and parent markers without a meaning, empty structs and delete ranges, content that Yjs 13 does
     not write or yrs misreads (legacy JSON content, of which yrs reads one string too many; XML
     hooks, weak links and other types of yrs alone), values nested deeper than ``MAX_VALUE_DEPTH``,
-    trailing bytes.
+    trailing bytes, and two shapes that yrs reads and Yjs does not (issue #364): an integer value
+    that needs more than 53 bits, and a subdocument whose options are not an object.
     So are two shapes that nobody writes and that corrupt yrs:
 
     - A client listed twice. yrs joins the two lists and then relies on their order; a struct whose
@@ -437,6 +446,8 @@ def _walk(data: bytes, strict: bool = True) -> int:
                             name, pos = uint(data, pos, name)
                         pos += name
                     if content == 9:
+                        if data[pos] != 118:  # Yjs reads fields of it, and throws on null
+                            raise ProtocolError("the options of a subdocument are not an object")
                         pos = _skip_values(data, pos, 1)
                 else:
                     raise ProtocolError(f"unsupported content {content}")

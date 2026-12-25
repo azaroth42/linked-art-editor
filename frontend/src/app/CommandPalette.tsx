@@ -10,11 +10,12 @@ import {
   useTemplates,
 } from "../api/hooks/templates.ts";
 import { editorPath } from "../editor/links.ts";
+import { INBOX_PATH } from "../inbox/inboxPaths.ts";
 import { SEARCH_PATH, textSearchPath } from "../search/searchParams.ts";
 import { ERROR, HELP, INPUT, LABEL } from "../widgets/styles.ts";
 import { localized } from "../widgets/vocab.ts";
 import type { Permission } from "./permissions.ts";
-import { HEADER_BUTTON, SECTION_HEADING } from "./styles.ts";
+import { HEADER_BUTTON, HEADER_PRIMARY_BUTTON, SECTION_HEADING } from "./styles.ts";
 import { useAuth } from "./useAuth.ts";
 import { useErrorMessage } from "./useErrorMessage.ts";
 
@@ -42,25 +43,40 @@ interface Option {
   group: "actions" | "records" | "classes" | "templates";
   label: string;
   detail?: string;
-  /** Not there yet (a later step builds it); listed, but does nothing. */
-  unavailable?: boolean;
   run: () => void;
 }
 
 interface Action {
-  id: "new_record" | "search" | "inbox" | "vocab_manager" | "admin";
+  id: "new_record" | "search" | "inbox" | "vocab_manager";
   permission?: Permission;
   path?: string;
 }
 
-/** The static actions, in order. Inbox (Step 2.9) and Admin (Phase 4) do not exist yet. */
+/** The static actions, in order: each goes to a page that exists, for a user who may open it. */
 const ACTIONS: readonly Action[] = [
   { id: "new_record", permission: "edit_draft" },
   { id: "search", path: SEARCH_PATH },
-  { id: "inbox" },
+  { id: "inbox", permission: "publish", path: INBOX_PATH },
   { id: "vocab_manager", permission: "manage_vocabularies", path: "/admin/vocab" },
-  { id: "admin" },
 ];
+
+/** Classes in the order people reach for them; the rest follow by name. */
+const CLASS_ORDER: readonly string[] = [
+  "HumanMadeObject",
+  "Person",
+  "Group",
+  "Place",
+  "Type",
+  "LinguisticObject",
+  "VisualItem",
+  "Set",
+  "Activity",
+];
+
+function classRank(recordClass: string): number {
+  const at = CLASS_ORDER.indexOf(recordClass);
+  return at < 0 ? CLASS_ORDER.length : at;
+}
 
 function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);
@@ -75,16 +91,26 @@ function matches(label: string, typed: string): boolean {
   return typed === "" || label.toLocaleLowerCase().includes(typed.toLocaleLowerCase());
 }
 
+/** Whether the typed text is how the label begins: such an action is what Enter should run. */
+function begins(label: string, typed: string): boolean {
+  return typed !== "" && label.toLocaleLowerCase().startsWith(typed.toLocaleLowerCase());
+}
+
 /**
- * The command palette (Step 2.7, spec §6): `Cmd+K` / `Ctrl+K` anywhere, or the header button,
- * opens a modal with one combobox. Typing filters the static actions (New record, Search, Inbox,
- * Vocab Manager, Admin; each only for a user with its permission) and lists published records from
- * `GET /api/search/autocomplete` (local records only: those with a `record_id`), and offers a full
- * search for the text. Fully keyboard operable: arrows move through the options (wrapping), Enter
- * runs the active one, Escape leaves "New record"'s class list and otherwise closes; focus returns
- * where it was. "New record" lists the classes that have a UI Profile and creates an empty record
- * of the chosen one (`POST /api/records`), then opens it. Inbox and Admin are listed but marked
- * unavailable until their steps exist.
+ * The command palette (Step 2.7, spec §6): `Cmd+K` / `Ctrl+K` anywhere, or the header's "Go to"
+ * button, opens a modal with one combobox. Typing filters the actions (New record, Search, Review
+ * Inbox, Vocabulary Manager; each only for a user with its permission) and lists published records
+ * from `GET /api/search/autocomplete` (local records only: those with a `record_id`), and offers a
+ * full search for the text. An action whose name the text begins comes first, so "new" and Enter
+ * starts a record; otherwise Enter searches for the text. Fully keyboard operable: arrows move
+ * through the options (wrapping), Enter runs the active one, Escape leaves "New record"'s class
+ * list and otherwise closes; focus returns where it was.
+ *
+ * "New record" lists the classes that have a UI Profile, the common ones first, each with a few
+ * words on what it is for (people who know their collection do not all know "Linguistic Object"),
+ * and creates an empty record of the chosen one (`POST /api/records`), then opens it. The header
+ * also has a "New record" button of its own (issue #383: under "Commands" nobody found it), which
+ * opens the palette at that list; Escape then closes it.
  *
  * Step 2.10: "New record" also lists the starter templates of those classes (`GET
  * /api/templates`), sorted by class, each with the classes of the records it creates. A template
@@ -99,6 +125,8 @@ export function CommandPalette() {
   const errorMessage = useErrorMessage();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"main" | "new" | "title">("main");
+  /** Opened by the header's "New record": Escape closes it; there is no list to go back to. */
+  const [direct, setDirect] = useState(false);
   /** The composite template whose title is being asked for (mode "title"). */
   const [pending, setPending] = useState<TemplateSummary | null>(null);
   const [text, setText] = useState("");
@@ -118,6 +146,7 @@ export function CommandPalette() {
   const fromTemplate = useCreateFromTemplate();
   const failure = create.error ?? fromTemplate.error;
   const titleMode = mode === "title";
+  const mayCreate = can("edit_draft");
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -155,6 +184,7 @@ export function CommandPalette() {
   function close() {
     setOpen(false);
     setMode("main");
+    setDirect(false);
     setText("");
     setActive(0);
     setPending(null);
@@ -202,13 +232,21 @@ export function CommandPalette() {
     if (mode === "new") {
       const classes = profileClasses.data ?? new Set<string>();
       const classOptions: Option[] = [...classes]
-        .map((recordClass) => ({ recordClass, label: className(recordClass) }))
+        .map((recordClass) => ({
+          recordClass,
+          label: className(recordClass),
+          detail: t(`palette.class_hints.${recordClass}`, { defaultValue: "" }),
+        }))
         .filter(({ label }) => matches(label, typed))
-        .sort((a, b) => a.label.localeCompare(b.label))
-        .map(({ recordClass, label }) => ({
+        .sort(
+          (a, b) =>
+            classRank(a.recordClass) - classRank(b.recordClass) || a.label.localeCompare(b.label),
+        )
+        .map(({ recordClass, label, detail }) => ({
           key: `class:${recordClass}`,
           group: "classes",
           label,
+          detail: detail === "" ? undefined : detail,
           run: () =>
             create.mutate(recordClass, {
               onSuccess: (created) => go(editorPath(created.id)),
@@ -235,15 +273,13 @@ export function CommandPalette() {
       return [...classOptions, ...templateOptions];
     }
     const found: Option[] = [];
-    if (typed !== "") {
-      found.push({
-        key: "search-text",
-        group: "actions",
-        label: t("palette.search_for", { text: typed }),
-        run: () => go(textSearchPath(typed)),
-      });
-    }
+    /** Actions the typed text begins: they go before "Search for", so that Enter runs them. */
+    const first: Option[] = [];
     for (const action of ACTIONS) {
+      // With text typed, "Search for …" is the search.
+      if (action.id === "search" && typed !== "") {
+        continue;
+      }
       if (action.permission !== undefined && !can(action.permission)) {
         continue;
       }
@@ -252,23 +288,29 @@ export function CommandPalette() {
         continue;
       }
       const path = action.path;
-      found.push({
+      (begins(label, typed) ? first : found).push({
         key: `action:${action.id}`,
         group: "actions",
         label,
-        unavailable: action.id === "inbox" || action.id === "admin",
         run:
-          action.id === "new_record"
+          path === undefined
             ? () => {
                 setMode("new");
                 setText("");
                 setActive(0);
               }
-            : path === undefined
-              ? () => undefined
-              : () => go(path),
+            : () => go(path),
       });
     }
+    if (typed !== "") {
+      found.unshift({
+        key: "search-text",
+        group: "actions",
+        label: t("palette.search_for", { text: typed }),
+        run: () => go(textSearchPath(typed)),
+      });
+    }
+    found.unshift(...first);
     for (const result of records.data ?? []) {
       const recordId = result.record_id;
       if (recordId === null || recordId === undefined) {
@@ -313,10 +355,7 @@ export function CommandPalette() {
       createPending();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const option = options[current];
-      if (option !== undefined && option.unavailable !== true) {
-        option.run();
-      }
+      options[current]?.run();
     }
   }
 
@@ -328,7 +367,7 @@ export function CommandPalette() {
       setText("");
       setActive(0);
       fromTemplate.reset();
-    } else if (mode === "new") {
+    } else if (mode === "new" && !direct) {
       setMode("main");
       setText("");
       setActive(0);
@@ -350,6 +389,30 @@ export function CommandPalette() {
 
   return (
     <>
+      {mayCreate && (
+        <button
+          type="button"
+          className={HEADER_PRIMARY_BUTTON}
+          onClick={() => {
+            setMode("new");
+            setDirect(true);
+            setOpen(true);
+          }}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            className="size-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M10 4v12M4 10h12" />
+          </svg>
+          {t("palette.new_record")}
+        </button>
+      )}
       <button
         type="button"
         className={HEADER_BUTTON}
@@ -422,7 +485,7 @@ export function CommandPalette() {
               {titleMode
                 ? t("palette.title_hint")
                 : mode === "new"
-                  ? t("palette.new_hint")
+                  ? t(direct ? "palette.new_hint_direct" : "palette.new_hint")
                   : t("palette.hint")}
             </p>
             {failure !== null && (
@@ -450,23 +513,17 @@ export function CommandPalette() {
                       id={optionId(index)}
                       role="option"
                       aria-selected={index === current}
-                      aria-disabled={option.unavailable === true ? true : undefined}
-                      className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 rounded-control px-2 py-1.5 text-ink hover:bg-accent-tint aria-disabled:cursor-not-allowed aria-disabled:text-ink-muted aria-selected:bg-accent-tint-strong"
+                      className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 rounded-control px-2 py-1.5 text-ink hover:bg-accent-tint aria-selected:bg-accent-tint-strong"
                       // Keep the focus in the input.
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
                         setActive(index);
-                        if (option.unavailable !== true) {
-                          option.run();
-                        }
+                        option.run();
                       }}
                     >
                       <span>{option.label}</span>
                       {option.detail !== undefined && (
                         <span className="text-sm text-ink-muted">{option.detail}</span>
-                      )}
-                      {option.unavailable === true && (
-                        <span className="text-sm">{t("palette.unavailable")}</span>
                       )}
                     </li>
                   ))}

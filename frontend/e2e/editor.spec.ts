@@ -5,6 +5,7 @@ import * as Y from "yjs";
 
 import { login } from "./auth.ts";
 import { expectNoAxeViolations } from "./axe.ts";
+import { expectSavedNames } from "./editing.ts";
 import { E2E_DEV_USER } from "./devUser.ts";
 import { PAINTER_ID, READER_BASE_URI } from "./readerRecords.ts";
 
@@ -312,6 +313,87 @@ test("a corpus HumanMadeObject is edited through its profile", async ({ browser 
     expect(after).toEqual(expected);
   }).toPass({ timeout: 5_000 });
 
+  await expectNoAxeViolations(page);
+  await page.context().close();
+});
+
+test("the sections of a long form are one click away, and history is at the top", async ({
+  browser,
+}) => {
+  // Issue #383: the form of a record is many screens long; "On this page" lists its sections
+  // beside it and marks the one being read.
+  const id = await createRecord(browser, "Long Form");
+  const page = await openEditor(browser, id);
+  const nav = page.getByRole("navigation", { name: "On this page" });
+  await expect(nav.getByRole("button").first()).toHaveText("Tools");
+  await expect(nav.getByRole("button", { name: "Production" })).toBeVisible();
+
+  await nav.getByRole("button", { name: "Physical Description" }).click();
+  const heading = page.getByRole("heading", { name: "Physical Description" });
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  await expect(nav.getByRole("button", { name: "Physical Description" })).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  // The list stays in view while the form scrolls, and the heading is clear of the action bar.
+  await expect(nav).toBeInViewport();
+  const bar = await page.getByTestId("connection-status").boundingBox();
+  const top = await heading.boundingBox();
+  expect(top?.y).toBeGreaterThan((bar?.y ?? 0) + (bar?.height ?? 0));
+  await expectNoAxeViolations(page);
+
+  // The history is reached from the top of the page, not from under the form.
+  await page.evaluate(() => {
+    globalThis.scrollTo(0, 0);
+  });
+  const history = page.getByRole("link", { name: "Revision history" });
+  await expect(history).toBeInViewport();
+  await history.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Revision history" })).toBeVisible();
+  await page.context().close();
+});
+
+test("the tools above the form start closed as one bar, and say what the checks find", async ({
+  browser,
+}) => {
+  // Issue #392: checks and diagram, add from a web address, references and comments took the
+  // first screen. They are one bar now; the form starts under it.
+  const id = await createRecord(browser, "Closed Tools");
+  const page = await openEditor(browser, id);
+  const bar = page.getByRole("group", { name: "Tools" });
+  const names = ["Checks and diagram", "Add from a web address", "References and comments"];
+  await expect(bar.getByRole("button")).toHaveText(names);
+  for (const name of names) {
+    await expect(bar.getByRole("button", { name })).toHaveAttribute("aria-expanded", "false");
+  }
+  await expect(page.getByTestId("checks-area")).toBeHidden();
+  await expect(page.getByTestId("url-drop-zone")).toBeHidden();
+  await expect(page.getByTestId("backlinks")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Entry fields" })).toBeInViewport();
+  await expect(title(page)).toBeInViewport();
+  await expectNoAxeViolations(page);
+
+  // By keyboard: the button opens the area under the bar; the others stay closed.
+  const checks = bar.getByRole("button", { name: "Checks and diagram" });
+  await expect(bar.getByTestId("tool-findings")).toHaveCount(0);
+  await title(page).fill("");
+  await expectSavedNames(page, id, [""]);
+  await checks.focus();
+  await page.keyboard.press("Enter");
+  await expect(checks).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("url-drop-zone")).toBeHidden();
+  const drawer = page.getByRole("complementary", { name: "Checks" });
+  await drawer.getByRole("button", { name: "Validate" }).click();
+  await expect(drawer.getByRole("listitem")).toHaveCount(2);
+  await expectNoAxeViolations(page);
+
+  // Closed again, what the checks found is counted on the bar: nothing is found unseen.
+  await checks.focus();
+  await page.keyboard.press("Enter");
+  await expect(checks).toHaveAttribute("aria-expanded", "false");
+  await expect(drawer).toBeHidden();
+  await expect(bar.getByTestId("tool-findings")).toHaveText("1 error1 warning");
   await expectNoAxeViolations(page);
   await page.context().close();
 });

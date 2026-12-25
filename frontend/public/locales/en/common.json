@@ -49,13 +49,15 @@
     "backups": "Backups"
   },
   "palette": {
-    "open": "Commands",
+    "open": "Go to",
     "title": "Go to",
     "new_title": "New record",
+    "new_record": "New record",
     "input_label": "Find a record or an action",
     "class_label": "Class or template of the new record",
     "hint": "Arrow keys choose, Enter opens, Escape closes. Ctrl+K or ⌘K opens this anywhere.",
     "new_hint": "Choose a class, or a template that starts the record with content, and press Enter to create the record and open it. Escape goes back.",
+    "new_hint_direct": "Choose a class, or a template that starts the record with content, and press Enter to create the record and open it. Escape closes.",
     "title_heading": "New record: {template}",
     "title_label": "Title of the new records",
     "title_hint": "This template creates several linked records. Type the title they start with and press Enter to create them and open the first one to edit. Escape goes back.",
@@ -69,15 +71,28 @@
     "actions": {
       "new_record": "New record",
       "search": "Search",
-      "inbox": "Inbox",
-      "vocab_manager": "Vocabulary Manager",
-      "admin": "Administration"
+      "inbox": "Review Inbox",
+      "vocab_manager": "Vocabulary Manager"
     },
     "search_for": "Search for “{text}”",
-    "unavailable": "(not available yet)",
     "searching": "Looking for records…",
     "create_failed": "The record could not be created.",
-    "creating": "Creating…"
+    "creating": "Creating…",
+    "class_hints": {
+      "HumanMadeObject": "a painting, a print, a sculpture, a copy of a book: a physical thing",
+      "Person": "an artist, an author, an owner",
+      "Group": "a museum, a workshop, a publisher, a family",
+      "Place": "a city, a country, a building, a site",
+      "Type": "a term: a type of object, a material, a technique, a subject",
+      "LinguisticObject": "a text: the content of a book, an article, an inscription",
+      "VisualItem": "an image or composition: what an object shows",
+      "Set": "a collection, a series, an archive or a list of records",
+      "Activity": "an exhibition, a sale, a transfer of ownership, an expedition",
+      "Period": "an era or a reign, such as the Edo period",
+      "PropositionalObject": "an idea or a plan, such as the concept of an exhibition",
+      "Event": "something that happened without anyone doing it, such as a flood",
+      "DigitalObject": "an image file, a web page, a dataset"
+    }
   },
   "notifications": {
     "button": "Notifications",

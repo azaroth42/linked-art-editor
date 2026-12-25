@@ -17,6 +17,8 @@ import {
   SECONDARY_BUTTON,
   SHEET,
   STANDALONE_LINK,
+  BADGE_DANGER,
+  BADGE_WARNING,
   TOOL_AREA,
   TOOLBAR,
 } from "../app/styles.ts";
@@ -34,7 +36,7 @@ import {
 } from "../crdt/useRecordDoc.ts";
 import { RecordDiagram } from "../diagram/RecordDiagram.tsx";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
-import { collectReferenceLabels } from "../widgets/vocab.ts";
+import { collectReferenceLabels, localized } from "../widgets/vocab.ts";
 import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
 import { EntityWorkbench } from "../workbench/EntityWorkbench.tsx";
 import { entityFromRecord } from "../workbench/refPayload.ts";
@@ -51,17 +53,25 @@ import { FOCUS_PARAM, historyPath, publicRecordPath, revertedFrom } from "./link
 import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
+import { mayCarryUrl } from "./introspection.ts";
 import { RecordHeading } from "./RecordHeading.tsx";
+import { type RecordTool, RecordToolsBar } from "./RecordTools.tsx";
+import { type NavTarget, SectionNav, sectionSelector } from "./SectionNav.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { UrlDropZone } from "./UrlDropZone.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
+import { ReferenceNamesContext } from "./validation/DiagnosticList.tsx";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
 
 const INSPECTOR_ID = "raw-inspector";
+/** The tools above the form (`RecordToolsBar`): checks and diagram, add from a web address, context. */
+type ToolId = "checks" | "add" | "context";
+const NO_TOOLS: ReadonlySet<ToolId> = new Set();
+const ADD_TOOL: ToolId = "add";
 /** Final close codes the page explains (ADR-0027); others get a generic message. */
 const KNOWN_CLOSE_CODES = new Set([
   4400,
@@ -115,7 +125,7 @@ const KNOWN_CLOSE_CODES = new Set([
 export function EditorPage() {
   // `graph` is the diagram's (`RecordDiagram`), which mounts only once the record has loaded: load
   // it with the page, so that the page does not suspend again then and blank itself (issue #258).
-  const { t } = useTranslation(["editor", "errors", "graph"]);
+  const { t, i18n } = useTranslation(["editor", "errors", "graph"]);
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -156,9 +166,38 @@ export function EditorPage() {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [superseded, setSuperseded] = useState(false);
   const [commentAnchor, setCommentAnchor] = useState<PendingAnchor | null>(null);
+  // The tools above the form start closed, as one bar (issue #392); each opens under it.
+  const [openTools, setOpenTools] = useState<ReadonlySet<ToolId>>(NO_TOOLS);
+  const showTool = useCallback((tool: ToolId) => {
+    setOpenTools((open) => (open.has(tool) ? open : new Set([...open, tool])));
+  }, []);
+  const toggleTool = useCallback((tool: string) => {
+    setOpenTools((open) => {
+      const next = new Set(open);
+      if (!next.delete(tool as ToolId)) {
+        next.add(tool as ToolId);
+      }
+      return next;
+    });
+  }, []);
+  const [findings, setFindings] = useState({ violations: 0, warnings: 0 });
+  const [droppedUrl, setDroppedUrl] = useState<{ url: string; nonce: number } | null>(null);
+  const dropUrl = useCallback(
+    (url: string) => {
+      setDroppedUrl((previous) => ({ url, nonce: (previous?.nonce ?? 0) + 1 }));
+      showTool("add");
+    },
+    [showTool],
+  );
   const anchors = useMemo<CommentAnchors>(
-    () => ({ start: (anchorIri, name) => setCommentAnchor({ anchorIri, name }) }),
-    [],
+    () => ({
+      // A comment on a field is written in the comments, so they are shown.
+      start: (anchorIri, name) => {
+        setCommentAnchor({ anchorIri, name });
+        showTool("context");
+      },
+    }),
+    [showTool],
   );
   const refusalRef = useRef<HTMLParagraphElement>(null);
   const publishButton = useRef<HTMLButtonElement>(null);
@@ -190,6 +229,34 @@ export function EditorPage() {
   useEffect(() => {
     setEndingEpoch(null);
   }, [epoch]);
+
+  // A link dragged in from outside the window shows where it can be dropped. A drag that began in
+  // this page (selected text, a link of the form) is not one to add.
+  useEffect(() => {
+    if (!canEdit) {
+      return undefined;
+    }
+    let own = false;
+    const started = () => {
+      own = true;
+    };
+    const ended = () => {
+      own = false;
+    };
+    const entered = (event: DragEvent) => {
+      if (!own && mayCarryUrl(event.dataTransfer)) {
+        showTool("add");
+      }
+    };
+    globalThis.addEventListener("dragstart", started);
+    globalThis.addEventListener("dragend", ended);
+    globalThis.addEventListener("dragenter", entered);
+    return () => {
+      globalThis.removeEventListener("dragstart", started);
+      globalThis.removeEventListener("dragend", ended);
+      globalThis.removeEventListener("dragenter", entered);
+    };
+  }, [canEdit, showTool]);
 
   const jump = useCallback((slotId: string) => {
     setFocusRequest((previous) => ({ slotId, nonce: (previous?.nonce ?? 0) + 1 }));
@@ -263,6 +330,7 @@ export function EditorPage() {
   };
   const onReferenced = (message: string) => {
     setRefusal(message);
+    showTool("context");
     setBacklinksOpen(true);
     setBacklinksReload((n) => n + 1);
   };
@@ -287,6 +355,68 @@ export function EditorPage() {
     status = t(live.doc === null ? "connection.connecting" : "connection.offline");
   }
   const ending = endingEpoch !== null && endingEpoch === epoch;
+  const tools: RecordTool[] = [
+    {
+      id: "checks",
+      label: t("areas.checks"),
+      controls: `${ids}-tool-checks`,
+      open: openTools.has("checks"),
+      // What the checks find is said here while they are closed: nothing is found unseen.
+      note: (findings.violations > 0 || findings.warnings > 0) && (
+        <span className="flex gap-1.5" data-testid="tool-findings">
+          {findings.violations > 0 && (
+            <span className={BADGE_DANGER}>
+              {t("areas.errors", { count: findings.violations })}
+            </span>
+          )}
+          {findings.warnings > 0 && (
+            <span className={BADGE_WARNING}>
+              {t("areas.warnings", { count: findings.warnings })}
+            </span>
+          )}
+        </span>
+      ),
+    },
+    ...(mayEdit && canEdit && live.synced
+      ? [
+          {
+            id: "add",
+            label: t("introspect.heading"),
+            controls: `${ids}-tool-add`,
+            open: openTools.has("add"),
+          },
+        ]
+      : []),
+    {
+      id: "context",
+      label: t("areas.context"),
+      controls: `${ids}-tool-context`,
+      open: openTools.has("context"),
+    },
+  ];
+  const navTargets = useMemo<NavTarget[]>(() => {
+    const sections = profile.data?.sections ?? [];
+    if (sections.length === 0) {
+      return [];
+    }
+    return [
+      { id: "area:tools", label: t("areas.tools"), selector: '[data-testid="record-tools"]' },
+      ...sections.map((section) => ({
+        id: `section:${section.id}`,
+        label: localized(section.label, i18n.language),
+        selector: sectionSelector(section.id),
+      })),
+      ...(recordClass === "HumanMadeObject"
+        ? [
+            {
+              id: "area:provenance",
+              label: t("object_provenance.title"),
+              selector: '[data-testid="object-provenance"]',
+            },
+          ]
+        : []),
+    ];
+  }, [profile.data, recordClass, t, i18n.language]);
 
   return (
     <DropProvider
@@ -319,12 +449,16 @@ export function EditorPage() {
               {t("areas.skip_to_fields")}
             </button>
           )}
-          {!deleted && user !== null && (
-            <div className="flex flex-wrap items-start gap-2">
-              <WatchButton id={id} />
-              {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
-            </div>
-          )}
+          <div className="flex flex-wrap items-start gap-2">
+            {!deleted && user !== null && <WatchButton id={id} />}
+            {!deleted && user !== null && mayEdit && wasPublished && (
+              <CreateSimilarButton recordId={id} />
+            )}
+            {/* Up here, not under the form: nobody scrolls twenty screens to find it. */}
+            <Link to={historyPath(id)} className={SECONDARY_BUTTON}>
+              {t("page.history_link")}
+            </Link>
+          </div>
           <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
             {announcement}
           </div>
@@ -463,10 +597,17 @@ export function EditorPage() {
                   {refusal}
                 </p>
               )}
-              <div className="@container w-full">
+              <RecordToolsBar
+                tools={tools}
+                onToggle={toggleTool}
+                onDropUrl={canEdit && live.synced ? dropUrl : null}
+              />
+              <div className="@container w-full" hidden={openTools.size === 0}>
                 {/* One column while the diagram is open: it needs the width, and its button stays put. */}
                 <div className="grid grid-cols-1 gap-4 @3xl:not-has-[[data-testid=diagram-drawer][data-open]]:grid-cols-2">
                   <section
+                    id={`${ids}-tool-checks`}
+                    hidden={!openTools.has("checks")}
                     aria-labelledby={`${ids}-checks`}
                     className={TOOL_AREA}
                     data-testid="checks-area"
@@ -475,17 +616,20 @@ export function EditorPage() {
                       {t("areas.checks")}
                     </h2>
                     {mayEdit && (
-                      <ValidationDrawer
-                        recordId={id}
-                        recordClass={recordClass}
-                        doc={doc}
-                        labelLanguage={labelLanguage}
-                        known={known}
-                        profile={profile.data ?? null}
-                        ready={live.synced}
-                        onJump={jump}
-                        onAnnounce={setAnnouncement}
-                      />
+                      <ReferenceNamesContext.Provider value={refLabels}>
+                        <ValidationDrawer
+                          recordId={id}
+                          recordClass={recordClass}
+                          doc={doc}
+                          labelLanguage={labelLanguage}
+                          known={known}
+                          profile={profile.data ?? null}
+                          ready={live.synced}
+                          onJump={jump}
+                          onAnnounce={setAnnouncement}
+                          onCounts={setFindings}
+                        />
+                      </ReferenceNamesContext.Provider>
                     )}
                     <RecordDiagram
                       recordId={id}
@@ -497,8 +641,16 @@ export function EditorPage() {
                       onJump={jump}
                     />
                   </section>
-                  {mayEdit && <UrlDropZone />}
+                  {mayEdit && (
+                    <UrlDropZone
+                      id={`${ids}-tool-add`}
+                      hidden={!openTools.has(ADD_TOOL)}
+                      incoming={droppedUrl}
+                    />
+                  )}
                   <section
+                    id={`${ids}-tool-context`}
+                    hidden={!openTools.has("context")}
                     aria-labelledby={`${ids}-context`}
                     className={`${TOOL_AREA} col-span-full`}
                   >
@@ -586,25 +738,24 @@ export function EditorPage() {
                 )}
               </section>
               {publishing && (
-                <PublishDialog
-                  recordId={id}
-                  recordUri={recordUri}
-                  profile={profile.data ?? null}
-                  snapshot={snapshot}
-                  whenSaved={whenSaved}
-                  onClose={closePublish}
-                  onPublished={onPublished}
-                  onJump={(slotId) => {
-                    setPublishing(false);
-                    jump(slotId);
-                  }}
-                />
+                <ReferenceNamesContext.Provider value={refLabels}>
+                  <PublishDialog
+                    recordId={id}
+                    recordUri={recordUri}
+                    profile={profile.data ?? null}
+                    snapshot={snapshot}
+                    whenSaved={whenSaved}
+                    onClose={closePublish}
+                    onPublished={onPublished}
+                    onJump={(slotId) => {
+                      setPublishing(false);
+                      jump(slotId);
+                    }}
+                  />
+                </ReferenceNamesContext.Provider>
               )}
             </>
           )}
-          <Link to={historyPath(id)} className={STANDALONE_LINK}>
-            {t("page.history_link")}
-          </Link>
           {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
             superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
           {live.closeCode === CLOSE_UNPROJECTABLE_UPDATE && live.session !== null && (
@@ -616,7 +767,18 @@ export function EditorPage() {
             />
           )}
         </div>
-        {userId !== null && mayEdit && !deleted && <EntityWorkbench userId={userId} />}
+        {/* Beside the form, kept in view: the workbench, then the way about the page. */}
+        <div
+          className="flex flex-col gap-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:[&>section]:static"
+          data-testid="editor-aside"
+        >
+          {userId !== null && mayEdit && !deleted && <EntityWorkbench userId={userId} />}
+          {!deleted && live.session !== null && doc !== null && (
+            <div className="max-lg:hidden lg:w-44">
+              <SectionNav targets={navTargets} />
+            </div>
+          )}
+        </div>
       </div>
     </DropProvider>
   );

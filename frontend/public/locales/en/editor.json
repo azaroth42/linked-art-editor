@@ -10,7 +10,13 @@
     "history_link": "Revision history",
     "load_error": "This record cannot be opened right now."
   },
+  "section_nav": {
+    "label": "On this page"
+  },
   "areas": {
+    "tools": "Tools",
+    "errors": "{count, plural, one {# error} other {# errors}}",
+    "warnings": "{count, plural, one {# warning} other {# warnings}}",
     "checks": "Checks and diagram",
     "context": "References and comments",
     "fields": "Entry fields",
@@ -171,7 +177,8 @@
       "statements_help": "The dimensions as text, as they are printed on a label. The same statements are listed under Statements."
     },
     "edtf": {
-      "syntax": "This is not an EDTF date. Examples: 1642, 1880~/1895?, -0479/-0469, 19XX.",
+      "syntax": "This date is not understood. Examples: 1642 (a year), 1642-07-15 (a day), 1905~ (about 1905), 1905? (uncertain), 1880/1895 (from 1880 to 1895), 19XX (some year in the 1900s), -0479 (480 BCE).",
+      "use": "Use {suggestion}",
       "range": "This interval ends before it starts.",
       "bounds": "Earliest {begin}, latest {end}.",
       "open": "open",
@@ -455,7 +462,11 @@
     "whole_record": "This applies to the record as a whole.",
     "location": "Location in the record: {path}",
     "other_record": "In the new record {id}, which this record refers to.",
-    "missing_label": "Give the record a name; its label is taken from the name."
+    "missing_label": "Give the record a name; its label is taken from the name.",
+    "term_not_offered": "“{term}” is not one of the terms this field offers.",
+    "term_not_offered_unnamed": "A term that has no name here is not one of the terms this field offers.",
+    "no_field": "No field of this form shows it.",
+    "details": "Details"
   },
   "publish": {
     "open": "Publish…",
