@@ -327,26 +327,55 @@ contract 1.19c, ADR-0082; not built yet). Items 1, 2 and 4 are answered; two hav
 - Item 5: with local concepts recognised, about 6 % of the loaded objects get the check
   `LAE-SHACL-003`, which was silent before. Default: it stays a warning.
 
-**B58. A new record starts with an empty name** (issue #383, `ux-audit-2026-12.md` finding 11). A
+**B57. Agents: accounts, log, limits, pause** (Step 3.4, detail: `questions.md` "Step 3.4";
+contract 3.4, ADR-0083; **a proposal, not built**). An agent gets its own account and can be used
+only through the one agent entrance, where every call is written down before it runs. Six points:
+1. Starting limits per agent: 60 calls a minute and 10,000 a day for the small models, 30 and 5,000
+   for the reviewing ones, 50 automatic merges a day, $5 and $10 of paid model use a day. All can be
+   changed per agent. Default: these.
+2. Editors may stop all agents or automatic merging at once; only a System Admin may start them
+   again or change limits. Default: yes.
+3. The log of agent calls is kept for good (under 1 GB a year at 2,000 calls a day). Default: yes.
+4. An agent's token expires after 90 days and must be renewed. Default: 90 days.
+5. An agent that keeps hitting its limit, mostly fails, is used where agents do not belong, or had
+   three merges undone in a week is stopped without anyone pressing a button, and the person
+   responsible is told. Default: yes.
+6. A person may let an AI program (Claude Desktop, say) work with that person's own token. It then
+   has that person's rights, is limited and recorded like an agent, and Pause stops it too.
+   Default: allowed.
+**B58. Long-running work of agents** (Step 3.7, detail: `questions.md` "Step 3.7"; contract 3.7,
+ADR-0084; **a proposal, not built**). Work on many records, such as translating a set, runs in the
+background, item by item. It can be watched and cancelled, and it goes on after a restart. Four
+points:
+1. The result of each item is kept for 90 days, the job itself for a year. What an agent did stays
+   in the agents' log (B57) in any case. Default: yes.
+2. If the server dies at the moment an agent writes into a draft, nobody can know whether the edit
+   arrived. The item is then shown as "outcome unknown" for a person to look at, not repeated, since
+   repeating could add a text twice. Default: report, do not repeat.
+3. One long job and one job that somebody is waiting for run at the same time; others wait their
+   turn. Default: two at once.
+4. Everybody sees their own jobs; Editors and System Admins see and may cancel all. Default: yes.
+
+**B59. A new record starts with an empty name** (issue #383, `ux-audit-2026-12.md` finding 11). A
 new record opens with nothing to type into: the required Title or Name needs "Add to Title" first.
 Should a new record start with one empty name, with the cursor in it? It changes what a new draft
 holds (an empty name, which the checks then report until it is filled). Default: no change; the
 button stays, and the focus now moves into the entry it adds.
 
-**B59. Opening a record from search starts a draft** (issue #383, finding 12). A search result
+**B60. Opening a record from search starts a draft** (issue #383, finding 12). A search result
 opens the editor, which starts a draft at once. Every record anyone looks at is then in the Review
 Inbox as an open draft with "No edits yet" until it expires. Three ways out: (a) the result's title
 links to the read-only page and an "Edit" button opens the editor, as the card of a reference now
 does; (b) the Review Inbox leaves out drafts nobody has edited; (c) as now. Default: (c), nothing
 changed.
 
-**B60. The entry fields start below the first screen** (issue #383, finding 13). At 1280 × 900 the
+**B61. The entry fields start below the first screen** (issue #383, finding 13). At 1280 × 900 the
 action bar, Checks and diagram, Add from a web address and References and comments take the first
 830 px; the form begins under them. You approved these areas above the form on 2026-12-24. Should
 each be closed to one line until it is used (the checks opening themselves when there is a
 finding)? Default: as approved, open; "On this page" beside the form now goes to any section.
 
-**B61. Long lists of names** (issue #383, finding 14). A person with 40 names shows 40 full
+**B62. Long lists of names** (issue #383, finding 14). A person with 40 names shows 40 full
 entries of 300 px each before anything else on the form. Should an entry of a long list be closed
 to one line (its text, language and type) until it is chosen? Default: no change.
 

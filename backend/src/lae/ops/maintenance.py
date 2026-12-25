@@ -45,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lae.api.errors import ApiError
 from lae.db.models import SystemSetting
+from lae.db.session import get_session, release_connection
 from lae.ops.errors import MAINTENANCE
 from lae.settings_store import SPECS, SettingsStore
 
@@ -107,14 +108,21 @@ async def _maintenance_on_now(request: Request) -> bool:
 
 
 async def maintenance_gate(
-    request: Request, ops: Annotated[OpsState, Depends(get_ops_state)]
+    request: Request,
+    ops: Annotated[OpsState, Depends(get_ops_state)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AsyncIterator[None]:
     """Dependency of a record-writing endpoint: 503 ``LAE-OPS-001`` in maintenance mode.
 
     Put it after the endpoint's permission dependency, so authentication answers first. A
     request it lets through is counted in ``publishes_in_flight`` until its endpoint has
     finished, however it ends (an error, a cancelled request).
+
+    The request's session has only authenticated the caller. Its connection goes back first: the
+    gate reads with a connection of its own, and requests that each hold one while they wait for
+    another would exhaust the pool for ``LAE_DB_POOL_TIMEOUT`` seconds (issue #357).
     """
+    await release_connection(session)
     if await _maintenance_on_now(request):
         raise maintenance_error()
     ops.publishes_in_flight += 1

@@ -248,13 +248,22 @@ class IndexClients:
     search_transport: QueryTransport | None = None
     search_versions: SearchVersions = field(default_factory=SearchVersions)
 
-    def client(self, index: ActiveIndex) -> QLeverClient | None:
-        """The client of ``index``; ``None`` when it has no URL (no QLever)."""
+    def client(
+        self, index: ActiveIndex, *, query_timeout: float | None = None
+    ) -> QLeverClient | None:
+        """The client of ``index``; ``None`` when it has no URL (no QLever). ``query_timeout`` is
+        QLever's own limit for each query (ADR-0071)."""
         if not index.configured:
             return None
         if self.make is not None:
             return self.make(index)
-        return client_for(index, self.settings, http_client=self.http_client, timeout=self.timeout)
+        return client_for(
+            index,
+            self.settings,
+            http_client=self.http_client,
+            timeout=self.timeout,
+            query_timeout=query_timeout,
+        )
 
     def index_of(self, value: Any) -> ActiveIndex:
         """The index a stored ``qlever_active`` value names (``ActiveIndexError``)."""

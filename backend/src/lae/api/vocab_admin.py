@@ -46,7 +46,7 @@ from lae.api.vocab import UNKNOWN_VOCABULARY
 from lae.app import get_app_settings, get_http_client
 from lae.auth import CurrentUser, require
 from lae.db.models import Vocabulary
-from lae.db.session import get_session
+from lae.db.session import get_session, release_connection
 from lae.logging import bind_log_context, get_logger
 from lae.settings import Settings
 from lae.sync.active import ActiveIndexError, active_client
@@ -126,7 +126,12 @@ async def _qlever(
 async def _write(
     request: Request, session: AsyncSession, settings: Settings
 ) -> AsyncIterator[None]:
-    """Serialize one write, map its errors, and commit it with the regenerated shapes."""
+    """Serialize one write, map its errors, and commit it with the regenerated shapes.
+
+    A request that waits for its turn holds no connection: a refresh ahead of it may wait for
+    QLever for ``REFRESH_TIMEOUT_S`` (issue #357).
+    """
+    await release_connection(session)
     async with _lock(request):
         try:
             yield
