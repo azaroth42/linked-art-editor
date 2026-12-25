@@ -258,3 +258,32 @@ test("the command palette opens a record with the keyboard alone; axe passes", a
   await expect(page).toHaveURL("/search?q=kylix");
   await expect(page.getByRole("heading", { level: 2, name: "4 records found" })).toBeVisible();
 });
+
+test("the header's New record button lists the classes with what each is for (issue #383)", async ({
+  page,
+}) => {
+  await pretendIndex(page);
+  await login(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Search" })).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "New record" }).click();
+  const dialog = page.getByRole("dialog", { name: "New record" });
+  await expect(
+    dialog.getByRole("combobox", { name: "Class or template of the new record" }),
+  ).toBeFocused();
+  // The common classes come first, each with a few words on what it is for.
+  await expect(dialog.getByRole("option").first()).toHaveText(/^Human-Made Object.*a painting/);
+  await expectNoAxeViolations(page);
+  // There is no list of actions behind it: Escape closes.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // "new" and Enter in Go to starts a record too, rather than searching for "new".
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("new");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("option", { name: /^Person/ })).toBeVisible();
+  await page.keyboard.type("person");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/edit\//);
+  await expect(page.getByTestId("connection-status")).toHaveText(/^Connected/);
+});
