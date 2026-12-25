@@ -80,14 +80,10 @@ test("the card of a record here opens by keyboard and by mouse", async ({ page }
     await expect(card).toContainText(text);
   }
   await expect(card.locator("img")).toBeVisible();
-  await expect(card.getByRole("link", { name: /^Open record/ })).toHaveAttribute(
-    "href",
-    `/edit/${COGNITION_ID}`,
-  );
-  await expect(card.getByRole("link", { name: /^Public page/ })).toHaveAttribute(
-    "href",
-    `/id/${COGNITION_ID}`,
-  );
+  const view = card.getByRole("link", { name: "View record Cognition (opens in a new tab)" });
+  const edit = card.getByRole("link", { name: "Edit Cognition (opens in a new tab)" });
+  await expect(view).toHaveAttribute("href", `/id/${COGNITION_ID}`);
+  await expect(edit).toHaveAttribute("href", `/edit/${COGNITION_ID}`);
   await expect(card.getByRole("link", { name: /^LCSH sh85027742/ })).toHaveAttribute(
     "href",
     COGNITION_LCSH,
@@ -96,6 +92,19 @@ test("the card of a record here opens by keyboard and by mouse", async ({ page }
   await expect(card.getByRole("link")).toHaveCount(3);
   await expectOnScreen(page, card);
   await expectNoAxeViolations(page);
+  // By Tab: the authority's record, then reading, then editing.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(view).toBeFocused();
+  const reading = page.waitForEvent("popup");
+  await page.keyboard.press("Enter");
+  const reader = await reading;
+  await expect(reader).toHaveURL(new RegExp(`/id/${COGNITION_ID}$`));
+  await expect(reader.getByRole("heading", { level: 1 })).toContainText("Cognition");
+  await reader.close();
+  await view.focus();
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
   await expect(about).toBeFocused();
