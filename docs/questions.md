@@ -32,6 +32,28 @@ the Primary Names, and other names count only when there is none. Contract
 `docs/contracts/1.19c-language-and-equivalents.md`, ADR-0082; the details left open are
 "Issue #368" below (owner-questions B56).
 
+**Answered 2026-12-24** (owner-questions B51, B55 and B56 items 1, 2 and 4, and six points asked
+with them). The owner's words, to a numbered list: "1 yes, 2 yes, 3 yes. 4 the count. 5 open without
+harmful change. 6 discuss: maybe user pref, maybe menu on click, maybe link + button ? 7 yes. 8 yes
+delete old index. 9 leave it as local. 10 no need to check, all are throwaway. 11 wait."
+- 1, B56 item 1: in AAT the best term of each language counts as a Primary Name.
+- 2, B56 item 2: the language order stands as given, also where a library heading without a language
+  comes before the English name for French and German users.
+- 3, B56 item 4: English in a stored language list counts where the user put it.
+- 4, B55: fields behind "Add details" stay hidden, and the button says how many hold a value (issue
+  #373, ADR-0081 addendum).
+- 5, B51: a draft that already holds a harmful change opens read-only, without that change.
+- 6, where "Open record" on the reference card leads: to be discussed. Followed up in issue #374.
+- 7: the order of the fields is fixed when a record opens; nothing is sorted again during editing
+  (ADR-0081).
+- 8: the old QLever index files of the test instance may be deleted (not a repository matter).
+- 9: the test instance's QLever token that appeared in transcripts stays; the instance is local only.
+- 10: the test instance's records are not checked for damage by the bug fixed in #347; all are
+  throwaway.
+- 11: issue #362 (nested shared types can end `crdt-ws`) waits.
+
+B56 items 3 and 5 were not asked and stay open with their defaults.
+
 **Answered 2026-12-24** (owner-questions B45 to B49): the owner agrees with all defaults.
 - B45 (performance quick fixes, ADR-0071): QLever stops a search query at 9.5 s; 10 + 15 database
   connections per process; a rebuild's export uses half the CPUs at a lower priority; QLever's
@@ -4164,8 +4186,8 @@ by #353); `backend` and `e2e` passed on the review's code.
 
 ## Issue #345
 
-Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 needs the
-owner (owner-questions B51); it does not block anything.
+Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 was
+owner-questions B51 (answered 2026-12-24: read-only, without the harmful change, as built).
 
 1. **Stored drafts with such rows.** They open read-only, without the refused rows and with
    everything that does not rest on them. The alternative was an error for the whole draft. Such a
@@ -4180,7 +4202,8 @@ owner (owner-questions B51); it does not block anything.
    reload. No such draft is known to exist (nothing was deployed before the fix).
 
 2. **Still open: deep nesting can end the process** (issue #362; the review confirmed it through
-   a room, and one update of 433 KB is enough for the nesting)**.** About 50,000 shared types nested in each other
+   a room, and one update of 433 KB is enough for the nesting; the owner deferred it on
+   2026-12-24)**.** About 50,000 shared types nested in each other
    (480 KB), then a delete of the outermost, overflow yrs's stack in its recursive delete; 5,000 are
    fine. The projection refuses nesting beyond 64 levels, but only under the root `record`: under
    another root type nobody sees it, and it can be built over many updates. It needs `edit_draft`
@@ -4283,8 +4306,7 @@ everywhere ("Issue #368"; not built yet).*
 
 ## Issue #361
 
-Existing values before empty entry fields, ADR-0081. One item for the owner (owner-questions B55);
-it blocks nothing.
+Existing values before empty entry fields, ADR-0081. Its one item was owner-questions B55.
 
 1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
    hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
@@ -4292,12 +4314,14 @@ it blocks nothing.
    field with a value is always shown, with the button for the rest, which lengthens the form of a
    rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
    what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
+   *Answered 2026-12-24: (c), "the count" (issue #373).*
 
 ## Issue #368
 
 One language order everywhere, and concepts recognised through `equivalent` (contract 1.19c,
 ADR-0082). The owner's answers are under "Answered 2026-12-24 (owner-questions B53)". What is left
-is owner-questions B56; every item has a default and none blocks the work. Measurements: contract
+is owner-questions B56; every item has a default and none blocks the work. *Items 1, 2 and 4
+answered 2026-12-24: the defaults stand; 3 and 5 are open.* Measurements: contract
 §0.2 (UAT database, a sample of 15,270 of 5.3M records, and lines from the start of the Getty
 files, 2026-12-24).
 
