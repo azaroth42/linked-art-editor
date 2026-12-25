@@ -170,6 +170,26 @@ async def test_invalid_values_are_422(
     assert len(await audit_rows(db_engine, "settings.update", key)) == audited
 
 
+@pytest.mark.usefixtures("settings_reset")
+async def test_no_connection_is_held_while_crdt_ws_is_told(
+    served: Served, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    in_use: list[int] = []
+
+    async def broadcast(*_: object) -> int:
+        in_use.append(served.app.state.engine.sync_engine.pool.checkedout())
+        return 0
+
+    monkeypatch.setattr("lae.crdt.client.CrdtWsClient.broadcast", broadcast)
+    written = await served.client.put(
+        "/api/admin/settings/maintenance_banner",
+        json={"value": {"en": "Soon"}, "version": 0},
+        headers=await admin(db_engine),
+    )
+    assert written.status_code == 200, written.text
+    assert (written.json()["broadcast"], in_use) == ("sent", [0])
+
+
 async def test_unknown_setting_is_404(served: Served, db_engine: AsyncEngine) -> None:
     headers = await admin(db_engine)
     refused = await served.client.put(

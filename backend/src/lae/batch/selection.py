@@ -19,7 +19,8 @@ Every answer is a selection, not a guarantee: staging reads each record again fr
 and keeps only the active, published records whose data the operation changes. More records
 than ``Settings.batch_record_limit`` is refused (409 ``LAE-BATCH-003``).
 
-A search holds no database connection while QLever answers (``release_connection``, issue #351).
+No selector holds a database connection while QLever answers (``release_connection``, issues #351
+and #357).
 """
 
 from __future__ import annotations
@@ -126,7 +127,7 @@ async def _referring(
     session: AsyncSession, targets: Collection[str], qlever: IndexClients | None, limit: int
 ) -> tuple[UUID, ...]:
     try:
-        found = await list_uri_referrers(session, targets, qlever, limit=limit)
+        found = await list_uri_referrers(session, targets, qlever, limit=limit, unlocked=True)
     except ReferrersUnavailable as error:
         raise errors.selection_unavailable(error.reason) from error
     if found.exceeded:
@@ -191,7 +192,7 @@ async def resolve_selector(
     settings: Settings,
 ) -> Selection:
     """Resolve ``selector`` to record ids (module docstring); reads only, locks nothing.
-    ``session`` must have nothing uncommitted: a search rolls it back before QLever is asked.
+    ``session`` must have nothing uncommitted: it is rolled back before QLever is asked.
 
     Raises 422 ``LAE-BATCH-004`` (``selector``: not exactly one, an unknown Set, ``uses``
     without old URIs; or a search parameter that cannot be used), 409 ``LAE-BATCH-003`` and

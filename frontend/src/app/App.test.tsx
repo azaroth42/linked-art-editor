@@ -60,7 +60,7 @@ describe("App", () => {
     const header = screen.getByRole("banner");
     expect(within(header).getByText("Signed in as editor@example.org (Editor)")).toBeDefined();
     expect(within(header).getByRole("button", { name: "Sign out" })).toBeDefined();
-    expect(within(header).getByRole("button", { name: "Commands" })).toBeDefined();
+    expect(within(header).getByRole("button", { name: "Go to" })).toBeDefined();
     const nav = within(header).getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
     // An Editor does not manage vocabularies.

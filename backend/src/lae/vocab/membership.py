@@ -44,6 +44,7 @@ from lae.db.models import (
     VocabularyMode,
     VocabularyTerm,
 )
+from lae.db.session import release_connection
 from lae.sparql import GraphPattern, Prefix, SelectQuery, Triple, Values, iri
 from lae.sync.qlever_client import QLeverClient
 from lae.vocab.metatypes import CONCEPT_CLASSES
@@ -170,8 +171,13 @@ async def compute_members(
     *,
     qlever: QLeverClient | None = None,
     context_version: int = 1,
+    release: bool = False,
 ) -> set[str]:
-    """The members of ``vocabulary`` as the module docstring defines them (nothing is written)."""
+    """The members of ``vocabulary`` as the module docstring defines them (nothing is written).
+
+    ``release``: hold no connection while QLever answers; ``session`` must have nothing
+    uncommitted then (it is rolled back, which expires ``vocabulary``).
+    """
     terms = set(
         await session.scalars(
             select(VocabularyTerm.uri).where(VocabularyTerm.vocabulary_id == vocabulary.id)
@@ -182,6 +188,8 @@ async def compute_members(
     rule = vocabulary.rule
     members = terms | await label_members(session, rule)
     if qlever is not None:
+        if release:
+            await release_connection(session)
         members |= await qlever_members(qlever, rule, context_version)
     return members - set(rule.get("exclusions") or [])
 
@@ -208,6 +216,7 @@ async def refresh_membership(
     qlever: QLeverClient | None = None,
     context_version: int = 1,
     keep: bool = False,
+    release: bool = False,
 ) -> int:
     """Recompute and store the members of one Value Set; return how many there are.
 
@@ -215,20 +224,24 @@ async def refresh_membership(
     that leaves out a QLever that exists (``lae sidecar load --no-graph``): without it, the
     members only QLever knows (part 1) would be lost until the next refresh.
 
+    ``release``: hold no connection while QLever answers, for a caller that has written nothing yet
+    in ``session`` (issue #357).
+
     Raises ``UnknownVocabularyError``, and ``QLeverError`` if QLever fails (nothing is written).
     """
     # populate_existing: an import in the same session may have rewritten the row.
     vocabulary = await session.get(Vocabulary, vocabulary_id, populate_existing=True)
     if vocabulary is None:
         raise UnknownVocabularyError(vocabulary_id)
+    mode, rule = vocabulary.mode, vocabulary.rule
     members = await compute_members(
-        session, vocabulary, qlever=qlever, context_version=context_version
+        session, vocabulary, qlever=qlever, context_version=context_version, release=release
     )
-    if keep and vocabulary.mode == VocabularyMode.RULE:
+    if keep and mode == VocabularyMode.RULE:
         current = select(VocabularyMembership.uri).where(
             VocabularyMembership.vocabulary_id == vocabulary_id
         )
-        excluded = set((vocabulary.rule or {}).get("exclusions") or [])
+        excluded = set((rule or {}).get("exclusions") or [])
         members |= set(await session.scalars(current)) - excluded
     await write_members(session, vocabulary_id, members)
     return len(members)

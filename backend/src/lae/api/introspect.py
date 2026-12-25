@@ -20,9 +20,11 @@ from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lae.api.errors import ApiError
 from lae.auth import CurrentUser, require
+from lae.db.session import get_session, release_connection
 from lae.introspect.service import IntrospectionError, introspect
 from lae.logging import bind_log_context, get_logger
 from lae.net.egress import (
@@ -119,9 +121,11 @@ async def introspect_url(
     body: IntrospectRequest,
     user: Annotated[CurrentUser, Depends(require("edit_draft"))],
     policy: Annotated[EgressPolicy, Depends(get_egress_policy)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> IntrospectResult:
     """Fetch ``url`` through the egress policy and say what it is and how to add it."""
     bind_log_context(user_id=user.id)
+    await release_connection(session)  # it authenticated the caller; the remote may be slow
     try:
         found = await introspect(body.url, policy)
     except EgressError as exc:

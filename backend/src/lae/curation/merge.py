@@ -562,7 +562,8 @@ async def plan_merge(
     qlever: IndexClients | None,
     settings: Settings,
 ) -> MergePlan:
-    """Preview merging ``source_id`` into ``target_id`` (read-only, no locks, one session).
+    """Preview merging ``source_id`` into ``target_id`` (read-only, no locks, one session, which
+    holds no connection while QLever answers).
 
     Raises 403 ``LAE-AUTH-001`` without ``merge``, 404 ``LAE-REC-001`` (either id unknown) and
     422 ``LAE-MERGE-015`` (one record; a bad field plan). Every other reason not to merge is a
@@ -629,9 +630,10 @@ async def plan_merge(
         )
         problems += await asyncio.to_thread(_merged_problems, merged.data, target.uri, diagnostics)
         referrers: list[str] = []
+        session.expunge_all()  # the rows read above stay usable when the connection is released
         try:
             found = await list_referrers(
-                session, source, qlever, limit=settings.merge_referrer_limit
+                session, source, qlever, limit=settings.merge_referrer_limit, unlocked=True
             )
         except ReferrersUnavailable as error:
             problems.append(PlanProblem(code="LAE-REC-008", params={"reason": error.reason}))

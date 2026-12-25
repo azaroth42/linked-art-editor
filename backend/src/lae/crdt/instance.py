@@ -105,8 +105,9 @@ class InstanceLock:
         watchdog, self._watchdog = self._watchdog, None
         if watchdog is not None:
             watchdog.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await watchdog
+            await asyncio.wait({watchdog})  # not ``await watchdog``: see lae.crdt.rooms, inv. 14
+            if not watchdog.cancelled() and (error := watchdog.exception()) is not None:
+                logger.error("instance_lock_watchdog_failed", error=repr(error))
         connection, self._connection = self._connection, None
         if connection is not None:
             # Invalidate, not close: a connection returned to the pool would keep the lock.
