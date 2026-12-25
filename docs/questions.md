@@ -13,6 +13,9 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (where the reference card's link to a record goes; issue #374). The owner's
+words: "Lets do link to read only page, button to edit". Detail: "Issue #374" below.
+
 **Answered 2026-12-24** (owner-questions B53, language order and `equivalent`; issue #368). The
 owner's words:
 - To item 1 (should all of the product use the card's order?): "Yes, all languages should use the
@@ -4374,3 +4377,9 @@ concept reaches the stored labels within a day.
   such rows and the contract keeps them unchanged, so it was left as it is. Today that affects
   only the warning `LAE-RULE-006` and the pickers. PR 6 should add `version > 0` there before more
   places use it, and change those tests.
+
+## Issue #374
+
+The reference card linked a record here to the editor ("Open record", which starts a draft) and to
+its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
+edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.

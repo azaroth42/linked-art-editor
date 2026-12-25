@@ -97,6 +97,7 @@
         "unknown": "Not known here"
       },
       "unknown_help": "Nothing here describes this address. It may be described where it comes from.",
+      "draft_help": "This record has never been published, so there is no page to view yet.",
       "deleted_help": "This record was deleted. The reference still points to it.",
       "moved": "This reference uses an earlier address of the record.",
       "dates": "Dates",
@@ -113,8 +114,10 @@
         "lcnaf": "LCNAF {id}"
       },
       "address": "Address",
-      "open_record": "Open record",
-      "public_page": "Public page",
+      "view_record": "View record",
+      "view_record_name": "View record {name} (opens in a new tab)",
+      "edit": "Edit",
+      "edit_name": "Edit {name} (opens in a new tab)",
       "open_address": "Open its web address",
       "other_term": "Not one of the terms offered"
     },
