@@ -83,7 +83,7 @@ def test_expected_commands_exist() -> None:
 
 def test_relabel_is_a_one_shot_command_not_a_process() -> None:
     assert COMMANDS["relabel"] == (
-        "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE."
+        "Recompute the stored labels of records and sidecar entities, or check them."
     )
     assert HANDLERS["relabel"] is lae.cli.run_relabel
     assert "relabel" not in PROCESS_MODULES

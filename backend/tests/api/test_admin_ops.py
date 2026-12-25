@@ -502,6 +502,7 @@ async def test_admin_health_has_every_panel(served: Served, db_engine: AsyncEngi
         "qlever_audit",
         "autocomplete_index",
         "autocomplete_audit",
+        "labels_refresh",
     }
     assert body["maintenance"] == {"maintenance_mode": False, "publishes_in_flight": 0}
 

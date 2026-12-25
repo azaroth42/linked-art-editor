@@ -43,6 +43,7 @@ from lae.api.errors import ApiError, api_error_handler
 from lae.auth.setup import install_auth
 from lae.crdt.client import CrdtWsClient
 from lae.db.session import create_engine, create_sessionmaker
+from lae.labels.state import LabelsStatus, check_labels
 from lae.logging import RequestContextMiddleware, get_logger
 from lae.net.egress import EgressPolicy
 from lae.net.internal import internal_client
@@ -82,7 +83,7 @@ class ReadyStatus(BaseModel):
     status: Literal["ok", "degraded", "unavailable"]
     failing: list[str]
     degraded: list[str]
-    components: dict[str, ComponentStatus]
+    components: dict[str, ComponentStatus | LabelsStatus]
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -110,6 +111,15 @@ async def _component_status(
     return await health.component_status(name, check, READY_TIMEOUT_SECONDS)
 
 
+async def _labels_status(engine: AsyncEngine, label_language: str) -> LabelsStatus:
+    """``check_labels`` under the timeout; ``unknown`` if it fails, which fails nothing."""
+    try:
+        return await asyncio.wait_for(check_labels(engine, label_language), READY_TIMEOUT_SECONDS)
+    except Exception as exc:
+        logger.warning("labels_state_unreadable", error=type(exc).__name__)
+        return "unknown"
+
+
 health_router = APIRouter(prefix="/health", tags=["health"])
 
 
@@ -133,14 +143,19 @@ async def health_ready(
     sync queue.
 
     503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
-    holds a dead letter (``lae.ops.health``).
+    holds a dead letter (``lae.ops.health``). ``labels`` is only shown: ``stale`` while the
+    stored labels wait for ``lae relabel`` (``lae.labels.state``), ``unknown`` if that cannot be
+    read; neither changes the status.
     """
     checks: dict[str, Coroutine[Any, Any, ComponentStatus]] = {
         "postgres": check_postgres(engine),
         "qlever": check_active_qlever(client, engine, settings),
         "sync": check_sync(engine),
     }
-    results = await asyncio.gather(*(_component_status(n, c) for n, c in checks.items()))
+    labels, results = await asyncio.gather(
+        _labels_status(engine, settings.label_language),
+        asyncio.gather(*(_component_status(n, c) for n, c in checks.items())),
+    )
     found: dict[str, ComponentStatus] = dict(zip(checks, results, strict=True))
     found.setdefault("qlever", "not_configured")
     components = {name: found[name] for name in ("postgres", "qlever", "sync")}
@@ -151,7 +166,12 @@ async def health_ready(
     overall: Literal["ok", "degraded", "unavailable"] = (
         "unavailable" if failing else "degraded" if degraded else "ok"
     )
-    return ReadyStatus(status=overall, failing=failing, degraded=degraded, components=components)
+    return ReadyStatus(
+        status=overall,
+        failing=failing,
+        degraded=degraded,
+        components={**components, "labels": labels},
+    )
 
 
 async def serve_metrics(request: Request) -> Response:
@@ -243,6 +263,8 @@ def create_app(
         setattr(app.state, BACKUPS_STATE, backups)
         # Live drafts are read from crdt-ws (decision A4); validation's SnapshotReader.
         setattr(app.state, SNAPSHOT_SOURCE_STATE, CrdtWsClient.from_settings(settings, http_client))
+        if await _labels_status(engine, settings.label_language) == "stale":
+            logger.warning("labels_stale", run="lae relabel")
         try:
             yield
         finally:

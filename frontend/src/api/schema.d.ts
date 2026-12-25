@@ -37,7 +37,9 @@ export interface paths {
          *     sync queue.
          *
          *     503 when a component is ``error``; 200 ``degraded`` while the sync queue lags a minute or
-         *     holds a dead letter (``lae.ops.health``).
+         *     holds a dead letter (``lae.ops.health``). ``labels`` is only shown: ``stale`` while the
+         *     stored labels wait for ``lae relabel`` (``lae.labels.state``), ``unknown`` if that cannot be
+         *     read; neither changes the status.
          */
         get: operations["health_ready_health_ready_get"];
         put?: never;
@@ -3783,7 +3785,7 @@ export interface components {
             degraded: string[];
             /** Components */
             components: {
-                [key: string]: "ok" | "degraded" | "error" | "not_configured";
+                [key: string]: ("ok" | "degraded" | "error" | "not_configured") | ("ok" | "stale" | "unknown");
             };
         };
         /**

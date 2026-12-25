@@ -42,7 +42,7 @@ def _positive(value: str) -> int:
     return number
 
 
-def _timestamp(value: str) -> datetime:
+def timestamp(value: str) -> datetime:
     """An ISO 8601 time; without an offset it is UTC."""
     try:
         moment = datetime.fromisoformat(value)
@@ -76,7 +76,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     scope.add_argument("--all", action="store_true", help="check every entity")
     actions["audit"].add_argument("--repair", action="store_true", help="put right what differs")
     actions["repair"].add_argument(
-        "--since", type=_timestamp, required=True, help="ISO 8601; a build prints its started_at"
+        "--since", type=timestamp, required=True, help="ISO 8601; a build prints its started_at"
     )
 
 

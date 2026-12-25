@@ -28,6 +28,11 @@ from lae.vocab.equivalents import Equivalents, concept_key, stands_for
 PRIMARY_NAME_AAT_ID: Final = "300404670"
 """AAT *preferred terms* (Linked Art's Primary Name), as the digits after ``aat/``."""
 
+LABELS_VERSION: Final = 2
+"""The rule by which stored labels are derived (contract 1.19c §2.3): change it with any change of
+this module, ``lae.labels.langtags`` or ``lae.sidecar.build.sidecar_names`` that gives a record
+other labels. ``lae.labels.state`` compares it with the version the stored rows were written by."""
+
 _PRIMARY: Final = frozenset({concept_key(f"aat:{PRIMARY_NAME_AAT_ID}")})
 
 

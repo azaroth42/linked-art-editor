@@ -208,6 +208,16 @@ def default_label(labels: dict[str, str], fallback: str, dataset_id: str, langua
     return found or fallback
 
 
+def entity_labels(
+    record: Mapping[str, Any], dataset_id: str, label_language: str
+) -> tuple[dict[str, str], str]:
+    """``(labels by language, default label)`` of an entity's cleaned record: what a load stores
+    and what ``lae relabel`` recomputes from the same file."""
+    names = sidecar_names(record, dataset_id)
+    labels, fallback = labels_from_names(names, record, label_language)
+    return labels, default_label(labels, fallback, dataset_id, label_language)
+
+
 def build_entity(
     document: dict[str, Any],
     *,
@@ -230,7 +240,7 @@ def build_entity(
         lines = expand_to_ntriples(stored, context_version, record_uri=uri)
     except ExpansionError as error:
         return EXPANSION_FAILED, [f"{type(error).__name__}: {error}"[:500]]
-    labels, fallback = labels_from_names(sidecar_names(stored, dataset_id), stored, label_language)
+    labels, chosen = entity_labels(stored, dataset_id, label_language)
     pairs = sorted(
         (concept, metatype)
         for concept, metatypes in inline_metatypes(record).items()
@@ -240,7 +250,7 @@ def build_entity(
         uri=uri,
         type=type_name,
         labels=orjson.dumps(labels, option=orjson.OPT_SORT_KEYS).decode("utf-8"),
-        default_label=default_label(labels, fallback, dataset_id, label_language),
+        default_label=chosen,
         primary_classification=primary_classification(record),
         metatypes=pairs,
         facts=facts_of(type_name, record),

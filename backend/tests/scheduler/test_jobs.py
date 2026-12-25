@@ -110,6 +110,7 @@ def test_the_reaper_is_registered_hourly() -> None:
         "qlever_audit",
         "autocomplete_index",
         "autocomplete_audit",
+        "labels_refresh",
     }
     assert jobs["refresh_usage_counts"].schedule == DailyAt(time(3, 0))
     # Step 2.18: blue/green rebuilds every 10 minutes, the consistency audit daily.
@@ -118,6 +119,8 @@ def test_the_reaper_is_registered_hourly() -> None:
     # Issue #304: the names a sidecar load left are indexed every 10 minutes, the audit is daily.
     assert jobs["autocomplete_index"].schedule == Every(timedelta(minutes=10))
     assert jobs["autocomplete_audit"].schedule == DailyAt(time(4, 30))
+    # Issue #368: stored labels are recomputed if they are stale, before the audits.
+    assert jobs["labels_refresh"].schedule == DailyAt(time(3, 30))
     assert jobs["reap_drafts"].run is reaper.run
     assert jobs["reap_drafts"].schedule == Every(timedelta(hours=1))
     # Step 2.9: the Review Inbox's summaries every minute, draft_expiring daily.

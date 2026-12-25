@@ -176,9 +176,14 @@ async def build_lock(conn: asyncpg.Connection) -> AsyncIterator[None]:
             await conn.execute("SELECT pg_advisory_unlock($1)", AUTOCOMPLETE_LOCK)
 
 
+async def lock_held(conn: asyncpg.Connection, key: int) -> bool:
+    """Whether a session of this database holds the advisory lock ``key``."""
+    return bool(await conn.fetchval(_LOCK_HELD, key))
+
+
 async def build_running(conn: asyncpg.Connection) -> bool:
     """Whether a build or repair holds the lock (the scheduler's jobs then do nothing)."""
-    return bool(await conn.fetchval(_LOCK_HELD, AUTOCOMPLETE_LOCK))
+    return await lock_held(conn, AUTOCOMPLETE_LOCK)
 
 
 # --- one batch of the fill ----------------------------------------------------------------------
@@ -438,7 +443,8 @@ async def _settle(runner: Runner, tally: Tally, task: _Task, *args: Any) -> None
     tally.left_locked += len(items)
 
 
-def _open(source: str | None) -> IO[str]:
+def open_source(source: str | None) -> IO[str]:
+    """Open a dataset's source file, compressed or not; ``SourceUnreadable`` if it cannot be."""
     if not source:
         raise SourceUnreadable("the dataset's manifest names no source file")
     path = Path(source)
@@ -452,7 +458,8 @@ def _open(source: str | None) -> IO[str]:
         raise SourceUnreadable(f"{type(error).__name__}: {error}") from error
 
 
-def _next_lines(handle: IO[str]) -> list[str]:
+def next_lines(handle: IO[str]) -> list[str]:
+    """Up to ``FILL_BATCH`` more lines (none at the end); ``SourceUnreadable`` as above."""
     try:
         return list(islice(handle, FILL_BATCH))
     except UNREADABLE as error:
@@ -464,8 +471,8 @@ async def _fill_source(runner: Runner, tally: Tally, dataset_id: str, source: st
     missed: list[str] = []
 
     async def jobs() -> AsyncIterator[tuple[Any, ...]]:
-        with await asyncio.to_thread(_open, source) as handle:
-            while lines := await asyncio.to_thread(_next_lines, handle):
+        with await asyncio.to_thread(open_source, source) as handle:
+            while lines := await asyncio.to_thread(next_lines, handle):
                 yield fill_lines, dataset_id, lines
 
     try:

@@ -33,6 +33,7 @@ from lae.bootstrap.load import load
 from lae.bootstrap.rewrite import acquire_load_lock, rewrite_refs
 from lae.ids import new_uuid7
 from lae.labels.refs import iter_references
+from lae.labels.relabel import relabel
 from lae.rdf import EXPANDER_VERSION, expand_to_ntriples
 from lae.rdf.search_form import (
     SEARCH_GRAPH,
@@ -229,7 +230,14 @@ async def test_loading_again_reports_duplicates_and_changes_nothing(
     bootstrap_settings: Settings, tmp_path: Path
 ) -> None:
     source, _ = make_input(tmp_path)
-    await load(source, settings=bootstrap_settings, report_path=tmp_path / "1.jsonl", workers=1)
+    first = await load(
+        source, settings=bootstrap_settings, report_path=tmp_path / "1.jsonl", workers=1
+    )
+    assert first["relabel_needed"] is True
+    # No relabel has finished on this database: a load may have brought languages after the names
+    # that use them (contract 1.19c §5.1).
+    relabelled = await relabel(bootstrap_settings.database_url, "en")
+    assert relabelled["complete"]
     counts = (
         "SELECT (SELECT count(*) FROM records), (SELECT count(*) FROM record_aliases), "
         "(SELECT count(*) FROM qa_findings), (SELECT count(*) FROM entity_labels)"
@@ -243,6 +251,7 @@ async def test_loading_again_reports_duplicates_and_changes_nothing(
     )
     assert summary["records_written"] == 0
     assert summary["index_rebuild_needed"] is False
+    assert summary["relabel_needed"] is False
     # The six records of the first run; the unexpandable one is rejected again, not a duplicate.
     assert summary["failures"] == {NOT_A_RECORD: 1, DUPLICATE_URI: 6, EXPANSION_FAILED: 1}
     assert summary["rewrite"]["changed"] == 0

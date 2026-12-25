@@ -9,10 +9,11 @@ and the ``deploy/systemd/lae-<name>.service`` units. Every command reads ``Setti
 <action>`` runs, inspects, rolls back and audits blue/green QLever rebuilds
 (``lae.sync.qlever_cli``, Step 2.18; exit 0, 1 on a ``LAE-QLEVER`` error, 2 when rebuilds are not
 configured); ``relabel``
-recomputes ``entity_labels.default_label`` under ``LAE_LABEL_LANGUAGE`` (``lae.labels.relabel``,
-Step 1.19b): run by the administrator after changing the setting and restarting ``api`` and
-``crdt-ws``; it has no language option, is not a process, and exits 1 when rows were locked by
-other transactions (run it again); ``import <format> <path> --stage --user <who>`` stages a
+recomputes the stored labels (``lae.labels.relabel``, contracts 1.19b and 1.19c §5): run by the
+administrator at an upgrade that asks for it, and after changing ``LAE_LABEL_LANGUAGE`` and
+restarting ``api`` and ``crdt-ws``; ``--check`` compares them with what this code would write
+(``lae.labels.check``). It has no language option, is not a process, and exits 1 when something is
+left undone or differs; ``import <format> <path> --stage --user <who>`` stages a
 batch import (``lae.batch.cli``, Step 2.15) and prints its summary; ``backup run|verify|list``
 takes a pgBackRest backup or checks the newest one in a scratch cluster (``lae.backup.cli``,
 Step 2.19); ``export loud --out <dir>`` writes the preservation export (``lae.export.cli``);
@@ -65,7 +66,7 @@ COMMANDS: dict[str, str] = {
     "migrate": "Apply database migrations (alembic upgrade head).",
     "bootstrap": "Bulk-load records into Postgres and QLever.",
     "vocab": "Import, export and refresh the Value Set registry.",
-    "relabel": "Recompute entity_labels.default_label under LAE_LABEL_LANGUAGE.",
+    "relabel": "Recompute the stored labels of records and sidecar entities, or check them.",
     "import": "Stage a batch import of JSON-LD or CSV records.",
     "sidecar": "Load, unload and list sidecar authority datasets (AAT, ULAN, TGN, ...).",
     "autocomplete": "Build, inspect, audit and repair the names tables of autocomplete.",
@@ -112,6 +113,14 @@ def relabel_batch(value: str) -> int:
     return number
 
 
+def relabel_sample(value: str) -> int:
+    """``--sample`` of ``lae relabel --check``: a positive integer."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def add_relabel_arguments(parser: argparse.ArgumentParser) -> None:
     """The options of ``lae relabel``. There is deliberately no language option."""
     from lae.labels.relabel import RELABEL_BATCH
@@ -129,6 +138,25 @@ def add_relabel_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--report", type=Path, help="JSON Lines file: one line per row changed (uri, old, new)"
+    )
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        "--since",
+        type=autocomplete_cli.timestamp,
+        help="only records published since this ISO 8601 time (UTC without an offset)",
+    )
+    which.add_argument(
+        "--if-stale",
+        action="store_true",
+        help="do nothing if the last complete run used this code, language and these concepts",
+    )
+    which.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; compare the stored labels with what this code would write",
+    )
+    parser.add_argument(
+        "--sample", type=relabel_sample, help="with --check: this many rows at random"
     )
 
 
@@ -208,38 +236,70 @@ def run_sidecar(args: argparse.Namespace) -> int:
 
 
 def run_relabel(args: argparse.Namespace) -> int:
-    """``lae relabel``: recompute the default labels under ``Settings.label_language``.
+    """``lae relabel``: recompute the stored labels under ``Settings.label_language``, or
+    ``--check`` them.
 
-    Exit 0 when every row was visited, 1 when rows were locked through every retry (run it
-    again) or the run failed; batches committed before a failure stay.
+    Exit 0 when nothing is left undone (``complete``); 1 when rows were locked through every retry,
+    a sidecar file could not be used, a check found a difference, or the run failed or was
+    interrupted. Batches committed before that stay; the command is run again.
     """
     from lae.bootstrap.common import print_summary
+    from lae.labels.check import check
     from lae.labels.relabel import relabel
 
+    if args.sample is not None and not args.check:
+        print("lae relabel: --sample needs --check", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    if args.check and (args.dry_run or args.report is not None):
+        print("lae relabel: --check takes no --dry-run or --report", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
     settings = get_settings()
-    configure_logging(settings.log_level)
+    url, language = settings.database_url, settings.label_language
+    configure_logging(settings.log_level, stream=sys.stderr)
     try:
-        summary = asyncio.run(
-            relabel(
-                settings.database_url,
-                settings.label_language,
-                dry_run=args.dry_run,
-                batch=args.batch,
-                report_path=args.report,
+        if args.check:
+            summary = asyncio.run(check(url, language, sample=args.sample, batch=args.batch))
+        else:
+            summary = asyncio.run(
+                relabel(
+                    url,
+                    language,
+                    dry_run=args.dry_run,
+                    since=args.since,
+                    if_stale=args.if_stale,
+                    batch=args.batch,
+                    report_path=args.report,
+                )
             )
-        )
+    except KeyboardInterrupt:
+        print("lae relabel: interrupted; run the command again", file=sys.stderr)
+        return EXIT_FAILED
     except Exception as error:
         print(f"lae relabel: {type(error).__name__}: {error}", file=sys.stderr)
         return EXIT_FAILED
     print_summary(summary)
-    if summary["skipped_locked"]:
+    if summary["complete"]:
+        return 0
+    for dataset_id, dataset in summary["sidecars"].items():
+        if "error" in dataset:
+            print(
+                f"lae relabel: {dataset_id}: {dataset['error']}; put the file back, or load the "
+                "dataset again (lae sidecar load), then run the command again",
+                file=sys.stderr,
+            )
+    if summary.get("skipped_locked"):
         print(
             f"lae relabel: {summary['skipped_locked']} rows were locked by other transactions; "
             "run the command again",
             file=sys.stderr,
         )
-        return EXIT_FAILED
-    return 0
+    if summary.get("differences"):
+        print(
+            f"lae relabel: {summary['differences']} of {summary['checked']} rows are not what this "
+            "code would write; run lae relabel",
+            file=sys.stderr,
+        )
+    return EXIT_FAILED
 
 
 def run_import(args: argparse.Namespace) -> int:

@@ -97,6 +97,7 @@ from lae.bootstrap.worker import Worker, current, init_worker
 from lae.db.models import EntityLabelStatus, QaFindingSeverity, RecordStatus
 from lae.ids import new_uuid7
 from lae.labels.defaults import LOCAL_SOURCE
+from lae.labels.state import labels_stale
 from lae.rdf import EXPANDER_VERSION
 from lae.settings import Settings
 from lae.vocab.metatypes import harvest_all_metatypes
@@ -482,6 +483,7 @@ async def load(
         await finish(conn, changed=rewrite["changed"] > 0)
         finish_s = time.perf_counter() - finish_started
         records_total = await conn.fetchval("SELECT count(*) FROM records")
+        relabel_needed = await labels_stale(conn, settings.label_language)
         stale = await index_is_stale(conn, changed=totals.written > 0 or rewrite["changed"] > 0)
         names = await build_names(settings)
     finally:
@@ -515,5 +517,6 @@ async def load(
         "metatypes_harvested": metatypes_harvested,
         "autocomplete": names,
         "index_rebuild_needed": stale,
+        "relabel_needed": relabel_needed,
         "sync_state": versions,
     }
