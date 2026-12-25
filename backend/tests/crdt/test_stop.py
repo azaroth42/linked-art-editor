@@ -26,6 +26,7 @@ from lae.crdt.rooms import (
     RoomClosedError,
     RoomFailedError,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import (
     assert_one_lineage,
     change,
@@ -122,7 +123,7 @@ async def assert_nothing_lost(engine: AsyncEngine, record_id: UUID, *more: str) 
     """Another process opens the draft with everything that was accepted."""
     async with manager_for(engine) as manager:
         room = await manager.open(record_id)
-        assert names(room.snapshot().jsonld) == ["First name", "A", "B", *more]
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "A", "B", *more]
         await assert_one_lineage(room, engine)
 
 

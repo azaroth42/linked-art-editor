@@ -14,6 +14,7 @@ import json
 import os
 import random
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,10 @@ def integer(rng: random.Random) -> int:
     return rng.choice([1, -1]) * (near + rng.randint(-3, 3))
 
 
+KEYS = ["k", "guid", "gc", "meta", "autoLoad", "shouldLoad", "collectionid", "gcFilter"]
+"""Object keys: Yjs builds a subdocument from its options with ``{guid, ...options}``."""
+
+
 def value(rng: random.Random, depth: int = 0) -> bytes:
     """One "any" value; an integer more often than not."""
     kind = rng.randrange(12 if depth < 3 else 9)
@@ -64,7 +69,8 @@ def value(rng: random.Random, depth: int = 0) -> bytes:
     count = rng.randrange(3)
     if kind == 9:
         return b"\x75" + var_uint(count) + b"".join(value(rng, depth + 1) for _ in range(count))
-    fields = (var_string(f"k{i}") + value(rng, depth + 1) for i in range(count))
+    keys = rng.sample(KEYS, count)
+    fields = (var_string(key) + value(rng, depth + 1) for key in keys)
     return b"\x76" + var_uint(count) + b"".join(fields)
 
 
@@ -84,6 +90,7 @@ async def test_yjs_reads_what_the_walk_accepts() -> None:
     accepted: list[bytes] = []
     numbers: list[tuple[bytes, int]] = []
     refused: list[bytes] = []
+    refused_numbers: list[tuple[bytes, int]] = []
     for _ in range(RUNS):
         number = integer(rng)
         plain = crafted_update(section(HOSTILE_CLIENT, 0, root_item("n", any_integer(number))))
@@ -96,11 +103,14 @@ async def test_yjs_reads_what_the_walk_accepts() -> None:
                 check_update(update)
             except ProtocolError:
                 refused.append(update)
+                if update is plain:
+                    refused_numbers.append((update, number))
             else:
                 accepted.append(update)
                 if update is plain:
                     numbers.append((update, number))
-    assert min(len(accepted), len(numbers), len(refused)) > RUNS / 10  # both sides are exercised
+    exercised = (accepted, numbers, refused, refused_numbers)
+    assert min(len(cases) for cases in exercised) > RUNS / 10  # both sides of both limits
 
     for update, answer in zip(accepted, await read_by_yjs(accepted), strict=True):
         assert "error" not in answer, (update.hex(), answer)
@@ -110,6 +120,20 @@ async def test_yjs_reads_what_the_walk_accepts() -> None:
         doc: Doc[Any] = Doc()
         doc.apply_update(update)
         assert int(doc.get("record", type=Map)["n"]) == number == int(answer["values"]["n"])
+    # And the other way round: every integer refused is one Yjs throws on or holds as a float
+    # beyond ``Number.MAX_SAFE_INTEGER``, most of them rounded to another number.
+    failures: Counter[str] = Counter()
+    for (update, number), answer in zip(
+        refused_numbers, await read_by_yjs([update for update, _ in refused_numbers]), strict=True
+    ):
+        if "error" in answer:
+            assert answer["error"] == "Integer out of Range", (update.hex(), answer)
+            failures["throws"] += 1
+        else:
+            read = int(answer["values"]["n"])
+            assert abs(read) > 2**53 - 1, (update.hex(), answer)
+            failures["rounds" if read != number else "exact by chance"] += 1
+    assert failures["throws"] > 0 and failures["rounds"] > 0, failures
 
 
 async def test_yjs_does_not_read_what_the_issue_names() -> None:

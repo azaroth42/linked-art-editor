@@ -299,7 +299,7 @@ async def test_a_stored_row_a_browser_cannot_read_is_left_out(
     await append_rows(db_engine, record_id, update, edit)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
-        assert room.frozen and "A co-editor's work" in names(room.snapshot().jsonld)
+        assert room.frozen and "A co-editor's work" in names(room.snapshot(NOTHING_KNOWN).jsonld)
         assert HOSTILE_CLIENT not in decode_state_vector(room.ydoc.get_state())
         assert len(events(logs, "stored_update_refused")) == 1
         assert not (await manager.open(compacted)).frozen

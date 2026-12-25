@@ -409,6 +409,19 @@ def test_an_integer_a_browser_cannot_hold_is_not_an_update() -> None:
                 assert not isinstance(refused.value, ClockRangeError)
 
 
+@pytest.mark.parametrize(
+    ("example", "refusal"),
+    [
+        ("AQGTIQAoAQZyZWNvcmQJZGltZW5zaW9uAX3u//////////8PAA==", "an integer beyond 53 bits"),
+        ("AQGSIQApAQVvdGhlcgFrAWd+AA==", "the options of a subdocument are not an object"),
+    ],
+)
+def test_the_examples_of_issue_364_are_refused(example: str, refusal: str) -> None:
+    """The two updates the issue names, as a room accepted them on ``d17e0e5``."""
+    with pytest.raises(ProtocolError, match=refusal):
+        check_update(base64.b64decode(example))
+
+
 def test_a_subdocument_has_an_object_as_its_options() -> None:
     """Issue #364. Yjs throws on ``null`` and ``undefined``, and writes nothing but an object."""
     for options in (b"\x76\x00", b"\x76\x01" + var_string("gc") + b"\x79"):
