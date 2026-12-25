@@ -1,9 +1,11 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { Suspense } from "react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
+import { stubLocaleFetch } from "../i18n/testing.ts";
 import { currentTarget, type NavTarget, SectionNav, sectionSelector } from "./SectionNav.tsx";
 
 const TARGETS: NavTarget[] = [
@@ -48,16 +50,21 @@ describe("currentTarget", () => {
 
 /** A form of three sections whose places on the page the test decides. */
 function renderNav(tops: Record<string, number>) {
-  // Run what waits for the next frame at once.
+  // What waits for the next frame runs as soon as the caller has finished.
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    callback(0);
+    queueMicrotask(() => {
+      callback(0);
+    });
     return 1;
   });
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  stubLocaleFetch();
   const scrolled = vi.fn();
   render(
     <I18nextProvider i18n={createI18n(DEFAULT_LANGUAGE)}>
-      <SectionNav targets={TARGETS} />
+      <Suspense fallback={null}>
+        <SectionNav targets={TARGETS} />
+      </Suspense>
       {TARGETS.map((target) => (
         <section
           key={target.id}
@@ -89,22 +96,26 @@ describe("SectionNav", () => {
       "Statements",
       "Life",
     ]);
-    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([
-      null,
-      "location",
-      null,
-    ]);
+    await waitFor(() => {
+      expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([
+        null,
+        "location",
+        null,
+      ]);
+    });
     // The page scrolls on: Life passes under the bar.
     tops.statements = -700;
     tops.life = 100;
     act(() => {
       globalThis.dispatchEvent(new Event("scroll"));
     });
-    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([
-      null,
-      null,
-      "location",
-    ]);
+    await waitFor(() => {
+      expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([
+        null,
+        null,
+        "location",
+      ]);
+    });
   });
 
   it("goes to a section: scrolls it to the top and puts the focus on its heading", async () => {
@@ -120,6 +131,7 @@ describe("SectionNav", () => {
   });
 
   it("is not there without sections", () => {
+    stubLocaleFetch();
     render(
       <I18nextProvider i18n={createI18n(DEFAULT_LANGUAGE)}>
         <SectionNav targets={[]} />
