@@ -84,7 +84,19 @@ async def small(db_url: str, slow: SlowQLever) -> AsyncIterator[Served]:
         yield running
 
 
-@pytest.mark.parametrize("path", ["/api/search?q=night", "/api/search/facets?q=night"])
+CONCEPT = "facet.classified_as=http://vocab.getty.edu/aat/300033618"
+"""A filter whose other addresses are asked of PostgreSQL first (contract 1.19c §3.1)."""
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/search?q=night",
+        "/api/search/facets?q=night",
+        f"/api/search?q=night&{CONCEPT}",
+        f"/api/search/facets?q=night&{CONCEPT}",
+    ],
+)
 async def test_slow_searches_leave_connections_for_a_publish(
     small: Served, slow: SlowQLever, db_engine: AsyncEngine, path: str
 ) -> None:

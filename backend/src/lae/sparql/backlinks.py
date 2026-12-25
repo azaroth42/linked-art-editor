@@ -46,6 +46,7 @@ from lae.sparql.terms import iri, string_literal
 from lae.sync.qlever_client import QLeverClient
 from lae.validation import validate_rules
 from lae.validation.rules import RULE_DELETED_REFERENCE
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 DEFAULT_LIMIT_PER_PREDICATE: Final = 25
 
@@ -159,7 +160,7 @@ async def _targets(session: AsyncSession, uri: str) -> list[str]:
 def _first_reference(data: Any, targets: Sequence[str]) -> str | None:
     if not isinstance(data, dict):
         return None
-    for item in validate_rules(data, targets):
+    for item in validate_rules(data, NOTHING_KNOWN, targets):
         if item.code == RULE_DELETED_REFERENCE:
             return item.path
     return None

@@ -113,7 +113,7 @@ from lae.db.models import (
 )
 from lae.ids import NODE_PATH, new_uuid7, record_uri
 from lae.labels.derive import with_derived_label
-from lae.labels.refs import rewrite_references
+from lae.labels.refs import reference_ids, rewrite_references
 from lae.logging import bind_log_context, get_logger
 from lae.projection import ProjectionError, assign_node_iris, canonical_json, hydrate
 from lae.publish import errors as publish_errors
@@ -918,11 +918,8 @@ async def _build_csv(
     for target in targets.values():
         for column in resolved.columns:
             if column.shared_path:
-                shared_ids |= {
-                    ref["id"]
-                    for ref in target.data.get(column.slot.path, [])
-                    if isinstance(ref, dict) and isinstance(ref.get("id"), str)
-                }
+                held = target.data.get(column.slot.path)
+                shared_ids |= reference_ids({column.slot.path: held})
     facts = await load_cell_facts(
         session,
         resolved.columns,

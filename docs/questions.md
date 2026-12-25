@@ -4422,6 +4422,41 @@ name today against the order of §2.1, and in brackets with PR 2 alone, which ke
 The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
 not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.
 
+**Implementation notes, PR 6 (places).** None needs an answer from the owner.
+
+1. *Issue #371 is fixed here.* `load_equivalents` reads only published concepts (`version > 0`),
+   and `load_same` is symmetric: a concept record *at* one of the asked addresses counts as well as
+   those that name it. `spellings` says in its docstring that the index lookups find lower-case
+   schemes only (none of the 581,836 links of the test database has another). The browser's
+   `findSame` and `applyDrop` take `known` without a default; their tests pass `NOTHING_KNOWN`.
+2. *One loader for what `entity_labels` says of a concept* (`lae.vocab.facts`): validation,
+   `GET /api/vocab/entity-labels` and the CSV mapping of an import read Value Set membership and
+   metatypes under every address a reference stands for, and each metatype under every address it
+   stands for. Validation now makes three queries for the facts where it made two (the equivalents,
+   the rows of every spelling, the equivalents of the metatypes found).
+3. *Exclusions.* On the server a rule set's exclusions are applied when `vocabulary_membership` is
+   made, so a local copy of an excluded term that has the set's metatype is still `LAE-VOCAB-002`.
+   In the browser the exclusions are compared under every address, so the copy is not claimed.
+4. *Place 25 in the browser.* The concepts of the fixed list come from
+   `GET /api/vocab/recognised-concepts` (read once by the editor page and the Grid and handed down
+   in the widget environment). A term outside that list (a local "Materials description") is
+   asked of `GET /api/vocab/entity-labels` by `widgets/useKnownAddresses.ts`, only for references
+   that are not already a term. While that answer is pending the other options wait, as they do
+   for "already added" (#359). The exhibition and provenance panels no longer ask the server per
+   type: their concepts are in the fixed list.
+5. *Tests whose expectation changed* (the rule, not a regression): `NameParts`, `ProductionWidget`
+   (LUX's own concept is shown as the AAT term it names, and the record keeps LUX's address),
+   `alreadyGiven` (a local Primary Name is now the select's value, not "already added"; the case is
+   kept with a second type), `DimensionWidget` (waits for the server before choosing).
+6. *Places that do not resolve* (28 to 38): their tests are unchanged and pass. New tests show
+   that validation and the label facts write nothing to `entity_labels` (28, 31), that a term's
+   usage count is of its own address only (30), and that a draft typed by a local Primary Name is
+   projected on a room update as one typed by AAT's (38).
+7. *Validation time* (§9 row 6), `validate` with a session over the 276 records of the test
+   corpus loaded into a slot database with the Value Sets and the AAT labels, 5 runs each, `main`
+   and this branch in turn, three times (load average 16 to 19): p95 22.75 to 25.75 ms on `main`,
+   23.49 to 24.18 ms here (median +1.0 ms); p50 10.9 to 11.7 ms on both.
+
 ## Issue #374
 
 The reference card linked a record here to the editor ("Open record", which starts a draft) and to

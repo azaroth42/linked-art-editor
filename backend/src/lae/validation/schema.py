@@ -63,6 +63,7 @@ from lae.validation.schema_map import (
     load_registry,
     schema_name_for,
 )
+from lae.vocab.equivalents import Equivalents
 
 SCHEMA_CODE_PREFIX: Final = "LAE-SCHEMA-"
 SCHEMA_REF: Final = SCHEMA_CODE_PREFIX + "ref"
@@ -151,9 +152,9 @@ def schema_for_type(record_type: str) -> Draft7Validator:
     return schema_validator(SCHEMA_BY_TYPE[record_type])
 
 
-def validator_for_record(record: Mapping[str, Any]) -> Draft7Validator:
+def validator_for_record(record: Mapping[str, Any], known: Equivalents) -> Draft7Validator:
     """Return the validator for ``record`` (``ValueError`` if its ``type`` is no record class)."""
-    return schema_validator(schema_name_for(record))
+    return schema_validator(schema_name_for(record, known))
 
 
 def _clip(text: str) -> str:
@@ -293,9 +294,16 @@ def _is_own_class_equivalent(error: ValidationError, record_type: Any) -> bool:
 
 
 def validate_schema(
-    jsonld: Any, record_uri: str | None = None, *, context_version: int | None = None
+    jsonld: Any,
+    known: Equivalents,
+    record_uri: str | None = None,
+    *,
+    context_version: int | None = None,
 ) -> list[Diagnostic]:
     """Return the JSON Schema violations of a record, in document order; ``[]`` if it is valid.
+
+    ``known`` is what the concept records here state (``lae.vocab.equivalents``): whether an
+    ``Activity`` is a provenance activity can depend on it.
 
     ``record_uri`` (default: the root ``id``) says which internal node IRIs to strip before
     validating; the ids of embedded nodes that have one of their own are ignored too, and so is
@@ -307,7 +315,7 @@ def validate_schema(
     try:
         if not isinstance(jsonld, dict):
             raise ValueError("a record must be a JSON object")
-        validator = validator_for_record(jsonld)
+        validator = validator_for_record(jsonld, known)
     except ValueError:
         params = {"type": record_type if isinstance(record_type, str) else None}
         return [diagnostic(SCHEMA_RECORD_TYPE, "/type" if record_type else "", "violation", params)]

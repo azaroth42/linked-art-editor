@@ -21,6 +21,7 @@ from lae.corpus import CORPUS_DIR, iter_corpus
 from lae.projection import assign_node_iris
 from lae.validation.schema import validate_schema
 from lae.validation.schema_map import SCHEMA_BY_TYPE, is_provenance_activity
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 FIXTURE: Final = Path(__file__).parent / "data" / "schema_browser_cases.json"
 SHAPE_CASES: Final = json.loads((Path(__file__).parent / "data" / "shape_cases.json").read_bytes())
@@ -108,7 +109,7 @@ def _cases() -> dict[str, Document]:
 def _verdict(doc: Document) -> list[dict[str, Any]]:
     """What the browser must reproduce of the server's schema diagnostics."""
     out = []
-    for item in validate_schema(doc):
+    for item in validate_schema(doc, NOTHING_KNOWN):
         found: dict[str, Any] = {"code": item.code, "path": item.path}
         for key in ("missing", "extra"):
             if key in item.params:
@@ -123,7 +124,7 @@ def build() -> dict[str, Any]:
     for path, record in iter_corpus():
         record_type = record.get("type")
         # Provenance activities use provenance.json, which only the server tells apart.
-        if record_type not in SCHEMA_BY_TYPE or is_provenance_activity(record):
+        if record_type not in SCHEMA_BY_TYPE or is_provenance_activity(record, NOTHING_KNOWN):
             continue
         corpus[path.relative_to(CORPUS_DIR).as_posix()] = _verdict(record)
     return {

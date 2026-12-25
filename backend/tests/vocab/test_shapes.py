@@ -18,6 +18,7 @@ from lae.rdf.canonical import canonical_ntriples
 from lae.rdf.expand import expand_to_ntriples
 from lae.validation.shacl import load_shapes
 from lae.validation.vocab_rules import compile_bindings, validate_vocab
+from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.service import BundleVocabulary, VocabBundle
 from lae.vocab.shapes import (
     HAS_TYPE,
@@ -73,6 +74,7 @@ def python_worst(
         compile_bindings(bundle),
         {},
         {uri: frozenset(values) for uri, values in metatypes.items()},
+        NOTHING_KNOWN,
     )
     return min((item.severity for item in found), key=RANK.__getitem__) if found else None
 

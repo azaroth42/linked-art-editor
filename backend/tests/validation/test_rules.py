@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from lae.validation.rules import EDTF_TYPE, RULE_CODES, validate_rules
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.validation.conftest import base, found
 
 TIMESPAN = "/produced_by/timespan"
@@ -25,7 +26,7 @@ def edtf_name(content: str) -> dict[str, Any]:
 
 def test_valid_record_has_no_rule_diagnostics() -> None:
     for name in ("HumanMadeObject", "Person", "Place", "Type"):
-        assert validate_rules(base(name)) == []
+        assert validate_rules(base(name), NOTHING_KNOWN) == []
 
 
 def test_codes_are_declared() -> None:
@@ -37,7 +38,7 @@ def test_codes_are_declared() -> None:
 
 def test_begin_after_end_is_a_violation_on_the_timespan() -> None:
     record = base("HumanMadeObject", [BEGIN, "1643-01-01T00:00:00Z"])
-    (item,) = validate_rules(record)
+    (item,) = validate_rules(record, NOTHING_KNOWN)
     assert (item.code, item.severity, item.path) == ("LAE-RULE-001", "violation", TIMESPAN)
     assert item.params == {"begin": "1643-01-01T00:00:00Z", "end": "1642-12-31T23:59:59Z"}
     assert "1643-01-01T00:00:00Z" in item.message_en
@@ -61,7 +62,7 @@ def test_begin_after_end_is_a_violation_on_the_timespan() -> None:
 )
 def test_ordering_uses_signed_years_and_instants(begin: str, end: str, in_order: bool) -> None:
     record = base("HumanMadeObject", [BEGIN, begin], [END, end])
-    codes = [item.code for item in validate_rules(record)]
+    codes = [item.code for item in validate_rules(record, NOTHING_KNOWN)]
     assert codes == ([] if in_order else ["LAE-RULE-001"])
 
 
@@ -71,17 +72,19 @@ def test_only_the_outer_bounds_are_compared() -> None:
         [f"{TIMESPAN}/end_of_the_begin", "1700-01-01T00:00:00Z"],
         [f"{TIMESPAN}/begin_of_the_end", "1600-01-01T00:00:00Z"],
     )
-    assert validate_rules(record) == []
+    assert validate_rules(record, NOTHING_KNOWN) == []
 
 
 def test_a_timespan_with_one_bound_is_not_compared() -> None:
     record = base("HumanMadeObject", [END, None])
-    assert validate_rules(record) == []
+    assert validate_rules(record, NOTHING_KNOWN) == []
 
 
 def test_every_timespan_in_the_record_is_checked() -> None:
     record = base("Person", ["/died/timespan/begin_of_the_begin", "1700-01-01T00:00:00Z"])
-    assert found(validate_rules(record)) == [("LAE-RULE-001", "violation", "/died/timespan")]
+    assert found(validate_rules(record, NOTHING_KNOWN)) == [
+        ("LAE-RULE-001", "violation", "/died/timespan")
+    ]
 
 
 # --- LAE-RULE-005 ---------------------------------------------------------------------------
@@ -91,7 +94,7 @@ def test_every_timespan_in_the_record_is_checked() -> None:
 def test_invalid_bound_is_a_violation_on_the_bound(value: Any) -> None:
     record = base()
     record["produced_by"]["timespan"]["end_of_the_begin"] = value
-    (item,) = validate_rules(record)
+    (item,) = validate_rules(record, NOTHING_KNOWN)
     assert (item.code, item.severity) == ("LAE-RULE-005", "violation")
     assert item.path == f"{TIMESPAN}/end_of_the_begin"
     assert item.params == {"property": "end_of_the_begin", "value": value}
@@ -99,7 +102,7 @@ def test_invalid_bound_is_a_violation_on_the_bound(value: Any) -> None:
 
 def test_an_invalid_bound_is_reported_once_and_not_compared() -> None:
     record = base("HumanMadeObject", [BEGIN, "1700"])
-    assert found(validate_rules(record)) == [("LAE-RULE-005", "violation", BEGIN)]
+    assert found(validate_rules(record, NOTHING_KNOWN)) == [("LAE-RULE-005", "violation", BEGIN)]
 
 
 # --- LAE-RULE-002 ---------------------------------------------------------------------------
@@ -112,7 +115,7 @@ def test_invalid_edtf_is_a_warning_on_the_content() -> None:
         edtf_name("1642~"),
         edtf_name("1880~/1895??"),
     ]
-    (item,) = validate_rules(record)
+    (item,) = validate_rules(record, NOTHING_KNOWN)
     assert (item.code, item.severity) == ("LAE-RULE-002", "warning")
     assert item.path == f"{TIMESPAN}/identified_by/2/content"
     assert item.params == {"value": "1880~/1895??"}
@@ -124,13 +127,13 @@ def test_display_names_of_a_timespan_are_free_text() -> None:
         {"type": "Name", "content": "1503-1506"},
         {"type": "Name", "content": "between 1915 and 1916"},
     ]
-    assert validate_rules(record) == []
+    assert validate_rules(record, NOTHING_KNOWN) == []
 
 
 def test_edtf_is_checked_only_in_a_timespan() -> None:
     record = base()
     record["identified_by"].append(edtf_name("not a date"))
-    assert validate_rules(record) == []
+    assert validate_rules(record, NOTHING_KNOWN) == []
 
 
 # --- LAE-RULE-003 ---------------------------------------------------------------------------
@@ -139,7 +142,7 @@ def test_edtf_is_checked_only_in_a_timespan() -> None:
 @pytest.mark.parametrize("content", ["", " ", "\n\t ", " "])
 def test_empty_content_is_a_violation(content: str) -> None:
     record = base("HumanMadeObject", ["/identified_by/1/content", content])
-    (item,) = validate_rules(record)
+    (item,) = validate_rules(record, NOTHING_KNOWN)
     assert (item.code, item.severity, item.path) == (
         "LAE-RULE-003",
         "violation",
@@ -151,7 +154,7 @@ def test_empty_content_anywhere() -> None:
     record = base()
     record["referred_to_by"] = [{"type": "LinguisticObject", "content": ""}]
     record["produced_by"]["timespan"]["identified_by"] = [edtf_name(" ")]
-    assert found(validate_rules(record)) == [
+    assert found(validate_rules(record, NOTHING_KNOWN)) == [
         ("LAE-RULE-003", "violation", f"{TIMESPAN}/identified_by/0/content"),
         ("LAE-RULE-003", "violation", "/referred_to_by/0/content"),
     ]
@@ -160,7 +163,7 @@ def test_empty_content_anywhere() -> None:
 def test_missing_or_non_string_content_is_left_to_the_schema() -> None:
     record = base("HumanMadeObject", ["/identified_by/1/content", None])
     record["identified_by"][0]["content"] = 5
-    assert validate_rules(record) == []
+    assert validate_rules(record, NOTHING_KNOWN) == []
 
 
 # --- LAE-RULE-004 ---------------------------------------------------------------------------
@@ -169,7 +172,7 @@ def test_missing_or_non_string_content_is_left_to_the_schema() -> None:
 def test_reference_to_a_deleted_record() -> None:
     record = base()
     deleted = {"https://example.org/person/1", "https://example.org/unrelated"}
-    (item,) = validate_rules(record, deleted)
+    (item,) = validate_rules(record, NOTHING_KNOWN, deleted)
     assert (item.code, item.severity) == ("LAE-RULE-004", "violation")
     assert item.path == "/produced_by/part/0/carried_out_by/0"
     assert item.params == {"uri": "https://example.org/person/1"}
@@ -178,17 +181,20 @@ def test_reference_to_a_deleted_record() -> None:
 def test_every_occurrence_of_a_deleted_reference_is_reported() -> None:
     record = base()
     record["current_owner"] = [copy.deepcopy(record["produced_by"]["part"][0]["carried_out_by"][0])]
-    paths = [item.path for item in validate_rules(record, {"https://example.org/person/1"})]
+    paths = [
+        item.path
+        for item in validate_rules(record, NOTHING_KNOWN, {"https://example.org/person/1"})
+    ]
     assert paths == ["/produced_by/part/0/carried_out_by/0", "/current_owner/0"]
 
 
 def test_the_record_itself_is_not_a_reference() -> None:
     record = base()
-    assert validate_rules(record, {record["id"]}) == []
+    assert validate_rules(record, NOTHING_KNOWN, {record["id"]}) == []
 
 
 def test_context_is_never_walked() -> None:
     record = base()
     record["@context"] = {"content": "", "id": "https://example.org/person/1", "type": "TimeSpan"}
-    items = validate_rules(record, {"https://example.org/person/1"})
+    items = validate_rules(record, NOTHING_KNOWN, {"https://example.org/person/1"})
     assert [item.path for item in items] == ["/produced_by/part/0/carried_out_by/0"]

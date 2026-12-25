@@ -198,7 +198,7 @@ from lae.validation.engine import with_inline_metatypes
 from lae.validation.expansion import expansion_diagnostic
 from lae.validation.rules import RULE_DELETED_REFERENCE
 from lae.validation.schema import SCHEMA_CODE_PREFIX
-from lae.vocab.equivalents import Equivalents, with_stated_equivalents
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents, with_stated_equivalents
 from lae.vocab.recognised import recognised_in
 
 PUBLISH_PERMISSION: Final = "publish"
@@ -843,7 +843,7 @@ def _deleted_target_diagnostics(
         document = bundle[record_id]
         new = [
             item
-            for item in validate_rules(document.jsonld, gone)
+            for item in validate_rules(document.jsonld, NOTHING_KNOWN, gone)
             if item.code == RULE_DELETED_REFERENCE
         ]
         if new:

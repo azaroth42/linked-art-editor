@@ -19,6 +19,7 @@ from lae.validation.schema import (
     validator_for_record,
 )
 from lae.validation.schema_map import SCHEMA_BASE_URI, SCHEMA_BY_TYPE, SCHEMA_DIR
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.validation.conftest import SHAPE_CASES, base, found, with_node_iris
 
 KNOWN_FAILURES = set(
@@ -46,22 +47,22 @@ def only(items: list[Diagnostic]) -> Diagnostic:
 
 @pytest.mark.parametrize("name", sorted(SHAPE_CASES["bases"]))
 def test_base_records_are_schema_valid(name: str) -> None:
-    assert validate_schema(base(name)) == []
+    assert validate_schema(base(name), NOTHING_KNOWN) == []
 
 
 def test_internal_node_iris_are_stripped_before_validating() -> None:
     record = with_node_iris(base())
     assert record["identified_by"][0]["id"].startswith("https://example.org/object/1/node/")
-    assert validate_schema(record) == []
+    assert validate_schema(record, NOTHING_KNOWN) == []
     # With another record URI they are not this record's node IRIs but ids from elsewhere on
     # embedded nodes, which the schema check ignores as well (ADR-0028).
-    assert validate_schema(record, "https://example.org/object/2") == []
+    assert validate_schema(record, NOTHING_KNOWN, "https://example.org/object/2") == []
 
 
 def test_input_is_not_modified() -> None:
     record = with_node_iris(base())
     before = json.dumps(record, sort_keys=True)
-    validate_schema(record)
+    validate_schema(record, NOTHING_KNOWN)
     assert json.dumps(record, sort_keys=True) == before
 
 
@@ -69,7 +70,7 @@ def test_required_lists_every_missing_property_once() -> None:
     record = base()
     del record["_label"]
     del record["@context"]
-    item = only(validate_schema(record))
+    item = only(validate_schema(record, NOTHING_KNOWN))
     assert (item.code, item.path, item.severity) == ("LAE-SCHEMA-required", "", "violation")
     assert sorted(item.params["missing"]) == ["@context", "_label"]
     assert "_label" in item.params["validator_value"]
@@ -80,7 +81,7 @@ def test_required_lists_every_missing_property_once() -> None:
 
 def test_path_is_a_json_pointer_to_the_failing_instance() -> None:
     record = base("HumanMadeObject", ["/identified_by/2/content", 1990])
-    items = validate_schema(record)
+    items = validate_schema(record, NOTHING_KNOWN)
     assert items, "a number as content must fail"
     assert all(item.severity == "violation" for item in items)
     assert all(item.code.startswith("LAE-SCHEMA-") for item in items)
@@ -91,7 +92,11 @@ def test_path_is_a_json_pointer_to_the_failing_instance() -> None:
 
 def test_any_of_names_the_error_in_the_alternative_the_type_selects() -> None:
     record = base("HumanMadeObject", ["/identified_by/2/content", 1990])
-    causes = [item.params["cause"] for item in validate_schema(record) if "cause" in item.params]
+    causes = [
+        item.params["cause"]
+        for item in validate_schema(record, NOTHING_KNOWN)
+        if "cause" in item.params
+    ]
     assert {"code": "LAE-SCHEMA-type", "path": "/identified_by/2/content"} in causes
 
 
@@ -135,13 +140,13 @@ def test_false_schema_and_big_values_are_summarized() -> None:
 )
 def test_date_time_format_accepts_signed_years(value: str) -> None:
     record = base("HumanMadeObject", ["/produced_by/timespan/begin_of_the_begin", value])
-    assert validate_schema(record) == []
+    assert validate_schema(record, NOTHING_KNOWN) == []
 
 
 @pytest.mark.parametrize("value", ["1642", "1642-01-01", "1642-02-30T00:00:00Z", "yesterday"])
 def test_date_time_format_rejects_what_is_not_a_datetime(value: str) -> None:
     record = base("HumanMadeObject", ["/produced_by/timespan/end_of_the_end", value])
-    items = validate_schema(record)
+    items = validate_schema(record, NOTHING_KNOWN)
     formats = [item for item in items if item.code == "LAE-SCHEMA-format"]
     causes = [item.params.get("cause") for item in items]
     where = "/produced_by/timespan/end_of_the_end"
@@ -152,16 +157,21 @@ def test_date_time_format_rejects_what_is_not_a_datetime(value: str) -> None:
 
 def test_uri_format_is_what_expansion_accepts() -> None:
     record = base("HumanMadeObject", ["/id", "not an iri"])
-    items = validate_schema(record)
+    items = validate_schema(record, NOTHING_KNOWN)
     assert ("LAE-SCHEMA-format", "violation", "/id") in found(items)
     assert next(i for i in items if i.code == "LAE-SCHEMA-format").params["format"] == "uri"
 
 
 def test_provenance_activity_uses_the_provenance_schema() -> None:
-    assert validator_for_record(PROVENANCE).schema["$id"] == SCHEMA_BASE_URI + "provenance.json"
+    assert (
+        validator_for_record(PROVENANCE, NOTHING_KNOWN).schema["$id"]
+        == SCHEMA_BASE_URI + "provenance.json"
+    )
     assert schema_for_type("Activity").schema["$id"] == SCHEMA_BASE_URI + "event.json"
     plain = {key: value for key, value in PROVENANCE.items() if key != "classified_as"}
-    assert validator_for_record(plain).schema["$id"] == SCHEMA_BASE_URI + "event.json"
+    assert (
+        validator_for_record(plain, NOTHING_KNOWN).schema["$id"] == SCHEMA_BASE_URI + "event.json"
+    )
 
 
 @pytest.mark.parametrize("record_type", sorted(SCHEMA_BY_TYPE))
@@ -173,7 +183,7 @@ def test_schema_for_type(record_type: str) -> None:
 
 def test_unresolvable_ref_is_a_diagnostic_not_an_exception() -> None:
     record = load_record(CORPUS_DIR / "linkedart" / "provenance-3.json")
-    items = validate_schema(record)
+    items = validate_schema(record, NOTHING_KNOWN)
     refs = [item for item in items if item.code == "LAE-SCHEMA-ref"]
     assert len(refs) == 1
     assert refs[0].severity == "violation" and refs[0].path == ""
@@ -194,7 +204,7 @@ def test_unresolvable_ref_is_a_diagnostic_not_an_exception() -> None:
     ],
 )
 def test_not_a_record(document: Any, path: str, type_param: str | None) -> None:
-    item = only(validate_schema(document))
+    item = only(validate_schema(document, NOTHING_KNOWN))
     assert (item.code, item.path, item.severity) == ("LAE-SCHEMA-recordType", path, "violation")
     assert item.params == {"type": type_param}
 
@@ -202,7 +212,7 @@ def test_not_a_record(document: Any, path: str, type_param: str | None) -> None:
 def test_corpus_schema_failures_are_exactly_the_known_ones() -> None:
     failing = set()
     for path in corpus_files():
-        items = validate_schema(load_record(path))
+        items = validate_schema(load_record(path), NOTHING_KNOWN)
         assert all(item.code in schema_codes() for item in items), found(items)
         if items:
             failing.add(path.relative_to(CORPUS_DIR).as_posix())
@@ -263,11 +273,11 @@ def test_an_equivalent_of_the_records_own_class_is_accepted(
         "_label": "A record",
         "equivalent": [{"id": "https://source.example.org/1", "type": record_type}],
     }
-    assert validate_schema(record) == []
+    assert validate_schema(record, NOTHING_KNOWN) == []
     if wrong_type in ("Activity", "LinguisticObject") and record_type != "Activity":
         return  # the class the upstream schema names for this file
     record["equivalent"] = [{"id": "https://source.example.org/1", "type": wrong_type}]
-    found = validate_schema(record)
+    found = validate_schema(record, NOTHING_KNOWN)
     assert [(item.code, item.path) for item in found] == [
         ("LAE-SCHEMA-const", "/equivalent/0/type")
     ]
