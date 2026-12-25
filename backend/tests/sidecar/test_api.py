@@ -140,6 +140,31 @@ async def test_an_upload_is_loaded_then_unloaded(
     assert await label_row(db_engine, f"{TGN}7006952") is None
 
 
+async def test_a_load_and_an_unload_hold_no_connection_of_the_pool(
+    served: Served, admin: dict[str, str], graph_store: FakeGraphStore
+) -> None:
+    """They have a connection of their own; the one that authenticated the caller went back
+    (issue #357). A load runs after the response, before the request's session is closed."""
+    pool = served.app.state.engine.sync_engine.pool
+    in_use: list[int] = []
+
+    def note(_: str) -> bool:
+        in_use.append(pool.checkedout())
+        return False
+
+    graph_store.fail_update = note
+    for action, form in (("load", {"version": "2026-12"}), ("unload", {})):
+        in_use.clear()
+        response = await served.client.post(
+            f"{BASE}/tgn/{action}",
+            data=form,
+            files={"file": ("tgn.jsonl", amsterdam(), "application/x-ndjson")} if form else None,
+            headers=admin,
+        )
+        assert response.status_code in (200, 202), response.text
+        assert in_use and set(in_use) == {0}, action
+
+
 async def test_a_server_path_must_be_inside_the_sidecar_directory(
     served: Served, admin: dict[str, str], sidecar_dir: Path, tmp_path: Path
 ) -> None:

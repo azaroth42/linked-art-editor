@@ -47,6 +47,12 @@ URI without one is dropped and logged ``referrer_without_active_row``). ``exceed
 two parts together have more than ``limit`` records, or when the listing filled its ``LIMIT``
 (the index then has more than ``limit`` distinct referring URIs, so the set cannot be known
 complete). ``find_referrers`` keeps its count query and its answers.
+
+**``unlocked``** (``list_referrers``, ``list_uri_referrers``; issue #357): for a caller whose answer
+is only a selection or a preview. The session gives its connection back before S4, so none is held
+while QLever answers, and the query tells QLever when to stop (ADR-0071). The steps are the same:
+under ``READ COMMITTED`` every statement sees its own snapshot with or without the release. Delete,
+merge and the revert of an import hold row locks across S4 and must not use it (ADR-0044).
 """
 
 from __future__ import annotations
@@ -68,6 +74,7 @@ from lae.bootstrap.common import (
     QLEVER_INDEX_WATERMARK_TIME,
 )
 from lae.db.models import Record, RecordAlias, SyncState, Vocabulary, VocabularyTerm
+from lae.db.session import release_connection
 from lae.ids import NODE_PATH
 from lae.labels.refs import reference_ids
 from lae.logging import get_logger
@@ -86,6 +93,10 @@ CHECK_ATTEMPTS: Final = 3
 
 QUERY_TIMEOUT_S: Final = 10.0
 """Seconds each QLever query of the check may take (the client is built with it)."""
+
+UNLOCKED_QUERY_TIMEOUT_S: Final = 9.5
+"""QLever's own limit for the query of an ``unlocked`` check: just under ``QUERY_TIMEOUT_S``, so
+that QLever stops first (ADR-0071)."""
 
 Reason = Literal[
     "qlever_not_configured",
@@ -483,14 +494,19 @@ type IndexQuery[T] = Callable[[QLeverClient, list[str], Collection[str]], Awaita
 
 
 async def _indexed[T](
-    session: AsyncSession, record: Record, qlever: IndexClients | None, index: IndexQuery[T]
+    session: AsyncSession,
+    record: Record,
+    qlever: IndexClients | None,
+    index: IndexQuery[T],
+    *,
+    unlocked: bool = False,
 ) -> tuple[T, frozenset[UUID], list[str]]:
     """Steps S1-S5; return the index part, the unsynced set ``S`` and the targets."""
 
     async def targets_of() -> list[str]:
         return await _targets(session, record)
 
-    return await _indexed_for(session, record.uri, targets_of, qlever, index)
+    return await _indexed_for(session, record.uri, targets_of, qlever, index, unlocked=unlocked)
 
 
 async def _indexed_for[T](
@@ -499,6 +515,8 @@ async def _indexed_for[T](
     targets_of: Callable[[], Awaitable[list[str]]],
     qlever: IndexClients | None,
     index: IndexQuery[T],
+    *,
+    unlocked: bool = False,
 ) -> tuple[T, frozenset[UUID], list[str]]:
     """Steps S1-S5 for the targets ``targets_of()`` gives (S3), without ``self_uri``.
 
@@ -511,7 +529,9 @@ async def _indexed_for[T](
         await _guard(session)  # S1
         unsynced, mark = await unsynced_records(session, qlever)  # S2: before any QLever query
         assert mark.index is not None
-        client = qlever.client(mark.index)
+        client = qlever.client(
+            mark.index, query_timeout=UNLOCKED_QUERY_TIMEOUT_S if unlocked else None
+        )
         if client is None:
             raise ReferrersUnavailable("qlever_not_configured")
         if len(unsynced) > UNSYNCED_LIMIT:
@@ -520,6 +540,8 @@ async def _indexed_for[T](
         excluded = {*(await _uris_of(session, unsynced))}
         if self_uri is not None:
             excluded.add(self_uri)
+        if unlocked:
+            await release_connection(session)  # not held while QLever works
         found = await index(client, targets, excluded)  # S4: the index of S2's mark
         if not _swapped(mark, await _read_mark(session, qlever)):  # S5
             return found, unsynced, targets
@@ -565,15 +587,24 @@ async def _active_ids(session: AsyncSession, uris: Collection[str]) -> dict[str,
 
 
 async def list_referrers(
-    session: AsyncSession, record: Record, qlever: IndexClients | None, *, limit: int
+    session: AsyncSession,
+    record: Record,
+    qlever: IndexClients | None,
+    *,
+    limit: int,
+    unlocked: bool = False,
 ) -> ReferrerSet:
     """Return every record that refers to ``record``, up to ``limit`` (module docstring).
 
     The steps and the definition are ``find_referrers``'. Precondition, when the answer decides
     something: the caller's transaction holds ``record``'s row ``FOR UPDATE``. Without a lock
-    (a merge plan) the answer is advisory. Raises ``ReferrersUnavailable``.
+    (a merge plan) the answer is advisory. With ``unlocked`` (module docstring) ``session`` must
+    have nothing uncommitted and ``record`` must be detached from it: it is rolled back before
+    QLever is asked. Raises ``ReferrersUnavailable``.
     """
-    listed, unsynced, targets = await _indexed(session, record, qlever, _index_listing(limit))
+    listed, unsynced, targets = await _indexed(
+        session, record, qlever, _index_listing(limit), unlocked=unlocked
+    )
     found = await _active_ids(session, listed)
     for uri in sorted(set(listed) - set(found)):
         logger.warning("referrer_without_active_row", uri=uri)
@@ -591,7 +622,12 @@ async def list_referrers(
 
 
 async def list_uri_referrers(
-    session: AsyncSession, targets: Collection[str], qlever: IndexClients | None, *, limit: int
+    session: AsyncSession,
+    targets: Collection[str],
+    qlever: IndexClients | None,
+    *,
+    limit: int,
+    unlocked: bool = False,
 ) -> ReferrerSet:
     """Return every record that refers to one of ``targets`` (any URIs), up to ``limit``.
 
@@ -599,7 +635,8 @@ async def list_uri_referrers(
     aliases, and no record left out: the batch find-and-replace (Step 2.8) uses it to find
     every record that cites a term, or a Set, whether or not the target is a record. Without a
     lock the answer is a selection, not a guarantee (the caller reads each record again).
-    Raises ``ReferrersUnavailable``.
+    With ``unlocked`` (module docstring) ``session`` must have nothing uncommitted: it is rolled
+    back before QLever is asked. Raises ``ReferrersUnavailable``.
     """
     wanted = sorted(set(targets))
 
@@ -607,7 +644,7 @@ async def list_uri_referrers(
         return wanted
 
     listed, unsynced, _ = await _indexed_for(
-        session, None, targets_of, qlever, _index_listing(limit)
+        session, None, targets_of, qlever, _index_listing(limit), unlocked=unlocked
     )
     found = await _active_ids(session, listed)
     for uri in sorted(set(listed) - set(found)):
