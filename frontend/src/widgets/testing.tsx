@@ -6,6 +6,9 @@ import { I18nextProvider } from "react-i18next";
 import type * as Y from "yjs";
 
 import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
+import { EDITOR } from "../api/testing.ts";
+import { AuthContext, type AuthState } from "../app/authContext.ts";
+import { hasPermissions } from "../app/permissions.ts";
 import { hydrate } from "../crdt/hydrate.ts";
 import { project } from "../crdt/project.ts";
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
@@ -128,8 +131,16 @@ export const PROFILE_CLASSES: ReadonlySet<string> = new Set([
 /** The local origin the widgets write with in tests. */
 export const ORIGIN = { test: "local" };
 
-/** Render `ui` with i18n, a query client and a {@link WidgetEnv} over `doc`. */
-export function renderWidget(ui: ReactNode, doc: Y.Doc, env: Partial<WidgetEnv> = {}) {
+/**
+ * Render `ui` with i18n, a query client, a user (an Editor, unless `permissions` says otherwise)
+ * and a {@link WidgetEnv} over `doc`.
+ */
+export function renderWidget(
+  ui: ReactNode,
+  doc: Y.Doc,
+  env: Partial<WidgetEnv> = {},
+  permissions: string[] = EDITOR.permissions,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const value: WidgetEnv = {
     doc,
@@ -142,11 +153,22 @@ export function renderWidget(ui: ReactNode, doc: Y.Doc, env: Partial<WidgetEnv> 
     profileClasses: PROFILE_CLASSES,
     ...env,
   };
+  const auth: AuthState = {
+    status: "authenticated",
+    user: { ...EDITOR, permissions },
+    error: null,
+    retry: () => undefined,
+    can: (...required) => hasPermissions(permissions, required),
+    logout: () => Promise.resolve(),
+    loggingOut: false,
+  };
   return render(
     <I18nextProvider i18n={createI18n(DEFAULT_LANGUAGE)}>
       <QueryClientProvider client={queryClient}>
         <Suspense fallback={null}>
-          <WidgetEnvContext.Provider value={value}>{ui}</WidgetEnvContext.Provider>
+          <AuthContext.Provider value={auth}>
+            <WidgetEnvContext.Provider value={value}>{ui}</WidgetEnvContext.Provider>
+          </AuthContext.Provider>
         </Suspense>
       </QueryClientProvider>
     </I18nextProvider>,
