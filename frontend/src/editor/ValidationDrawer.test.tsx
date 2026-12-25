@@ -7,6 +7,7 @@ import { addNode, setScalar } from "../crdt/paths.ts";
 import { project } from "../crdt/project.ts";
 import { hydrate } from "../crdt/hydrate.ts";
 import { draft, RECORD_URI, renderWidget } from "../widgets/testing.tsx";
+import { ReferenceNamesContext } from "./validation/DiagnosticList.tsx";
 import { finding, PROFILE, servedSchema } from "./validation/testing.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { NOTHING_KNOWN } from "../vocab/concepts.ts";
@@ -24,21 +25,24 @@ afterEach(() => {
 function renderDrawer(
   doc = draft({ _label: "A vase", "@context": CONTEXT }),
   labelLanguage = "en",
+  names: ReadonlyMap<string, string> = new Map(),
 ) {
   const onJump = vi.fn();
   const onAnnounce = vi.fn();
   renderWidget(
-    <ValidationDrawer
-      recordId={ID}
-      recordClass={CLASS}
-      doc={doc}
-      labelLanguage={labelLanguage}
-      known={NOTHING_KNOWN}
-      profile={PROFILE}
-      ready
-      onJump={onJump}
-      onAnnounce={onAnnounce}
-    />,
+    <ReferenceNamesContext.Provider value={names}>
+      <ValidationDrawer
+        recordId={ID}
+        recordClass={CLASS}
+        doc={doc}
+        labelLanguage={labelLanguage}
+        known={NOTHING_KNOWN}
+        profile={PROFILE}
+        ready
+        onJump={onJump}
+        onAnnounce={onAnnounce}
+      />
+    </ReferenceNamesContext.Provider>,
     doc,
   );
   return { doc, onJump, onAnnounce };
@@ -170,6 +174,58 @@ describe("ValidationDrawer", () => {
         "The draft has changed since it was last validated. Validate again to update these results.",
       ),
     ).toBeTruthy();
+  });
+
+  it("names a term its field does not offer, and keeps the technical text behind Details", async () => {
+    // Issue #383: the finding used to print the term's address, the list's identifier and the
+    // property path. The name comes from the draft, else from what was loaded with the record.
+    const user = userEvent.setup();
+    const picked = "https://data.test/id/picked";
+    const loaded = "https://data.test/id/loaded";
+    const nameless = "https://data.test/id/nameless";
+    const notOffered = (index: number, uri: string) =>
+      finding("LAE-VOCAB-002", `/classified_as/${String(index)}`, "warning", {
+        uri,
+        vocabulary_id: "vocab:object_types",
+        path: "classified_as",
+      });
+    stubFetch({
+      "GET /api/profiles/schema/HumanMadeObject": () =>
+        Response.json(servedSchema("HumanMadeObject")),
+      [`POST /api/records/${ID}/draft/validate`]: () =>
+        Response.json({
+          ok: true,
+          items: [notOffered(0, picked), notOffered(1, loaded), notOffered(2, nameless)],
+          stubs: {},
+          draft_states: [{ record_id: ID, draft_epoch: 0, last_update_id: 3 }],
+        }),
+    });
+    const doc = draft({
+      "@context": CONTEXT,
+      _label: "A vase",
+      identified_by: [{ type: "Name", content: "A vase" }],
+      classified_as: [
+        { id: picked, type: "Type", _label: "Given name" },
+        { id: loaded, type: "Type" },
+        { id: nameless, type: "Type" },
+      ],
+    });
+    renderDrawer(doc, "en", new Map([[loaded, "Family name"]]));
+    const drawer = await screen.findByRole("complementary", { name: "Checks" });
+    await user.click(within(drawer).getByRole("button", { name: "Validate" }));
+    const items = await within(drawer).findAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual([
+      "Warning: “Given name” is not one of the terms this field offers.",
+      "Warning: “Family name” is not one of the terms this field offers.",
+      "Warning: A term that has no name here is not one of the terms this field offers.",
+    ]);
+    const details = (items[0] as HTMLElement).querySelector("details");
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector("summary")?.textContent).toBe("Details");
+    expect(details?.textContent).toContain(
+      `${picked} is not in the value set vocab:object_types used for classified_as.`,
+    );
+    expect(details?.textContent).toContain("Location in the record: /classified_as/0");
   });
 
   it("lists the findings of new records the draft refers to", async () => {

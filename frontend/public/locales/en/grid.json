@@ -26,7 +26,7 @@
     "read_only": "Read-only",
     "ended": "This draft was published or discarded. Close the row and open it again.",
     "load_error": "This record could not be loaded.",
-    "other_class": "A {class}: the columns are another class's."
+    "other_class": "{class}: the columns here do not fit it. Narrow the search to one kind of record to edit these."
   },
   "fill": {
     "button": "Fill down",
