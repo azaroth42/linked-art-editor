@@ -29,13 +29,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from lae.vocab.equivalents import NOTHING_KNOWN
-
 try:
     from lae.corpus import CORPUS_DIR, corpus_files, load_record
     from lae.projection.hydrate import assign_node_iris
     from lae.validation import validate_document
     from lae.validation.shacl import validate_shacl
+    from lae.vocab.equivalents import NOTHING_KNOWN
 except ModuleNotFoundError as exc:  # pragma: no cover - wrong interpreter
     raise SystemExit(
         f"{exc}. Run with the backend environment: "
