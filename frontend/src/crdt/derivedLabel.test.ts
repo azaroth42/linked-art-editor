@@ -15,10 +15,11 @@ import {
   type SchemaCheck,
 } from "../editor/validation/schemaCheck.ts";
 import { servedSchema } from "../editor/validation/testing.ts";
+import { knownFrom, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { AAT_LANGUAGE_TAGS } from "../widgets/languages.ts";
 import { deriveLabel, normalizeLabel, projectDraft, withDerivedLabel } from "./derivedLabel.ts";
 import { hydrate } from "./hydrate.ts";
-import { ISO_639_2_TO_1, primaryLanguageOf } from "./langtags.ts";
+import { ISO_639_2_TO_1, languageTagOf, primaryLanguage } from "./langtags.ts";
 import { addNode, setScalar, spliceText } from "./paths.ts";
 import { project } from "./project.ts";
 import { canonicalJson, type JsonObject } from "./rules.ts";
@@ -46,6 +47,7 @@ interface Fixture {
     name: string;
     language: string;
     document: JsonObject;
+    known: Record<string, string[]>;
     label: string | null;
     derived: JsonObject;
     schema: Expected[];
@@ -89,8 +91,9 @@ describe("deriveLabel", () => {
     expect(FIXTURE.cases.length).toBeGreaterThan(50);
     for (const item of FIXTURE.cases) {
       const before = canonicalJson(item.document);
-      const derived = withDerivedLabel(item.document, item.language);
-      expect(deriveLabel(item.document, item.language), item.name).toBe(item.label);
+      const known = knownFrom(item.known);
+      const derived = withDerivedLabel(item.document, item.language, known);
+      expect(deriveLabel(item.document, item.language, known), item.name).toBe(item.label);
       expect(canonicalJson(derived), item.name).toBe(canonicalJson(item.derived));
       // The argument is never modified, and it is returned as it is when nothing changes.
       expect(canonicalJson(item.document), item.name).toBe(before);
@@ -111,7 +114,7 @@ describe("deriveLabel", () => {
         if (record === undefined) {
           throw new Error(`corpus file ${name} is missing`);
         }
-        const found = deriveLabel(record, language);
+        const found = deriveLabel(record, language, NOTHING_KNOWN);
         if (found !== expected) {
           disagreements.push(`${language} ${name}: ${String(found)} != ${String(expected)}`);
         }
@@ -128,14 +131,15 @@ describe("deriveLabel", () => {
   });
 
   it("reads a language entry as the server does", () => {
-    expect(primaryLanguageOf({ notation: " fre " })).toBe("fr");
-    expect(primaryLanguageOf({ notation: "en-GB", id: `${AAT}300388306` })).toBe("en");
-    expect(primaryLanguageOf({ notation: "english", id: `${AAT}300388306` })).toBe("english");
-    expect(primaryLanguageOf({ notation: "not a tag", id: `aat:300388306` })).toBe("fr");
-    expect(primaryLanguageOf({ id: "https://vocab.getty.edu/aat/300388344" })).toBe("de");
-    expect(primaryLanguageOf({ id: `${AAT}３００３８８３０６` })).toBe("und");
-    expect(primaryLanguageOf("fr")).toBe("und");
-    expect(primaryLanguageOf(null)).toBe("und");
+    const primary = (entry: unknown) => primaryLanguage(languageTagOf(entry, NOTHING_KNOWN));
+    expect(primary({ notation: " fre " })).toBe("fr");
+    expect(primary({ notation: "en-GB", id: `${AAT}300388306` })).toBe("en");
+    expect(primary({ notation: "english", id: `${AAT}300388306` })).toBe("english");
+    expect(primary({ notation: "not a tag", id: `aat:300388306` })).toBe("fr");
+    expect(primary({ id: "https://vocab.getty.edu/aat/300388344" })).toBe("de");
+    expect(primary({ id: `${AAT}３００３８８３０６` })).toBe("und");
+    expect(primary("fr")).toBe("und");
+    expect(primary(null)).toBe("und");
   });
 
   it("normalizes over Python's whitespace, not JavaScript's", () => {
@@ -158,7 +162,7 @@ describe("projectDraft", () => {
     doc.on("update", (update: Uint8Array) => updates.push(update));
     const state = Y.encodeStateVector(doc);
 
-    expect(projectDraft(doc, "en")._label).toBe("Night Scene");
+    expect(projectDraft(doc, "en", NOTHING_KNOWN)._label).toBe("Night Scene");
     expect(updates).toEqual([]);
     expect(Y.encodeStateVector(doc)).toEqual(state);
     // The Doc still holds its own stale label: nothing was written into it.
@@ -166,13 +170,13 @@ describe("projectDraft", () => {
 
     spliceText(doc, "identified_by.content", 0, 0, "A ", { origin });
     expect(updates).toHaveLength(1);
-    expect(projectDraft(doc, "en")._label).toBe("A Night Scene");
-    expect(projectDraft(doc, "fr")._label).toBe("A Night Scene");
+    expect(projectDraft(doc, "en", NOTHING_KNOWN)._label).toBe("A Night Scene");
+    expect(projectDraft(doc, "fr", NOTHING_KNOWN)._label).toBe("A Night Scene");
     expect(updates).toHaveLength(1);
     expect(undo.undoStack).toHaveLength(1);
 
     undo.undo();
-    expect(projectDraft(doc, "en")._label).toBe("Night Scene");
+    expect(projectDraft(doc, "en", NOTHING_KNOWN)._label).toBe("Night Scene");
     expect(undo.undoStack).toHaveLength(0);
     expect(project(doc)._label).toBe("Stale");
   });
@@ -210,12 +214,12 @@ describe("projectDraft", () => {
       Y.applyUpdate(second as Y.Doc, Y.encodeStateAsUpdate(first as Y.Doc));
       syncDocs([docs.a, docs.b]);
       for (const language of ["en", "fr"]) {
-        expect(canonicalJson(projectDraft(docs.a, language))).toBe(
-          canonicalJson(projectDraft(docs.b, language)),
+        expect(canonicalJson(projectDraft(docs.a, language, NOTHING_KNOWN))).toBe(
+          canonicalJson(projectDraft(docs.b, language, NOTHING_KNOWN)),
         );
       }
-      results.push(canonicalJson(projectDraft(docs.a, "en")));
-      expect(projectDraft(docs.a, "fr")._label).toBe("Titre");
+      results.push(canonicalJson(projectDraft(docs.a, "en", NOTHING_KNOWN)));
+      expect(projectDraft(docs.a, "fr", NOTHING_KNOWN)._label).toBe("Titre");
     }
     expect(results[0]).toBe(results[1]);
     expect(JSON.parse(results[0] as string)._label).toBe("B: Title by A");
@@ -240,7 +244,8 @@ const SOURCES = import.meta.glob<string>("../**/*.{ts,tsx}", {
 
 it("no production file reads the draft underived or names a label language itself", () => {
   // Contract §2.3 and invariants 14 and 15: every production reading of the live draft as
-  // JSON-LD is `projectDraft(doc, labelLanguage)`, the language being the record's.
+  // JSON-LD is `projectDraft(doc, labelLanguage, known)`, the language being the record's and
+  // `known` what the concept records state (contract 1.19c), never NOTHING_KNOWN.
   const production = Object.entries(SOURCES).filter(
     ([path]) => !/\.test\.tsx?$|\/testing\.tsx?$|\/spikes\/|\.d\.ts$/.test(path),
   );
@@ -266,8 +271,8 @@ it("no production file reads the draft underived or names a label language itsel
     const derivations = /\b(?:projectDraft|withDerivedLabel|deriveLabel)\(([^()]*)\)/g;
     for (const call of code.matchAll(derivations)) {
       calls += 1;
-      const language = (call[1] ?? "").split(",")[1]?.trim();
-      if (language !== "labelLanguage") {
+      const [, language, known] = (call[1] ?? "").split(",").map((part) => part.trim());
+      if (language !== "labelLanguage" || known !== "known") {
         offenders.push(`${path}: ${call[0]}`);
       }
     }

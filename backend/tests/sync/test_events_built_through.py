@@ -23,6 +23,7 @@ from lae.rdf import diff_triples, expand_to_ntriples, owned_subjects
 from lae.sparql.updates import build_update
 from lae.sync.errors import REVISION_MISSING, EventError
 from lae.sync.events import UPDATE_SEPARATOR, subjects_of
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.bootstrap.conftest import BASE_URI
 from tests.publish.conftest import Caller
 from tests.sync.conftest import (
@@ -250,7 +251,7 @@ async def test_a_dead_letter_above_the_build_still_widens_the_replace(
 def test_owned_subjects_cover_every_exported_subject() -> None:
     checked = 0
     for item in iter_source(CORPUS_DIR):
-        record, _ = prepare(item, BASE_URI, 1, "en")
+        record, _ = prepare(item, BASE_URI, 1, "en", NOTHING_KNOWN)
         if record is None:
             continue
         data = json.loads(record.data)

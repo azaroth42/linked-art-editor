@@ -2,6 +2,8 @@ import { type Browser, expect, type Locator, type Page, test } from "@playwright
 
 import { expectNoAxeViolations } from "./axe.ts";
 import { openEditor } from "./editing.ts";
+import { READER_BASE_URI } from "./readerRecords.ts";
+import { PREFERRED_TERMS_ID } from "./referenceRecords.ts";
 
 // Step 2.3: Value Set pickers and classification cards on a Person, against the real API and
 // crdt-ws, with the seed Value Sets that e2e/globalSetup.ts imports (`vocab:gender` is a rule
@@ -94,6 +96,10 @@ test("a gender is added by keyboard; an unbound classification goes to Other", a
   await page.keyboard.press("Delete");
   await expect(other).toBeHidden();
   await expect(raw).not.toContainText(unbound);
+
+  // Closed again, the button says that a field behind it holds a value (issue #373).
+  await classification.getByRole("button", { name: "Hide details" }).click();
+  await expect(details).toHaveAccessibleName("Add details (1 with a value)");
   await page.context().close();
 });
 
@@ -140,4 +146,42 @@ test("a place type is picked from vocab:place_types; any other value stays on it
   await expect(form.getByRole("group", { name: "Other classifications" })).toHaveCount(0);
   await expectNoAxeViolations(page);
   await page.context().close();
+});
+
+test("a type a name has as a local record of it cannot be added, and is reported if it is there", async ({
+  browser,
+}) => {
+  // Issue #359: the local "preferred terms" and aat:300404670 are one classification.
+  const local = { id: `${READER_BASE_URI}${PREFERRED_TERMS_ID}`, type: "Type" };
+  const context = await browser.newContext();
+  const create = async (types: object[]): Promise<string> => {
+    const name = { type: "Name", content: "Jar with one type", classified_as: types };
+    const response = await context.request.post("/api/records", {
+      data: { type: "HumanMadeObject", template: { identified_by: [name] } },
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  };
+  const page = await context.newPage();
+  await openEditor(page, await create([local]));
+  const form = page.getByTestId("profile-form");
+  const primary = form.getByRole("option", {
+    name: "Primary Name (already added as preferred terms)",
+  });
+  await expect(primary).toBeDisabled();
+  await expect(form.getByRole("option", { name: "Alternate Title" })).toBeEnabled();
+  await expectNoAxeViolations(page);
+
+  // A record that has both opens with both; the check names the second, which can be removed.
+  await openEditor(page, await create([{ id: `${AAT}300404670`, type: "Type" }, local]));
+  const remove = form.getByRole("button", { name: "Remove preferred terms" });
+  await expect(remove).toBeVisible();
+  const drawer = page.getByRole("complementary", { name: "Checks" });
+  await drawer.getByRole("button", { name: "Validate" }).click();
+  const finding = drawer.getByRole("listitem").filter({ hasText: "both are the same concept" });
+  await expect(finding).toHaveCount(1);
+  await expect(finding.getByRole("button", { name: "Go to Title" })).toBeVisible();
+  await remove.click();
+  await expect(remove).toBeHidden();
+  await context.close();
 });

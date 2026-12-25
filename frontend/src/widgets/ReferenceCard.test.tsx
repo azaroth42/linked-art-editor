@@ -12,6 +12,8 @@ import { ValueChips } from "./ValueChips.tsx";
 
 // The card about a referenced record (issue #348).
 
+type Equivalent = NonNullable<EntityCard["equivalents"]>[number];
+
 const ID = "01a2a4c6-8468-720b-abc3-1a1b7c4c4e3c";
 const COGNITION = `https://data.test/id/${ID}`;
 const BONE = `${AAT}300011798`;
@@ -36,7 +38,14 @@ const CARDS: Record<string, EntityCard> = {
     description: "Mental processes by which knowledge is acquired.",
     image: "https://iiif.test/image/1/full/200,/0/default.jpg",
   },
-  [BONE]: { uri: BONE, kind: "authority", type: "Type", label: "bone", source: "aat" },
+  [BONE]: {
+    uri: BONE,
+    kind: "authority",
+    type: "Type",
+    label: "bone",
+    source: "aat",
+    equivalents: [{ authority: "aat", identifier: "300011798", uri: BONE }],
+  },
   [OUTSIDE]: { uri: OUTSIDE, kind: "unknown" },
 };
 
@@ -59,18 +68,18 @@ function concept() {
   });
 }
 
-async function show(handler: Handler = answer) {
+async function show(handler: Handler = answer, permissions?: string[]) {
   const requests = stubFetch({
     [CARD]: handler,
     "GET /api/vocab/entity-labels": () => Response.json([]),
   });
   const doc = concept();
-  renderWidget(<EntityRefAutocomplete slot={BROADER} base={null} />, doc, {
-    refLabels: new Map([
-      [COGNITION, "Cognition"],
-      [BONE, "bone"],
-    ]),
-  });
+  const refLabels = new Map([
+    [COGNITION, "Cognition"],
+    [BONE, "bone"],
+  ]);
+  const field = <EntityRefAutocomplete slot={BROADER} base={null} />;
+  renderWidget(field, doc, { refLabels }, permissions);
   const about = await screen.findByRole("button", { name: "About Cognition" });
   return { doc, about, asked: () => requests.filter((r) => r.url.includes("/entities/card")) };
 }
@@ -78,7 +87,23 @@ async function show(handler: Handler = answer) {
 const hrefs = (card: HTMLElement) =>
   within(card)
     .queryAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("href")]);
+    .map((link) => [
+      link.getAttribute("aria-label") ?? link.textContent,
+      link.getAttribute("href"),
+    ]);
+
+/** The card of the first reference, once `text` is in it, when the server answers `card`. */
+async function cardOf(card: Partial<EntityCard>, text: string, permissions?: string[]) {
+  const user = userEvent.setup();
+  const { about } = await show(() => Response.json({ uri: COGNITION, ...card }), permissions);
+  await user.click(about);
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText(text);
+  return dialog;
+}
+
+const VIEW = ["View record Cognition (opens in a new tab)", `/id/${ID}`];
+const EDIT = ["Edit Cognition (opens in a new tab)", `/edit/${ID}`];
 
 afterEach(() => {
   cleanup();
@@ -86,7 +111,7 @@ afterEach(() => {
 });
 
 describe("the card of a reference", () => {
-  it("shows the details of a record here, with its editor and public pages", async () => {
+  it("shows the details of a record here, with a link to read it and a button to edit it", async () => {
     const user = userEvent.setup();
     const { about } = await show();
     expect(about.getAttribute("aria-expanded")).toBe("false");
@@ -108,10 +133,10 @@ describe("the card of a reference", () => {
     }
     const image = card.querySelector("img");
     expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
-    expect(hrefs(card)).toEqual([
-      ["Open record (opens in a new tab)", `/edit/${ID}`],
-      ["Public page (opens in a new tab)", `/id/${ID}`],
-    ]);
+    expect(hrefs(card)).toEqual([VIEW, EDIT]);
+    // What is seen is part of what is heard (WCAG 2.5.3).
+    expect(within(card).getByText("View record")).toBeTruthy();
+    expect(within(card).getByText("Edit")).toBeTruthy();
     for (const link of within(card).getAllByRole("link")) {
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
       expect(link.getAttribute("target")).toBe("_blank");
@@ -124,7 +149,8 @@ describe("the card of a reference", () => {
     await user.click(screen.getByRole("button", { name: "About bone" }));
     const bone = await screen.findByRole("dialog", { name: "About bone" });
     expect(await within(bone).findByText("Getty AAT")).toBeTruthy();
-    expect(hrefs(bone)).toEqual([["Open its web address (opens in a new tab)", BONE]]);
+    // Its own address, once.
+    expect(hrefs(bone)).toEqual([["AAT 300011798 (opens in a new tab)", BONE]]);
 
     await user.click(screen.getByRole("button", { name: `About ${OUTSIDE}` }));
     const outside = await screen.findByRole("dialog", { name: `About ${OUTSIDE}` });
@@ -132,6 +158,95 @@ describe("the card of a reference", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(await within(outside).findByText("Not known here")).toBeTruthy();
     expect(hrefs(outside)).toEqual([["Open its web address (opens in a new tab)", OUTSIDE]]);
+  });
+
+  it("offers no editing to a user who may not edit", async () => {
+    const card = await cardOf(CARDS[COGNITION] ?? {}, "Knowledge", []);
+    expect(hrefs(card)).toEqual([VIEW]);
+  });
+
+  it("has no link to read a record that was never published", async () => {
+    const draft = { kind: "draft", type: "Type", label: "Cognition", record_id: ID } as const;
+    const help = "This record has never been published, so there is no page to view yet.";
+    expect(hrefs(await cardOf(draft, help))).toEqual([EDIT]);
+    cleanup();
+    expect(hrefs(await cardOf(draft, help, []))).toEqual([]);
+  });
+
+  it("has no way to a deleted record", async () => {
+    const card = await cardOf({ kind: "deleted", type: "Type" }, "Deleted");
+    expect(hrefs(card)).toEqual([]);
+  });
+
+  it("leads to the record another was merged into, by its name", async () => {
+    const target = "01a2a4c6-8468-720b-abc3-1a1b7c4c4e3d";
+    const card = await cardOf(
+      {
+        uri: `https://data.test/id/${target}`,
+        kind: "record",
+        type: "Type",
+        label: "Knowing",
+        record_id: target,
+      },
+      "This reference uses an earlier address of the record.",
+    );
+    expect(hrefs(card)).toEqual([
+      ["View record Knowing (opens in a new tab)", `/id/${target}`],
+      ["Edit Knowing (opens in a new tab)", `/edit/${target}`],
+    ]);
+  });
+
+  it("offers both for a class without a form, and names a record without a label", async () => {
+    const card = await cardOf({ kind: "record", type: "Language", record_id: ID }, "Language");
+    expect(hrefs(card)).toEqual([VIEW, EDIT]);
+  });
+
+  it("links to the entity's records in the authorities, and to nothing else", async () => {
+    const user = userEvent.setup();
+    const link = (authority: Equivalent["authority"], identifier: string, uri: string) => ({
+      authority,
+      identifier,
+      uri,
+    });
+    const loc = "http://id.loc.gov/authorities";
+    const equivalents: Equivalent[] = [
+      link("aat", "300011798", BONE),
+      link("ulan", "500011051", "http://vocab.getty.edu/ulan/500011051"),
+      link("tgn", "7011781", "https://vocab.getty.edu/tgn/7011781"),
+      link("lcsh", "sh85027742", `${loc}/subjects/sh85027742`),
+      link("lcnaf", "n79021164", `${loc}/names/n79021164`),
+      link("aat", "1", "javascript:alert(1)"),
+    ];
+    const { about } = await show(() => Response.json({ ...CARDS[COGNITION], equivalents }));
+    await user.click(about);
+    const card = screen.getByRole("dialog");
+    expect(await within(card).findByText("Authority records")).toBeTruthy();
+    const suffix = "(opens in a new tab)";
+    expect(hrefs(card).slice(0, -2)).toEqual([
+      [`AAT 300011798 ${suffix}`, BONE],
+      [`ULAN 500011051 ${suffix}`, "http://vocab.getty.edu/ulan/500011051"],
+      [`TGN 7011781 ${suffix}`, "https://vocab.getty.edu/tgn/7011781"],
+      [`LCSH sh85027742 ${suffix}`, `${loc}/subjects/sh85027742`],
+      [`LCNAF n79021164 ${suffix}`, `${loc}/names/n79021164`],
+    ]);
+    for (const anchor of within(card).getAllByRole("link")) {
+      expect(anchor.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(anchor.getAttribute("target")).toBe("_blank");
+    }
+  });
+
+  it("asks again when the user's languages have changed", async () => {
+    const user = userEvent.setup();
+    const { about, asked } = await show();
+    const languages = vi.spyOn(navigator, "languages", "get");
+    for (const wanted of [["en"], ["fr"], ["en"]]) {
+      languages.mockReturnValue(wanted);
+      await user.click(about);
+      await screen.findByText("Knowledge");
+      await user.click(about);
+    }
+    languages.mockRestore();
+    expect(asked()).toHaveLength(2);
   });
 
   it("opens and closes by keyboard, and gives the focus back", async () => {

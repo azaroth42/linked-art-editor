@@ -115,8 +115,8 @@ ADR-0049). The ones most worth a look:
 3. **LUX data warns:** LUX uses its own concept URIs (its "Web Page", "Professional Activities",
    …) rather than AAT, so LUX records get warnings on single-binding paths, as already on
    statement and name types; LUX concept records' own metatypes (Genre, Form, …) warn on Type
-   `classified_as`. **Should a term whose `equivalent` is in the set count as in the set?**
-   Default: no (as built).
+   `classified_as`. *Answered 2026-12-24: a term whose `equivalent` is in the set counts as in the
+   set (#368, contract 1.19c; not built yet).*
 
 **B22. Notifications and Review Inbox, Step 2.9** (detail: `questions.md` "Step 2.9", 16 items;
 contract 2.9, ADR-0050). Most worth a look: comments notify only mentioned users; nobody is
@@ -306,6 +306,26 @@ about 170). Two defaults:
    its repair. Default: keep checking every update.
 2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
    10 seconds; with people typing, every few minutes. Default: leave it.
+
+**B52. The same classification twice** (issue #359, detail: `questions.md` "Issue #359"; ADR-0079).
+The editor no longer lets one be added, a local copy of an AAT concept included. Three defaults:
+1. Where a repeat comes from elsewhere (an import, the raw JSON-LD, data already loaded), the check
+   gives a **warning** that must be accepted to publish, not an error. About 7 in 1,000 of the loaded
+   records have one already, and an error would stop their publishing until it is removed. Should it
+   be an error for records made here?
+2. A local copy of an AAT concept does not count as that concept elsewhere: a title with your local
+   "preferred terms" still gets "should be classified as Primary Name", and its type is listed below
+   the select, not in it. *Answered 2026-12-24: they count everywhere (#368, contract 1.19c; not
+   built yet).*
+3. The rule covers types, materials, techniques and languages. Not "broader" and "equivalent", nor
+   people and places.
+
+**B56. Concepts recognised through `equivalent`** (issue #368, detail: `questions.md` "Issue #368";
+contract 1.19c, ADR-0082; not built yet). Items 1, 2 and 4 are answered; two have defaults:
+- Item 3: pickers and autocomplete keep listing a local copy of a concept as they do now: not next
+  to the AAT one in a Value Set, but as a result of its own in a search. Default: yes.
+- Item 5: with local concepts recognised, about 6 % of the loaded objects get the check
+  `LAE-SHACL-003`, which was silent before. Default: it stays a warning.
 
 ## C. Technical questions waiting on a yes/no
 

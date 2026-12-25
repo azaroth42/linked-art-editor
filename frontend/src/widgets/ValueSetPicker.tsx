@@ -3,7 +3,9 @@ import { useLanguage } from "./environment.ts";
 import { MAX_PILLS, type PickerTerm, type PickerValue, pickerTerm } from "./pickerTerms.ts";
 import { TermCombobox } from "./TermCombobox.tsx";
 import { TermPills } from "./TermPills.tsx";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 import { ValueChips } from "./ValueChips.tsx";
+import type { Reference } from "./vocab.ts";
 
 interface ValueSetPickerProps {
   /** The card label: names the controls. */
@@ -11,6 +13,9 @@ interface ValueSetPickerProps {
   vocabulary: BundleVocabulary;
   /** The values of the record this Value Set's card shows. */
   values: PickerValue[];
+  /** The path of the list the values are in, and all it holds (also what other cards show). */
+  path: string;
+  held: readonly Reference[];
   disabled: boolean;
   onAdd: (term: PickerTerm) => void;
   onRemove: (values: PickerValue[]) => void;
@@ -26,6 +31,9 @@ interface ValueSetPickerProps {
  * - **rule**: chips and a combobox that searches `GET /api/vocab/{id}/terms?q=` (150 ms
  *   debounce) and shows the pinned shortlist on focus.
  *
+ * A term the list already has, on this card or another, also by another address (a local record of
+ * the same AAT concept), is shown disabled with the reason (`useAlreadyGiven.ts`).
+ *
  * Deprecated terms are never offered; a value that is one is still shown, with a "deprecated"
  * badge, and can be removed. Every option and value shows its scope note on hover and through
  * `aria-describedby`. All of it works with arrow keys, `Enter` and `Escape`; chips go with
@@ -35,6 +43,8 @@ export function ValueSetPicker({
   label,
   vocabulary,
   values,
+  path,
+  held,
   disabled,
   onAdd,
   onRemove,
@@ -43,12 +53,15 @@ export function ValueSetPicker({
   const offered = vocabulary.terms
     .filter((term) => !term.deprecated)
     .map((term) => pickerTerm(term, language));
-  if (vocabulary.mode === "enumerated" && offered.length <= MAX_PILLS) {
+  const pills = vocabulary.mode === "enumerated" && offered.length <= MAX_PILLS;
+  const given = useAlreadyGiven(path, held, pills ? offered.map((term) => term.uri) : []);
+  if (pills) {
     return (
       <TermPills
         label={label}
         terms={offered}
         values={values}
+        given={given}
         disabled={disabled}
         onAdd={onAdd}
         onRemove={onRemove}
@@ -66,7 +79,8 @@ export function ValueSetPicker({
       <TermCombobox
         label={label}
         vocabulary={vocabulary}
-        present={new Set(values.map((value) => value.id))}
+        path={path}
+        held={held}
         disabled={disabled}
         onPick={onAdd}
       />

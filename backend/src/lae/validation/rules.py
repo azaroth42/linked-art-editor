@@ -34,6 +34,7 @@ from typing import Any, Final
 from lae.validation.datetimes import parse_datetime
 from lae.validation.diagnostics import Diagnostic, child, diagnostic
 from lae.validation.edtf import is_edtf
+from lae.vocab import recognised
 
 RULE_TIMESPAN_ORDER: Final = "LAE-RULE-001"
 RULE_EDTF: Final = "LAE-RULE-002"
@@ -50,7 +51,7 @@ RULE_CODES: Final = (
 )
 """Every code this module emits."""
 
-EDTF_TYPE: Final = "http://id.loc.gov/datatypes/edtf"
+EDTF_TYPE: Final = recognised.EDTF_TYPE
 """``classified_as`` id that marks a ``TimeSpan`` name or identifier as an EDTF string.
 
 It is the IRI of the Library of Congress EDTF datatype; AAT has no concept for EDTF

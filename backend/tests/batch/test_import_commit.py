@@ -22,6 +22,7 @@ from lae.batch import errors, import_commit
 from lae.batch import service as batch_service
 from lae.batch.import_commit import commit_import
 from lae.db.models import (
+    AdminAuditEntry,
     CrdtDraft,
     EditBatchItem,
     EntityLabel,
@@ -56,6 +57,7 @@ from tests.curation.conftest import waiting
 from tests.merge.conftest import Park, current_user, merged, published_person, services, subjects_of
 from tests.publish.conftest import Caller, Network, add_alias, edit, open_draft
 from tests.publish.test_publish import add_name
+from tests.search.conftest import word
 
 pytestmark = pytest.mark.usefixtures("fresh_index")
 
@@ -618,14 +620,50 @@ async def test_an_interrupted_commit_resumes_without_writing_anything_twice(
 # -- 27 -----------------------------------------------------------------------------------------
 
 
+async def assert_written_once(
+    curated: Curated, who: Caller, engine: AsyncEngine, batch_id: str, written: list[UUID]
+) -> None:
+    """``written`` is every item's record: one row, one revision, one event; one commit audit."""
+    items = await import_items(curated, who, batch_id)
+    assert sorted(written) == sorted(UUID(item["record_id"]) for item in items)
+    assert await count(engine, Record, Record.id.in_(written)) == len(written)
+    assert await count(engine, RecordRevision, RecordRevision.record_id.in_(written)) == len(
+        written
+    )
+    assert len(await batch_events(engine, batch_id)) == len(written)
+    assert (
+        await count(
+            engine,
+            AdminAuditEntry,
+            AdminAuditEntry.action == batch_service.COMMIT_ACTION,
+            AdminAuditEntry.target == batch_id,
+        )
+        == 1
+    )
+
+
 async def test_two_commits_of_one_import_create_each_record_once(
     curated: Curated, editor: Caller, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The second commit gets the batch row between the first's chunk and its ``_finish``.
+
+    PostgreSQL does not promise that order: once the chunk commits, the first may take the row
+    again in ``_finish`` before the waiting second does (#349; the next test). So the first's
+    ``_finish`` is held until the second call has ended.
+    """
     view = await staged_import(
         curated, editor, jsonl(*[person_doc(f"Twice {n}") for n in range(3)])
     )
     batch_id, digest = view["id"], view["review_digest"]
     park = Park(monkeypatch, import_commit, "_lock_batch", after=True, skip=1)
+    real_finish = import_commit._finish
+
+    async def finish(*args: Any, **kwargs: Any) -> Any:
+        if asyncio.current_task() is first:
+            await asyncio.wait([second])
+        return await real_finish(*args, **kwargs)
+
+    monkeypatch.setattr(import_commit, "_finish", finish)
     first = asyncio.create_task(commit_service(curated, editor, batch_id, digest))
     try:
         await park.wait()  # the first holds the batch row in its chunk transaction
@@ -636,15 +674,38 @@ async def test_two_commits_of_one_import_create_each_record_once(
         park.release.set()
     one, two = await asyncio.gather(first, second)
 
-    assert sorted(one.written) == sorted(
-        UUID(i["record_id"]) for i in await import_items(curated, editor, batch_id)
-    )
+    assert one.chunks == 1 and two.chunks == 0
     assert two.written == one.written
-    ids = one.written
-    assert await count(db_engine, Record, Record.id.in_(ids)) == 3
-    assert await count(db_engine, RecordRevision, RecordRevision.record_id.in_(ids)) == 3
-    assert len(await batch_events(db_engine, batch_id)) == 3
-    assert two.chunks == 0
+    assert one.status.value == two.status.value == "committed"
+    await assert_written_once(curated, editor, db_engine, batch_id, one.written)
+
+
+async def test_a_commit_that_waits_until_the_first_has_finished_is_refused(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other order (#349): the second gets the batch row after the first marked the batch
+    ``committed``. It is a commit of a committed batch: 409 ``LAE-BATCH-002`` (§3.5 item 31),
+    which names the status, and it writes nothing."""
+    view = await staged_import(curated, editor, jsonl(*[person_doc(f"Late {n}") for n in range(3)]))
+    batch_id, digest = view["id"], view["review_digest"]
+    # ``_finish`` locks through ``batch.service``; the pin and the chunk through ``import_commit``.
+    park = Park(monkeypatch, batch_service, "_lock_batch", after=True)
+    first = asyncio.create_task(commit_service(curated, editor, batch_id, digest))
+    try:
+        await park.wait()  # the first holds the batch row in ``_finish``
+        second = asyncio.create_task(commit_service(curated, editor, batch_id, digest))
+        await eventually(waiting(db_engine, 1), what="the second commit waits on the batch row")
+        assert not second.done()
+    finally:
+        park.release.set()
+    one, late = await asyncio.gather(first, second, return_exceptions=True)
+
+    assert not isinstance(one, BaseException), one
+    assert isinstance(late, ApiError), late
+    assert (late.status_code, late.code) == (409, errors.WRONG_STATUS)
+    assert late.params == {"status": "committed", "expected": "staged"}
+    assert one.status.value == "committed" and one.refused == []
+    await assert_written_once(curated, editor, db_engine, batch_id, one.written)
 
 
 # -- review of #267 ------------------------------------------------------------------------------
@@ -829,3 +890,36 @@ def test_every_import_code_has_an_english_message() -> None:
     messages = json.loads(ERRORS_JSON.read_text())
     assert {key for key in messages if key.startswith("LAE-IMPORT-")} == set(errors.IMPORT_CODES)
     assert len(set(errors.IMPORT_CODES)) == len(errors.IMPORT_CODES)
+
+
+# -- contract 1.19c ------------------------------------------------------------------------------
+
+
+async def test_the_concepts_of_a_file_count_for_its_labels(
+    curated: Curated, editor: Caller, db_engine: AsyncEngine
+) -> None:
+    """A type of the file is Primary Name by its ``equivalent``: for the label staged and for the
+    label stored with it, in one commit."""
+    primary, address = src("preferred"), "http://vocab.getty.edu/aat/300404670"
+    key = word()  # a name another test has used is a duplicate, and skipped: the concept's too
+    concept = {
+        **person_doc(f"Preferred terms {key}", primary),
+        "type": "Type",
+        "equivalent": [{"id": address, "type": "Type", "_label": "preferred terms"}],
+    }
+    names = [
+        {"type": "Name", "content": f"{key}, T."},
+        {
+            "type": "Name",
+            "content": f"Thomas {key}",
+            "classified_as": [{"id": primary, "type": "Type", "_label": "Preferred terms"}],
+        },
+    ]
+    person = person_doc(f"Thomas {key}", src("cole"), identified_by=names)
+    view = await staged_import(curated, editor, jsonl(concept, person))
+    items = await import_items(curated, editor, view["id"])
+    assert items[1]["record"]["_label"] == f"Thomas {key}"
+    result = await commit_reviewed(curated, editor, view["id"], accept_warnings=True)
+    assert result["refused"] == []
+    (row,) = await rows(db_engine, EntityLabel, EntityLabel.uri == items[1]["record"]["id"])
+    assert (row.labels, row.default_label) == ({"und": f"Thomas {key}"}, f"Thomas {key}")

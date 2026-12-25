@@ -43,6 +43,7 @@ Generated from the phase guides by `scripts/gen_api_index.py` (kept in the scrat
 | `GET /api/templates?class=` | Phase 2 Step 2.10 |
 | `GET /api/vocab/bundle` | Phase 1 Step 1.18, Phase 2 Step 2.1 |
 | `GET /api/vocab/export` | Phase 2 Step 2.4 |
+| `GET /api/vocab/recognised-concepts` | issue #368 (contract 1.19c §2.2.4) |
 | `GET /api/vocab/{id}/terms?q=&limit=` | Phase 2 Step 2.1 |
 | `GET /api/vocab/{id}/terms?q=` | Phase 2 Step 2.3 |
 | `GET /api/vocab/{id}/usage` | Phase 2 Step 2.4 |

@@ -75,7 +75,7 @@ async def audit_job(ctx: JobContext) -> Mapping[str, Any]:
         found = await check(conn, sample=DEFAULT_SAMPLE, stop=stop)
     finally:
         await conn.close()
-    if found.errors or not tally.complete:
+    if found.errors or not found.looked or not tally.complete:
         logger.error(
             "autocomplete_audit_failed",
             findings=dict(found.counts),

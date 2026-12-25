@@ -60,6 +60,7 @@
     "closed_4403": "You were disconnected from this draft by an administrator.",
     "closed_4404": "This record has no draft that you can open.",
     "closed_4422": "A change from this browser was refused. Reload the page to continue.",
+    "closed_4423": "This draft is damaged and cannot be opened. Discard the draft to go on from the published record.",
     "closed_4410": "This record has been deleted or merged and cannot be edited."
   },
   "read_only": "You can view this draft, but you cannot change it.",
@@ -72,8 +73,9 @@
   "undo": "Undo",
   "redo": "Redo",
   "profile": {
-    "add_details": "Add details",
+    "add_details": "{count, plural, =0 {Add details} one {Add details (# with a value)} other {Add details (# with values)}}",
     "hide_details": "Hide details",
+    "more_fields": "More fields",
     "load_error": "The editing form for this record cannot be loaded right now.",
     "vocab_error": "The value lists cannot be loaded right now; type and term choices are unavailable."
   },
@@ -95,6 +97,7 @@
         "unknown": "Not known here"
       },
       "unknown_help": "Nothing here describes this address. It may be described where it comes from.",
+      "draft_help": "This record has never been published, so there is no page to view yet.",
       "deleted_help": "This record was deleted. The reference still points to it.",
       "moved": "This reference uses an earlier address of the record.",
       "dates": "Dates",
@@ -102,9 +105,19 @@
       "broader": "Broader",
       "types": "{count, plural, one {Type} other {Types}}",
       "identifier": "Identifier",
+      "equivalents": "Authority records",
+      "authority": {
+        "aat": "AAT {id}",
+        "ulan": "ULAN {id}",
+        "tgn": "TGN {id}",
+        "lcsh": "LCSH {id}",
+        "lcnaf": "LCNAF {id}"
+      },
       "address": "Address",
-      "open_record": "Open record",
-      "public_page": "Public page",
+      "view_record": "View record",
+      "view_record_name": "View record {name} (opens in a new tab)",
+      "edit": "Edit",
+      "edit_name": "Edit {name} (opens in a new tab)",
       "open_address": "Open its web address",
       "other_term": "Not one of the terms offered"
     },
@@ -120,7 +133,12 @@
       "new_tab": "(opens in a new tab)"
     },
     "term": {
-      "none": "Not set"
+      "none": "Not set",
+      "option": "{term} ({reason})"
+    },
+    "already": {
+      "added": "already added",
+      "added_as": "already added as {name}"
     },
     "language": {
       "none": "No language"
@@ -184,7 +202,7 @@
     "classification": {
       "terms": "{label} terms",
       "other": "Other classifications",
-      "other_help": "Classifications that none of the value lists above include. They are kept as they are; you can remove them."
+      "other_help": "Classifications that none of the other value lists here include. They are kept as they are; you can remove them."
     },
     "value_set": {
       "values": "{label} values",

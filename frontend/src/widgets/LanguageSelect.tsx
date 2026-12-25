@@ -10,6 +10,7 @@ import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
 import { SelectedReference } from "./SelectedReference.tsx";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
 
 const LANGUAGE = "language";
@@ -18,7 +19,8 @@ const LANGUAGE = "language";
  * The language of a text node (`language`, references to AAT language concepts) as a select of
  * BCP-47 tags named with `Intl.DisplayNames`. The select edits the first `language` reference; a
  * language outside the table is shown and kept until another is chosen. Further languages are
- * listed below and stay until they are removed there ({@link OtherReferences}).
+ * listed below and stay until they are removed there ({@link OtherReferences}); none of them can
+ * be chosen again (`useAlreadyGiven.ts`).
  */
 export function LanguageSelect({ label, base }: { label: string; base: YMap | null }) {
   const { t } = useTranslation("editor");
@@ -34,15 +36,22 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
   }, [language]);
 
   // `json` changes whenever the references do.
-  const first = useMemo(
-    () => (json.length === 0 ? undefined : referencesAt(env.doc, "language", base)[0]),
+  const held = useMemo(
+    () => (json.length === 0 ? [] : referencesAt(env.doc, "language", base)),
     [env.doc, base, json],
   );
+  const first = held[0];
   const current = first?.reference;
   const nameOf = useReferenceNames(
     useMemo(() => (current === undefined ? [] : [current]), [current]),
   );
   const tag = current === undefined ? "" : (LANGUAGE_TAGS.get(current.id) ?? current.id);
+
+  const given = useAlreadyGiven(
+    LANGUAGE,
+    held.slice(1).map(({ reference }) => reference),
+    [...LANGUAGE_URIS.values()],
+  );
 
   const onChange = (value: string) => {
     const uri = LANGUAGE_URIS.get(value);
@@ -66,11 +75,16 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
         {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
           <option value={current.id}>{nameOf(current).name}</option>
         )}
-        {options.map(({ tag: value, name }) => (
-          <option key={value} value={value}>
-            {name}
-          </option>
-        ))}
+        {options.map(({ tag: value, name }) => {
+          const uri = LANGUAGE_URIS.get(value) ?? "";
+          const reason = value === tag ? null : given.reason(uri);
+          const waits = value !== tag && !given.settled(uri);
+          return (
+            <option key={value} value={value} disabled={reason !== null || waits}>
+              {reason === null ? name : t("widgets.term.option", { term: name, reason })}
+            </option>
+          );
+        })}
       </select>
       {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
         <SelectedReference {...nameOf(current)} />

@@ -212,3 +212,43 @@ test("the entry fields are an area of their own, reached without passing the too
   await expect(skip).toBeVisible();
   await expectNoAxeViolations(page);
 });
+
+test("fields with a value come before the empty ones, decided when the record is opened", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const created = await context.request.post("/api/records", {
+    data: {
+      type: "HumanMadeObject",
+      template: {
+        identified_by: [{ type: "Name", content: `Values first ${String(Date.now())}` }],
+        classified_as: [
+          { id: "https://concepts.example.org/journals", type: "Type", _label: "Journals" },
+        ],
+      },
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as { id: string };
+  const page = await context.newPage();
+  await openEditor(page, id);
+  const section = page.getByRole("region", { name: "Classifications" });
+  const cards = section.locator("legend, [data-testid=more-fields]");
+  const opened = ["Other classifications", "More fields", "Type of Work", "Style"];
+  await expect(cards).toHaveText(opened);
+
+  // Filled by keyboard, a field stays where it is, and so does the focus.
+  const work = section.getByRole("combobox", { name: "Search terms for Type of Work" });
+  await work.focus();
+  await page.keyboard.type("Paint");
+  await expect(section.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(
+    section.getByRole("group", { name: "Type of Work" }).getByRole("button", { name: /^Remove / }),
+  ).toBeVisible();
+  await expect(cards).toHaveText(opened);
+  await expect(work).toBeFocused();
+  await expectNoAxeViolations(page);
+  await context.close();
+});

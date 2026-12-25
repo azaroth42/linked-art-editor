@@ -4,10 +4,11 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stubFetch } from "../api/testing.ts";
-import type { BundleVocabulary } from "../vocab/useVocabBundle.ts";
+import { type BundleVocabulary, CLASSIFIED_AS } from "../vocab/useVocabBundle.ts";
 import type { PickerTerm, PickerValue } from "./pickerTerms.ts";
 import { AAT, draft, renderWidget } from "./testing.tsx";
 import { ValueSetPicker } from "./ValueSetPicker.tsx";
+import type { Reference } from "./vocab.ts";
 
 afterEach(() => {
   cleanup();
@@ -66,9 +67,12 @@ const GENDER: BundleVocabulary = {
 function Harness({
   vocabulary,
   initial = [],
+  elsewhere = [],
 }: {
   vocabulary: BundleVocabulary;
   initial?: PickerValue[];
+  /** What the list holds that another card shows. */
+  elsewhere?: Reference[];
 }) {
   const [values, setValues] = useState<PickerValue[]>(initial);
   const add = (picked: PickerTerm) =>
@@ -90,6 +94,11 @@ function Harness({
         label={vocabulary.label.en ?? ""}
         vocabulary={vocabulary}
         values={values}
+        path={CLASSIFIED_AS}
+        held={[
+          ...values.map(({ id, name }) => ({ id, type: null, label: name, metatypes: [] })),
+          ...elsewhere,
+        ]}
         disabled={false}
         onAdd={add}
         onRemove={remove}
@@ -157,8 +166,9 @@ describe("ValueSetPicker, enumerated", () => {
     ).toEqual(["metres"]);
     await user.keyboard("{ArrowDown}{Enter}");
     expect(valuesOf()).toBe(`${AAT}u6`);
-    // Enumerated sets are filtered in the browser.
-    expect(requests).toEqual([]);
+    // Enumerated sets are filtered in the browser; only the equivalents of the value are asked for.
+    const paths = new Set(requests.map((request) => new URL(request.url).pathname));
+    expect([...paths]).toEqual(["/api/vocab/entity-labels"]);
   });
 });
 
@@ -207,9 +217,13 @@ describe("ValueSetPicker, rule", () => {
     expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
     await user.keyboard("{Enter}");
     expect(valuesOf()).toBe(FEMALE);
-    // A chip for the value; the term is no longer offered.
+    // A chip for the value; the term is shown, but cannot be added again.
     expect(screen.getByRole("button", { name: "Remove female" })).toBeTruthy();
-    expect(input.getAttribute("aria-expanded")).toBe("false");
+    const added = await within(listbox).findByRole("option", { name: "female (already added)" });
+    expect(added.getAttribute("aria-disabled")).toBe("true");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(added);
+    expect(valuesOf()).toBe(FEMALE);
   });
 
   it("searches the server 150 ms after typing and closes with Escape", async () => {
@@ -272,5 +286,42 @@ describe("ValueSetPicker, rule", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove female" })),
     );
+  });
+});
+
+describe("ValueSetPicker, a concept the list has by another address (issue #359)", () => {
+  const LOCAL = "https://data.test/id/01a2a4c4-0af4-7464-a5cb-fd3cf8aaf6e3";
+  const local = (label: string): Reference => ({ id: LOCAL, type: "Type", label, metatypes: [] });
+  const BACK_SIDE = [local("back side")];
+  const METRES = [local("m")];
+  const facts = (equivalents: string[]) => () =>
+    Response.json([
+      { uri: LOCAL, type: "Type", label: "", vocab_ids: [], metatype_uris: [], equivalents },
+    ]);
+
+  it("does not press the pill of a term the list has as a local record", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": facts([`${AAT}2`]) });
+    renderWidget(<Harness vocabulary={SMALL} elsewhere={BACK_SIDE} />, draft());
+    const pill = await screen.findByRole("button", {
+      name: "verso already added as back side",
+    });
+    expect(pill.getAttribute("aria-disabled")).toBe("true");
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+    await user.click(pill);
+    expect(valuesOf()).toBe("");
+    await user.click(screen.getByRole("button", { name: "recto" }));
+    expect(valuesOf()).toBe(`${AAT}1`);
+  });
+
+  it("does not add such a term from the search list", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/vocab/entity-labels": facts([`${AAT}u6`]) });
+    renderWidget(<Harness vocabulary={LARGE} elsewhere={METRES} />, draft());
+    await user.type(await screen.findByRole("combobox", { name: "Search terms for Sides" }), "met");
+    const option = await screen.findByRole("option", { name: "metres (already added as m)" });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(option);
+    expect(valuesOf()).toBe("");
   });
 });

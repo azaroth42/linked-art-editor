@@ -27,11 +27,12 @@ from babel.numbers import format_decimal
 
 from lae.ids import record_id_from_uri, record_uri
 from lae.labels.extract import labels_from_record
-from lae.labels.langtags import UNDETERMINED, language_tag
+from lae.labels.langtags import UNDETERMINED, language_tags
 from lae.labels.transclude import label_language, resolve_label
 from lae.reader.dates import describe
 from lae.reader.i18n import Catalogue, Direction
 from lae.reader.iiif import IiifResource, as_list, fallback_image, find_iiif, http_url
+from lae.vocab.equivalents import Equivalents
 
 LABEL: Final = "_label"
 PUBLIC_PATH: Final = "/id/"
@@ -155,10 +156,12 @@ class _Builder:
         catalogue: Catalogue,
         base_uri: str,
         label_languages: Mapping[str, str],
+        known: Equivalents,
     ) -> None:
         self.catalogue = catalogue
         self.base_uri = base_uri
         self.label_languages = label_languages
+        self.known = known
 
     # --- values -------------------------------------------------------------------------------
 
@@ -200,8 +203,7 @@ class _Builder:
         content = node.get("content")
         if not isinstance(content, str) or not content.strip():
             return None
-        languages = as_list(node.get("language"))
-        tag = language_tag(languages[0]) if languages else UNDETERMINED
+        tag = language_tags(node, self.known)[0]
         return Value(content, None if tag == UNDETERMINED else tag)
 
     # --- sections -----------------------------------------------------------------------------
@@ -367,17 +369,18 @@ def record_title(
     chain: Sequence[str],
     catalogue: Catalogue,
     preferred_language: str,
+    known: Equivalents,
 ) -> Value:
     """The record's label in the caller's locale chain (``entity_labels`` rules), with language.
 
     ``preferred_language`` is ``Settings.label_language``: the default label prefers a primary
     name in it, as the record's ``entity_labels`` row does (Step 1.19a).
     """
-    labels, default_label = labels_from_record(record, preferred_language)
+    labels, default_label = labels_from_record(record, preferred_language, known)
     if not labels and not (isinstance(record.get(LABEL), str) and record[LABEL].strip()):
         return Value(catalogue.t("record.untitled"))
     label = resolve_label(labels, default_label, chain)
-    return Value(label, label_language(labels, label))
+    return Value(label, label_language(labels, label, chain))
 
 
 def _version_query(version: int | None) -> str:
@@ -393,6 +396,7 @@ def build_page(
     base_uri: str,
     label_languages: Mapping[str, str],
     preferred_language: str,
+    known: Equivalents,
     version: PageVersion,
     signed_in: bool,
     script_src: str,
@@ -400,12 +404,13 @@ def build_page(
 ) -> RecordPage:
     """Return the view model of the Public Reader page of ``record`` (see the module docstring).
 
-    ``preferred_language`` is ``Settings.label_language`` (``record_title``).
+    ``preferred_language`` is ``Settings.label_language`` (``record_title``); ``known`` is what the
+    concept records here state (``lae.vocab.recognised``), for the languages of names and texts.
     """
     t = catalogue.t
     locale = catalogue.locale
-    builder = _Builder(catalogue, base_uri, label_languages)
-    title = record_title(record, chain, catalogue, preferred_language)
+    builder = _Builder(catalogue, base_uri, label_languages, known)
+    title = record_title(record, chain, catalogue, preferred_language, known)
     kind = record.get("type")
     class_label = None
     if isinstance(kind, str):

@@ -1,0 +1,822 @@
+{
+  "about": "Shared by backend/tests/vocab/test_equivalents.py and frontend/src/vocab/concepts.test.ts (contract 1.19c §7.1). `known` is load_equivalents of every address in `records`, `recognised_known` is load_recognised, `recognised` is RECOGNISED; `cases` are read with `known`, and `stands_for` is among `wanted`.",
+  "recognised": [
+    "http://id.loc.gov/datatypes/edtf",
+    "http://vocab.getty.edu/aat/300026032",
+    "http://vocab.getty.edu/aat/300053578",
+    "http://vocab.getty.edu/aat/300054686",
+    "http://vocab.getty.edu/aat/300054766",
+    "http://vocab.getty.edu/aat/300054773",
+    "http://vocab.getty.edu/aat/300055863",
+    "http://vocab.getty.edu/aat/300312355",
+    "http://vocab.getty.edu/aat/300378926",
+    "http://vocab.getty.edu/aat/300387782",
+    "http://vocab.getty.edu/aat/300387803",
+    "http://vocab.getty.edu/aat/300387843",
+    "http://vocab.getty.edu/aat/300387870",
+    "http://vocab.getty.edu/aat/300387955",
+    "http://vocab.getty.edu/aat/300387967",
+    "http://vocab.getty.edu/aat/300387971",
+    "http://vocab.getty.edu/aat/300388034",
+    "http://vocab.getty.edu/aat/300388072",
+    "http://vocab.getty.edu/aat/300388113",
+    "http://vocab.getty.edu/aat/300388185",
+    "http://vocab.getty.edu/aat/300388191",
+    "http://vocab.getty.edu/aat/300388204",
+    "http://vocab.getty.edu/aat/300388256",
+    "http://vocab.getty.edu/aat/300388277",
+    "http://vocab.getty.edu/aat/300388282",
+    "http://vocab.getty.edu/aat/300388283",
+    "http://vocab.getty.edu/aat/300388299",
+    "http://vocab.getty.edu/aat/300388306",
+    "http://vocab.getty.edu/aat/300388327",
+    "http://vocab.getty.edu/aat/300388343",
+    "http://vocab.getty.edu/aat/300388344",
+    "http://vocab.getty.edu/aat/300388401",
+    "http://vocab.getty.edu/aat/300388412",
+    "http://vocab.getty.edu/aat/300388449",
+    "http://vocab.getty.edu/aat/300388460",
+    "http://vocab.getty.edu/aat/300388474",
+    "http://vocab.getty.edu/aat/300388486",
+    "http://vocab.getty.edu/aat/300388633",
+    "http://vocab.getty.edu/aat/300388693",
+    "http://vocab.getty.edu/aat/300388696",
+    "http://vocab.getty.edu/aat/300388723",
+    "http://vocab.getty.edu/aat/300388760",
+    "http://vocab.getty.edu/aat/300388796",
+    "http://vocab.getty.edu/aat/300388992",
+    "http://vocab.getty.edu/aat/300389109",
+    "http://vocab.getty.edu/aat/300389115",
+    "http://vocab.getty.edu/aat/300389157",
+    "http://vocab.getty.edu/aat/300389168",
+    "http://vocab.getty.edu/aat/300389205",
+    "http://vocab.getty.edu/aat/300389247",
+    "http://vocab.getty.edu/aat/300389290",
+    "http://vocab.getty.edu/aat/300389291",
+    "http://vocab.getty.edu/aat/300389311",
+    "http://vocab.getty.edu/aat/300389336",
+    "http://vocab.getty.edu/aat/300389365",
+    "http://vocab.getty.edu/aat/300389405",
+    "http://vocab.getty.edu/aat/300389410",
+    "http://vocab.getty.edu/aat/300389470",
+    "http://vocab.getty.edu/aat/300389489",
+    "http://vocab.getty.edu/aat/300389502",
+    "http://vocab.getty.edu/aat/300389525",
+    "http://vocab.getty.edu/aat/300389555",
+    "http://vocab.getty.edu/aat/300389602",
+    "http://vocab.getty.edu/aat/300389734",
+    "http://vocab.getty.edu/aat/300391418",
+    "http://vocab.getty.edu/aat/300391532",
+    "http://vocab.getty.edu/aat/300393177",
+    "http://vocab.getty.edu/aat/300404670",
+    "http://vocab.getty.edu/aat/300417531",
+    "http://vocab.getty.edu/aat/300435416",
+    "http://vocab.getty.edu/aat/300435430",
+    "http://vocab.getty.edu/aat/300435704"
+  ],
+  "wanted": [
+    "http://vocab.getty.edu/aat/300388277",
+    "http://vocab.getty.edu/aat/300388306",
+    "http://vocab.getty.edu/aat/300404670"
+  ],
+  "records": [
+    {
+      "uri": "https://ex.org/id/english",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [
+        "https://lux.test/english"
+      ],
+      "equivalent": [
+        {
+          "id": "http://www.wikidata.org/entity/Q1860",
+          "type": "Type"
+        },
+        {
+          "id": "https://vocab.getty.edu/aat/300388277",
+          "type": "Type"
+        },
+        {
+          "id": "http://id.loc.gov/vocabulary/languages/eng",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/english-2",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/primary",
+      "type": "Type",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "aat:300404670",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/single",
+      "type": "Type",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": {
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+      }
+    },
+    {
+      "uri": "https://ex.org/id/merged",
+      "type": "Language",
+      "status": "merged",
+      "version": 1,
+      "aliases": [
+        "https://lux.test/merged"
+      ],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388306",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/deleted",
+      "type": "Language",
+      "status": "deleted",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388306",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/two",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388306",
+          "type": "Type"
+        },
+        {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/chain",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "https://ex.org/id/english",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/itself",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "https://ex.org/id/itself",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/unpublished",
+      "type": "Language",
+      "status": "active",
+      "version": 0,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/person",
+      "type": "Person",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Type"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/odd",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "type": "Language"
+        },
+        "x",
+        null,
+        {
+          "id": 5
+        },
+        {
+          "id": "http://vocab.getty.edu/aat/300388306"
+        }
+      ]
+    },
+    {
+      "uri": "https://ex.org/id/slash",
+      "type": "Language",
+      "status": "active",
+      "version": 1,
+      "aliases": [],
+      "equivalent": [
+        {
+          "id": "http://vocab.getty.edu/aat/300388306/",
+          "type": "Type"
+        }
+      ]
+    }
+  ],
+  "known": {
+    "https://ex.org/id/english": [
+      "http://id.loc.gov/vocabulary/languages/eng",
+      "http://www.wikidata.org/entity/Q1860",
+      "https://vocab.getty.edu/aat/300388277"
+    ],
+    "https://lux.test/english": [
+      "http://id.loc.gov/vocabulary/languages/eng",
+      "http://www.wikidata.org/entity/Q1860",
+      "https://ex.org/id/english",
+      "https://vocab.getty.edu/aat/300388277"
+    ],
+    "https://ex.org/id/english-2": [
+      "http://vocab.getty.edu/aat/300388277"
+    ],
+    "https://ex.org/id/primary": [
+      "aat:300404670"
+    ],
+    "https://ex.org/id/single": [
+      "http://vocab.getty.edu/aat/300404670"
+    ],
+    "https://ex.org/id/merged": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://lux.test/merged": [
+      "http://vocab.getty.edu/aat/300388306",
+      "https://ex.org/id/merged"
+    ],
+    "https://ex.org/id/deleted": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/two": [
+      "http://vocab.getty.edu/aat/300388277",
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/chain": [
+      "https://ex.org/id/english"
+    ],
+    "https://ex.org/id/odd": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/slash": [
+      "http://vocab.getty.edu/aat/300388306/"
+    ]
+  },
+  "recognised_known": {
+    "https://ex.org/id/english": [
+      "https://vocab.getty.edu/aat/300388277"
+    ],
+    "https://lux.test/english": [
+      "https://vocab.getty.edu/aat/300388277"
+    ],
+    "https://ex.org/id/english-2": [
+      "http://vocab.getty.edu/aat/300388277"
+    ],
+    "https://ex.org/id/primary": [
+      "aat:300404670"
+    ],
+    "https://ex.org/id/single": [
+      "http://vocab.getty.edu/aat/300404670"
+    ],
+    "https://ex.org/id/merged": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://lux.test/merged": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/deleted": [
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/two": [
+      "http://vocab.getty.edu/aat/300388277",
+      "http://vocab.getty.edu/aat/300388306"
+    ],
+    "https://ex.org/id/odd": [
+      "http://vocab.getty.edu/aat/300388306"
+    ]
+  },
+  "cases": [
+    {
+      "name": "its own id",
+      "reference": {
+        "id": "http://vocab.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "its own id, https",
+      "reference": {
+        "id": "https://vocab.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "its own id, aat:",
+      "reference": {
+        "id": "aat:300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "a scheme in capitals",
+      "reference": {
+        "id": "HTTP://vocab.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "only the scheme is compared so",
+      "reference": {
+        "id": "http://VOCAB.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        "//VOCAB.getty.edu/aat/300388277"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "more digits are another concept",
+      "reference": {
+        "id": "http://vocab.getty.edu/aat/3003882770"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/3003882770"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "stated inline",
+      "reference": {
+        "id": "https://other.test/1",
+        "equivalent": [
+          {
+            "id": "http://www.wikidata.org/entity/Q1860",
+            "type": "Type"
+          },
+          {
+            "id": "http://vocab.getty.edu/aat/300388277",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//other.test/1",
+        "//www.wikidata.org/entity/Q1860",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "stated inline, one object, https",
+      "reference": {
+        "id": "https://other.test/1",
+        "equivalent": {
+          "id": "https://vocab.getty.edu/aat/300404670"
+        }
+      },
+      "addresses": [
+        "//other.test/1",
+        "//vocab.getty.edu/aat/300404670"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300404670"
+    },
+    {
+      "name": "stated inline without an id of its own",
+      "reference": {
+        "equivalent": [
+          {
+            "id": "aat:300388306",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "from the record, https there",
+      "reference": {
+        "id": "https://ex.org/id/english"
+      },
+      "addresses": [
+        "//ex.org/id/english",
+        "//id.loc.gov/vocabulary/languages/eng",
+        "//www.wikidata.org/entity/Q1860",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "from the record, aat: there",
+      "reference": {
+        "id": "https://ex.org/id/primary"
+      },
+      "addresses": [
+        "//ex.org/id/primary",
+        "//vocab.getty.edu/aat/300404670"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300404670"
+    },
+    {
+      "name": "from a record with one object",
+      "reference": {
+        "id": "https://ex.org/id/single"
+      },
+      "addresses": [
+        "//ex.org/id/single",
+        "//vocab.getty.edu/aat/300404670"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300404670"
+    },
+    {
+      "name": "from the record, by an alias",
+      "reference": {
+        "id": "https://lux.test/english"
+      },
+      "addresses": [
+        "//lux.test/english",
+        "//id.loc.gov/vocabulary/languages/eng",
+        "//www.wikidata.org/entity/Q1860",
+        "//ex.org/id/english",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "from a merged record",
+      "reference": {
+        "id": "https://ex.org/id/merged"
+      },
+      "addresses": [
+        "//ex.org/id/merged",
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "from a merged record, by an alias",
+      "reference": {
+        "id": "https://lux.test/merged"
+      },
+      "addresses": [
+        "//lux.test/merged",
+        "//vocab.getty.edu/aat/300388306",
+        "//ex.org/id/merged"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "from a deleted record",
+      "reference": {
+        "id": "https://ex.org/id/deleted"
+      },
+      "addresses": [
+        "//ex.org/id/deleted",
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "a second record with the same address",
+      "reference": {
+        "id": "https://ex.org/id/english-2"
+      },
+      "addresses": [
+        "//ex.org/id/english-2",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "a record with two wanted addresses: the first, sorted",
+      "reference": {
+        "id": "https://ex.org/id/two"
+      },
+      "addresses": [
+        "//ex.org/id/two",
+        "//vocab.getty.edu/aat/300388277",
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "what is stated inline comes before the record's",
+      "reference": {
+        "id": "https://ex.org/id/two",
+        "equivalent": [
+          {
+            "id": "http://vocab.getty.edu/aat/300388306",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//ex.org/id/two",
+        "//vocab.getty.edu/aat/300388306",
+        "//vocab.getty.edu/aat/300388277",
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "inline, in document order",
+      "reference": {
+        "id": "https://other.test/2",
+        "equivalent": [
+          {
+            "id": "https://vocab.getty.edu/aat/300388306",
+            "type": "Type"
+          },
+          {
+            "id": "http://vocab.getty.edu/aat/300388277",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//other.test/2",
+        "//vocab.getty.edu/aat/300388306",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "its own id before all",
+      "reference": {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "equivalent": [
+          {
+            "id": "http://vocab.getty.edu/aat/300388277",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388306",
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "another record here is not followed",
+      "reference": {
+        "id": "https://ex.org/id/chain"
+      },
+      "addresses": [
+        "//ex.org/id/chain",
+        "//ex.org/id/english"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "another record stated inline is not followed",
+      "reference": {
+        "id": "https://other.test/3",
+        "equivalent": [
+          {
+            "id": "https://ex.org/id/english",
+            "type": "Type"
+          }
+        ]
+      },
+      "addresses": [
+        "//other.test/3",
+        "//ex.org/id/english"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a record that names itself",
+      "reference": {
+        "id": "https://ex.org/id/itself"
+      },
+      "addresses": [
+        "//ex.org/id/itself"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "an address nothing here knows",
+      "reference": {
+        "id": "https://other.test/4"
+      },
+      "addresses": [
+        "//other.test/4"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a person is no concept",
+      "reference": {
+        "id": "https://ex.org/id/person"
+      },
+      "addresses": [
+        "//ex.org/id/person"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a record with entries that are no references",
+      "reference": {
+        "id": "https://ex.org/id/odd"
+      },
+      "addresses": [
+        "//ex.org/id/odd",
+        "//vocab.getty.edu/aat/300388306"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388306"
+    },
+    {
+      "name": "inline entries that are no references",
+      "reference": {
+        "id": "urn:x",
+        "equivalent": [
+          "x",
+          null,
+          {
+            "type": "Type"
+          },
+          {
+            "id": 7
+          }
+        ]
+      },
+      "addresses": [
+        "urn:x"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "an id that is no string",
+      "reference": {
+        "id": 5,
+        "equivalent": null
+      },
+      "addresses": [],
+      "stands_for": null
+    },
+    {
+      "name": "no reference",
+      "reference": {},
+      "addresses": [],
+      "stands_for": null
+    },
+    {
+      "name": "aat: in capitals",
+      "reference": {
+        "id": "AAT:300388277"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": "//vocab.getty.edu/aat/300388277"
+    },
+    {
+      "name": "a scheme is taken off once",
+      "reference": {
+        "id": "http:aat:300388277"
+      },
+      "addresses": [
+        "aat:300388277"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a slash at the end is another address",
+      "reference": {
+        "id": "http://vocab.getty.edu/aat/300388277/"
+      },
+      "addresses": [
+        "//vocab.getty.edu/aat/300388277/"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "white space is not taken off",
+      "reference": {
+        "id": " http://vocab.getty.edu/aat/300388277"
+      },
+      "addresses": [
+        " http://vocab.getty.edu/aat/300388277"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a list inside the list is not read",
+      "reference": {
+        "id": "urn:y",
+        "equivalent": [
+          [
+            {
+              "id": "http://vocab.getty.edu/aat/300388277",
+              "type": "Type"
+            }
+          ]
+        ]
+      },
+      "addresses": [
+        "urn:y"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "a concept never published",
+      "reference": {
+        "id": "https://ex.org/id/unpublished"
+      },
+      "addresses": [
+        "//ex.org/id/unpublished"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "the record is found by its address as written",
+      "reference": {
+        "id": "http://ex.org/id/english"
+      },
+      "addresses": [
+        "//ex.org/id/english"
+      ],
+      "stands_for": null
+    },
+    {
+      "name": "from a record that names it with a slash at the end",
+      "reference": {
+        "id": "https://ex.org/id/slash"
+      },
+      "addresses": [
+        "//ex.org/id/slash",
+        "//vocab.getty.edu/aat/300388306/"
+      ],
+      "stands_for": null
+    }
+  ]
+}

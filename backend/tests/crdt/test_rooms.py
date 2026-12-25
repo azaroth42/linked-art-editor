@@ -49,6 +49,7 @@ from lae.ids import is_internal_node_iri
 from lae.labels.derive import with_derived_label
 from lae.projection import ProjectionError, ops, project
 from lae.projection.project import record_map
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.auth.conftest import create_user
 from tests.crdt.canonical import canonical
 from tests.crdt.helpers import (
@@ -312,9 +313,11 @@ async def test_a_stored_draft_whose_rows_integrated_late_is_served_as_replayed_a
         assert not events(logs, "compaction_refused") and room.compactable
         assert await update_count(db_engine, record_id) == 0  # verified, compacted at load
         assert_in_step(room)
-        assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
+        assert room.snapshot(NOTHING_KNOWN).jsonld == with_derived_label(
+            project(replica), "en", NOTHING_KNOWN
+        )
         await second.apply_update(record_id, change(replica, add_name("After")), None)
-        rebuilt = room.snapshot().jsonld
+        rebuilt = room.snapshot(NOTHING_KNOWN).jsonld
         await crash(second)
     async with manager_for(db_engine) as third:
         assert (await third.snapshot(record_id)).jsonld == rebuilt
@@ -343,7 +346,7 @@ async def test_a_stored_draft_that_does_not_replay_completely_is_frozen(
     assert event["log_level"] == "error" and event["draft_epoch"] == 0
     assert event["reason"] == "irregular"
     assert room.frozen
-    shown = room.snapshot().jsonld  # what yrs shows; publish and validate read this
+    shown = room.snapshot(NOTHING_KNOWN).jsonld  # what yrs shows; publish and validate read this
     good = change(replica_of(room.ydoc), add_name("Good"))
     with pytest.raises(FrozenDraftError):
         await second.apply_update(record_id, good, None)
@@ -364,7 +367,7 @@ async def test_a_stored_draft_that_does_not_replay_completely_is_frozen(
     await second.stop()
     async with manager_for(db_engine) as third:
         again = await third.open(record_id)
-        assert again.frozen and again.snapshot().jsonld == shown
+        assert again.frozen and again.snapshot(NOTHING_KNOWN).jsonld == shown
         await third.close(record_id, discard=True)
         assert await draft_row(db_engine, record_id) is None
         fresh = await third.open(record_id)  # a new epoch, hydrated: not frozen
@@ -1045,7 +1048,7 @@ async def test_snapshot_carries_the_derived_label(db_engine: AsyncEngine) -> Non
         assert record_map(room.ydoc)["_label"] == "Stale label"
         snapshot = await manager.snapshot(record_id)
         assert snapshot.jsonld["_label"] == "The Night Watch"
-        assert snapshot.jsonld == with_derived_label(project(room.ydoc), "en")
+        assert snapshot.jsonld == with_derived_label(project(room.ydoc), "en", NOTHING_KNOWN)
 
         # It follows an edit of the name made through a replica, as a socket's update is.
         replica = replica_of(room.ydoc)
@@ -1053,7 +1056,7 @@ async def test_snapshot_carries_the_derived_label(db_engine: AsyncEngine) -> Non
         snapshot = await manager.snapshot(record_id)
         assert snapshot.jsonld["identified_by"][0]["content"] == "  Corporal  The Night Watch"
         assert snapshot.jsonld["_label"] == "Corporal The Night Watch"
-        assert snapshot.jsonld == with_derived_label(project(replica), "en")
+        assert snapshot.jsonld == with_derived_label(project(replica), "en", NOTHING_KNOWN)
         # The Doc itself still holds the stale label: nothing was written for it.
         assert record_map(room.ydoc)["_label"] == "Stale label"
 
@@ -1083,7 +1086,7 @@ async def test_deriving_writes_nothing(db_engine: AsyncEngine) -> None:
             seen = len(transactions)
             for _ in range(3):
                 assert (await manager.snapshot(record_id)).jsonld["_label"]
-                assert room.snapshot().jsonld["_label"]
+                assert room.snapshot(NOTHING_KNOWN).jsonld["_label"]
             assert room.ydoc.get_state() == state
             assert room.last_update_id == last_update_id
             assert await update_count(db_engine, record_id) == rows == number
@@ -1120,7 +1123,7 @@ async def test_concurrent_name_edits_give_one_label_in_either_order(
             b.apply_update(from_a)
             snapshot = await manager.snapshot(record_id)
             for replica in (a, b):
-                assert snapshot.jsonld == with_derived_label(project(replica), "en")
+                assert snapshot.jsonld == with_derived_label(project(replica), "en", NOTHING_KNOWN)
             labels.append(snapshot.jsonld["_label"])
     assert labels == ["B: The Night Watch (A)", "B: The Night Watch (A)"]
 
@@ -1321,7 +1324,7 @@ async def test_the_shadow_stays_in_step_with_the_document(
         await second.apply_update(record_id, change(replica, add_name("Three")), None)
         assert_in_step(room)
         assert (await second.snapshot(record_id)).jsonld == with_derived_label(
-            project(replica), "en"
+            project(replica), "en", NOTHING_KNOWN
         )
 
 
@@ -1363,7 +1366,7 @@ async def test_an_update_that_depends_on_a_missing_one_is_not_stored(
     first = manager_for(db_engine)
     await first.start()
     room = await first.open(record_id)
-    snapshot = room.snapshot().jsonld
+    snapshot = room.snapshot(NOTHING_KNOWN).jsonld
     replica = replica_of(room.ydoc)
     key = ""
 
@@ -1381,21 +1384,21 @@ async def test_an_update_that_depends_on_a_missing_one_is_not_stored(
     assert not events(logs, "update_refused")
     assert await update_count(db_engine, record_id) == 0
     assert (room.ydoc.get_state(), room.ydoc.get_update()) == (state, full)
-    assert room.snapshot().jsonld == snapshot
+    assert room.snapshot(NOTHING_KNOWN).jsonld == snapshot
     assert_in_step(room)
 
     await first.apply_update(record_id, dependency, None)  # D on its own: harmless
     await refuse_with(first, record_id, poisoned, "LAE-PROJ-005")  # U integrates now: refused
     assert await update_rows(db_engine, record_id) == [dependency]
     assert_in_step(room)
-    with_d = room.snapshot().jsonld
+    with_d = room.snapshot(NOTHING_KNOWN).jsonld
     assert names(with_d) == ["First name", "Second"]
     await crash(first)
 
     async with manager_for(db_engine) as second:
         room = await second.open(record_id)  # verified, compacted at load
         assert await update_count(db_engine, record_id) == 0
-        assert room.snapshot().jsonld == with_d
+        assert room.snapshot(NOTHING_KNOWN).jsonld == with_d
         assert_in_step(room)
 
 
@@ -1414,7 +1417,7 @@ async def test_an_update_that_arrives_before_its_own_dependency_is_accepted_with
         await manager.apply_update(record_id, pycrdt.merge_updates(offline, live), None)
         assert await update_count(db_engine, record_id) == 1
         snapshot = await manager.snapshot(record_id)
-        assert snapshot.jsonld == with_derived_label(project(replica), "en")
+        assert snapshot.jsonld == with_derived_label(project(replica), "en", NOTHING_KNOWN)
         assert names(snapshot.jsonld) == ["First name", "Live Offline"]
         assert_in_step(room)
 
@@ -1448,11 +1451,13 @@ async def test_an_incomplete_update_before_the_step_2_is_dropped_and_the_step_2_
         incoming.put_nowait(step_2(pycrdt.merge_updates(offline, live)))
         await eventually(lambda: client.synced, what="the step 2")
         assert await update_count(db_engine, record_id) == 1
-        assert names(room.snapshot().jsonld) == ["First name", "Live Offline"]
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "Live Offline"]
         incoming.put_nowait(create_update_message(change(replica, add_name("Later"))))
         await eventually(lambda: room.rows == 2, what="the later edit")
         assert client.close_code is None
-        assert room.snapshot().jsonld == with_derived_label(project(replica), "en")
+        assert room.snapshot(NOTHING_KNOWN).jsonld == with_derived_label(
+            project(replica), "en", NOTHING_KNOWN
+        )
         assert_in_step(room)
         incoming.put_nowait(None)
         await asyncio.wait_for(serving, 10)
@@ -1529,7 +1534,7 @@ async def test_a_draft_that_is_already_unprojectable_accepts_only_repairs(
         assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
         assert event["reason"] == "LAE-PROJ-005"
         with pytest.raises(ProjectionError):
-            room.snapshot()
+            room.snapshot(NOTHING_KNOWN)
         ordinary = change(replica_of(room.ydoc), lambda d: record_map(d).update({"_label": "X"}))
         await refuse_with(second, record_id, ordinary, "LAE-PROJ-005")
         assert await update_count(db_engine, record_id) == 1
@@ -1588,7 +1593,7 @@ async def test_a_refusal_rebuilds_the_shadow_even_if_the_shadow_cannot_answer(
         assert_in_step(room)
         good = change(replica_of(room.ydoc), add_name("Good"))
         await manager.apply_update(record_id, good, None)
-        assert names(room.snapshot().jsonld) == ["First name", "Good"]
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "Good"]
 
 
 async def test_a_shadow_that_cannot_be_rebuilt_closes_the_room(
@@ -1612,7 +1617,7 @@ async def test_a_shadow_that_cannot_be_rebuilt_closes_the_room(
         await manager.apply_update(record_id, good, None)  # a new room, rebuilt from the rows
         reopened = await manager.open(record_id)
         assert reopened is not room
-        assert names(reopened.snapshot().jsonld) == ["First name", "Good"]
+        assert names(reopened.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "Good"]
         assert_in_step(reopened)
 
 
@@ -1633,7 +1638,7 @@ async def test_a_panic_in_the_live_apply_closes_the_room(db_engine: AsyncEngine)
         assert await update_rows(db_engine, record_id) == [good]
         reopened = await manager.open(record_id)
         assert reopened is not room
-        assert names(reopened.snapshot().jsonld) == ["First name", "Good"]
+        assert names(reopened.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "Good"]
 
 
 # -- issue #215 review: updates that integrate out of order ------------------------------------
@@ -1674,8 +1679,8 @@ async def test_a_reload_after_compaction_shows_what_the_checks_approved(
     assert_in_step(room)
     # What the replica's sync step 2 would carry: everything, the withheld edit included.
     await first.apply_update(record_id, replica.get_update(room.ydoc.get_state()), None)
-    approved = room.snapshot().jsonld
-    assert approved == with_derived_label(project(replica), "en")
+    approved = room.snapshot(NOTHING_KNOWN).jsonld
+    assert approved == with_derived_label(project(replica), "en", NOTHING_KNOWN)
     assert_in_step(room)
     await first.close(record_id, discard=False)  # the compaction at unload
     await crash(first)
@@ -1683,7 +1688,7 @@ async def test_a_reload_after_compaction_shows_what_the_checks_approved(
     async with manager_for(db_engine) as second:
         reloaded = await second.open(record_id)
         assert projectable.refusal_reason(reloaded.ydoc, "en") is None
-        assert reloaded.snapshot().jsonld == approved
+        assert reloaded.snapshot(NOTHING_KNOWN).jsonld == approved
         assert_in_step(reloaded)
 
 
@@ -1722,7 +1727,7 @@ async def test_the_shadow_rebuilt_after_a_refusal_is_the_live_document(
         # The live document is projectable, so a harmless edit must be accepted.
         good = change(replica_of(room.ydoc), add_name("Good"))
         await manager.apply_update(record_id, good, None)
-        assert names(room.snapshot().jsonld) == ["First name", "Good"]
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "Good"]
         # The replica's whole diff, complete now, still carries "[bad": refused as a whole.
         everything = replica.get_update(room.ydoc.get_state())
         await refuse_with(manager, record_id, everything, "LAE-PROJ-005")
@@ -1810,7 +1815,7 @@ async def test_a_new_draft_is_built_from_its_stored_state(
         assert row is not None and reverted.ydoc is not hydrated[-1]
         assert reverted._lineage == [row.state]
         assert project(reverted.ydoc) == project(hydrated[-1])
-        assert names(reverted.snapshot().jsonld) == ["Reverted name"]
+        assert names(reverted.snapshot(NOTHING_KNOWN).jsonld) == ["Reverted name"]
         await assert_one_lineage(reverted, db_engine)
 
         real_replay = rooms.replay
@@ -1900,23 +1905,20 @@ async def test_the_document_the_shadow_and_the_rows_are_one_lineage(
     order_item = await reorder_first_name(manager, record_id, room)
     await step()
     await accept(order_between_itself(order_item))
-    twice = crafted_update(
-        section(HOSTILE_CLIENT + 1, 1, root_item("dimension", STRING_OK)),
-        section(HOSTILE_CLIENT + 1, 0, root_item("dimension", STRING_OK)),
-    )
-    await accept(twice)
+    item = root_item("dimension", STRING_OK)
+    await accept(crafted_update(section(HOSTILE_CLIENT + 1, 0, item, item)))
     await refuse(bad_update(), "LAE-PROJ-005")  # the shadow is replayed after a crafted row
     harmless: Doc[Any] = Doc()
     record_map(harmless)["note_marker"] = "after"
     await accept(harmless.get_update())
-    approved = room.snapshot().jsonld
+    approved = room.snapshot(NOTHING_KNOWN).jsonld
 
     await crash(first)
     second = manager_for(db_engine)
     await second.start()
     manager = second
     room = await second.open(record_id)  # compaction refused at load: crafted rows
-    assert not room.compactable and room.snapshot().jsonld == approved
+    assert not room.compactable and room.snapshot(NOTHING_KNOWN).jsonld == approved
     await assert_one_lineage(room, db_engine)
     await refuse(bad_update(), "LAE-PROJ-005")
     # Not a replica of ``get_update()``: for this draft that is the other document (#215 item 9).
@@ -2000,7 +2002,7 @@ async def test_a_load_compacts_only_what_it_has_verified_and_in_its_own_transact
         replica = replica_of(room.ydoc)
         for content in contents:
             await room.write(change(replica, add_name(content)), None)
-        snapshot = room.snapshot().jsonld
+        snapshot = room.snapshot(NOTHING_KNOWN).jsonld
         await crash(manager)
         return snapshot
 
@@ -2016,7 +2018,7 @@ async def test_a_load_compacts_only_what_it_has_verified_and_in_its_own_transact
         assert row is not None and row.state != stored.state
         assert row.last_update_id == stored.last_update_id  # the draft's version is kept
         assert room._lineage == [row.state] and room.rows == 0 and room.compactable
-        assert room.snapshot().jsonld == before
+        assert room.snapshot(NOTHING_KNOWN).jsonld == before
         await assert_one_lineage(room, db_engine)
         await crash(manager)
 
@@ -2043,7 +2045,7 @@ async def test_a_load_compacts_only_what_it_has_verified_and_in_its_own_transact
         assert await update_rows(db_engine, record_id) == rows
         room = await manager.open(record_id)  # the next open succeeds
         assert await update_count(db_engine, record_id) == 0
-        assert room.snapshot().jsonld == before
+        assert room.snapshot(NOTHING_KNOWN).jsonld == before
         await crash(manager)
 
     before = await write_then_crash("F")
@@ -2061,7 +2063,7 @@ async def test_a_load_compacts_only_what_it_has_verified_and_in_its_own_transact
         after = await draft_row(db_engine, record_id)
         assert stored is not None and after is not None and after.state == stored.state
         assert room._lineage == [stored.state, *rows]
-        assert room.snapshot().jsonld == before
+        assert room.snapshot(NOTHING_KNOWN).jsonld == before
         await assert_one_lineage(room, db_engine)
 
 
@@ -2069,7 +2071,8 @@ async def test_an_accepted_write_costs_no_more_than_before(
     db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Contract 1.8c §5, deterministic part: the statements of ``append_update``, no replay,
-    no compaction, no ``Doc`` built, no ``get_update()``; the lineage grows by the bytes."""
+    no compaction, no ``Doc`` built, one ``get_update()`` (of the shadow: ``Room._encodable``,
+    issue #345); the lineage grows by the bytes."""
     record_id, _ = await create_record(db_engine)
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
@@ -2082,11 +2085,17 @@ async def test_an_accepted_write_costs_no_more_than_before(
         replays = Counting(rooms.replay)
         compactions = Counting(store.compact)
         docs = Counting(rooms.Doc)
-        get_updates = Counting(pycrdt.Doc.get_update)
+        real_get_update = pycrdt.Doc.get_update
+        encoded: list[Any] = []
+
+        def get_update(doc: Any, *args: Any) -> bytes:
+            encoded.append(doc)
+            return real_get_update(doc, *args)
+
         monkeypatch.setattr(rooms, "replay", replays)
         monkeypatch.setattr(store, "compact", compactions)
         monkeypatch.setattr(rooms, "Doc", docs)
-        monkeypatch.setattr(pycrdt.Doc, "get_update", get_updates)
+        monkeypatch.setattr(pycrdt.Doc, "get_update", get_update)
         sqlalchemy.event.listen(db_engine.sync_engine, "before_cursor_execute", listener)
         try:
             per_write = []
@@ -2098,7 +2107,8 @@ async def test_an_accepted_write_costs_no_more_than_before(
             sqlalchemy.event.remove(db_engine.sync_engine, "before_cursor_execute", listener)
             monkeypatch.undo()
         assert per_write[0] >= 2 and set(per_write) == {per_write[0]}
-        assert (replays.calls, compactions.calls, docs.calls, get_updates.calls) == (0, 0, 0, 0)
+        assert (replays.calls, compactions.calls, docs.calls) == (0, 0, 0)
+        assert len(encoded) == 300 and all(doc is room._shadow for doc in encoded)
         assert room._lineage[1:] == updates
         assert (room.rows, room.row_bytes) == (300, sum(len(update) for update in updates))
         await assert_one_lineage(room, db_engine)
@@ -2145,7 +2155,7 @@ async def test_a_room_at_the_row_bound_retires_with_1012_and_compacts(
         assert row.last_activity_at > uncompacted.last_activity_at  # the late write, not ...
         assert await update_rows(db_engine, record_id) == [late]  # ... the compaction
         current = await manager.get(record_id)
-        assert current is not None and names(current.snapshot().jsonld)[-1] == "Late"
+        assert current is not None and names(current.snapshot(NOTHING_KNOWN).jsonld)[-1] == "Late"
         await assert_one_lineage(current, db_engine)
 
     # A bound in bytes; and the compaction leaves the draft's version and activity alone.
@@ -2200,7 +2210,7 @@ async def test_an_open_during_a_retirement_waits_and_loads_the_compacted_lineage
         assert row is not None and reopened is not room
         assert reopened._lineage == [row.state] and reopened.rows == 0
         assert await update_count(db_engine, record_id) == 0
-        assert names(reopened.snapshot().jsonld) == ["First name", "A", "B"]
+        assert names(reopened.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "A", "B"]
         await assert_one_lineage(reopened, db_engine)
 
 
@@ -2239,7 +2249,7 @@ async def test_an_open_waits_for_every_unload_compaction(
         assert row is not None and room.closed and reopened is not room
         assert reopened._lineage == [row.state] and reopened.rows == 0
         assert await update_count(db_engine, record_id) == 0
-        assert names(reopened.snapshot().jsonld) == ["First name", "A", "B"]
+        assert names(reopened.snapshot(NOTHING_KNOWN).jsonld) == ["First name", "A", "B"]
         await assert_one_lineage(reopened, db_engine)
     finally:
         held.proceed.set()

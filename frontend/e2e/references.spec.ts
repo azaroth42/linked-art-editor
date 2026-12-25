@@ -5,6 +5,7 @@ import { openEditor } from "./editing.ts";
 import { IMAGE_SERVICE, READER_BASE_URI } from "./readerRecords.ts";
 import {
   COGNITION_ID,
+  COGNITION_LCSH,
   CONCEPT_LEARNING_ID,
   ELSEWHERE_ID,
   GETTY_CONCEPT,
@@ -79,16 +80,31 @@ test("the card of a record here opens by keyboard and by mouse", async ({ page }
     await expect(card).toContainText(text);
   }
   await expect(card.locator("img")).toBeVisible();
-  await expect(card.getByRole("link", { name: /^Open record/ })).toHaveAttribute(
+  const view = card.getByRole("link", { name: "View record Cognition (opens in a new tab)" });
+  const edit = card.getByRole("link", { name: "Edit Cognition (opens in a new tab)" });
+  await expect(view).toHaveAttribute("href", `/id/${COGNITION_ID}`);
+  await expect(edit).toHaveAttribute("href", `/edit/${COGNITION_ID}`);
+  await expect(card.getByRole("link", { name: /^LCSH sh85027742/ })).toHaveAttribute(
     "href",
-    `/edit/${COGNITION_ID}`,
+    COGNITION_LCSH,
   );
-  await expect(card.getByRole("link", { name: /^Public page/ })).toHaveAttribute(
-    "href",
-    `/id/${COGNITION_ID}`,
-  );
+  // No link to the Wikidata.
+  await expect(card.getByRole("link")).toHaveCount(3);
   await expectOnScreen(page, card);
   await expectNoAxeViolations(page);
+  // By Tab: the authority's record, then reading, then editing.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(view).toBeFocused();
+  const reading = page.waitForEvent("popup");
+  await page.keyboard.press("Enter");
+  const reader = await reading;
+  await expect(reader).toHaveURL(new RegExp(`/id/${COGNITION_ID}$`));
+  await expect(reader.getByRole("heading", { level: 1 })).toContainText("Cognition");
+  await reader.close();
+  await view.focus();
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
   await expect(about).toBeFocused();
@@ -112,6 +128,7 @@ test("the card of a Getty term says so and links to the Getty", async ({ page })
   await expect(card).toContainText("Getty AAT");
   await expect(card).toContainText("bone and horn");
   const link = card.getByRole("link");
+  await expect(link).toContainText("AAT 300011798");
   await expect(link).toHaveAttribute("href", GETTY_CONCEPT);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");

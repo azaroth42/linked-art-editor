@@ -13,6 +13,47 @@ and the record of the answers below.
 the development Mac (14 threads, 32G, 16G cache, 4G single entry), since production is a while
 away; a server sets its own values (`deploy/README.md`, "Sizing QLever"; ADR-0071 amended).
 
+**Answered 2026-12-24** (where the reference card's link to a record goes; issue #374). The owner's
+words: "Lets do link to read only page, button to edit". Detail: "Issue #374" below.
+
+**Answered 2026-12-24** (owner-questions B53, language order and `equivalent`; issue #368). The
+owner's words:
+- To item 1 (should all of the product use the card's order?): "Yes, all languages should use the
+  user's language preferences."
+- To item 2 (languages known only by `equivalent`): "Yes, resolve everything through equivalent."
+- On how broadly, a stored preference, and names that are not primary: "yes to broadly. Lets put
+  user preference for languages in scope. Always prefer primary name -- if it's not primary and
+  better than an editor should set it as the primary"
+- And: "primary name is primary, then language within primary names"
+
+So: one order everywhere; every place that knows a concept by its address resolves `equivalent`
+(this also answers B21 item 3 and B52 item 2); a user can store their languages; the language order chooses among
+the Primary Names, and other names count only when there is none. Contract
+`docs/contracts/1.19c-language-and-equivalents.md`, ADR-0082; the details left open are
+"Issue #368" below (owner-questions B56).
+
+**Answered 2026-12-24** (owner-questions B51, B55 and B56 items 1, 2 and 4, and six points asked
+with them). The owner's words, to a numbered list: "1 yes, 2 yes, 3 yes. 4 the count. 5 open without
+harmful change. 6 discuss: maybe user pref, maybe menu on click, maybe link + button ? 7 yes. 8 yes
+delete old index. 9 leave it as local. 10 no need to check, all are throwaway. 11 wait."
+- 1, B56 item 1: in AAT the best term of each language counts as a Primary Name.
+- 2, B56 item 2: the language order stands as given, also where a library heading without a language
+  comes before the English name for French and German users.
+- 3, B56 item 4: English in a stored language list counts where the user put it.
+- 4, B55: fields behind "Add details" stay hidden, and the button says how many hold a value (issue
+  #373, ADR-0081 addendum).
+- 5, B51: a draft that already holds a harmful change opens read-only, without that change.
+- 6, where "Open record" on the reference card leads: to be discussed. Followed up in issue #374.
+- 7: the order of the fields is fixed when a record opens; nothing is sorted again during editing
+  (ADR-0081).
+- 8: the old QLever index files of the test instance may be deleted (not a repository matter).
+- 9: the test instance's QLever token that appeared in transcripts stays; the instance is local only.
+- 10: the test instance's records are not checked for damage by the bug fixed in #347; all are
+  throwaway.
+- 11: issue #362 (nested shared types can end `crdt-ws`) waits.
+
+B56 items 3 and 5 were not asked and stay open with their defaults.
+
 **Answered 2026-12-24** (owner-questions B45 to B49): the owner agrees with all defaults.
 - B45 (performance quick fixes, ADR-0071): QLever stops a search query at 9.5 s; 10 + 15 database
   connections per process; a rebuild's export uses half the CPUs at a lower priority; QLever's
@@ -2599,6 +2640,15 @@ Added by the review of #267:
     then, also for a caller who is not signed in. The same holds for the Value Set and sidecar
     uploads. *Default: as built; a request size limit belongs in the reverse proxy
     (`deploy/README.md`) or in the hardening step (2.12), for every upload route at once.*
+15. **Of two commits of one import at once, the later may be answered 409.** Each record is
+    created once either way. The second call waits for the batch row; if it gets the row before
+    the first call marks the batch `committed`, it answers 200 with the same result, otherwise
+    409 `LAE-BATCH-002` ("This batch edit is committed; it must be staged for that."). When
+    there are several chunks, either call can be the one that is refused. Contract item 31 says
+    a commit of a `committed` batch is 409, so this is as designed; the test of two commits
+    assumed the first order and failed once in CI (#349). The wizard shows the message and stays
+    on the review until the page is loaded again. *Default: as built. The alternative: answer a
+    commit of a `committed` import that carries the pinned digest with the stored result.*
 
 ## Step 2.14
 
@@ -4133,3 +4183,243 @@ The 1,000/s and 2,000/s comparisons are two runs each. The rest of the backend s
 and the e2e tests were left to CI. Its `frontend` job failed on this branch while it held `main`
 between `0224e3f` and `8ebe8ca` (three tests of `src/search/SearchPage.test.tsx`, fixed on `main`
 by #353); `backend` and `e2e` passed on the review's code.
+
+## Issue #345
+
+Updates with clocks yrs cannot hold. Contract 1.8b §3 items 14 and 15, ADR-0078. Item 1 was
+owner-questions B51 (answered 2026-12-24: read-only, without the harmful change, as built).
+
+1. **Stored drafts with such rows.** They open read-only, without the refused rows and with
+   everything that does not rest on them. The alternative was an error for the whole draft. Such a
+   row can only have been sent on purpose. The rows stay in `crdt_updates` until the draft is
+   published or discarded, and `stored_update_refused` names them in the log.
+   *Review:* "everything else" was too strong. A co-editor's row that names a struct of a refused
+   row is refused with it (it holds the same clock as an origin), and a row that rests on that one
+   stays pending in yrs: neither is shown or published, and the second is not logged. A browser
+   with its own copy of the epoch can show more than the server holds. The reviewer agrees with
+   read-only all the same: an error would take all co-editors' work, read-only takes only what was
+   built on the harmful change, and the person who publishes sees the server's document after a
+   reload. No such draft is known to exist (nothing was deployed before the fix).
+
+2. **Still open: deep nesting can end the process** (issue #362; the review confirmed it through
+   a room, and one update of 433 KB is enough for the nesting; the owner deferred it on
+   2026-12-24)**.** About 50,000 shared types nested in each other
+   (480 KB), then a delete of the outermost, overflow yrs's stack in its recursive delete; 5,000 are
+   fine. The projection refuses nesting beyond 64 levels, but only under the root `record`: under
+   another root type nobody sees it, and it can be built over many updates. It needs `edit_draft`
+   and intent. A fix would be to refuse updates that write to any root type other than `record`, or
+   to count depth across updates. Not done here.
+
+3. **What a report to yrs would say** (nothing was filed; yrs 0.28.0 through pycrdt 0.14.13):
+   - `Update::integrate` computes `local_clock as i32 - id.clock as i32`. From 2^31 + 1 on, a block
+     with missing predecessors is integrated, and the state vector covers the gap. A block at
+     2^32 - 1 followed by one at 0 makes `encode_diff` panic (`store.rs:234`).
+   - Var-uints larger than 32 bits are cut without an error (2^32 is read as 0, 2^35 as 8).
+   - An update that lists a client twice with overlapping blocks is integrated as written and
+     corrupts memory. Yjs keeps the second list only.
+   - `Any::decode` and the deletion of nested types recurse without a limit.
+   - Legacy JSON content (ref 2) reads one string more than its length says.
+
+4. **Yjs may still disagree with yrs on crafted updates with ordinary clocks** (known, contract 1.8c
+   §9). A replay of accepted fuzz updates in Yjs 13.6.33 showed cases in which Yjs throws or keeps
+   something pending that yrs integrates. Browsers do not write such updates.
+
+5. **Seen on the way, not changed** (issue #363)**:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
+   sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
+   the cancellation. The window is short (an idle room evicted during a shutdown).
+
+6. **Found in review, fixed: a state that yrs wrote was refused at the next load.** A Yjs client
+   that inserts inside a surrogate pair (`text.insert(1, "x")` on two emoji) sends updates the
+   room accepts. yrs then writes one half of the pair as an empty string in `get_update()`. The
+   walk refuses an empty string, so after the unload compaction the draft opened frozen for good.
+   On `main` it stayed editable. The stored state is now walked as yrs writes it (contract 1.8b
+   §3 item 15). The editor itself counts code points and cannot do this; another Yjs client (an
+   agent) can. In some 28,000 updates of random Yjs sessions, replayed as a room would accept them, an
+   empty string was the only thing in yrs's own states that the walk refused. Not changed: yrs and
+   Yjs then read such a text differently (yrs keeps the whole emoji, Yjs two replacement
+   characters); that is older than this issue.
+
+7. **Found in review, not changed: two shapes pass that Yjs throws on** (issue #364)**.** An integer value above
+   2^53 (`Integer out of Range`) and a subdocument whose options are not an object. yrs accepts
+   both, and Yjs 13.6.33 throws when it applies the update itself. The state yrs then writes holds
+   both in a form Yjs reads, so a browser that connects afterwards gets the document. What a
+   browser that was connected does with the update it cannot read was not tested. This is the
+   known class of item 4.
+
+## Issue #359
+
+The same classification twice, a local copy of an external concept included (owner question B52;
+ADR-0079). Measured by reading the UAT database (a sample of 3M LUX records with the records they
+refer to), with SELECT only.
+
+1. **How the owner's case arises.** The title's type "preferred terms" is the local record
+   `…/id/01a2a3e7-fb04-75fb-8ff6-b44cf2ebd645`, whose `equivalent` names `aat:300404670`, a Wikidata
+   item, and two LUX and Peabody addresses. "Primary Name" is the curated label of `aat:300404670`
+   in `vocab:work_title_types`. The guess in the report was right.
+2. **Warning or error?** In a random sample of 20,754 records, 177 of the 16,321 type lists of
+   names and identifiers with two or more entries repeat an address; none of the lists of the
+   record's own types, its materials or its statements' types does. No list there repeats a concept
+   through an `equivalent`, and no two concept records of the whole instance share one. In a second
+   sample 146 of 21,347 records (7 in 1,000) have a repeat. So an error for repeats through an
+   equivalent would have blocked nothing in those samples, while an error for the same address
+   would block those 7 in 1,000. One severity for both was chosen because a later edit of a
+   concept's `equivalent` can make a repeat in records nobody touched. This also answers B8 (should
+   imported duplicates be reported?) for lists of concepts: they are, at validation, though no
+   sweep over all records exists yet.
+3. **Local copies elsewhere.** The primary name rules (the warning of `HumanMadeObject.ttl`, the
+   derived label) and Value Set membership compare the AAT address only. Before this change a user
+   could satisfy them by adding Primary Name beside the local copy; now they remove the local copy
+   first. Counting local copies there would change the derived labels of loaded records, so it was
+   not done here. *Answered 2026-12-24: local copies count everywhere ("Issue #368"; not built yet).*
+
+## Issue #360
+
+The card's texts in the user's language, and links to authority records (owner question B53;
+ADR-0077 items 8 and 9). Measured by reading the UAT database (a sample of 3M LUX records with the
+AAT, ULAN and TGN sidecars), 2026-12-24.
+
+1. **Languages known only by `equivalent`.** Of 34,077 names with a stated language (1 % sample of
+   the records), 16,262 have a `notation`, 15,983 have none but an `equivalent`, and 1,832 have
+   neither (in a smaller sample, the concept "und"). `language_tag` reads the `notation` and the
+   concept's own id, so the second group is in `entity_labels.labels` under `und`, one name for all
+   of those languages. `is_primary_name` has the same gap: a loaded record's Primary Name type is a
+   record here with `equivalent` aat:300404670, so the first name of a language stands for the
+   primary one. The card corrects both when it reads. Doing so in the shared functions changes
+   what publish, the bulk load, autocomplete, `lae relabel` and the browser's copies
+   (`crdt/derivedLabel.ts`, `crdt/langtags.ts`) produce (contracts 1.19a and 1.19b), and needs the
+   rows computed again. *Default: not done.*
+2. **What the order changes.** For 352 entities (up to 70 each of six classes), the name on the card
+   differs from the one before for 18 with an English browser, 92 with a French and 91 with a German
+   one. With French or German most are a name without a language in place of the English one ("Hazard,
+   Paul, 1878-1944" for "Paul Hazard"). With English some are better ("Dubrovka" for the name in
+   Cyrillic) and some worse: a name without a language wins over the main name in a language the user
+   did not ask for. In a sample, 17 % of ULAN and 2.5 % of TGN entities get another name for an
+   English-speaking user for that reason, in ULAN mostly the same words in the other order ("Beate
+   Knapp" for "Knapp, Beate"). *Default: the owner's order as given, on the card only.*
+3. **Time.** The endpoint's function on those 352 entities, on a busy machine (load average 15): p50
+   0.8 ms before and after, p95 1.2 ms before and 2.4 ms after; on the 30 records with the most names
+   of a sample, p50 1.1 and 3.6 ms, p95 1.3 and 5.2 ms. The difference is reading the names of the
+   records. Without HTTP and authentication, which did not change.
+
+*Items 1 and 2 answered 2026-12-24: the order holds everywhere, and `equivalent` is resolved
+everywhere ("Issue #368"; not built yet).*
+
+## Issue #361
+
+Existing values before empty entry fields, ADR-0081. Its one item was owner-questions B55.
+
+1. **Values behind "Add details".** The rule orders the fields a person sees; it does not bring out
+   hidden ones. Only one slot of a visible section is `advanced` (`gender` of `Person`), but whole
+   sections are (Relationships, Events, Ownership and Location, Rights). Options: (a) as now; (b) a
+   field with a value is always shown, with the button for the rest, which lengthens the form of a
+   rich record; (c) the button says how many fields behind it hold a value. **Default: (a)**, as
+   what is `advanced` was decided per profile. (c) is the smallest change that hides nothing.
+   *Answered 2026-12-24: (c), "the count" (issue #373).*
+
+## Issue #368
+
+One language order everywhere, and concepts recognised through `equivalent` (contract 1.19c,
+ADR-0082). The owner's answers are under "Answered 2026-12-24 (owner-questions B53)". What is left
+is owner-questions B56; every item has a default and none blocks the work. *Items 1, 2 and 4
+answered 2026-12-24: the defaults stand; 3 and 5 are open.* Measurements: contract
+§0.2 (UAT database, a sample of 15,270 of 5.3M records, and lines from the start of the Getty
+files, 2026-12-24).
+
+1. **What is primary in AAT.** AAT types exactly one name per concept as preferred (300404670), and
+   it is English. It also marks names as Descriptor or Alternate Descriptor, per language. Options:
+   (a) the best term of each language is primary: 300404670, else Descriptor, else Alternate
+   Descriptor, else the first; (b) only Descriptors: French has one for 469 of its 1,864 concepts in
+   the sample, as its terms are mostly Alternate Descriptors; (c) strictly 300404670. The shown name
+   changes for a French user for 1.8 %, 24.6 % and 31.9 % of the concepts, under (b) and (c) mostly
+   from French to English. **Default: (a).** ULAN and TGN have one name typed 300404670 (99.9 % and
+   90.4 % of entities) and are read strictly, which keeps "Knapp, Beate" from becoming "Beate
+   Knapp".
+2. **Library headings.** LUX gives a person or work both an English name and a heading without a
+   language, and marks both as primary. The order puts "no language" before English, so a user who
+   reads neither English nor the record's other languages sees the heading: 10.6 % (French) and
+   11.0 % (German) of the records change, 0.4 % for English. Users who add English to their stored
+   list see the English name. **Default: the order as given.**
+3. **What pickers offer.** A Value Set lists the AAT term, and a value that is a local copy of it is
+   shown as that term. Listing the copy as well would offer the same thing twice. Autocomplete finds
+   records, so it finds both. **Default: as now.**
+4. **English in a stored list.** Browsers put English at the end of most lists, so there it is only
+   the backstop. A stored list was made on purpose. **Default: taken as written.**
+5. **`LAE-SHACL-003`** was silent on loaded objects because their types were not recognised. With
+   recognition it holds for 162 of 2,874 objects (5.6 %). **Default: a warning, as it is now**, to
+   be accepted when such an object is next published.
+
+Settled in the contract without a question: a name counts for each of its languages, not only the
+first (*Paracryphiaceae* has six, and "angiosperms", which has none, is also marked primary);
+`equivalent` is followed one step; facets of the same concept are merged when they are read, so a
+record that holds both a concept and its copy is counted twice in that value; an edited language
+concept reaches the stored labels within a day.
+
+**Implementation notes, PR 1 (resolver).** None needs an answer from the owner.
+
+- *Where the list lives.* `RECOGNISED`, `RecognisedConcepts` and `load_recognised` are in
+  `lae.vocab.recognised`, not in `lae.vocab.equivalents` as contract §2.2 has it: `lae.labels` needs
+  the pure functions of the one, and the other needs the language table of `lae.labels`, so one
+  module would import itself. The constants for the EDTF datatype and the provenance activity
+  moved there, and `lae.validation` takes them from it.
+- *Unique identifier types.* The contract names one; Laertes ships two (accession number 300312355,
+  system number 300435704), and `lae.curation.clone` reads them from the flags of the installation's
+  Value Set, not from a constant. Both shipped ones are in the list. An installation that flags
+  another type is not covered by it, so place 12 of §3 should use `load_equivalents` for a clone.
+- *The index has `fastupdate = off`*, which the statement in contract §2.2.3 does not. With GIN's
+  default, each new version of a concept record waits in an unsorted list that every lookup reads
+  whole until the next vacuum. Measured on the 157,574 concepts of the test database (a copy, load
+  average 45 to 50): p50 / p95 of the lookup 35 / 42 ms right after a bulk load and 14 / 18 ms after
+  2,000 updates with the default, against 1.4 / 1.9 ms in the same state without the list. The bulk
+  load took 3.0 s either way. The limit of §8 is 5 ms.
+- *Never-published concepts.* The contract counts only published data. `load_recognised` and
+  `load_same` do. `load_equivalents` (#359) also reads the row of a concept that has never been
+  published, which can hold the `equivalent` of the template it was made from. Its tests insert
+  such rows and the contract keeps them unchanged, so it was left as it is. Today that affects
+  only the warning `LAE-RULE-006` and the pickers. PR 6 should add `version > 0` there before more
+  places use it, and change those tests.
+
+**Implementation notes, PR 2 (names).** None needs an answer from the owner; items 1 and 2 are
+where the contract is silent.
+
+1. *GeoNames and Wikidata.* The table of §2.3 names ULAN, TGN and AAT only. Read as for records,
+   a GeoNames place would keep its one main name, in the local language, and lose "Cologne" for
+   "Köln". So `sidecar_names` lets every name of these two count, the main one first within a
+   language, which is what their rows hold today.
+2. *The language of a title* (`lang` in the reader). A name now has several languages, so
+   `label_language` takes the reader's languages and gives the one they asked for; it gave the
+   alphabetically first, `de` for an English reader of "Paracryphiaceae".
+3. *AAT in one order.* The terms of a concept are put in the order of §2.3 and all count. The first
+   of a language is then its best, and the default label follows without a rule of its own. It is
+   the term typed 300404670 also where a British one sorts first: "antechoirs", not "fore-choirs".
+   `lae relabel` works from the stored labels and would give "fore-choirs" back until PR 3.
+4. *The draft's own `_label` in a bundle.* `crdt-ws` derives it from published concepts. When a
+   language or type is published for the first time together with a record that uses it, the stored
+   label row counts it and the record's root `_label` does not until the record is published again.
+5. *An import* counts the concepts of its own file, at the addresses the file gives them.
+6. *A bulk load* knows the concepts that were here when it started, not those it loads itself.
+   References in LUX data state their equivalents inline, so nothing is missed there; the refresh
+   of PR 3 covers the rest.
+7. *Without migration 0021 the lookup takes 1.1 to 1.3 s* on the test database (load average 11 to
+   17), and every publish, room snapshot, new record and card does one. Migrate before restarting.
+
+*§7.6 on the test database* (2026-12-24, read only): `labels` of 16,059 records and of 6,623 AAT,
+7,000 ULAN and 7,000 TGN entities (every ninth line from the start of each Getty file) by the new
+code against an independent reading: **0 differences**. The table of §0.2 again, each user's first
+name today against the order of §2.1, and in brackets with PR 2 alone, which keeps today's order:
+
+| | Records here | AAT | ULAN | TGN |
+| :-- | --: | --: | --: | --: |
+| `labels` that change | 17.9 % | 10.6 % | 28.6 % | 5.1 % |
+| `default_label` that change | 0.01 % | 2.0 % | 0.56 % | 0.19 % |
+| Shown name, English | 0.4 % (0.4) | 0.02 % (0.02) | 0.6 % (0.6) | 2.3 % (0.2) |
+| Shown name, French | 10.4 % (0.5) | 1.6 % (0.9) | 0.9 % (0.9) | 3.2 % (0.3) |
+| Shown name, German | 10.9 % (0.7) | 10.0 % (9.4) | 0.7 % (0.7) | 3.2 % (0.2) |
+
+The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
+not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.
+
+## Issue #374
+
+The reference card linked a record here to the editor ("Open record", which starts a draft) and to
+its public page. *Answered by the owner 2026-12-24: "Lets do link to read only page, button to
+edit".* Built as "View record" and "Edit" (ADR-0077 item 10, which has the cases). Nothing is open.

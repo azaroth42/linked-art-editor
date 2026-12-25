@@ -18,13 +18,18 @@ import type * as Y from "yjs";
 
 import type { ProfileSlot, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
 import { setScalar } from "../crdt/paths.ts";
-import { useEntityLabels, useRememberMembership } from "../vocab/useEntityLabels.ts";
+import { type EquivalentsOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
+import {
+  useEntityLabels,
+  useFetchEquivalents,
+  useRememberMembership,
+} from "../vocab/useEntityLabels.ts";
 import { getVocabulary } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { localized } from "../widgets/vocab.ts";
 import { readPayload, type RefPayload } from "../workbench/refPayload.ts";
 import { type EditorDrop, EditorDropContext } from "./dropContext.ts";
-import { applyDrop, type DropTarget, dropTargets, isConcept } from "./dropTargets.ts";
+import { applyDrop, comparedUris, type DropTarget, dropTargets, isConcept } from "./dropTargets.ts";
 import {
   addIntrospected,
   addToDigitalObjectSlot,
@@ -99,6 +104,7 @@ export function DropProvider({
   const { t } = useTranslation("editor");
   const language = useLanguage();
   const remember = useRememberMembership();
+  const fetchEquivalents = useFetchEquivalents();
   const [dragged, setDragged] = useState<RefPayload | null>(null);
   const [native, setNative] = useState<RefPayload | null>(null);
   const active = dragged ?? native;
@@ -152,22 +158,31 @@ export function DropProvider({
         return;
       }
       const name = targetName(target);
-      try {
-        const result = applyDrop(doc, target, payload, origin);
-        if (result === "added" && target.vocabularyId !== null) {
-          remember(payload.id, target.vocabularyId);
+      const write = (equivalentsOf: EquivalentsOf) => {
+        try {
+          const result = applyDrop(doc, target, payload, origin, equivalentsOf);
+          if (result === "added" && target.vocabularyId !== null) {
+            remember(payload.id, target.vocabularyId);
+          }
+          onAnnounce(
+            t(result === "added" ? "workbench.linked" : "workbench.already_linked", {
+              name: payload._label,
+              target: name,
+            }),
+          );
+        } catch {
+          onAnnounce(t("workbench.link_failed", { name: payload._label, target: name }));
         }
-        onAnnounce(
-          t(result === "added" ? "workbench.linked" : "workbench.already_linked", {
-            name: payload._label,
-            target: name,
-          }),
-        );
-      } catch {
-        onAnnounce(t("workbench.link_failed", { name: payload._label, target: name }));
+      };
+      // A concept may be in the list by another address: ask before it is written.
+      const compared = comparedUris(doc, target, payload);
+      if (compared.length === 0) {
+        write(NOTHING_KNOWN);
+      } else {
+        void fetchEquivalents(compared).then(write);
       }
     },
-    [doc, origin, disabled, targetName, remember, onAnnounce, t],
+    [doc, origin, disabled, targetName, remember, fetchEquivalents, onAnnounce, t],
   );
 
   const dropNative = useCallback(

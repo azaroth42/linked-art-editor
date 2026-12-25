@@ -256,6 +256,7 @@ async def test_entity_label_facts_route_classifications(
         "label": "suisse",
         "vocab_ids": ["vocab:nationality"],
         "metatype_uris": [NATIONALITY],
+        "equivalents": [],
     }
     assert by_uri[plain]["type"] == "Material" and by_uri[plain]["vocab_ids"] == []
 

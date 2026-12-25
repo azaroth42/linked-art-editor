@@ -21,6 +21,7 @@ import { ReferenceList } from "./ReferenceList.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { FIELD, HELP, INPUT, LABEL, LISTBOX, OPTION } from "./styles.ts";
 import { httpUrl } from "./urls.ts";
+import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 
 /** Wait this long after the last keystroke before asking the server (milliseconds). */
 export const AUTOCOMPLETE_DEBOUNCE = 250;
@@ -65,8 +66,10 @@ interface EntityRefAutocompleteProps extends WidgetProps {
  * as an `equivalent` authority record. A new reference keeps the picked label as `_label`
  * (publish removes it again once the target has a label of its own, spec §3.2). In a
  * single-valued slot a new reference replaces the old one, written as one reference object
- * unless the property already holds a list. Keyboard: arrows move through the options, Enter
- * picks one, Escape closes the list.
+ * unless the property already holds a list. What a list already has is shown but cannot be added
+ * again, with the reason: the same address, and in a list of concepts also another address of the
+ * same concept (`useAlreadyGiven.ts`; found concepts wait until that is known). Keyboard: arrows
+ * move through the options, Enter picks one, Escape closes the list.
  */
 export function EntityRefAutocomplete({
   slot,
@@ -119,6 +122,28 @@ export function EntityRefAutocomplete({
         : creatable.map((recordClass): Option => ({ kind: "create", recordClass }))),
     ];
   }
+  const addressOf = (option: Option): string | null =>
+    option.kind === "result" ? option.result.id : option.kind === "link" ? option.uri : null;
+  // A choice is added to a list; it replaces the value of a single-valued slot.
+  const given = useAlreadyGiven(
+    slot.path,
+    slot.multiple ? values.flatMap(({ reference }) => (reference === null ? [] : [reference])) : [],
+    link !== null
+      ? debounced.trim() === typed
+        ? [link]
+        : []
+      : options.map(addressOf).filter((uri): uri is string => uri !== null),
+  );
+  const offered = options.length;
+  options = options.filter((option) => {
+    const uri = addressOf(option);
+    return uri === null || given.settled(uri);
+  });
+  const waiting = options.length < offered;
+  const reasonOf = (option: Option): string | null => {
+    const uri = addressOf(option);
+    return uri === null ? null : given.reason(uri);
+  };
   const expanded = open && options.length > 0;
   const optionId = (index: number) => `${listId}-${String(index)}`;
   const className = (recordClass: string) =>
@@ -150,6 +175,9 @@ export function EntityRefAutocomplete({
   };
 
   const choose = (option: Option) => {
+    if (reasonOf(option) !== null) {
+      return;
+    }
     if (option.kind === "result") {
       insert({ id: option.result.id, type: option.result.type, label: option.result.label });
     } else if (option.kind === "link") {
@@ -200,6 +228,8 @@ export function EntityRefAutocomplete({
     status = t("widgets.entity_ref.url_only");
   } else if (typed.length > 0 && typed.length < AUTOCOMPLETE_MIN_LENGTH) {
     status = t("widgets.entity_ref.too_short", { count: AUTOCOMPLETE_MIN_LENGTH });
+  } else if (waiting) {
+    status = t("widgets.entity_ref.searching");
   } else if (link !== null) {
     status = "";
   } else if (typed.length > 0 && (search.isFetching || debounced.trim() !== typed)) {
@@ -265,49 +295,56 @@ export function EntityRefAutocomplete({
           hidden={!expanded}
           className={LISTBOX}
         >
-          {options.map((option, index) => (
-            // The input owns the keyboard (arrows, Enter, Escape through aria-activedescendant).
-            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-            <li
-              key={
-                option.kind === "result" ? option.result.id : `${option.kind}-${option.recordClass}`
-              }
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === active}
-              className={OPTION}
-              // Keep the focus in the input so the list does not close before the click.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(option)}
-            >
-              {option.kind === "result" ? (
-                <span className="flex flex-col">
-                  <span>{option.result.label}</span>
-                  <span className="text-sm text-ink-muted">
-                    {withSource(
-                      option.result.context === null
-                        ? className(option.result.type)
-                        : t("widgets.entity_ref.context", {
-                            class: className(option.result.type),
-                            context: option.result.context,
-                          }),
-                      option.result.source,
-                    )}
+          {options.map((option, index) => {
+            const reason = reasonOf(option);
+            return (
+              // The input owns the keyboard (arrows, Enter, Escape through aria-activedescendant).
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events
+              <li
+                key={
+                  option.kind === "result"
+                    ? option.result.id
+                    : `${option.kind}-${option.recordClass}`
+                }
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === active}
+                aria-disabled={reason === null ? undefined : true}
+                className={OPTION}
+                // Keep the focus in the input so the list does not close before the click.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(option)}
+              >
+                {option.kind === "result" ? (
+                  <span className="flex flex-col">
+                    <span>{option.result.label}</span>
+                    <span className="text-sm text-ink-muted">
+                      {withSource(
+                        option.result.context === null
+                          ? className(option.result.type)
+                          : t("widgets.entity_ref.context", {
+                              class: className(option.result.type),
+                              context: option.result.context,
+                            }),
+                        option.result.source,
+                      )}
+                    </span>
                   </span>
-                </span>
-              ) : option.kind === "link" ? (
-                t("widgets.entity_ref.link", {
-                  class: className(option.recordClass),
-                  uri: option.uri,
-                })
-              ) : (
-                t("widgets.entity_ref.create", {
-                  class: className(option.recordClass),
-                  name: typed,
-                })
-              )}
-            </li>
-          ))}
+                ) : option.kind === "link" ? (
+                  t("widgets.entity_ref.link", {
+                    class: className(option.recordClass),
+                    uri: option.uri,
+                  })
+                ) : (
+                  t("widgets.entity_ref.create", {
+                    class: className(option.recordClass),
+                    name: typed,
+                  })
+                )}
+                {reason !== null && <span className="block text-sm">{reason}</span>}
+              </li>
+            );
+          })}
         </ul>
       </div>
       {creating !== null && (

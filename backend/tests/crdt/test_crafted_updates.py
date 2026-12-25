@@ -10,7 +10,8 @@ encodes. It does not hold for every update that decodes and integrates completel
   document is integrated again from ``get_update()``;
 - an update that lists one client twice, the later clocks first, is integrated by yrs in that
   order (``Update::decode`` appends the second section to the first), and ``get_update()``
-  encodes the result in clock order.
+  encodes the result in clock order. (Since issue #345 such an update is refused as not an update:
+  if the two lists overlap, yrs writes one struct over another.)
 
 Either makes the reloaded draft, and the shadow after any refusal, another document than the
 live one. With the entry key ``_order`` the other document is unprojectable: the state #215
@@ -37,14 +38,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from lae.crdt import projectable
 from lae.crdt.protocol import is_integrated
-from lae.crdt.rooms import CLOSE_ROOM_CLOSED, FrozenDraftError
+from lae.crdt.rooms import CLOSE_ROOM_CLOSED, FrozenDraftError, InvalidUpdateError
 from lae.projection.project import record_map
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import (
     HOSTILE_CLIENT,
     NO_DELETES,
     STRING_OK,
     assert_one_lineage,
     bad_update,
+    crafted_update,
     crash,
     create_record,
     draft_row,
@@ -81,7 +84,7 @@ async def test_a_crafted_item_does_not_change_the_draft_at_the_next_reload(
 
     await first.apply_update(record_id, crafted, None)  # complete and projectable: accepted
     assert await update_count(db_engine, record_id) == 3
-    approved = room.snapshot().jsonld
+    approved = room.snapshot(NOTHING_KNOWN).jsonld
     await first.close(record_id, discard=False)
     await crash(first)
 
@@ -89,7 +92,7 @@ async def test_a_crafted_item_does_not_change_the_draft_at_the_next_reload(
         reloaded = await second.open(record_id)
         # As the room is: the first name has no ``_order`` any more (LAE-PROJ-005).
         assert projectable.refusal_reason(reloaded.ydoc, "en") is None
-        assert reloaded.snapshot().jsonld == approved
+        assert reloaded.snapshot(NOTHING_KNOWN).jsonld == approved
 
 
 async def test_a_crafted_item_does_not_make_the_room_refuse_every_later_edit(
@@ -111,14 +114,14 @@ async def test_a_crafted_item_does_not_make_the_room_refuse_every_later_edit(
         harmless: Doc[Any] = Doc()  # a root key needs no dependency
         record_map(harmless)["dimension"] = "plain"
         await manager.apply_update(record_id, harmless.get_update(), None)
-        assert room.snapshot().jsonld["dimension"] == "plain"
+        assert room.snapshot(NOTHING_KNOWN).jsonld["dimension"] == "plain"
         assert_in_step(room)
 
 
-async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the_next_reload(
-    db_engine: AsyncEngine,
-) -> None:
-    """Invariant 9: an accepted update was integrated in the order of its client's clock."""
+async def test_an_update_listing_a_client_twice_is_refused(db_engine: AsyncEngine) -> None:
+    """No browser writes one, Yjs keeps only the second list, and yrs integrates the lists in their
+    order, over each other if they overlap (issue #345: memory corruption). In one list, in the
+    order of the clock, the same items are accepted and survive the reload."""
     record_id, _ = await create_record(db_engine)
     first = manager_for(db_engine)
     await first.start()
@@ -132,18 +135,23 @@ async def test_an_update_listing_a_client_twice_does_not_change_the_draft_at_the
     )
     probe: Doc[Any] = replica_of(room.ydoc)
     probe.apply_update(twice)
-    assert is_integrated(probe, twice)  # so the room accepts it
+    assert is_integrated(probe, twice)  # so only the bytes tell
+    with pytest.raises(InvalidUpdateError):
+        await first.apply_update(record_id, twice, None)
+    assert "dimension" not in room.snapshot(NOTHING_KNOWN).jsonld and room.rows == 0
 
-    await first.apply_update(record_id, twice, None)
-    approved = room.snapshot().jsonld
+    item = root_item("dimension", STRING_OK)
+    await first.apply_update(
+        record_id, crafted_update(section(HOSTILE_CLIENT, 0, item, item)), None
+    )
+    approved = room.snapshot(NOTHING_KNOWN).jsonld
     assert approved["dimension"] == "ok"
     await first.close(record_id, discard=False)
     await crash(first)
 
     async with manager_for(db_engine) as second:
         reloaded = await second.open(record_id)
-        # As the room is: the reloaded draft has no ``dimension`` at all.
-        assert reloaded.snapshot().jsonld == approved
+        assert reloaded.snapshot(NOTHING_KNOWN).jsonld == approved
 
 
 # -- contract 1.8c §6 tests 4 and 5: a compaction that would change the draft is refused --------
@@ -158,7 +166,7 @@ async def test_the_compaction_of_a_crafted_draft_is_refused_and_its_rows_kept(
     room = await first.open(record_id)
     crafted = order_between_itself(await reorder_first_name(first, record_id, room))
     await first.apply_update(record_id, crafted, None)
-    approved = room.snapshot().jsonld
+    approved = room.snapshot(NOTHING_KNOWN).jsonld
     before = await draft_row(db_engine, record_id)
     rows = await update_rows(db_engine, record_id)
     assert before is not None and len(rows) == 3
@@ -182,7 +190,7 @@ async def test_the_compaction_of_a_crafted_draft_is_refused_and_its_rows_kept(
         assert not reloaded.compactable and not reloaded.frozen
         assert reloaded.rows == 3
         assert await update_rows(db_engine, record_id) == rows
-        assert reloaded.snapshot().jsonld == approved
+        assert reloaded.snapshot(NOTHING_KNOWN).jsonld == approved
         await assert_one_lineage(reloaded, db_engine)
 
 
@@ -204,7 +212,7 @@ async def test_an_uncompactable_room_is_not_retired_before_the_freeze_bound(
             room = await manager.open(record_id)  # refused at load too: not compactable
             assert [e["when"] for e in events(logs, "compaction_refused")] == ["unload", "load"]
             assert not room.compactable and not room.frozen and room.rows == 3
-            approved = room.snapshot().jsonld
+            approved = room.snapshot(NOTHING_KNOWN).jsonld
             retiring = len(events(logs, "room_retiring"))
             socket = connection()
             serving = asyncio.create_task(manager.serve(room, socket))
@@ -219,12 +227,12 @@ async def test_an_uncompactable_room_is_not_retired_before_the_freeze_bound(
                 assert await manager.get(record_id) is room
             assert len(events(logs, "room_retiring")) == retiring
             await assert_one_lineage(room, db_engine)
-            approved = room.snapshot().jsonld
+            approved = room.snapshot(NOTHING_KNOWN).jsonld
 
             eighth: Doc[Any] = Doc()
             record_map(eighth)["dimension"] = "plain 8"
             await manager.apply_update(record_id, eighth.get_update(), None)  # 8 rows
-            approved = room.snapshot().jsonld
+            approved = room.snapshot(NOTHING_KNOWN).jsonld
             await asyncio.wait_for(serving, 10)
             await settle(manager)
             assert (socket.close_code, socket.close_reason) == (CLOSE_ROOM_CLOSED, "room-closed")
@@ -237,7 +245,7 @@ async def test_an_uncompactable_room_is_not_retired_before_the_freeze_bound(
             assert frozen.frozen
             (event,) = [e for e in events(logs, "draft_frozen") if e["reason"] == "uncompactable"]
             assert (event["record_id"], event["draft_epoch"]) == (str(record_id), 0)
-            assert frozen.snapshot().jsonld == approved
+            assert frozen.snapshot(NOTHING_KNOWN).jsonld == approved
             late: Doc[Any] = Doc()
             record_map(late)["dimension"] = "too late"
             with pytest.raises(FrozenDraftError):
@@ -272,7 +280,7 @@ async def test_an_uncompactable_room_freezes_at_the_byte_bound_too(
             record_map(large)["dimension"] = "x" * 2_000
             await manager.apply_update(record_id, large.get_update(), None)  # not refused
             assert room.rows == 4 and room.row_bytes >= 2_000 and room.retiring
-            approved = room.snapshot().jsonld
+            approved = room.snapshot(NOTHING_KNOWN).jsonld
             await settle(manager)
             assert room.closed
             (event,) = events(logs, "room_retiring")
@@ -280,7 +288,7 @@ async def test_an_uncompactable_room_freezes_at_the_byte_bound_too(
             assert await update_count(db_engine, record_id) == 4  # nothing compacted
 
             frozen = await manager.open(record_id)
-            assert frozen.frozen and frozen.snapshot().jsonld == approved
+            assert frozen.frozen and frozen.snapshot(NOTHING_KNOWN).jsonld == approved
             (event,) = [e for e in events(logs, "draft_frozen") if e["reason"] == "uncompactable"]
             assert event["record_id"] == str(record_id)
             with pytest.raises(FrozenDraftError):

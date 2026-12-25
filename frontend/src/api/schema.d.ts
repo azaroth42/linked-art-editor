@@ -761,9 +761,29 @@ export interface paths {
         };
         /**
          * Vocab Entity Labels
-         * @description Class, label, Value Set memberships and metatypes of each known URI, in URI order.
+         * @description Class, label, Value Sets, metatypes and equivalents of each known URI, in URI order.
          */
         get: operations["vocab_entity_labels_api_vocab_entity_labels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vocab/recognised-concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recognised Concepts
+         * @description The records here that stand for a language, Primary Name or another recognised concept.
+         */
+        get: operations["recognised_concepts_api_vocab_recognised_concepts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2090,6 +2110,12 @@ export interface components {
             updated_at: string;
         };
         /**
+         * Authority
+         * @description An authority whose records a card links to, in the order they are listed.
+         * @enum {string}
+         */
+        Authority: "aat" | "ulan" | "tgn" | "lcsh" | "lcnaf";
+        /**
          * AutocompleteResult
          * @description One entity in the answer of ``GET /api/search/autocomplete``.
          */
@@ -2522,6 +2548,17 @@ export interface components {
             label: string | null;
         };
         /**
+         * CardEquivalent
+         * @description The record of the same entity in an authority.
+         */
+        CardEquivalent: {
+            authority: components["schemas"]["Authority"];
+            /** Identifier */
+            identifier: string;
+            /** Uri */
+            uri: string;
+        };
+        /**
          * CardIdentifier
          * @description An identifier of the entity.
          */
@@ -2936,6 +2973,8 @@ export interface components {
             classifications?: components["schemas"]["CardConcept"][];
             /** Identifiers */
             identifiers?: components["schemas"]["CardIdentifier"][];
+            /** Equivalents */
+            equivalents?: components["schemas"]["CardEquivalent"][];
             /** Description */
             description?: string | null;
             /** Image */
@@ -2962,6 +3001,8 @@ export interface components {
             vocab_ids: string[];
             /** Metatype Uris */
             metatype_uris: string[];
+            /** Equivalents */
+            equivalents?: string[];
         };
         /**
          * Facet
@@ -3827,6 +3868,16 @@ export interface components {
             } | null;
             /** Output Tail */
             output_tail: string | null;
+        };
+        /**
+         * RecognisedConceptsBody
+         * @description The concept records here that stand for a recognised concept.
+         */
+        RecognisedConceptsBody: {
+            /** Known */
+            known: {
+                [key: string]: string[];
+            };
         };
         /**
          * RecordCreate
@@ -6275,6 +6326,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    recognised_concepts_api_vocab_recognised_concepts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognisedConceptsBody"];
+                };
+            };
+            /** @description If-None-Match matched */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

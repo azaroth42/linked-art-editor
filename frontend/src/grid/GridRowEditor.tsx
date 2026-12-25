@@ -8,6 +8,7 @@ import { useAuth } from "../app/useAuth.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { useRecordDoc } from "../crdt/useRecordDoc.ts";
 import { type GridColumnSlot, useProfileWidgetEnv } from "../editor/profileSlots.ts";
+import { FormReadyContext } from "../editor/valuesFirst.ts";
 import { widgetFor } from "../editor/widgets/registry.ts";
 import { WidgetEnvContext } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
@@ -115,16 +116,18 @@ export function GridRowEditor({
         </div>
       </th>
       {doc !== null && live.session !== null ? (
-        <OpenCells
-          doc={doc}
-          origin={live.session.localOrigin}
-          disabled={disabled}
-          profile={profile}
-          columns={columns}
-          bundle={bundle}
-          refLabels={refLabels}
-          profileClasses={profileClasses}
-        />
+        <FormReadyContext.Provider value={live.synced}>
+          <OpenCells
+            doc={doc}
+            origin={live.session.localOrigin}
+            disabled={disabled}
+            profile={profile}
+            columns={columns}
+            bundle={bundle}
+            refLabels={refLabels}
+            profileClasses={profileClasses}
+          />
+        </FormReadyContext.Provider>
       ) : (
         <td colSpan={columns.length} className="text-ink-muted">
           {t("row.connecting")}

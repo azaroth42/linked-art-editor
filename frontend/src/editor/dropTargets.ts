@@ -25,7 +25,8 @@
  *
  * Every other widget (text, dates, dimensions, statements, lists of events, digital objects)
  * takes no drop. Every write is keyed by the payload's URI: a reference the target already holds is
- * left as it is ("present"), so dropping twice changes nothing.
+ * left as it is ("present"), so dropping twice changes nothing. So is, in a list of concepts, one
+ * that names the same concept by another address (`sameConcept.ts`).
  */
 import type * as Y from "yjs";
 
@@ -36,7 +37,9 @@ import { addAssigner } from "../widgets/assignments.ts";
 import { classificationGroups, type ClassificationGroup } from "../widgets/classifications.ts";
 import { referencesAt, replaceReferences, setReference } from "../widgets/edits.ts";
 import { addAgentContributor, AGENT_CLASSES } from "../widgets/production.ts";
+import { findSame, isConceptList } from "../widgets/sameConcept.ts";
 import type { RefPayload } from "../workbench/refPayload.ts";
+import { type EquivalentsOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import {
   type EntityLabelRouting,
   getVocabulary,
@@ -266,14 +269,33 @@ function newReference(payload: RefPayload) {
 }
 
 /**
+ * The URIs whose equivalents decide whether `target` has the concept `payload` already: none
+ * unless it is a list of concepts that holds something.
+ */
+export function comparedUris(doc: Y.Doc, target: DropTarget, payload: RefPayload): string[] {
+  const { kind, slot } = target;
+  if (
+    (kind !== "classification" && kind !== "reference") ||
+    !slot.multiple ||
+    !isConceptList(slot.path)
+  ) {
+    return [];
+  }
+  const held = referencesAt(doc, slot.path, null).map(({ reference }) => reference.id);
+  return held.length === 0 ? [] : [payload.id, ...held];
+}
+
+/**
  * Write `payload` into `target` of the record `doc` holds, as one transaction with `origin` (the
- * session's local origin, so one undo step). Idempotent: keyed by the payload's URI.
+ * session's local origin, so one undo step). Idempotent: keyed by the payload's URI and, in a list
+ * of concepts, by what `equivalentsOf` says of the {@link comparedUris}.
  */
 export function applyDrop(
   doc: Y.Doc,
   target: DropTarget,
   payload: RefPayload,
   origin: object,
+  equivalentsOf: EquivalentsOf = NOTHING_KNOWN,
 ): DropResult {
   const { slot } = target;
   const reference = newReference(payload);
@@ -287,7 +309,8 @@ export function applyDrop(
     }
     case "classification":
     case "reference": {
-      if (referencesAt(doc, slot.path, null).some((held) => held.reference.id === payload.id)) {
+      const held = referencesAt(doc, slot.path, null).map(({ reference: value }) => value);
+      if (findSame(held, payload.id, equivalentsOf) !== null) {
         return "present";
       }
       doc.transact(() => {

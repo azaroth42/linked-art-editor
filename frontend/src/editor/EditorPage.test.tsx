@@ -88,9 +88,14 @@ function liveDraft(doc: Y.Doc): RecordDoc {
   };
 }
 
-function renderEditor(labelLanguage: string, document: JsonObject = RECORD) {
+function renderEditor(
+  labelLanguage: string,
+  document: JsonObject = RECORD,
+  live: Partial<RecordDoc> = {},
+  recognised: () => Response | Promise<Response> = () => Response.json({ known: {} }),
+) {
   const doc = hydrate(document);
-  mocked.live = liveDraft(doc);
+  mocked.live = { ...liveDraft(doc), ...live };
   mocked.checked = [];
   stubFetch({
     "GET /auth/me": () => Response.json(EDITOR),
@@ -98,6 +103,7 @@ function renderEditor(labelLanguage: string, document: JsonObject = RECORD) {
       Response.json(project(doc), {
         headers: { "X-Draft-Epoch": "3", "X-Label-Language": labelLanguage },
       }),
+    "GET /api/vocab/recognised-concepts": recognised,
     "GET /api/profiles/HumanMadeObject": () => Response.json(PROFILE),
     "GET /api/profiles/schema/HumanMadeObject": () =>
       Response.json(servedSchema("HumanMadeObject")),
@@ -128,6 +134,21 @@ afterEach(() => {
 });
 
 describe("EditorPage", () => {
+  it.each([
+    [4423, true],
+    [4404, false],
+  ])("after a close with %i, discarding is possible: %s", async (closeCode, possible) => {
+    renderEditor("en", RECORD, { connected: false, synced: false, closeCode });
+    const discard = await screen.findByRole("button", { name: "Discard draft" });
+    expect(discard.hasAttribute("disabled")).toBe(!possible);
+    expect(screen.getByRole("button", { name: "Publish…" }).hasAttribute("disabled")).toBe(true);
+    if (possible) {
+      expect(screen.getByTestId("connection-status").textContent).toContain(
+        "This draft is damaged and cannot be opened.",
+      );
+    }
+  });
+
   it("the editor derives with the label language of the record it loaded", async () => {
     const doc = renderEditor("fr");
     expect(await rawLabel()).toBe("La Ronde de nuit");
@@ -145,6 +166,43 @@ describe("EditorPage", () => {
     expect(await rawLabel()).toBe("The Night Watch");
     await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
     expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
+  });
+});
+
+describe("EditorPage with concepts that are records here (contract 1.19c)", () => {
+  const PREFERRED = "https://data.test/id/preferred-terms";
+  const LOCAL = {
+    ...RECORD,
+    identified_by: [
+      { type: "Name", content: "Nachtwacht" },
+      {
+        type: "Name",
+        content: "The Night Watch",
+        classified_as: [{ id: PREFERRED, type: "Type" }],
+      },
+    ],
+  };
+
+  it("derives nothing before it knows them, then the label the server gives", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    renderEditor("en", LOCAL, {}, () => waiting);
+    await screen.findByRole("heading", { level: 1, name: "Edit record" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole("button", { name: "Show JSON-LD" })).toBeNull();
+    expect(mocked.checked).toEqual([]);
+    answer(Response.json({ known: { [PREFERRED]: [PRIMARY_NAME] } }));
+    await screen.findByRole("heading", { level: 1, name: "The Night Watch, Human-Made Object" });
+    expect(await rawLabel()).toBe("The Night Watch");
+    await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
+    expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
+  });
+
+  it("opens without them when they cannot be read", async () => {
+    renderEditor("en", LOCAL, {}, () => new Response(null, { status: 503 }));
+    expect(await rawLabel()).toBe("Nachtwacht");
   });
 });
 

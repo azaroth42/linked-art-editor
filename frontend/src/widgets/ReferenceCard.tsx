@@ -2,6 +2,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { BADGE_NEUTRAL, RECORD_ADDRESS, STANDALONE_LINK } from "../app/styles.ts";
+import { useAuth } from "../app/useAuth.ts";
 import { editorPath, publicRecordPath } from "../editor/links.ts";
 import { useFormatters } from "../i18n/useFormatters.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
@@ -39,9 +40,11 @@ function CardLink({ href, children }: { href: string; children: ReactNode }) {
 /**
  * The core details of a referenced entity: name, class, types, what tells it apart (life dates,
  * the place or concept it is under), identifiers, a description, a small image, its address and
- * where it is from; then the way to the whole of it. A record here opens in the editor, and on
- * its public page once it is published; anything else at its own address. All of them open in a
- * new tab, so that the form stays where it is.
+ * where it is from; its records in the AAT, ULAN, TGN, LCSH and LCNAF; then the way to the whole of
+ * it. A record here has a link to its public page, once it is published, and, for those who may
+ * edit, a button that opens the editor (which starts a draft); anything else opens at its own
+ * address (once: a term of an authority is already among those records). All of them open in a new
+ * tab, so that the form stays where it is.
  */
 export function ReferenceCard({ uri, name }: { uri: string; name: string }) {
   const { t } = useTranslation("editor");
@@ -73,6 +76,7 @@ export function ReferenceCard({ uri, name }: { uri: string; name: string }) {
 function Details({ card, asked, name }: { card: EntityCard; asked: string; name: string }) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
+  const { can } = useAuth();
   const language = useLanguage();
   const { formatList } = useFormatters();
   const [imageFailed, setImageFailed] = useState(false);
@@ -90,13 +94,23 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
   const identifiers = card.identifiers ?? [];
   const image = card.image ?? null;
   const recordId = card.record_id ?? null;
-  const outside = recordId === null && card.kind !== "deleted" && httpUrl(card.uri) !== null;
+  const title = card.label ?? name;
+  /** A record that was never published has no public page. */
+  const viewable = card.kind === "record" && recordId !== null;
+  const editable = recordId !== null && can("edit_draft");
+  // The server gives only addresses in the five authorities; nothing else becomes a link here.
+  const equivalents = (card.equivalents ?? []).filter(({ uri }) => httpUrl(uri) !== null);
+  const outside =
+    recordId === null &&
+    card.kind !== "deleted" &&
+    httpUrl(card.uri) !== null &&
+    !equivalents.some(({ uri }) => uri === card.uri);
 
   return (
     <>
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 grow flex-col items-start gap-1">
-          <p className="font-serif text-lg leading-snug wrap-anywhere">{card.label ?? name}</p>
+          <p className="font-serif text-lg leading-snug wrap-anywhere">{title}</p>
           <div className="flex flex-wrap gap-1.5">
             {typeof card.type === "string" && (
               <span className={BADGE_NEUTRAL}>
@@ -118,6 +132,7 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
         )}
       </div>
       {card.kind === "unknown" && <p className={HELP}>{t("widgets.card.unknown_help")}</p>}
+      {card.kind === "draft" && <p className={HELP}>{t("widgets.card.draft_help")}</p>}
       {card.kind === "deleted" && <p className={HELP}>{t("widgets.card.deleted_help")}</p>}
       {card.uri !== asked && <p className={HELP}>{t("widgets.card.moved")}</p>}
       {typeof card.description === "string" && <p>{card.description}</p>}
@@ -138,19 +153,49 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
             </Row>
           );
         })}
+        {equivalents.length > 0 && (
+          <Row term={t("widgets.card.equivalents")}>
+            <span className="flex flex-wrap gap-x-4">
+              {equivalents.map(({ authority, identifier, uri }) => (
+                <CardLink key={uri} href={uri}>
+                  {t(`widgets.card.authority.${authority}`, { id: identifier })}
+                </CardLink>
+              ))}
+            </span>
+          </Row>
+        )}
         <Row term={t("widgets.card.address")}>
           <span className={`${RECORD_ADDRESS} whitespace-normal`}>{card.uri}</span>
         </Row>
       </dl>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-2">
-        {recordId !== null && (
-          <CardLink href={editorPath(recordId)}>{t("widgets.card.open_record")}</CardLink>
-        )}
-        {card.kind === "record" && recordId !== null && (
-          <CardLink href={publicRecordPath(recordId)}>{t("widgets.card.public_page")}</CardLink>
-        )}
-        {outside && <CardLink href={card.uri}>{t("widgets.card.open_address")}</CardLink>}
-      </div>
+      {(viewable || editable || outside) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2.5">
+          {viewable && (
+            <a
+              href={publicRecordPath(recordId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("widgets.card.view_record_name", { name: title })}
+              className={STANDALONE_LINK}
+            >
+              {t("widgets.card.view_record")}
+            </a>
+          )}
+          {editable && (
+            // It goes to another page, so it is a link; it looks like a button because it is an act.
+            <a
+              href={editorPath(recordId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("widgets.card.edit_name", { name: title })}
+              className={SMALL_BUTTON}
+            >
+              {t("widgets.card.edit")}
+            </a>
+          )}
+          {outside && <CardLink href={card.uri}>{t("widgets.card.open_address")}</CardLink>}
+        </div>
+      )}
     </>
   );
 }

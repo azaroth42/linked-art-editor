@@ -10,10 +10,16 @@ export const LEARNING_ID = "01937a4e-0000-7000-8000-00000000f001";
 export const COGNITION_ID = "01937a4e-0000-7000-8000-00000000f002";
 export const CONCEPT_LEARNING_ID = "01937a4e-0000-7000-8000-00000000f003";
 
+/** `Cognition` in the Library of Congress Subject Headings. */
+export const COGNITION_LCSH = "http://id.loc.gov/authorities/subjects/sh85027742";
+
 /** A record whose broader concept is of the Getty AAT. */
 export const ELSEWHERE_ID = "01937a4e-0000-7000-8000-00000000f004";
 /** `bone`, the only term of the AAT the e2e database has ({@link GETTY_TERMS}). */
 export const GETTY_CONCEPT = "http://vocab.getty.edu/aat/300011798";
+
+/** The local record of `aat:300404670`, which the Value Set of title types calls Primary Name. */
+export const PREFERRED_TERMS_ID = "01937a4e-0000-7000-8000-00000000f005";
 
 /** A concept nothing here knows. */
 export const OUTSIDE_CONCEPT = "https://elsewhere.example.org/data/concept/af07aba1";
@@ -59,6 +65,10 @@ export const REFERENCE_RECORDS: object[] = [
       },
     ],
     broader: [{ id: `${READER_BASE_URI}${LEARNING_ID}`, type: "Type" }],
+    equivalent: [
+      { id: "http://www.wikidata.org/entity/Q2200417", type: "Type" },
+      { id: COGNITION_LCSH, type: "Type" },
+    ],
     referred_to_by: [
       {
         type: "LinguisticObject",
@@ -89,5 +99,8 @@ export const REFERENCE_RECORDS: object[] = [
   }),
   concept(ELSEWHERE_ID, "Bone carving", {
     broader: [{ id: GETTY_CONCEPT, type: "Type" }],
+  }),
+  concept(PREFERRED_TERMS_ID, "preferred terms", {
+    equivalent: [{ id: "http://vocab.getty.edu/aat/300404670", type: "Type" }],
   }),
 ];
