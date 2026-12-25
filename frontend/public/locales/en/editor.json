@@ -73,7 +73,7 @@
   "undo": "Undo",
   "redo": "Redo",
   "profile": {
-    "add_details": "Add details",
+    "add_details": "{count, plural, =0 {Add details} one {Add details (# with a value)} other {Add details (# with values)}}",
     "hide_details": "Hide details",
     "more_fields": "More fields",
     "load_error": "The editing form for this record cannot be loaded right now.",

@@ -1,6 +1,6 @@
 # ADR-0078: Refuse CRDT updates yrs cannot hold, from their bytes
 
-**Status:** Accepted · **Date:** 2026-12-24 · **Decided by:** Claude Opus 5.6 while fixing issue #345; one default waits for the owner (owner-questions B51) · **Recorded by:** Claude · **Amends:** ADR-0047 (item 4: completeness is judged only for updates that pass this), ADR-0070 (an update that lists a client twice is refused)
+**Status:** Accepted · **Date:** 2026-12-24 · **Decided by:** Claude Opus 5.6 while fixing issue #345; damaged drafts opening read-only confirmed by Rob Sanderson 2026-12-24 (owner-questions B51) · **Recorded by:** Claude · **Amends:** ADR-0047 (item 4: completeness is judged only for updates that pass this), ADR-0070 (an update that lists a client twice is refused)
 
 ## Context
 Two updates of 24 to 30 bytes, sent by anyone with `edit_draft`, made a draft impossible to open: a struct at clock 2^32 - 1, then one of the same client at clock 0. The room accepted both. After that yrs panicked wherever the draft was encoded or loaded: sockets were dropped, `api` got no answer, and a restart did not help.

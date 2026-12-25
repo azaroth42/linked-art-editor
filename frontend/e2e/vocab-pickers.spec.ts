@@ -96,6 +96,10 @@ test("a gender is added by keyboard; an unbound classification goes to Other", a
   await page.keyboard.press("Delete");
   await expect(other).toBeHidden();
   await expect(raw).not.toContainText(unbound);
+
+  // Closed again, the button says that a field behind it holds a value (issue #373).
+  await classification.getByRole("button", { name: "Hide details" }).click();
+  await expect(details).toHaveAccessibleName("Add details (1 with a value)");
   await page.context().close();
 });
 

@@ -29,6 +29,7 @@ import {
   SlotListContext,
   type SlotOrder,
   slotOrder,
+  useFilledCount,
 } from "./valuesFirst.ts";
 import { widgetFor } from "./widgets/registry.ts";
 
@@ -179,9 +180,16 @@ function useExpandOnHover(sectionId: string, collapsed: boolean, expand: () => v
   };
 }
 
+/** "Add details", with how many of the fields behind it hold a value, if any (issue #373). */
+function AddDetailsLabel({ slots }: { slots: ProfileSlot[] }) {
+  const { t } = useTranslation("editor");
+  return t("profile.add_details", { count: useFilledCount(slots) });
+}
+
 /**
  * One profile section: its heading and slots. An `advanced` section shows only its heading
  * until "Add details" is pressed; in other sections only the `advanced` slots wait behind it.
+ * The button says how many of the fields it hides hold a value ({@link AddDetailsLabel}).
  * Either list of slots shows those with a value first ({@link SlotList}).
  * A slot a diagnostic asks for (`slotFocus.ts`) opens the details it waits behind, and so does
  * hovering the section for {@link EXPAND_DELAY} while dragging a workbench item; while dragging,
@@ -196,7 +204,10 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
   const [expanded, setExpanded] = useState(false);
   const advanced = section.advanced === true;
   const visible = advanced ? [] : section.slots.filter((slot) => !slot.advanced);
-  const hidden = advanced ? section.slots : section.slots.filter((slot) => slot.advanced);
+  const hidden = useMemo(
+    () => (advanced ? section.slots : section.slots.filter((slot) => slot.advanced)),
+    [advanced, section.slots],
+  );
   const { request } = useSlotFocus();
   const wanted = request !== null && hidden.some((slot) => slot.id === request.slotId);
   useEffect(() => {
@@ -238,7 +249,11 @@ export function ProfileSectionView({ section }: { section: ProfileSection }) {
               aria-controls={detailsId}
               onClick={() => setExpanded((open) => !open)}
             >
-              {t(expanded ? "profile.hide_details" : "profile.add_details")}
+              {expanded ? (
+                t("profile.hide_details")
+              ) : (
+                <AddDetailsLabel key={doc.guid} slots={hidden} />
+              )}
             </button>
           </div>
           <div id={detailsId} hidden={!expanded} className="w-full">
