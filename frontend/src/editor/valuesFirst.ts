@@ -9,19 +9,21 @@
  * is. A user who enters a list of fields before the facts arrive ends the wait: nothing moves
  * from then on. The order is that of the DOM, so reading and tab order follow it.
  */
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from "react";
 import type * as Y from "yjs";
 
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import { isInternalNodeIri } from "../crdt/hydrate.ts";
 import { getPath, valueToJson } from "../crdt/paths.ts";
+import { parsePath, type PathSegment } from "../crdt/pathSyntax.ts";
 import { recordMap } from "../crdt/project.ts";
 import { isObject } from "../crdt/rules.ts";
-import type { EntityLabels } from "../vocab/useEntityLabels.ts";
+import { eventAffects } from "../crdt/useYPath.ts";
+import { type EntityLabels, useEntityLabels } from "../vocab/useEntityLabels.ts";
 import { vocabIndex } from "../vocab/useVocabBundle.ts";
 import { bindingGroup, type ClassificationGroup } from "../widgets/classifications.ts";
 import { referencesAt } from "../widgets/edits.ts";
-import type { WidgetEnv } from "../widgets/environment.ts";
+import { useWidgetEnv, type WidgetEnv } from "../widgets/environment.ts";
 import { CONCEPT_PATH } from "../widgets/exhibition.ts";
 import type { Reference } from "../widgets/vocab.ts";
 
@@ -195,20 +197,28 @@ export interface SlotOrder extends FieldOrder {
   hosts: ReadonlyMap<string, string>;
 }
 
+/** Which slots of a list hold a value, and how the paths' other classifications are shown. */
+interface SlotValues {
+  /** The slots that show a value. */
+  filled: ReadonlySet<string>;
+  /** Those of `filled` that show both filled and empty classification cards. */
+  mixed: ReadonlySet<string>;
+  hosts: ReadonlyMap<string, string>;
+}
+
 /**
- * The order of `slots` for the values `env.doc` has now.
+ * What `slots` show of the values `env.doc` has now.
  *
  * Several slots may share one classification path (a person's Occupation and Nationality), and
  * one of them also shows "Other classifications". When that has a value, the last of them that
  * has a value of its own shows it, else the first, so that it is above the empty ones too. A slot
- * that shows both kinds of card comes last of those with a value: its empty cards begin the
- * empty fields.
+ * that shows both kinds of card is `mixed`.
  */
-export function slotOrder(
+function slotValues(
   env: WidgetEnv,
   slots: readonly ProfileSlot[],
   labels: EntityLabels,
-): SlotOrder {
+): SlotValues {
   const filled = new Set<string>();
   const mixed = new Set<string>();
   const hosts = new Map<string, string>();
@@ -246,6 +256,19 @@ export function slotOrder(
       }
     }
   }
+  return { filled, mixed, hosts };
+}
+
+/**
+ * The order of `slots` for the values `env.doc` has now. A slot that shows both filled and empty
+ * cards comes last of those with a value: its empty cards begin the empty fields.
+ */
+export function slotOrder(
+  env: WidgetEnv,
+  slots: readonly ProfileSlot[],
+  labels: EntityLabels,
+): SlotOrder {
+  const { filled, mixed, hosts } = slotValues(env, slots, labels);
   const last = slots.filter((slot) => mixed.has(slot.id));
   const order = valuesFirst(
     [...slots.filter((slot) => !mixed.has(slot.id)), ...last].map((slot) => ({
@@ -255,4 +278,63 @@ export function slotOrder(
   );
   // A slot with both kinds of card has the divider inside it.
   return { ...order, divideBefore: last.length > 0 ? null : order.divideBefore, hosts };
+}
+
+/** A number that changes when the values the widgets of `slots` show may have changed. */
+function changeCounter(doc: Y.Doc, slots: readonly ProfileSlot[]) {
+  const paths = slots.flatMap(shownPaths).map((path): PathSegment[] => {
+    try {
+      return parsePath(path);
+    } catch {
+      return []; // matches every change
+    }
+  });
+  let changes = 0;
+  return {
+    getSnapshot: () => changes,
+    subscribe(onChange: () => void): () => void {
+      const target = recordMap(doc);
+      const observer = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
+        if (events.some((event) => paths.some((segments) => eventAffects(event, segments)))) {
+          changes += 1;
+          onChange();
+        }
+      };
+      target.observeDeep(observer);
+      // Catch up on anything that changed between the first read and the subscription.
+      changes += 1;
+      onChange();
+      return () => target.unobserveDeep(observer);
+    },
+  };
+}
+
+/**
+ * How many of `slots` hold a value (what "Add details" says is behind it, issue #373), kept
+ * current. It is 0 until the record has loaded; while the facts of a new classification are on
+ * their way, the last number stays.
+ */
+export function useFilledCount(slots: readonly ProfileSlot[]): number {
+  const env = useWidgetEnv();
+  const { doc } = env;
+  const ready = useContext(FormReadyContext);
+  const store = useMemo(() => changeCounter(doc, slots), [doc, slots]);
+  const changes = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const uris = useMemo(
+    () => classificationUris(doc, slots),
+    // `changes` stands for the content of `doc`.
+    [doc, slots, changes],
+  );
+  const labels = useEntityLabels(uris);
+  const known = ready && (labels.isError || uris.every((uri) => labels.known.has(uri)));
+  const current = useMemo(
+    () => (known ? slotValues(env, slots, labels).filled.size : null),
+    // `changes` stands for the content of `doc`.
+    [known, env, slots, labels, changes],
+  );
+  const [last, setLast] = useState(0);
+  if (current !== null && current !== last) {
+    setLast(current);
+  }
+  return current ?? last;
 }

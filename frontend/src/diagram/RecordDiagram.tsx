@@ -119,7 +119,7 @@ export function RecordDiagram({
         clearTimeout(timer);
       }
     };
-  }, [open, ready, doc, labelLanguage]);
+  }, [open, ready, doc, labelLanguage, known]);
 
   const model = useMemo<DiagramModel | null>(
     () => (document_ === null ? null : buildDiagram(document_, mode)),
