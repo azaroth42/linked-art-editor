@@ -327,6 +327,22 @@ contract 1.19c, ADR-0082; not built yet). Items 1, 2 and 4 are answered; two hav
 - Item 5: with local concepts recognised, about 6 % of the loaded objects get the check
   `LAE-SHACL-003`, which was silent before. Default: it stays a warning.
 
+**B57. Agents: accounts, log, limits, pause** (Step 3.4, detail: `questions.md` "Step 3.4";
+contract 3.4, ADR-0083; **a proposal, not built**). An agent gets its own account and can be used
+only through the one agent entrance, where every call is written down before it runs. Six points:
+1. Starting limits per agent: 60 calls a minute and 10,000 a day for the small models, 30 and 5,000
+   for the reviewing ones, 50 automatic merges a day, $5 and $10 of paid model use a day. All can be
+   changed per agent. Default: these.
+2. Editors may stop all agents or automatic merging at once; only a System Admin may start them
+   again or change limits. Default: yes.
+3. The log of agent calls is kept for good (under 1 GB a year at 2,000 calls a day). Default: yes.
+4. An agent's token expires after 90 days and must be renewed. Default: 90 days.
+5. An agent that keeps hitting its limit, mostly fails, is used where agents do not belong, or had
+   three merges undone in a week is stopped without anyone pressing a button, and the person
+   responsible is told. Default: yes.
+6. A person may let an AI program (Claude Desktop, say) work with that person's own token. It then
+   has that person's rights, is limited and recorded like an agent, and Pause stops it too.
+   Default: allowed.
 **B58. Long-running work of agents** (Step 3.7, detail: `questions.md` "Step 3.7"; contract 3.7,
 ADR-0084; **a proposal, not built**). Work on many records, such as translating a set, runs in the
 background, item by item. It can be watched and cancelled, and it goes on after a restart. Four

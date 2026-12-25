@@ -15,7 +15,7 @@ The Opus implementer builds to the contract and stops to report if the contract 
 
 ## Later than the step contracts
 
-Contracts that change something already built carry the step they belong to plus a letter.
+Contracts that change something already built carry the step they belong to plus a letter. The table also lists the contracts of Phase 3.
 
 | Contract | Issue | Subject |
 | :-- | :-- | :-- |
@@ -24,4 +24,5 @@ Contracts that change something already built carry the step they belong to plus
 | `1.19c-language-and-equivalents.md` | #368 | one language order; concepts recognised through `equivalent`; a user's languages (ADR-0082) |
 | `2.20c-postgres-autocomplete.md` | #304 | autocomplete from PostgreSQL names tables (ADR-0073) |
 | `2.20d-search-flattened.md` | #305, #318, #306 | faceted search on flattened triples; one update per batch (ADR-0074) |
+| `3.4-agent-identities.md` | #61 | agent service accounts, audit log, limits, circuit breaker (ADR-0083). Proposed: waits for the owner |
 | `3.7-agent-jobs.md` | #64 | `agent_jobs`: the queue for requested work, leases, a row per item (ADR-0084). Proposed: waits for the owner |
