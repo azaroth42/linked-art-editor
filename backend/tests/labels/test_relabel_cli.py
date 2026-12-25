@@ -39,7 +39,7 @@ def settings_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch
     """Clear the cached settings around a test that sets ``LAE_*`` variables; keep the log lines
     out of stdout, where the summary is printed."""
     get_settings.cache_clear()
-    monkeypatch.setattr(lae.cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(lae.cli, "configure_logging", lambda level, stream=None: None)
     with structlog.testing.capture_logs():
         yield monkeypatch
     get_settings.cache_clear()
@@ -117,6 +117,65 @@ async def test_exit_code_1_when_rows_were_skipped(
     )
     assert await asyncio.to_thread(main, ["relabel"]) == 0
     assert await defaults(db_url) == seeded
+
+
+async def test_the_check_exits_1_on_a_difference_and_0_after_a_run(
+    seeded: dict[str, str],
+    settings_env: pytest.MonkeyPatch,
+    db_url: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings_env.setenv("LAE_LABEL_LANGUAGE", "fr")
+    before = await defaults(db_url)
+    for argv in (["relabel", "--check"], ["relabel", "--check", "--sample", "10"]):
+        assert await asyncio.to_thread(main, argv) == 1
+        captured = capsys.readouterr()
+        assert json.loads(captured.out)["differences"] == 2
+        assert captured.err.strip() == (
+            "lae relabel: 2 of 2 rows are not what this code would write; run lae relabel"
+        )
+    assert await defaults(db_url) == before
+
+    assert await asyncio.to_thread(main, ["relabel", "--if-stale"]) == 0
+    assert json.loads(capsys.readouterr().out)["changed_total"] == 2
+    assert await asyncio.to_thread(main, ["relabel", "--if-stale"]) == 0
+    assert json.loads(capsys.readouterr().out)["up_to_date"] is True
+    assert await asyncio.to_thread(main, ["relabel", "--check"]) == 0
+    assert await asyncio.to_thread(main, ["relabel", "--since", "2026-12-24T03:00"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "" and '"since": "2026-12-24T03:00:00+00:00"' in captured.out
+
+
+async def test_an_interrupted_run_says_so(
+    seeded: dict[str, str], settings_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def interrupted(*args: Any, **kwargs: Any) -> None:
+        raise KeyboardInterrupt
+
+    settings_env.setattr(relabel_module, "relabel", interrupted)
+    assert await asyncio.to_thread(main, ["relabel"]) == 1
+    assert capsys.readouterr().err.strip() == "lae relabel: interrupted; run the command again"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--sample", "5"],
+        ["--check", "--dry-run"],
+        ["--check", "--report", "x"],
+        ["--check", "--if-stale"],
+        ["--since", "yesterday"],
+        ["--check", "--sample", "0"],
+    ],
+)
+def test_options_that_do_not_go_together(
+    argv: list[str], settings_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        code = main(["relabel", *argv])
+    except SystemExit as error:
+        code = error.code
+    assert code == 2 and capsys.readouterr().err
 
 
 async def test_a_failing_run_exits_1_and_keeps_its_batches(

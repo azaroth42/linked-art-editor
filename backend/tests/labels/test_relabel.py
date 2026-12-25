@@ -60,7 +60,18 @@ SUMMARY_KEYS = {
     "retried",
     "skipped_locked",
     "gone",
+    "since",
+    "started_at",
+    "changed_labels",
+    "changed_default_label",
+    "not_in_file",
+    "unread",
+    "sidecars",
+    "up_to_date",
+    "stopped",
     "registry_touched",
+    "state_written",
+    "complete",
     "report",
     "seconds",
 }
@@ -162,6 +173,8 @@ def adds_up(summary: dict[str, Any]) -> bool:
         + summary["unchanged"]
         + summary["no_record"]
         + summary["kept"]
+        + summary["not_in_file"]
+        + summary["unread"]
         + summary["skipped_locked"]
         + summary["gone"]
         and summary["changed_total"] == sum(summary["changed"].values())
@@ -181,6 +194,11 @@ async def publish_a_person(served: Served, network: Network, engine: AsyncEngine
         editor.id,
         lambda doc: ops.add_node(doc, "identified_by", {"type": "Name", "content": "Babbage"}),
     )
+
+
+def with_pause(pause: Any) -> SimpleNamespace:
+    """``asyncio`` for ``relabel_module``, with another ``sleep``."""
+    return SimpleNamespace(sleep=pause, to_thread=asyncio.to_thread)
 
 
 class HeldLock:
@@ -264,7 +282,7 @@ async def test_the_default_label_becomes_what_publish_would_write(
         assert [row["default_label"] for row in found] == [mona_lisa]
 
 
-async def test_relabel_writes_only_default_label(
+async def test_relabel_writes_only_the_two_columns_and_its_state(
     clean: None,
     served: Served,
     network: Network,
@@ -276,7 +294,7 @@ async def test_relabel_writes_only_default_label(
     await publish_a_person(served, network, db_engine)
     await import_registry(db_engine)
     await put_label(db_url, f"{AAT}1", {"en": "paintings", "fr": "peintures"}, "paintings")
-    # A local row whose labels are not what its record gives: recomputing them would show.
+    # A local row whose labels are not what its record gives (contract 1.19c: both columns).
     await put_local(db_url, bilingual("https://ex.org/b1", "The Bridge", "Le Pont"))
     await fetch(
         db_url,
@@ -297,11 +315,16 @@ async def test_relabel_writes_only_default_label(
     assert len(changed) == summary["changed_total"]
     assert {"https://ex.org/b1", f"{AAT}1"} <= changed
     for uri, row in before.items():
-        assert {k: v for k, v in after[uri].items() if k != "default_label"} == {
-            k: v for k, v in row.items() if k != "default_label"
+        kept = {"default_label"} if uri != "https://ex.org/b1" else {"default_label", "labels"}
+        assert {k: v for k, v in after[uri].items() if k not in kept} == {
+            k: v for k, v in row.items() if k not in kept
         }, uri
-    assert after["https://ex.org/b1"]["labels"] == {"xx": "by hand"}
-    assert await dump_all(db_url) == tables_before
+    assert after["https://ex.org/b1"]["labels"] == {"en": "The Bridge", "fr": "Le Pont"}
+    tables_after = await dump_all(db_url)
+    [state] = [row for row in tables_after["sync_state"] if row not in tables_before["sync_state"]]
+    assert json.loads(state)["key"] == "labels"
+    tables_after["sync_state"].remove(state)
+    assert tables_after == tables_before
     vocabularies_after = await dump(db_url, "vocabularies")
     moved = [
         (json.loads(old), json.loads(new))
@@ -462,7 +485,9 @@ async def test_a_deferred_row_is_relabelled_on_a_retry_pass(
             pauses.append(seconds)
             await held.release()
 
-        monkeypatch.setattr(relabel_module, "asyncio", SimpleNamespace(sleep=pause))
+        monkeypatch.setattr(
+            relabel_module, "asyncio", SimpleNamespace(sleep=pause, to_thread=asyncio.to_thread)
+        )
         summary = await asyncio.wait_for(run(db_url, "fr", retry_pause=1.5), 30)
 
     assert pauses == [1.5]
@@ -523,7 +548,9 @@ async def test_a_row_held_throughout_gets_exactly_the_retry_passes(
     async def pause(seconds: float) -> None:
         pauses.append(seconds)
 
-    monkeypatch.setattr(relabel_module, "asyncio", SimpleNamespace(sleep=pause))
+    monkeypatch.setattr(
+        relabel_module, "asyncio", SimpleNamespace(sleep=pause, to_thread=asyncio.to_thread)
+    )
     async with HeldLock(db_url, f"{AAT}1"):
         summary = await asyncio.wait_for(
             run(db_url, "fr", retry_passes=retry_passes, retry_pause=0.5), 30
@@ -637,7 +664,11 @@ async def test_the_report_lists_each_change(clean: None, db_url: str, tmp_path: 
     report = tmp_path / "relabel.jsonl"
     summary = await run(db_url, "fr", batch=2, report_path=report)
     assert summary["report"] == str(report)
-    assert report_lines(report) == [
+    lines = report_lines(report)
+    assert (
+        lines[0]["old_labels"] == lines[0]["new_labels"] == {"en": "paintings", "fr": "peintures"}
+    )
+    assert [{k: line[k] for k in ("uri", "source", "old", "new")} for line in lines] == [
         {"uri": f"{AAT}1", "source": "aat", "old": "paintings", "new": "peintures"},
         {"uri": "https://ex.org/a1", "source": "local", "old": "The Bridge", "new": "Le Pont"},
         {"uri": "https://ex.org/w2", "source": "wikidata", "old": "w2", "new": "Peinture"},
@@ -660,7 +691,7 @@ async def test_the_summary_adds_up(
         return uris
 
     monkeypatch.setattr(relabel_module, "_page", page_then_delete)
-    async with HeldLock(db_url, f"{AAT}2"):
+    async with HeldLock(db_url, f"{AAT}1"):
         summary = await asyncio.wait_for(run(db_url, "fr", batch=3), 30)
 
     assert set(summary) == SUMMARY_KEYS
@@ -670,7 +701,8 @@ async def test_the_summary_adds_up(
     assert counts(summary) == {
         **SEVEN_UNDER_FR,
         "rows": 8,
-        "unchanged": 1,
+        "changed": {"local": 1, "wikidata": 1},
+        "changed_total": 2,
         "skipped_locked": 1,
         "gone": 1,
     }
@@ -687,6 +719,7 @@ def event_named(logs: Sequence[MutableMapping[str, Any]], name: str) -> list[Any
 async def test_the_log_names_the_language_and_the_counts_and_no_label_text(
     clean: None, db_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(relabel_module, "PROGRESS_SECONDS", 0.0)
     expected = await seed_seven(db_url)
     for n in range(4):
         await put_label(db_url, f"{AAT}5{n}", {"en": f"filler {n}"}, f"filler {n}")
@@ -703,8 +736,10 @@ async def test_the_log_names_the_language_and_the_counts_and_no_label_text(
     [finished] = event_named(logs, "relabel_finished")
     assert {k: finished[k] for k in SUMMARY_KEYS} == summary
     assert finished["operator"] == started["operator"]
-    [progress] = event_named(logs, "relabel_progress")  # after the tenth batch of eleven
-    assert (progress["rows"], progress["deferred"]) == (10, 0)
+    progress = event_named(logs, "relabel_progress")
+    assert [(entry["rows"], entry["deferred"]) for entry in progress] == [
+        (n, 0) for n in range(1, 12)
+    ]
     assert not event_named(logs, "relabel_failed")
     texts = {"Le Pont", "The Bridge", "peintures", "paintings", "Peinture", "Ada", "Orphan"}
     texts |= set(expected.values()) - {"w1"}  # "w1" is also part of a URI, which may be logged

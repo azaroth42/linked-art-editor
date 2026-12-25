@@ -53,6 +53,18 @@ async def serve(
             yield client
 
 
+@pytest.fixture(autouse=True)
+def labels_are_fresh(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the ``labels`` component as ``sync_ok`` pins ``sync`` (rows of other tests), where
+    there is a database; its own tests are in ``tests/labels/test_labels_state.py``."""
+    if "db_url" in request.fixturenames:
+
+        async def check_labels(engine: object, label_language: str) -> str:
+            return "ok"
+
+        monkeypatch.setattr(lae.app, "check_labels", check_labels)
+
+
 def pin_sync(monkeypatch: pytest.MonkeyPatch, result: ComponentStatus) -> None:
     async def check_sync(engine: object) -> ComponentStatus:
         return result
@@ -81,7 +93,12 @@ async def test_ready_is_503_naming_postgres_and_sync_when_postgres_is_down() -> 
         "status": "unavailable",
         "failing": ["postgres", "sync"],
         "degraded": [],
-        "components": {"postgres": "error", "qlever": "not_configured", "sync": "error"},
+        "components": {
+            "postgres": "error",
+            "qlever": "not_configured",
+            "sync": "error",
+            "labels": "unknown",
+        },
     }
 
 
@@ -94,7 +111,7 @@ async def test_ready_is_200_with_postgres_up_and_qlever_not_configured(db_url: s
         "status": "ok",
         "failing": [],
         "degraded": [],
-        "components": {"postgres": "ok", "qlever": "not_configured", "sync": "ok"},
+        "components": {"postgres": "ok", "qlever": "not_configured", "sync": "ok", "labels": "ok"},
     }
 
 
@@ -113,7 +130,7 @@ async def test_ready_is_200_with_postgres_and_qlever_up(db_url: str) -> None:
         "status": "ok",
         "failing": [],
         "degraded": [],
-        "components": {"postgres": "ok", "qlever": "ok", "sync": "ok"},
+        "components": {"postgres": "ok", "qlever": "ok", "sync": "ok", "labels": "ok"},
     }
     [request] = seen
     assert request.method == "GET"
@@ -146,7 +163,7 @@ async def test_ready_is_503_naming_qlever_when_qlever_fails(
         "status": "unavailable",
         "failing": ["qlever"],
         "degraded": [],
-        "components": {"postgres": "ok", "qlever": "error", "sync": "ok"},
+        "components": {"postgres": "ok", "qlever": "error", "sync": "ok", "labels": "ok"},
     }
 
 
@@ -181,7 +198,12 @@ async def test_a_degraded_sync_queue_keeps_ready_at_200(
         "status": "degraded",
         "failing": [],
         "degraded": ["sync"],
-        "components": {"postgres": "ok", "qlever": "not_configured", "sync": "degraded"},
+        "components": {
+            "postgres": "ok",
+            "qlever": "not_configured",
+            "sync": "degraded",
+            "labels": "ok",
+        },
     }
 
 

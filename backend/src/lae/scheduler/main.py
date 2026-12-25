@@ -38,6 +38,7 @@ from lae.autocomplete import jobs as autocomplete_jobs
 from lae.collab import summary
 from lae.crdt.server import EXIT_CONFIG_ERROR, TOKEN_REQUIRED_ENVS
 from lae.db.session import create_engine, create_sessionmaker
+from lae.labels import jobs as labels_jobs
 from lae.logging import get_logger
 from lae.net.internal import internal_client
 from lae.scheduler import reaper
@@ -78,6 +79,8 @@ def registered_jobs(settings: Settings) -> list[Job]:
     - ``autocomplete_index``, every 10 minutes: indexes the names a sidecar load left pending;
       ``autocomplete_audit``, daily: fills what is missing and audits a sample
       (``lae.autocomplete.jobs``, issue #304).
+    - ``labels_refresh``, daily: recomputes the stored labels if they are stale
+      (``lae.labels.jobs``, issue #368).
     - ``backup_incremental`` (daily), ``backup_full`` and ``backup_verify`` (weekly), only when
       ``LAE_BACKUP_STANZA`` is set (``lae.backup.jobs``, Step 2.19).
     """
@@ -112,6 +115,7 @@ def registered_jobs(settings: Settings) -> list[Job]:
             autocomplete_jobs.audit_job,
             DailyAt(autocomplete_jobs.AUDIT_TIME),
         ),
+        Job(labels_jobs.JOB_NAME, labels_jobs.refresh_job, DailyAt(labels_jobs.JOB_TIME)),
         *backup_jobs(settings),
     ]
 
