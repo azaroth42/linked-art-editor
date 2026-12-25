@@ -38,12 +38,11 @@ from lae.api.errors import ApiError
 from lae.api.public import if_none_match
 from lae.app import get_app_settings
 from lae.auth import CurrentUser, current_user
-from lae.autocomplete.store import driver_connection
 from lae.db.session import get_session
 from lae.logging import bind_log_context
 from lae.settings import Settings
 from lae.vocab.membership import UnknownVocabularyError
-from lae.vocab.recognised import load_recognised
+from lae.vocab.recognised import recognised_in
 from lae.vocab.service import (
     EntityLabelFacts,
     TermOption,
@@ -123,7 +122,7 @@ async def recognised_concepts(
 ) -> Response:
     """The records here that stand for a language, Primary Name or another recognised concept."""
     bind_log_context(user_id=user.id)
-    known = (await load_recognised(await driver_connection(session))).known
+    known = await recognised_in(session)
     body = orjson.dumps({"known": {uri: sorted(known[uri]) for uri in sorted(known)}})
     etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
     headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL}

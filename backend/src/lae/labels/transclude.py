@@ -54,15 +54,16 @@ def resolve_label(
     return default_label if match is None else match
 
 
-def label_language(labels: Mapping[str, str], label: str) -> str | None:
-    """Return the tag of ``label`` among ``labels`` (first in tag order), else ``None``.
+def label_language(
+    labels: Mapping[str, str], label: str, locale_chain: Sequence[str]
+) -> str | None:
+    """Return the tag of ``label`` among ``labels``, else ``None``.
 
-    ``und`` (undetermined) is not a language, so it gives ``None`` too.
+    A name in several languages has several: the first that ``locale_chain`` asks for, else the
+    first in tag order. ``und`` (undetermined) is not a language, so it gives ``None`` too.
     """
-    for tag in sorted(labels, key=str.lower):
-        if labels[tag] == label and tag != UNDETERMINED:
-            return tag
-    return None
+    tags = {tag: tag for tag, text in labels.items() if text == label and tag != UNDETERMINED}
+    return match_label(tags, locale_chain) or min(tags, key=str.lower, default=None)
 
 
 async def resolve_labels(
@@ -84,7 +85,7 @@ async def resolve_labels(
         rows = await session.execute(_LABEL_ROWS, {"uris": sorted(uris)})
         for uri, labels, default_label in rows:
             resolved[uri] = resolve_label(labels, default_label, locale_chain)
-            tag = label_language(labels, resolved[uri])
+            tag = label_language(labels, resolved[uri], locale_chain)
             if languages is not None and tag is not None:
                 languages[uri] = tag
     return resolved

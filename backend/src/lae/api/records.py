@@ -61,6 +61,8 @@ from lae.projection import (
 from lae.rdf.canonical import decompress
 from lae.rdf.context import CONTEXT_URLS
 from lae.settings import Settings
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 RECORD_NOT_FOUND: Final = "LAE-REC-001"
 """404: no published record with this id (never-published drafts are not found publicly)."""
@@ -241,13 +243,15 @@ def new_record_data(
     template: dict[str, Any] | None = None,
     *,
     label_language: str,
+    known: Equivalents,
 ) -> dict[str, Any]:
     """Return the JSON-LD of a new record: the skeleton plus the template's other keys.
 
     The skeleton is ``{"@context", "id", "type"}``. Internal node IRIs of the record the template
     was copied from (if it has an ``id``) are dropped, then every embedded node gets one of the
     new record, so no node of another record's namespace is carried over. The root ``_label`` is
-    derived from the names in ``label_language`` (``with_derived_label``, Step 1.19a).
+    derived from the names in ``label_language`` (``with_derived_label``, Step 1.19a); ``known`` is
+    what the concept records here state (``lae.vocab.recognised``).
     """
     content: dict[str, Any] = {}
     if template:
@@ -256,7 +260,7 @@ def new_record_data(
             template = strip_internal_iris(template, source)
         content = {k: v for k, v in template.items() if k not in ("@context", "id", "type")}
     data = {"@context": context_url(context_version), "id": uri, "type": record_type, **content}
-    return with_derived_label(assign_node_iris(data, uri), label_language)
+    return with_derived_label(assign_node_iris(data, uri), label_language, known)
 
 
 def ordered_record(data: dict[str, Any]) -> dict[str, Any]:
@@ -416,6 +420,7 @@ async def create_draft_record(
         settings.context_version,
         template,
         label_language=settings.label_language,
+        known=await recognised_in(session),
     )
     if template:
         try:

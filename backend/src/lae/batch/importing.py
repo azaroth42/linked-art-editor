@@ -120,6 +120,8 @@ from lae.publish import errors as publish_errors
 from lae.publish.service import NewDocument, _Document, check_new_bundle
 from lae.settings import Settings
 from lae.validation import Diagnostic
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 ITEMS_PAGE_MAX: Final = 500
 """Largest page of ``GET /api/batches/{id}/items``."""
@@ -657,11 +659,13 @@ def _invalid(seq: int, source: str, code: str, params: Mapping[str, Any]) -> Ent
     )
 
 
-def _finish_create(entry: Entry, data: dict[str, Any], settings: Settings) -> Entry:
+def _finish_create(
+    entry: Entry, data: dict[str, Any], settings: Settings, known: Equivalents
+) -> Entry:
     """Derive the label, check projection and size (§3.1 items 3, 5); invalid if they fail."""
     assert entry.record_id is not None
     uri = entry.uri(settings.base_uri)
-    data = with_derived_label(data, settings.label_language)
+    data = with_derived_label(data, settings.label_language, known)
     try:
         hydrate(data, uri)
     except ProjectionError as error:
@@ -755,6 +759,8 @@ async def _build_jsonld(
         }
     )
     facts = await _id_facts(session, ids)
+    # The concepts of the file itself count, at the addresses it gives them.
+    known = await recognised_in(session, [item[2] for item in parsed if isinstance(item, tuple)])
     base = settings.base_uri
     first_seen: dict[str, int] = {}
     built: list[Entry] = []
@@ -822,7 +828,7 @@ async def _build_jsonld(
             ]
             entry.duplicate_of = target
             entry.decision = EditBatchItemDecision.LINK
-        built.append(_finish_create(entry, assign_node_iris(data, uri), settings))
+        built.append(_finish_create(entry, assign_node_iris(data, uri), settings, known))
     return built
 
 
@@ -907,6 +913,7 @@ async def _build_csv(
         }
     )
     targets = await _targets(session, id_cells)
+    known = await recognised_in(session)
     shared_ids: set[str] = set()
     for target in targets.values():
         for column in resolved.columns:
@@ -991,7 +998,11 @@ async def _build_csv(
                 decision=EditBatchItemDecision.CREATE,
             )
             data = new_record_data(
-                record_class, uri, settings.context_version, label_language=settings.label_language
+                record_class,
+                uri,
+                settings.context_version,
+                label_language=settings.label_language,
+                known=known,
             )
         try:
             placed, cell_problems = place_cells(
@@ -1010,10 +1021,10 @@ async def _build_csv(
             continue
         entry.diagnostics = [problem.model_dump(mode="json") for problem in cell_problems]
         if entry.kind is EditBatchItemKind.CREATE:
-            built.append(_finish_create(entry, placed, settings))
+            built.append(_finish_create(entry, placed, settings, known))
         else:
             built.append(
-                _sized(entry, with_derived_label(placed, settings.label_language), settings)
+                _sized(entry, with_derived_label(placed, settings.label_language, known), settings)
             )
     return built
 

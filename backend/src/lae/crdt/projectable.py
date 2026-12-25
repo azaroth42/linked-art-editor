@@ -21,6 +21,7 @@ from pycrdt import Doc
 from lae.labels.derive import with_derived_label
 from lae.logging import get_logger
 from lae.projection import ProjectionError, project
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
 
 MAX_DOCUMENT_DEPTH: Final = 64
 """Deepest nesting of a draft's JSON-LD that an update may produce (``json_depth``).
@@ -37,9 +38,11 @@ PROJECTION_FAILED: Final = "projection-failed"
 logger = get_logger(__name__)
 
 
-def draft_jsonld(doc: Doc[Any], label_language: str) -> dict[str, Any]:
-    """The draft as ``Room.snapshot`` delivers it: projected, with its derived root ``_label``."""
-    return with_derived_label(project(doc), label_language)
+def draft_jsonld(doc: Doc[Any], label_language: str, known: Equivalents) -> dict[str, Any]:
+    """The draft as ``Room.snapshot`` delivers it: projected, with its derived root ``_label``.
+
+    ``known`` is what the concept records here state (``lae.vocab.recognised``)."""
+    return with_derived_label(project(doc), label_language, known)
 
 
 def json_depth(value: object) -> int:
@@ -72,7 +75,8 @@ def refusal_reason(doc: Doc[Any], label_language: str) -> str | None:
     (``KeyboardInterrupt`` and ``SystemExit`` excepted) and changes nothing.
     """
     try:
-        jsonld = draft_jsonld(doc, label_language)
+        # Which name becomes the label decides nothing here, so no concepts are looked up.
+        jsonld = draft_jsonld(doc, label_language, NOTHING_KNOWN)
     except ProjectionError as exc:
         return exc.code
     except RecursionError:

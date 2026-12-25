@@ -7,6 +7,7 @@ import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { displayLabel, localeChain } from "../crdt/displayLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 
 /**
  * The heading of the editor page: the record's label as the `<h1>`, with "Editing" and the class
@@ -25,6 +26,7 @@ export function RecordHeading({
   jsonld,
   doc,
   labelLanguage,
+  known,
 }: {
   id: string;
   /** The record as loaded, or `null` when there is none. */
@@ -32,6 +34,8 @@ export function RecordHeading({
   /** The live draft once it is synced, else `null`. */
   doc: Y.Doc | null;
   labelLanguage: string | null;
+  /** What the concept records here state (`useRecognisedConcepts`). */
+  known: EquivalentsOf;
 }) {
   const { t } = useTranslation("editor");
   const names = useYPath(doc, "identified_by");
@@ -39,7 +43,8 @@ export function RecordHeading({
   const source =
     doc === null || names.error !== null ? jsonld : { ...jsonld, identified_by: names.json };
   const loaded = jsonld !== null && labelLanguage !== null;
-  const label = loaded && source !== null ? displayLabel(source, labelLanguage, chain) : null;
+  const label =
+    loaded && source !== null ? displayLabel(source, labelLanguage, chain, known) : null;
   const recordClass = typeof jsonld?.type === "string" ? jsonld.type : null;
   const text = label?.text ?? t(loaded ? "page.untitled" : "page.title");
   const className =

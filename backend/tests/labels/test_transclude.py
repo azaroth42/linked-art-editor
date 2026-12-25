@@ -14,6 +14,7 @@ from lae.labels.normalize import known_reference_ids, normalize_refs
 from lae.labels.refs import iter_references, rewrite_references
 from lae.labels.transclude import hydrate_labels, label_language, match_label, resolve_label
 from lae.labels.upsert import upsert_entity_labels_for_record
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.labels.conftest import (
     HACHA,
     MONA_LISA,
@@ -66,10 +67,11 @@ def test_resolve_label_falls_back_to_the_default() -> None:
 
 def test_label_language() -> None:
     labels = {"en": "Mona Lisa", "fr": "La Joconde", "und": "Gioconda", "EN-gb": "Mona Lisa"}
-    assert label_language(labels, "La Joconde") == "fr"
-    assert label_language(labels, "Mona Lisa") == "en"  # first in tag order
-    assert label_language(labels, "Gioconda") is None  # undetermined is not a language
-    assert label_language(labels, "something else") is None
+    assert label_language(labels, "La Joconde", ["en"]) == "fr"
+    assert label_language(labels, "Mona Lisa", ["fr"]) == "en"  # first in tag order
+    assert label_language(labels, "Mona Lisa", ["en-GB", "fr"]) == "EN-gb"
+    assert label_language(labels, "Gioconda", ["und"]) is None  # undetermined is not a language
+    assert label_language(labels, "something else", ["en"]) is None
 
 
 # --- hydrate_labels against entity_labels ----------------------------------------------------
@@ -104,7 +106,7 @@ def gallery() -> dict[str, Any]:
 
 async def _load_labels(session: AsyncSession) -> None:
     for name in RECORDS:
-        await upsert_entity_labels_for_record(session, as_record(corpus(name)), "en")
+        await upsert_entity_labels_for_record(session, as_record(corpus(name)), "en", NOTHING_KNOWN)
     session.add(
         EntityLabel(
             uri=PRIMARY_NAME,
@@ -224,7 +226,7 @@ async def test_whole_corpus_round_trip(db_session: AsyncSession) -> None:
     """Publish labels for every corpus record, then normalize and transclude every record."""
     records = dict((data["id"], data) for _, data in iter_corpus())
     for data in records.values():
-        await upsert_entity_labels_for_record(db_session, as_record(data), "en")
+        await upsert_entity_labels_for_record(db_session, as_record(data), "en", NOTHING_KNOWN)
     await db_session.flush()
     resolved = 0
     for path, data in iter_corpus():
@@ -238,7 +240,7 @@ async def test_whole_corpus_round_trip(db_session: AsyncSession) -> None:
             if target is None:
                 assert reference.get("_label") == original.get("_label"), path
             else:
-                labels, default = labels_from_record(target, "en")
+                labels, default = labels_from_record(target, "en", NOTHING_KNOWN)
                 assert reference["_label"] == labels.get("fr", labels.get("en", default)), path
                 resolved += 1
     assert resolved >= 5

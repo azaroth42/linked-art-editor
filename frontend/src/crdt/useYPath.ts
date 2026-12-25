@@ -55,7 +55,8 @@ export function affects(names: (string | null)[], segments: PathSegment[]): bool
   return true;
 }
 
-function eventAffects(event: Y.YEvent<Y.AbstractType<unknown>>, segments: PathSegment[]) {
+/** Whether `event`, seen by a deep observer, can change what `segments` addresses. */
+export function eventAffects(event: Y.YEvent<Y.AbstractType<unknown>>, segments: PathSegment[]) {
   const names = event.path.map(propertyName);
   if (event.target instanceof Y.Map) {
     return [...event.keys.keys()].some((key) => affects([...names, propertyName(key)], segments));

@@ -107,6 +107,8 @@ from lae.reader.i18n import catalogue_for
 from lae.reader.render import fingerprint, render_page
 from lae.reader.view import PageVersion, build_page
 from lae.settings import Settings
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 TURTLE_MEDIA_TYPE: Final = "text/turtle"
 HTML_MEDIA_TYPE: Final = "text/html"
@@ -292,6 +294,7 @@ def reader_page(
     chain: list[str],
     signed_in: bool,
     label_languages: dict[str, str],
+    known: Equivalents,
     settings: Settings,
 ) -> str:
     """Render the Public Reader page of a public document."""
@@ -304,6 +307,7 @@ def reader_page(
         base_uri=settings.base_uri,
         label_languages=label_languages,
         preferred_language=settings.label_language,
+        known=known,
         version=PageVersion(version, record.version, found.modified),
         signed_in=signed_in,
         script_src=SCRIPT_SRC,
@@ -451,6 +455,7 @@ async def dereference(
         chain=chain,
         signed_in=signed_in,
         label_languages=label_languages,
+        known=await recognised_in(session),
         settings=settings,
     )
     return Response(page, media_type=HTML_MEDIA_TYPE, headers=headers)
