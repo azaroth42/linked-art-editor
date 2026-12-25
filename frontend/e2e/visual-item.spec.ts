@@ -119,6 +119,12 @@ for (const [file, record] of VISUALS) {
     await expect(remove).toHaveCount(count);
     await rights.getByRole("button", { name: "Add to Rights" }).click();
     await expect(remove).toHaveCount(count + 1);
+    // The focus is in the new right's first field, its type, whose list of terms opened over
+    // the rest of the entry (issue #383): close it.
+    await expect(
+      rights.getByRole("combobox", { name: /^Search terms for Type/ }).last(),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
     await rights.getByRole("button", { name: `Remove Rights ${String(count + 1)}` }).click();
     await expect(remove).toHaveCount(count);
     await expect(async () => {

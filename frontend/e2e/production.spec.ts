@@ -52,11 +52,17 @@ test("two artists with roles are written as parts and survive a reload", async (
   const contributors = form.getByRole("group", { name: "Contributors (Production)" });
   const add = contributors.getByRole("button", { name: "Add to Contributors (Production)" });
 
-  // Keyboard: "Add" twice.
+  // Keyboard: "Add" twice. Each time the focus moves into the new contributor (issue #383), so
+  // the button is gone back to for the second.
   await add.focus();
   await page.keyboard.press("Enter");
+  await expect(contributors.getByTestId("contributor")).toHaveCount(1);
+  await expect(contributors.getByTestId("contributor").locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await add.focus();
   await page.keyboard.press("Enter");
   await expect(contributors.getByTestId("contributor")).toHaveCount(2);
+  await page.keyboard.press("Escape");
 
   const first = contributors.getByTestId("contributor").nth(0);
   const second = contributors.getByTestId("contributor").nth(1);
