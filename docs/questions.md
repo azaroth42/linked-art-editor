@@ -4203,7 +4203,8 @@ owner (owner-questions B51); it does not block anything.
 
 5. **Seen on the way, not changed** (issue #363)**:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
    sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
-   the cancellation. The window is short (an idle room evicted during a shutdown).
+   the cancellation. The window is short (an idle room evicted during a shutdown). *Fixed
+   2026-12-24 (ADR-0085); a database that no longer answers cannot hold up a shutdown either.*
 
 6. **Found in review, fixed: a state that yrs wrote was refused at the next load.** A Yjs client
    that inserts inside a surrogate pair (`text.insert(1, "x")` on two emoji) sends updates the

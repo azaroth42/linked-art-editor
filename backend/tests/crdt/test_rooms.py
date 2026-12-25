@@ -2238,6 +2238,10 @@ async def test_an_open_waits_for_every_unload_compaction(
         held.proceed.set()
         if stopping is not None:
             await stopping
+            with pytest.raises(RoomFailedError):  # a manager that stops opens no room (#363)
+                await opening
+            await manager.start()
+            opening = asyncio.create_task(manager.open(record_id))
         reopened = await opening
         await settle(manager)
         row = await draft_row(db_engine, record_id)

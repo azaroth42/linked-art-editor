@@ -134,6 +134,19 @@ check each one against the method named after it.
     error, calls into yrs that could panic run in ``panics_raised``, so that a panic is an
     ``Exception`` and ends one socket or one call.
 
+14. **A retirement is all or nothing, and stopping has a bound** (``_retire``, ``_within``; issue
+    #363, ADR-0085). A retirement runs in a task of its own. A cancelled caller (the sweep, when
+    the process stops) waits for it, still holding the record lock, and only then passes the
+    cancellation on: the room is either as it was or gone, and never without somebody who ends its
+    tasks. No wait for another task here hides the cancellation of the waiting one:
+    ``asyncio.wait`` is used, not ``await task`` in a ``suppress(CancelledError)``. ``stop`` and
+    ``abandon`` refuse new rooms and retire the ones there are. If that has not finished after
+    ``STOP_SECONDS`` / ``ABANDON_SECONDS`` (a database that no longer answers), or if ``stop``
+    itself is cancelled, what is left is dropped (``_drop_all``): rooms and sockets closed, every
+    task cancelled, nothing compacted. That loses no accepted update, because an update is
+    accepted once its batch is committed (invariant 2); one whose commit was cut off is answered
+    ``RoomFailedError``, and its browser sends it again.
+
 The derived root ``_label`` (Step 1.19a, ADR-0036). ``Room.snapshot`` returns the projection
 with the root ``_label`` derived from the names in the room's ``label_language`` (the
 ``Settings.label_language`` the process was started with, given to every room by the manager).
@@ -179,7 +192,7 @@ import contextlib
 import logging
 import time
 from collections import OrderedDict, deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final, Protocol
@@ -262,6 +275,15 @@ SWEEP_SECONDS: Final = 30.0
 
 DRAIN_SECONDS: Final = 5.0
 """How long a retiring room waits for its sockets to finish closing before it stops anyway."""
+
+STOP_SECONDS: Final = 30.0
+"""How long ``stop`` retires rooms in order; what is left is then dropped (invariant 14)."""
+
+ABANDON_SECONDS: Final = 10.0
+"""The same for ``abandon``, which writes nothing: another process may serve the database soon."""
+
+DROP_SECONDS: Final = 5.0
+"""How long dropped rooms' cancelled tasks get to end before ``stop`` returns without them."""
 
 CLOSE_STALE_EPOCH: Final = 4409
 """WebSocket close code: the client's draft epoch is not the room's (decision B6)."""
@@ -722,13 +744,33 @@ class Room(YRoom):
 
     async def shutdown(self) -> None:
         """Stop the background tasks. The caller has closed the sockets first."""
-        runner, self._runner = self._runner, None
+        runner = self._runner
         if runner is None:
             return
-        with contextlib.suppress(RuntimeError):
+        await self.end_tasks()
+        await asyncio.wait({runner})  # a cancellation that arrives here is the caller's
+        self._runner = None
+        if not runner.cancelled() and (error := runner.exception()) is not None:
+            logger.error("room_task_failed", record_id=str(self.record_id), error=repr(error))
+
+    async def end_tasks(self) -> None:
+        """Tell the background tasks to end, without waiting for them. Never suspends."""
+        with contextlib.suppress(RuntimeError):  # not running
             await self.stop()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await runner
+        self._task_group = None  # ``stop`` raises before this if only the awareness has ended
+        if self._runner is not None:
+            self._runner.cancel()
+
+    async def writer_ended(self) -> None:
+        """Wait for the writer task of a closed room, which has at most one step left to take."""
+        if self._writer is not None:
+            await asyncio.wait({self._writer})
+
+    def tasks(self) -> set[asyncio.Task[None]]:
+        """The room's own tasks that have not ended: its background tasks and its writer."""
+        return {
+            task for task in (self._runner, self._writer) if task is not None and not task.done()
+        }
 
     async def wait_empty(self, seconds: float) -> bool:
         """Wait until no socket is being served; ``False`` if that takes longer than ``seconds``."""
@@ -1323,14 +1365,18 @@ class Room(YRoom):
         """
         channel = connection.channel
         closing = asyncio.ensure_future(connection.closing.wait())
+        receiving: asyncio.Future[bytes] | None = None
         try:
             while connection.close_code is None:
                 receiving = asyncio.ensure_future(channel.__anext__())
                 await asyncio.wait({receiving, closing}, return_when=asyncio.FIRST_COMPLETED)
                 if not receiving.done():
                     receiving.cancel()
-                    with contextlib.suppress(asyncio.CancelledError, StopAsyncIteration):
-                        await receiving
+                    # Not ``await receiving``: that would take this task's own cancellation for
+                    # the one just asked for (invariant 14).
+                    await asyncio.wait({receiving})
+                    if not receiving.cancelled():
+                        receiving.exception()  # the socket is closed anyway
                     break
                 try:
                     message = receiving.result()
@@ -1342,6 +1388,8 @@ class Room(YRoom):
                     await self._handle(connection, message)
         finally:
             closing.cancel()
+            if receiving is not None:
+                receiving.cancel()  # nothing if it is done
 
     async def _until(self, connection: Connection, holds: Callable[[], bool]) -> None:
         """Wait until ``holds()``, which only a settlement of this socket's members can change.
@@ -1576,20 +1624,26 @@ class Room(YRoom):
             self._task_group.start_soon(self._send_to_client, client, message)
 
 
-async def _shielded[T](coroutine: Any) -> T:
-    """Run ``coroutine`` to completion even if the awaiting task is cancelled meanwhile."""
-    task: asyncio.Task[T] = asyncio.ensure_future(coroutine)
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
-        if not task.done():
-            task.add_done_callback(_log_abandoned)
-        raise
+async def _to_the_end(task: asyncio.Task[None]) -> None:
+    """Wait until ``task`` is done, whatever happens to the waiting task, and raise its error.
 
-
-def _log_abandoned(task: asyncio.Task[Any]) -> None:
-    if not task.cancelled() and task.exception() is not None:
-        logger.error("shielded_task_failed", error=repr(task.exception()))
+    A cancellation of the waiting task is passed on once ``task`` is done, never dropped. Only for
+    a task that ends by itself, or that somebody else cancels (``_drop_all``).
+    """
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    if cancelled is None:
+        if task.cancelled():  # by ``_drop_all``; nobody has cancelled the caller
+            raise RoomFailedError("the room was dropped: this crdt-ws process is shutting down")
+        task.result()
+        return
+    if not task.cancelled() and (error := task.exception()) is not None:
+        logger.error("room_retirement_failed", task=task.get_name(), error=repr(error))
+    raise cancelled
 
 
 class RoomManager(Protocol):
@@ -1696,8 +1750,14 @@ class InMemoryRoomManager:
         self._rooms: dict[UUID, Room] = {}
         self._locks: dict[UUID, tuple[asyncio.Lock, int]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        self._running: set[Room] = set()
+        """Every room whose tasks may be running, those no longer in ``_rooms`` included."""
+        self._retiring: set[asyncio.Task[None]] = set()
+        """The retirements in progress (invariant 14)."""
         self._sweeper: asyncio.Task[None] | None = None
         self._abandoned = False
+        self._stopping = False
+        """Set by ``stop``: no room is opened any more (until ``start``)."""
         self.on_first_edit = on_first_edit
         """Run in a task of its own for the first edit of every draft epoch (``crdt-ws``: the
         ``draft_started`` notification); never awaited by a write."""
@@ -1708,26 +1768,87 @@ class InMemoryRoomManager:
 
     async def start(self) -> None:
         """Start the idle-eviction sweep."""
+        self._stopping = False
         if self._sweeper is None:
             self._sweeper = asyncio.create_task(self._sweep(), name="room-sweeper")
 
     async def stop(self) -> None:
         """Compact and drop every room, closing its sockets with 1012 so that clients reconnect.
 
-        Each room is retired under its record lock (invariant 4), like an eviction.
+        Each room is retired under its record lock (invariant 4), like an eviction. An eviction
+        in progress is finished first. No room can be opened meanwhile (``RoomFailedError``).
+        Always returns, about ``STOP_SECONDS`` + ``DROP_SECONDS`` later at most, and leaves no task
+        running that can be ended (invariant 14).
         """
-        sweeper, self._sweeper = self._sweeper, None
-        if sweeper is not None:
-            sweeper.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await sweeper
+        self._stopping = True
+        await self._within(STOP_SECONDS, self._retire_all(), "stop")
+
+    async def _retire_all(self) -> None:
+        """The orderly part of ``stop``."""
+        if self._sweeper is not None:
+            self._sweeper.cancel()
+            await asyncio.wait({self._sweeper})
+            self._sweeper = None
         for record_id, room in list(self._rooms.items()):
             async with self._record_lock(record_id):
                 if self._rooms.get(record_id) is room:
-                    await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True)
+                    try:
+                        await self._retire(
+                            room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED, compact=True
+                        )
+                    except Exception as exc:  # the other rooms still have to go
+                        logger.error(
+                            "room_retirement_failed", record_id=str(record_id), error=repr(exc)
+                        )
         await self._drain_first_edits()
-        if self._tasks:
+        while self._tasks:  # a socket that ended may have started another retirement
             await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    async def _within(self, seconds: float, work: Coroutine[Any, Any, None], what: str) -> None:
+        """Run ``work``, which retires rooms, for at most ``seconds``; then drop what is left.
+
+        The same if the caller is cancelled meanwhile; the cancellation is then passed on.
+        """
+        task = asyncio.create_task(work, name=f"rooms-{what}")
+        try:
+            await asyncio.wait({task}, timeout=seconds)
+        finally:
+            if not task.done() or any(room.tasks() for room in self._running):
+                await self._drop_all(task, what)
+        if task.done() and not task.cancelled():
+            task.result()
+
+    async def _drop_all(self, work: asyncio.Task[None], what: str) -> None:
+        """End every room at once, without compaction and without waiting for the database.
+
+        What was accepted is in ``crdt_updates``; the next load compacts it (invariant 14).
+        """
+        logger.error("rooms_dropped", during=what, rooms=len(self._running))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + DROP_SECONDS
+        while True:
+            for room in list(self._running):
+                room.closed = True  # before its writer or a retirement gets the lock again
+                for connection in list(room.connections):
+                    connection.close(CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
+                await room.end_tasks()
+            tasks = {work, *self._tasks, *self._retiring}
+            tasks |= {task for room in self._running for task in room.tasks()}
+            if self._sweeper is not None:
+                tasks.add(self._sweeper)
+            tasks = {task for task in tasks if not task.done()}
+            left = deadline - loop.time()
+            if not tasks or left <= 0:
+                break
+            for task in tasks:
+                task.cancel()
+            # Again after a while: a task may meet the cancellation while it cleans up.
+            await asyncio.wait(tasks, timeout=min(left, 1.0))
+        if tasks:
+            logger.error("room_tasks_not_ended", tasks=sorted(task.get_name() for task in tasks))
+        self._rooms.clear()
+        self._running.clear()
+        self._sweeper = None
 
     async def _drain_first_edits(self) -> None:
         """Give pending first-edit tasks ``DRAIN_SECONDS`` to finish, then cancel them (lost)."""
@@ -1840,11 +1961,18 @@ class InMemoryRoomManager:
         For a process that may no longer be the only ``crdt-ws`` on its database
         (``lae.crdt.instance``): its ``Doc`` objects must not be compacted over what another
         process has written. Sockets are closed with 1012; nothing is lost, because every
-        update a room accepted is in ``crdt_updates`` already.
+        update a room accepted is in ``crdt_updates`` already. Returns within ``ABANDON_SECONDS`` +
+        ``DROP_SECONDS``, also if the database that was lost no longer answers (invariant 14).
         """
         self._abandoned = True
+        await self._within(ABANDON_SECONDS, self._abandon_all(), "abandon")
+
+    async def _abandon_all(self) -> None:
+        """The orderly part of ``abandon``."""
         for room in list(self._rooms.values()):
             await self._retire(room, CLOSE_ROOM_CLOSED, REASON_ROOM_CLOSED)
+        while self._retiring:  # begun before; a room may have left ``_rooms`` already
+            await asyncio.wait(self._retiring)
 
     async def __aenter__(self) -> InMemoryRoomManager:
         await self.start()
@@ -1896,8 +2024,7 @@ class InMemoryRoomManager:
         is written) and ``lae.projection.ProjectionError`` (content that cannot be hydrated).
         """
         async with self._record_lock(record_id):
-            if self._abandoned:
-                raise RoomFailedError("this crdt-ws process is shutting down")
+            self._refuse_when_ending()
             room = self._rooms.get(record_id)
             if room is not None and not room.closed:
                 async with self._sessions() as session:
@@ -1921,9 +2048,15 @@ class InMemoryRoomManager:
             except YrsPanicError as exc:
                 logger.error("draft_unreadable", record_id=str(record_id), error=str(exc))
                 raise UnreadableDraftError(str(record_id)) from exc
+            self._refuse_when_ending()  # ``stop`` may have begun, and would not know this room
             self._rooms[record_id] = room
+            self._running.add(room)
             await room.run()
             return room
+
+    def _refuse_when_ending(self) -> None:
+        if self._abandoned or self._stopping:
+            raise RoomFailedError("this crdt-ws process is shutting down")
 
     async def _load(
         self,
@@ -2366,7 +2499,9 @@ class InMemoryRoomManager:
         """Retire a superseded or failed room from inside one of its own sockets' tasks."""
         if self._rooms.get(room.record_id) is room:
             del self._rooms[room.record_id]
-        task = asyncio.create_task(self._retire(room, code, reason))
+        task = asyncio.create_task(
+            self._retire(room, code, reason), name=f"retire-soon-{room.record_id}"
+        )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -2376,11 +2511,27 @@ class InMemoryRoomManager:
         With ``compact`` the room is compacted at unload first (``Room._compact``, verified;
         invariant 4); the caller holds the record lock. A failure there loses nothing, because
         the updates stay in ``crdt_updates``. A manager that abandoned its rooms compacts nothing.
+
+        All or nothing (invariant 14): if the caller is cancelled, the retirement is finished,
+        while the caller holds its locks, and the cancellation raised after it.
         """
+        # Started eagerly, so that it queues for the room's lock now, ahead of the next batch.
+        task = asyncio.Task(
+            self._retire_now(room, code, reason, compact=compact),
+            loop=asyncio.get_running_loop(),
+            name=f"retire-{room.record_id}",
+            eager_start=True,
+        )
+        self._retiring.add(task)
+        task.add_done_callback(self._retiring.discard)
+        await _to_the_end(task)
+
+    async def _retire_now(self, room: Room, code: int, reason: str, *, compact: bool) -> None:
+        """The steps of ``_retire``. Only ``_drop_all`` cancels it, and ends the room itself."""
         async with room.lock:  # waits for a write between its commit and its apply
             if compact and not room.closed and not self._abandoned:
                 try:
-                    await _shielded(room._compact())
+                    await room._compact()
                 except DraftSupersededError:
                     code, reason = CLOSE_STALE_EPOCH, REASON_STALE_EPOCH
                 except Exception as exc:
@@ -2394,4 +2545,6 @@ class InMemoryRoomManager:
             connection.close(code, reason)
         if not await room.wait_empty(DRAIN_SECONDS):
             logger.warning("room_sockets_not_drained", record_id=str(room.record_id))
+        await room.writer_ended()
         await room.shutdown()
+        self._running.discard(room)
