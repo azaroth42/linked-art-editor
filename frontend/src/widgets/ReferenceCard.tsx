@@ -81,7 +81,7 @@ function Details({ card, asked, name }: { card: EntityCard; asked: string; name:
   const { formatList } = useFormatters();
   const [imageFailed, setImageFailed] = useState(false);
   const conceptName = (concept: { uri: string | null; label: string | null }): string => {
-    const term = concept.uri === null ? null : findTerm(env.bundle, concept.uri);
+    const term = concept.uri === null ? null : findTerm(env.bundle, { id: concept.uri }, env.known);
     return concept.label ?? (term === null ? (concept.uri ?? "") : termLabel(term, language));
   };
   const source = card.source ?? "";

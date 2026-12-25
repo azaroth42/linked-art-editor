@@ -1,7 +1,7 @@
 /**
  * The kinds of activity list the `publication` and `professional_activity` widgets edit: every
  * `Activity` at the slot path, those of the widget's kind (classified as its concept, or as a
- * concept that names it as an `equivalent`, as LUX's own concepts do) named and labelled as such,
+ * concept that stands for it, as LUX's own concepts do) named and labelled as such,
  * the others as plain activities. "Add …" adds an activity of the kind in one write; "Add other
  * activity" an untyped one. Every other property of an activity stays in the record untouched.
  *
@@ -14,6 +14,7 @@
  *   models it. The person or group is who carried it out, so it has no agents of its own.
  */
 import type { JsonObject } from "../crdt/rules.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
 import type { EventField } from "./events.ts";
 import { AAT } from "./languages.ts";
 
@@ -93,21 +94,12 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function idOf(value: unknown): string | null {
-  return isObject(value) && typeof value.id === "string" ? value.id : null;
-}
-
-/** Whether a type (a `classified_as` value) is `uri`, or a concept naming it as an `equivalent`. */
-export function isTypeOf(type: unknown, uri: string): boolean {
-  if (idOf(type) === uri) {
-    return true;
-  }
-  return isObject(type) && asArray(type.equivalent).some((other) => idOf(other) === uri);
-}
-
 /** Whether an activity (its JSON) is of `kind`: one of its types is the kind's concept. */
-export function isOfKind(activity: unknown, kind: ActivityKind): boolean {
-  return isObject(activity) && asArray(activity.classified_as).some((t) => isTypeOf(t, kind.type));
+export function isOfKind(activity: unknown, kind: ActivityKind, known: EquivalentsOf): boolean {
+  return (
+    isObject(activity) &&
+    asArray(activity.classified_as).some((type) => isConcept(type, kind.type, known))
+  );
 }
 
 /** What "Add …" adds: an `Activity` classified as the kind's concept, in one write. */

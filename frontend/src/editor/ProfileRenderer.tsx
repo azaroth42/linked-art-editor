@@ -1,6 +1,7 @@
 import type * as Y from "yjs";
 
 import type { UiProfile, VocabBundle } from "../api/hooks/editing.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { WidgetEnvContext } from "../widgets/environment.ts";
 import { useProfileWidgetEnv } from "./profileSlots.ts";
 import { ProfileSectionView } from "./ProfileSectionView.tsx";
@@ -16,6 +17,8 @@ interface ProfileRendererProps {
   /** The draft and the Value Sets are here: the fields' order can be decided (`valuesFirst.ts`). */
   ready?: boolean;
   bundle: VocabBundle | null;
+  /** What the concept records here state (`useRecognisedConcepts`). */
+  known: EquivalentsOf;
   /** Labels transcluded on the loaded record's references, by URI. */
   refLabels: ReadonlyMap<string, string>;
   /** The slot a diagnostic asked to focus, if any (`slotFocus.ts`). */
@@ -40,6 +43,7 @@ export function ProfileRenderer({
   disabled,
   ready = true,
   bundle,
+  known,
   refLabels,
   focus = NO_FOCUS,
   profileClasses = null,
@@ -50,6 +54,7 @@ export function ProfileRenderer({
     origin,
     disabled,
     bundle,
+    known,
     refLabels,
     profileClasses,
   });

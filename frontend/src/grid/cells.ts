@@ -10,6 +10,7 @@
 import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
 import { parsePath, PathSyntaxError } from "../crdt/pathSyntax.ts";
 import { intlLocale } from "../i18n/formatters.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { languageName } from "../widgets/languages.ts";
 import { type PartSummary, partSummaries } from "../widgets/provenance.ts";
 import { type PublicationSummary, publicationSummaries } from "../widgets/publication.ts";
@@ -84,6 +85,7 @@ function nodeText(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): string | null {
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
@@ -99,7 +101,7 @@ function nodeText(
     const unit = readReference(value.unit);
     return unit === null
       ? String(value.value)
-      : `${String(value.value)} ${referenceLabel(unit, bundle, labels, language)}`;
+      : `${String(value.value)} ${referenceLabel(unit, bundle, labels, language, known)}`;
   }
   const begin = value.begin_of_the_begin;
   const end = value.end_of_the_end;
@@ -110,7 +112,7 @@ function nodeText(
     return value._label;
   }
   const reference = readReference(value);
-  return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+  return reference === null ? null : referenceLabel(reference, bundle, labels, language, known);
 }
 
 /** The texts a cell shows, one per value (empty when the record has none). */
@@ -120,9 +122,10 @@ export function cellTexts(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): string[] {
   return valuesAt(record, slot.path)
-    .map((value) => nodeText(value, bundle, labels, language))
+    .map((value) => nodeText(value, bundle, labels, language, known))
     .filter((text): text is string => text !== null && text !== "");
 }
 
@@ -144,12 +147,13 @@ export function dimensionSummaries(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): DimensionSummary[] {
-  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, language, known);
   return valuesAt(record, slot.path)
     .filter(isObject)
     .flatMap((dimension) => {
-      const amount = nodeText(dimension, bundle, labels, language);
+      const amount = nodeText(dimension, bundle, labels, language, known);
       if (typeof dimension.value !== "number" || amount === null) {
         return [];
       }
@@ -177,11 +181,12 @@ function referenceLabels(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): string[] {
   return asArray(values)
     .map(readReference)
     .filter((reference): reference is Reference => reference !== null)
-    .map((reference) => referenceLabel(reference, bundle, labels, language));
+    .map((reference) => referenceLabel(reference, bundle, labels, language, known));
 }
 
 /**
@@ -195,8 +200,9 @@ export function contributorSummaries(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): ContributorSummary[] {
-  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, language, known);
   return valuesAt(record, slot.path)
     .filter(isObject)
     .flatMap((activity) => [
@@ -241,11 +247,16 @@ export function publicationCell(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): PublicationSummary[] {
-  return publicationSummaries(valuesAt(record, slot.path), (value) => {
-    const reference = readReference(value);
-    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
-  });
+  return publicationSummaries(
+    valuesAt(record, slot.path),
+    (value) => {
+      const reference = readReference(value);
+      return reference === null ? null : referenceLabel(reference, bundle, labels, language, known);
+    },
+    known,
+  );
 }
 
 /**
@@ -258,10 +269,11 @@ export function provenanceCell(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): PartSummary[] {
   return partSummaries(valuesAt(record, slot.path), (value) => {
     const reference = readReference(value);
-    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+    return reference === null ? null : referenceLabel(reference, bundle, labels, language, known);
   });
 }
 
@@ -275,6 +287,7 @@ export function languageCell(
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): string[] {
   return valuesAt(record, slot.path)
     .map(readReference)
@@ -282,7 +295,7 @@ export function languageCell(
     .map(
       (reference) =>
         languageName(reference.id, intlLocale(language)) ??
-        referenceLabel(reference, bundle, labels, language),
+        referenceLabel(reference, bundle, labels, language, known),
     );
 }
 

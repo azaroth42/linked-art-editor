@@ -89,7 +89,7 @@ export function DimensionWidget({ slot, base }: WidgetProps) {
         slot={statementSlot}
         base={base}
         defaultType={DIMENSION_STATEMENT}
-        only={isDimensionStatement}
+        only={(entry) => isDimensionStatement(entry, env.known)}
       />
     </>
   );

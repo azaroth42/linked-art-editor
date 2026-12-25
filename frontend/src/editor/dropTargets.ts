@@ -39,7 +39,7 @@ import { referencesAt, replaceReferences, setReference } from "../widgets/edits.
 import { addAgentContributor, AGENT_CLASSES } from "../widgets/production.ts";
 import { findSame, isConceptList } from "../widgets/sameConcept.ts";
 import type { RefPayload } from "../workbench/refPayload.ts";
-import { type EquivalentsOf, NOTHING_KNOWN } from "../vocab/concepts.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import {
   type EntityLabelRouting,
   getVocabulary,
@@ -104,6 +104,7 @@ export function payloadRouting(
       ...(facts?.metatype_uris ?? []),
       ...(payload.classified_as ?? []).map((classification) => classification.id),
     ],
+    equivalents: facts?.equivalents ?? [],
   };
 }
 
@@ -295,7 +296,7 @@ export function applyDrop(
   target: DropTarget,
   payload: RefPayload,
   origin: object,
-  equivalentsOf: EquivalentsOf = NOTHING_KNOWN,
+  equivalentsOf: EquivalentsOf,
 ): DropResult {
   const { slot } = target;
   const reference = newReference(payload);

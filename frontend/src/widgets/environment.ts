@@ -10,6 +10,7 @@ import type * as Y from "yjs";
 import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
 import { listEntries, type YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import type { ClassificationGroup } from "./classifications.ts";
 import { localized } from "./vocab.ts";
 
@@ -22,6 +23,8 @@ export interface WidgetEnv {
   /** The record's class (bindings are looked up for it). */
   recordClass: string;
   bundle: VocabBundle | null;
+  /** The other addresses of the well-known concepts here (`useRecognisedConcepts.ts`). */
+  known: EquivalentsOf;
   /** Labels the server transcluded on the record's references when it was loaded, by URI. */
   refLabels: ReadonlyMap<string, string>;
   /** The cards of each path that `classification` slots edit, by path. */

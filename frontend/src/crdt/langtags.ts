@@ -85,7 +85,7 @@ export function normalizeTag(tag: string): string | null {
 }
 
 /** The `conceptKey` of each AAT language of the table → its tag. */
-const TAG_OF: ReadonlyMap<string, string> = new Map(
+export const TAG_OF: ReadonlyMap<string, string> = new Map(
   [...AAT_LANGUAGE_TAGS].map(([concept, tag]) => [conceptKey(`aat:${concept}`), tag]),
 );
 

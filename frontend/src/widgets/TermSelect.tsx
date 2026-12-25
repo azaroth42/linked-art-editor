@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
+import { type EquivalentsOf, keysOf } from "../vocab/concepts.ts";
+import { termWithKey } from "../vocab/useVocabBundle.ts";
 import { claims } from "./classifications.ts";
 import { referencesAt, replaceOneReference, setReference } from "./edits.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
@@ -11,10 +13,16 @@ import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
 import { SelectedReference } from "./SelectedReference.tsx";
 import { useAlreadyGiven } from "./useAlreadyGiven.ts";
+import { useKnownAddresses } from "./useKnownAddresses.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
 import { offeredTerms, type Reference, termLabel } from "./vocab.ts";
 
-const NOTHING_IMPLIED: ReadonlySet<string> = new Set();
+const NOTHING_IMPLIED = () => false;
+
+/** The term of `vocabulary` that `reference` stands for, or `null`. */
+function termOf(vocabulary: BundleVocabulary, reference: Reference, known: EquivalentsOf) {
+  return termWithKey(vocabulary, keysOf(reference.id, reference.equivalents ?? [], known));
+}
 
 interface TermSelectProps {
   /** The control's accessible label. */
@@ -33,9 +41,9 @@ interface TermSelectProps {
    * claims (`classifications.ts`): e.g. every one but a few on a single-binding path
    * (ADR-0048). The first is the select's value.
    */
-  claim?: ((reference: Reference) => boolean) | null;
-  /** References that go without saying: not listed when they are not the select's value. */
-  implied?: ReadonlySet<string>;
+  claim?: ((reference: Reference, known: EquivalentsOf) => boolean) | null;
+  /** Which references go without saying: not listed when they are not the select's value. */
+  implied?: (reference: Reference, known: EquivalentsOf) => boolean;
   /** Called inside the transaction of a change (e.g. to remove an assignment left empty). */
   afterChange?: (() => void) | null;
 }
@@ -48,6 +56,10 @@ interface TermSelectProps {
  * that one. The others are listed below with a remove button each ({@link OtherReferences}), so
  * that nothing is there unseen, or goes with a change that did not name it. A term that one of
  * those others already names, also by another address, cannot be chosen (`useAlreadyGiven.ts`).
+ *
+ * A reference that stands for a term (a local concept whose `equivalent` is the term's address;
+ * `useKnownAddresses.ts`) is shown as that term. It stays in the record as it is: only choosing
+ * another option replaces it.
  */
 export function TermSelect({
   label,
@@ -70,9 +82,18 @@ export function TermSelect({
     () => (json.length === 0 ? [] : referencesAt(env.doc, property, base)),
     [env.doc, property, base, json],
   );
+  const references = useMemo(() => held.map(({ reference }) => reference), [held]);
+  const { known, settled } = useKnownAddresses(
+    references,
+    (reference, already) =>
+      vocabulary === null ||
+      termOf(vocabulary, reference, already) !== null ||
+      implied(reference, already),
+  );
   const claimed = (reference: Reference) =>
     singleValued ||
-    (vocabulary !== null && (claim === null ? claims(vocabulary, reference) : claim(reference)));
+    (vocabulary !== null &&
+      (claim === null ? claims(vocabulary, reference, known) : claim(reference, known)));
   const shown = vocabulary === null ? undefined : held.find(({ reference }) => claimed(reference));
   const current = shown?.reference ?? null;
   const nameOf = useReferenceNames(useMemo(() => (current === null ? [] : [current]), [current]));
@@ -90,7 +111,7 @@ export function TermSelect({
       property={property}
       base={base}
       exclude={({ key, reference }) =>
-        key === shown?.key || (reference !== null && implied.has(reference.id))
+        key === shown?.key || (reference !== null && implied(reference, known))
       }
       afterRemove={afterChange}
     />
@@ -98,9 +119,15 @@ export function TermSelect({
   if (vocabulary === null) {
     return others;
   }
-  const extra = current !== null && !terms.some((term) => term.uri === current.id);
+  const shownTerm = current === null ? null : termOf(vocabulary, current, known);
+  const listed = shownTerm !== null && !shownTerm.deprecated;
+  const extra = current !== null && !listed;
+  const value = listed ? shownTerm.uri : (current?.id ?? "");
 
   const onChange = (uri: string) => {
+    if (uri === value) {
+      return; // what is shown already stays as the record has it
+    }
     const next = uri === "" ? null : { id: uri, type: referenceType };
     env.doc.transact(() => {
       if (singleValued && (shown?.key ?? null) === null) {
@@ -120,16 +147,16 @@ export function TermSelect({
       <select
         id={id}
         className={SELECT}
-        value={current?.id ?? ""}
+        value={value}
         disabled={env.disabled}
         onChange={(event) => onChange(event.target.value)}
       >
         <option value="">{t("widgets.term.none")}</option>
         {extra && <option value={current.id}>{nameOf(current).name}</option>}
         {terms.map((term) => {
-          const isCurrent = term.uri === current?.id;
+          const isCurrent = term.uri === value;
           const reason = isCurrent ? null : given.reason(term.uri);
-          const waits = !isCurrent && !given.settled(term.uri);
+          const waits = !isCurrent && !(settled && given.settled(term.uri));
           const name = termLabel(term, language);
           return (
             <option key={term.uri} value={term.uri} disabled={reason !== null || waits}>

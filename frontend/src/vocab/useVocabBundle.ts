@@ -7,6 +7,10 @@
  * the first one that contains `uri`, else `null` ("Other Classifications", decision C5). It
  * asks, in this order, over all the candidates each time:
  *
+ * Everything is asked of every address the value stands for (`concepts.ts`; contract 1.19c §3,
+ * place 24): its own, and the `equivalents` that the reference and the concept's record state. The
+ * local copy of a term goes to the card of the term.
+ *
  * 1. **Membership**: the set is one of the hydrated label's `vocab_ids` (`entity_labels`, which
  *    `GET /api/vocab/entity-labels` serves): the materialized membership of enumerated and rule
  *    sets alike.
@@ -14,7 +18,7 @@
  *    set, the pinned shortlist of a rule set). This covers terms that have no `entity_labels`
  *    row yet.
  * 3. **Metatypes**: for a rule set, one of the label's `metatype_uris` (with the metatypes the
- *    draft states inline on the reference) is one of the rule's, and `uri` is not excluded.
+ *    draft states inline on the reference) is one of the rule's, and no address is excluded.
  *    This is how Step 2.2's validation claims a value for a rule set (ADR-0040 items 3–4), so a
  *    value the validation flags for a Value Set is shown on that set's card.
  * 4. **The path claims every value** (`claimsEveryValue`, ADR-0048): when the path has a single
@@ -37,6 +41,7 @@ import { useMemo } from "react";
 
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { type PathSegment, parsePath } from "../crdt/pathSyntax.ts";
+import { conceptKey } from "./concepts.ts";
 
 export type VocabBundle = Schemas["VocabBundle"];
 export type BundleVocabulary = Schemas["BundleVocabulary"];
@@ -47,6 +52,8 @@ export type BundleTerm = Schemas["BundleTerm"];
 export interface EntityLabelRouting {
   vocab_ids: readonly string[];
   metatype_uris: readonly string[];
+  /** The other addresses of the concept: those stated on the reference, and by its record. */
+  equivalents?: readonly string[];
 }
 
 /** Options of {@link routeClassification}. */
@@ -86,17 +93,52 @@ export function getBindings(
   );
 }
 
-/** Whether a rule Value Set claims `uri` through one of `metatypes` (ADR-0040). */
+const termMaps = new WeakMap<BundleVocabulary, ReadonlyMap<string, BundleTerm>>();
+
+/** The terms of `vocabulary` by {@link conceptKey}. */
+function termsByKey(vocabulary: BundleVocabulary): ReadonlyMap<string, BundleTerm> {
+  let found = termMaps.get(vocabulary);
+  if (found === undefined) {
+    // The first of two terms with one address counts, as in a search through the list.
+    found = new Map(
+      vocabulary.terms.map((term) => [conceptKey(term.uri), term] as const).reverse(),
+    );
+    termMaps.set(vocabulary, found);
+  }
+  return found;
+}
+
+/** The term of `vocabulary` with the first of `keys` ({@link conceptKey}s, best first), if any. */
+export function termWithKey(
+  vocabulary: BundleVocabulary,
+  keys: readonly string[],
+): BundleTerm | null {
+  const terms = termsByKey(vocabulary);
+  for (const key of keys) {
+    const term = terms.get(key);
+    if (term !== undefined) {
+      return term;
+    }
+  }
+  return null;
+}
+
+/** Whether one of `uris`, in any spelling, is one of `keys` ({@link conceptKey}s). */
+export function namesOneOf(uris: readonly string[], keys: readonly string[]): boolean {
+  return uris.some((uri) => keys.includes(conceptKey(uri)));
+}
+
+/** Whether a rule Value Set claims a value through one of `metatypes` (ADR-0040). */
 function claimsByMetatype(
   vocabulary: BundleVocabulary,
-  uri: string,
+  keys: readonly string[],
   metatypes: readonly string[],
 ): boolean {
   const rule = vocabulary.rule ?? null;
-  if (vocabulary.mode !== "rule" || rule === null || rule.exclusions.includes(uri)) {
+  if (vocabulary.mode !== "rule" || rule === null || namesOneOf(rule.exclusions, keys)) {
     return false;
   }
-  return metatypes.some((metatype) => rule.metatype_uris.includes(metatype));
+  return namesOneOf(rule.metatype_uris, metatypes.map(conceptKey));
 }
 
 /**
@@ -158,11 +200,12 @@ export function routeClassification(
     .map((id) => getVocabulary(bundle, id))
     .filter((vocabulary): vocabulary is BundleVocabulary => vocabulary !== null);
   const memberOf = entityLabel?.vocab_ids ?? [];
+  const keys = [uri, ...(entityLabel?.equivalents ?? [])].map(conceptKey);
   const found =
     vocabularies.find((vocabulary) => memberOf.includes(vocabulary.id)) ??
-    vocabularies.find((vocabulary) => vocabulary.terms.some((term) => term.uri === uri)) ??
+    vocabularies.find((vocabulary) => termWithKey(vocabulary, keys) !== null) ??
     vocabularies.find((vocabulary) =>
-      claimsByMetatype(vocabulary, uri, entityLabel?.metatype_uris ?? []),
+      claimsByMetatype(vocabulary, keys, entityLabel?.metatype_uris ?? []),
     ) ??
     (claimsEveryValue(bundle, cls, path)
       ? vocabularies.find((vocabulary) =>

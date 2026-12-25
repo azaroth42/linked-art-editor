@@ -538,7 +538,8 @@ describe("uncertain and former attributions", () => {
     const before = projected(doc);
     render(doc, ATTRIBUTION_BUNDLE);
     const qualifier = await screen.findByRole("combobox", { name: "Qualifier (Attribution 1)" });
-    expect(qualifier).toHaveProperty("value", LUX_POSSIBLY);
+    // Contract 1.19c §3, place 25: shown as the term it stands for; the record keeps LUX's.
+    expect(qualifier).toHaveProperty("value", POSSIBLY);
     expect(screen.getByRole("button", { name: "Remove Salomon Corrodi" })).toBeTruthy();
     expect(screen.getByDisplayValue("Maker, possibly by: Salomon Corrodi")).toBeTruthy();
     expect(projected(doc)).toEqual(before);

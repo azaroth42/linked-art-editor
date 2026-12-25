@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { ProfileSlot } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
-import { type ActivityKind, isTypeOf } from "./activityKinds.ts";
+import { isConcept } from "../vocab/concepts.ts";
+import type { ActivityKind } from "./activityKinds.ts";
 import { useWidgetEnv } from "./environment.ts";
 import type { EventField } from "./events.ts";
 import { eventSubSlots } from "./events.ts";
@@ -28,7 +29,7 @@ interface ActivityEntryProps {
 
 /**
  * One activity of a `publication` or `professional_activity` list. An activity of the list's
- * kind (classified as its concept, or as a concept that names it as an `equivalent`) is named
+ * kind (classified as its concept, or as one that stands for it) is named
  * and labelled as such ("Publication n" with its publishers; "Professional activity n", active
  * when and where); any other is "Activity n" with the `event` widget's labels.
  */
@@ -44,7 +45,7 @@ export function ActivityEntry({
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const { json: types } = useYPath(env.doc, "classified_as", { base: entry });
-  const own = types.some((type) => isTypeOf(type, kind.type));
+  const own = types.some((type) => isConcept(type, kind.type, env.known));
   const name = t(own ? kind.entryKey : kind.otherKey, { number });
   const label = (field: EventField) =>
     t((own ? kind.labelKeys[field] : undefined) ?? `widgets.event.${field}`, { name });

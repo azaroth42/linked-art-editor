@@ -22,8 +22,6 @@ import { ExhibitionRecordLinks } from "./ExhibitionRecordLinks.tsx";
 import { ExhibitionVenues } from "./ExhibitionVenues.tsx";
 import { SlotFieldset } from "./SlotFieldset.tsx";
 import { ERROR, HELP, SMALL_BUTTON } from "./styles.ts";
-import { useAlreadyGiven } from "./useAlreadyGiven.ts";
-import { readReference } from "./vocab.ts";
 
 /** A reference sub-slot of the widget (the concept, the objects). */
 function subSlot(
@@ -85,14 +83,8 @@ export function ExhibitionWidget({ slot }: WidgetProps) {
   const { json: sets } = useYPath(env.doc, OBJECTS_PATH, { base: null });
   const createConcept = useCreateRecordWith();
   const createObjects = useCreateRecordWith();
-  // Also by a local record of the concept: the buttons would add the same type again.
-  const given = useAlreadyGiven(
-    "classified_as",
-    types.map(readReference).filter((type) => type !== null),
-    [EXHIBITION, TRAVELLING_EXHIBITION],
-  );
-  const travelling = hasTravellingType(types) || given.find(TRAVELLING_EXHIBITION) !== null;
-  const exhibition = hasExhibitionType(types) || travelling || given.find(EXHIBITION) !== null;
+  const travelling = hasTravellingType(types, env.known);
+  const exhibition = hasExhibitionType(types, env.known);
   const title = firstText(names);
   const recordUri = String(recordMap(env.doc).get("id") ?? "");
 

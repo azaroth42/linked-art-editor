@@ -16,6 +16,7 @@ import {
 } from "./activityKinds.ts";
 import { ProfessionalActivityWidget } from "./ProfessionalActivityWidget.tsx";
 import { AAT, BUNDLE, ORIGIN, projected, RECORD_URI, renderWidget, slot } from "./testing.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // Issues #199 and #200 (docs/pattern-ranking.md, Wave 3 item 12): the professional activity of a
 // person or group, `carried_out` an Activity classified as Professional Activities
@@ -239,16 +240,18 @@ describe("ProfessionalActivityWidget (issues #199, #200)", () => {
 
 describe("activityKinds.ts", () => {
   it("recognises an activity by its type or an equivalent of it", () => {
-    expect(isOfKind(newActivity(PROFESSIONAL_ACTIVITY_KIND), PROFESSIONAL_ACTIVITY_KIND)).toBe(
-      true,
+    expect(
+      isOfKind(newActivity(PROFESSIONAL_ACTIVITY_KIND), PROFESSIONAL_ACTIVITY_KIND, NOTHING_KNOWN),
+    ).toBe(true);
+    expect(isOfKind(newActivity(PROFESSIONAL_ACTIVITY_KIND), PUBLICATION_KIND, NOTHING_KNOWN)).toBe(
+      false,
     );
-    expect(isOfKind(newActivity(PROFESSIONAL_ACTIVITY_KIND), PUBLICATION_KIND)).toBe(false);
     const lux = {
       type: "Activity",
       classified_as: [{ id: LUX_ACTIVE, type: "Type", equivalent: [{ id: PROFESSIONAL }] }],
     };
-    expect(isOfKind(lux, PROFESSIONAL_ACTIVITY_KIND)).toBe(true);
-    expect(isOfKind({ type: "Activity" }, PROFESSIONAL_ACTIVITY_KIND)).toBe(false);
-    expect(isOfKind(null, PROFESSIONAL_ACTIVITY_KIND)).toBe(false);
+    expect(isOfKind(lux, PROFESSIONAL_ACTIVITY_KIND, NOTHING_KNOWN)).toBe(true);
+    expect(isOfKind({ type: "Activity" }, PROFESSIONAL_ACTIVITY_KIND, NOTHING_KNOWN)).toBe(false);
+    expect(isOfKind(null, PROFESSIONAL_ACTIVITY_KIND, NOTHING_KNOWN)).toBe(false);
   });
 });

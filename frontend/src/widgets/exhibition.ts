@@ -22,6 +22,7 @@
  * the widget writes only references into the record being edited.
  */
 import type { JsonObject } from "../crdt/rules.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
 import { AAT } from "./languages.ts";
 
 /** Exhibition (aat:300054766): the type of an exhibition activity at one venue. */
@@ -61,25 +62,24 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function typeIds(types: unknown): string[] {
-  return asArray(types).flatMap((type) =>
-    isObject(type) && typeof type.id === "string" ? [type.id] : [],
+/** Whether `types` (a `classified_as`) make an activity an exhibition, at one or several venues. */
+export function hasExhibitionType(types: unknown, known: EquivalentsOf): boolean {
+  return (
+    hasTravellingType(types, known) ||
+    asArray(types).some((type) => isConcept(type, EXHIBITION, known))
   );
 }
 
-/** Whether `types` (a `classified_as`) make an activity an exhibition, at one or several venues. */
-export function hasExhibitionType(types: unknown): boolean {
-  return typeIds(types).some((id) => id === EXHIBITION || id === TRAVELLING_EXHIBITION);
-}
-
 /** Whether `types` make an activity an exhibition at several venues. */
-export function hasTravellingType(types: unknown): boolean {
-  return typeIds(types).includes(TRAVELLING_EXHIBITION);
+export function hasTravellingType(types: unknown, known: EquivalentsOf): boolean {
+  return asArray(types).some((type) => isConcept(type, TRAVELLING_EXHIBITION, known));
 }
 
 /** Whether a record (its JSON) is an exhibition: an `Activity` typed Exhibition (at several venues). */
-export function isExhibition(record: unknown): boolean {
-  return isObject(record) && record.type === "Activity" && hasExhibitionType(record.classified_as);
+export function isExhibition(record: unknown, known: EquivalentsOf): boolean {
+  return (
+    isObject(record) && record.type === "Activity" && hasExhibitionType(record.classified_as, known)
+  );
 }
 
 function primaryName(title: string): JsonObject {

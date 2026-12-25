@@ -4,6 +4,7 @@
  */
 import { valueToJson, type YMap } from "../crdt/paths.ts";
 import { formatSegment, parsePath } from "../crdt/pathSyntax.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
 import { ASSIGNMENT } from "./assignments.ts";
 
 /** The type of a measuring assignment itself (cromulent's `Measuring`), not a part measured. */
@@ -29,31 +30,10 @@ export function statementsPath(path: string): string {
   return [...owner, "referred_to_by[LinguisticObject]"].join(".");
 }
 
-function ids(value: unknown): string[] {
-  const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
-  return items.flatMap((item) => {
-    if (typeof item !== "object" || item === null) {
-      return [];
-    }
-    const object = item as Record<string, unknown>;
-    return typeof object.id === "string" ? [object.id] : [];
-  });
-}
-
-/**
- * True if the statement is typed Dimensions statement: one of its types is
- * {@link DIMENSION_STATEMENT} or names it as an `equivalent` (LUX's own concepts do).
- */
-export function isDimensionStatement(entry: YMap): boolean {
-  const json = valueToJson(entry) as Record<string, unknown>;
-  const types = Array.isArray(json.classified_as) ? json.classified_as : [json.classified_as];
-  return types.some((type) => {
-    if (typeof type !== "object" || type === null) {
-      return false;
-    }
-    const object = type as Record<string, unknown>;
-    return (
-      object.id === DIMENSION_STATEMENT || ids(object.equivalent).includes(DIMENSION_STATEMENT)
-    );
-  });
+/** True if the statement is typed Dimensions statement, or as a concept that stands for it. */
+export function isDimensionStatement(entry: YMap, known: EquivalentsOf): boolean {
+  const { classified_as: types } = valueToJson(entry) as Record<string, unknown>;
+  return (Array.isArray(types) ? types : [types]).some((type) =>
+    isConcept(type, DIMENSION_STATEMENT, known),
+  );
 }

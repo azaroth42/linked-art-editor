@@ -597,6 +597,7 @@ export function EditorPage() {
                         disabled={!canEdit || !live.synced}
                         ready={live.synced && (bundle.bundle !== null || bundle.isError)}
                         bundle={bundle.bundle}
+                        known={known}
                         refLabels={refLabels}
                         focus={focus}
                         profileClasses={profileClasses.data ?? null}

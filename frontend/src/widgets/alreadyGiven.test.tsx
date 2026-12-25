@@ -85,23 +85,33 @@ describe("the type of a name", () => {
     (projected(doc).identified_by as { classified_as: unknown }[])[0]?.classified_as;
   const option = (name: string) => screen.findByRole<HTMLOptionElement>("option", { name });
 
-  it("cannot be Primary Name when it is a local record of it", async () => {
+  it("shows a local record of Primary Name as Primary Name, and keeps it (contract 1.19c)", async () => {
     const user = userEvent.setup();
     stubFetch(LOCAL_COPY);
     const doc = render(type(PREFERRED_TERMS));
+    const select = await screen.findByLabelText<HTMLSelectElement>("Type");
+    await waitFor(() => expect(select.value).toBe(PRIMARY_NAME));
+    // Choosing what is shown writes nothing; another choice replaces it.
+    await user.selectOptions(select, await option("Primary Name"));
+    expect(typesOf(doc)).toEqual([type(PREFERRED_TERMS)]);
+    await user.selectOptions(select, await option("Alternate Title"));
+    expect(typesOf(doc)).toEqual([type(ALTERNATE_TITLE)]);
+  });
+
+  it("cannot be Primary Name when another value is a local record of it", async () => {
+    const user = userEvent.setup();
+    stubFetch(LOCAL_COPY);
+    const doc = render(type(ALTERNATE_TITLE), type(PREFERRED_TERMS));
     const primary = await option("Primary Name (already added as preferred terms)");
     expect(primary.disabled).toBe(true);
     await user.selectOptions(screen.getByLabelText("Type"), primary);
-    expect(typesOf(doc)).toEqual([type(PREFERRED_TERMS)]);
-    // Another type can still be added beside it.
-    await user.selectOptions(screen.getByLabelText("Type"), await option("Alternate Title"));
-    expect(typesOf(doc)).toEqual([type(PREFERRED_TERMS), type(ALTERNATE_TITLE)]);
+    expect(typesOf(doc)).toEqual([type(ALTERNATE_TITLE), type(PREFERRED_TERMS)]);
   });
 
   it("can be again once the other is removed", async () => {
     const user = userEvent.setup();
     stubFetch(LOCAL_COPY);
-    const doc = render(type(PREFERRED_TERMS));
+    const doc = render(type(ALTERNATE_TITLE), type(PREFERRED_TERMS));
     await option("Primary Name (already added as preferred terms)");
     await user.click(screen.getByRole("button", { name: "Remove preferred terms" }));
     await user.selectOptions(screen.getByLabelText("Type"), await option("Primary Name"));

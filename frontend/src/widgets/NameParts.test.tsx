@@ -130,7 +130,7 @@ describe("NameParts", () => {
     ]);
   });
 
-  it("shows LUX's own part type and replaces it with a choice (the path claims every value)", async () => {
+  it("shows LUX's own part type as the term it stands for, and replaces it with another choice", async () => {
     const user = userEvent.setup();
     const doc = person({
       identified_by: [
@@ -157,15 +157,18 @@ describe("NameParts", () => {
     const before = projected(doc);
     render(doc);
     const select = await screen.findByLabelText("Type of Part 1 of Names 1");
-    expect(select).toHaveProperty("value", LUX_FAMILY);
+    // Contract 1.19c §3, place 25: the select shows the term; the record keeps LUX's address.
+    expect(select).toHaveProperty("value", FAMILY);
     expect(screen.getByLabelText("Part 1 of Names 1")).toHaveProperty(
       "value",
       "Rembrandt van Rijn",
     );
     expect(projected(doc)).toEqual(before);
     await user.selectOptions(select, FAMILY);
+    expect(projected(doc)).toEqual(before);
+    await user.selectOptions(select, GIVEN);
     const [name] = projected(doc).identified_by as { part: { classified_as: object[] }[] }[];
-    expect(name?.part[0]?.classified_as).toEqual([{ id: FAMILY, type: "Type" }]);
+    expect(name?.part[0]?.classified_as).toEqual([{ id: GIVEN, type: "Type" }]);
   });
 
   it("offers no parts where none are bound and the names have none, but shows parts that exist", async () => {
