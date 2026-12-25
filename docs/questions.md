@@ -4456,3 +4456,26 @@ responsible person; agents are created from the command line only; reading recor
 counts and is recorded, like the tools. Related and still open: a database role for the running
 processes that does not own the tables ("Step 2.17", owner-questions B32), which would protect both
 audit logs from someone who has the application's database password.
+## Step 3.7
+
+`agent_jobs`, the queue for long-running work (contract `docs/contracts/3.7-agent-jobs.md`, ADR-0084).
+A proposal; nothing is built. The items are owner-questions B58; every item has a default and none
+blocks the work. Measurements: contract §0.2.
+
+1. **How long results are kept.** An item takes about 0.5 KB; at 5,000 items a day 90 days are about
+   240 MB. After that the job still says how many items succeeded and failed, but not which.
+   **Default: 90 days for items, 365 days for jobs.**
+2. **An edit interrupted by a crash.** Before an item changes a draft it is marked in the database.
+   A crash before the mark is harmless and the item is repeated. The doubtful time is between the
+   mark and the confirmation, normally well under a second. Options: (a) report it and go on; (b)
+   repeat it, at the risk of a text added twice; (c) stop the whole job. A kind of job that can
+   safely be repeated says so and is repeated. **Default: (a).**
+3. **How many jobs at once.** Two per scheduler process: one place takes only jobs somebody waits
+   for, the other takes anything. More places mean more load on rooms, QLever and models; the limits
+   per agent hold in any case. **Default: two.**
+4. **Who sees jobs.** Names and parameters of jobs show what others work on. Options: (a) own jobs
+   for everybody, all for Editors and System Admins; (b) all for everybody signed in. **Default: (a).**
+
+Settled in the contract without a question: jobs are not started from a screen of their own;
+revoking a token cancels the jobs it started; one agent acting for one person runs one job at a time.
+Left for later: whether the commit of a large batch or import should become a job ("Step 2.8" item 17).

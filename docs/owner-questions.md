@@ -343,6 +343,18 @@ only through the one agent entrance, where every call is written down before it 
 6. A person may let an AI program (Claude Desktop, say) work with that person's own token. It then
    has that person's rights, is limited and recorded like an agent, and Pause stops it too.
    Default: allowed.
+**B58. Long-running work of agents** (Step 3.7, detail: `questions.md` "Step 3.7"; contract 3.7,
+ADR-0084; **a proposal, not built**). Work on many records, such as translating a set, runs in the
+background, item by item. It can be watched and cancelled, and it goes on after a restart. Four
+points:
+1. The result of each item is kept for 90 days, the job itself for a year. What an agent did stays
+   in the agents' log (B57) in any case. Default: yes.
+2. If the server dies at the moment an agent writes into a draft, nobody can know whether the edit
+   arrived. The item is then shown as "outcome unknown" for a person to look at, not repeated, since
+   repeating could add a text twice. Default: report, do not repeat.
+3. One long job and one job that somebody is waiting for run at the same time; others wait their
+   turn. Default: two at once.
+4. Everybody sees their own jobs; Editors and System Admins see and may cancel all. Default: yes.
 
 ## C. Technical questions waiting on a yes/no
 
