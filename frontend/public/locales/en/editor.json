@@ -174,7 +174,8 @@
       "statements_help": "The dimensions as text, as they are printed on a label. The same statements are listed under Statements."
     },
     "edtf": {
-      "syntax": "This is not an EDTF date. Examples: 1642, 1880~/1895?, -0479/-0469, 19XX.",
+      "syntax": "This date is not understood. Examples: 1642 (a year), 1642-07-15 (a day), 1905~ (about 1905), 1905? (uncertain), 1880/1895 (from 1880 to 1895), 19XX (some year in the 1900s), -0479 (480 BCE).",
+      "use": "Use {suggestion}",
       "range": "This interval ends before it starts.",
       "bounds": "Earliest {begin}, latest {end}.",
       "open": "open",

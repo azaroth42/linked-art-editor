@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -122,7 +122,9 @@ describe("LangTextWidget", () => {
     renderWidget(<LangTextWidget slot={TITLE} base={null} />, doc);
     await user.click(await screen.findByRole("button", { name: "Add to Title" }));
     const added = await screen.findByLabelText("Title 2");
-    await user.type(added, "La Joconde");
+    // The focus is in the new name, not left on the button under it (issue #383).
+    await waitFor(() => expect(document.activeElement).toBe(added));
+    await user.keyboard("La Joconde");
     expect(projected(doc).identified_by).toEqual([
       expect.objectContaining({ content: "Mona Lisa" }),
       { type: "Identifier", id: "<node>", content: "INV. 779" },
