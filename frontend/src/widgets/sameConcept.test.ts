@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { findSame, isConceptList } from "./sameConcept.ts";
 import { readReference, type Reference } from "./vocab.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 // The same cases as `backend/tests/validation/test_repeats.py`.
 
@@ -34,14 +35,14 @@ describe("findSame", () => {
 
   it("finds an equivalent the reference itself states", () => {
     const stated = reference(LOCAL, { equivalent: [{ id: PREFERRED, type: "Type" }] });
-    expect(findSame([stated], PREFERRED)).toBe(stated);
+    expect(findSame([stated], PREFERRED, NOTHING_KNOWN)).toBe(stated);
   });
 
   it("lets unrelated concepts be", () => {
     expect(findSame([reference(LOCAL)], FORMER, KNOWN)).toBeNull();
     expect(findSame([reference(LOCAL)], LOCAL_2, knowing({ [LOCAL_2]: [FORMER] }))).toBeNull();
     // Nothing is known of the local record.
-    expect(findSame([reference(LOCAL)], PREFERRED)).toBeNull();
+    expect(findSame([reference(LOCAL)], PREFERRED, NOTHING_KNOWN)).toBeNull();
   });
 });
 

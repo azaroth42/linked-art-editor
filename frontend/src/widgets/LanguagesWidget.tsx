@@ -15,9 +15,9 @@ import { languageOf, type Reference } from "./vocab.ts";
 
 /**
  * `language` (issue #204): the languages of a text, `language` references to `Language`
- * concepts. Each is listed with a remove button, named by `Intl.DisplayNames` when it is one of
- * the AAT languages of `languages.ts`, or stands for one, (the table the `Name` and statement language selects use),
- * else by its label; a language outside the table (LUX's and YUL's own concepts) is shown and
+ * concepts. Each is listed with a remove button, named by `Intl.DisplayNames` when it is, or
+ * stands for, one of the AAT languages of `languages.ts` (the table the `Name` and statement
+ * language selects use), else by its label; a language outside the table (LUX's and YUL's own concepts) is shown and
  * kept. "Add language" offers the table's languages by name, those already present
  * (`useAlreadyGiven.ts`) disabled, and adds the AAT concept: `{id, type: "Language"}`, one write
  * and one undo step.

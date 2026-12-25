@@ -420,6 +420,7 @@ export function GridView() {
           profile={profile.data}
           columns={slots}
           bundle={bundle}
+          known={concepts}
           profileClasses={profileClasses.data ?? null}
           selectCell={
             selectCell === undefined ? null : (

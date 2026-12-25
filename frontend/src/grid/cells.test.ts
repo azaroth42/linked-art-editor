@@ -16,6 +16,7 @@ import {
   recordTitle,
 } from "./cells.ts";
 import { gridPathForSearch, gridSelector } from "./gridParams.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const PAINTING = `${AAT}300033618`;
 const PERSON = "https://data.test/id/person";
@@ -42,7 +43,7 @@ const LABELS = new Map([[PERSON, "Rembrandt"]]);
 describe("cells", () => {
   it("reads each column's values as text", () => {
     const text = (path: string, widget: Parameters<typeof slot>[0]["widget"]) =>
-      cellTexts(RECORD, slot({ id: "x", path, widget }), null, LABELS, "en");
+      cellTexts(RECORD, slot({ id: "x", path, widget }), null, LABELS, "en", NOTHING_KNOWN);
     expect(text("identified_by[Name]", "langtext")).toEqual(["The Night Watch"]);
     expect(text("identified_by[Identifier]", "identifier")).toEqual(["INV-1"]);
     expect(text("classified_as", "classification")).toEqual(["paintings"]);
@@ -113,14 +114,14 @@ describe("cells", () => {
       },
     };
     const production = slot({ id: "production", path: "produced_by", widget: "production" });
-    expect(contributorSummaries(record, production, null, LABELS, "en")).toEqual([
+    expect(contributorSummaries(record, production, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { agents: ["Rembrandt"], after: [], roles: ["Artist"] },
       { agents: [], after: ["Winslow Homer"], roles: ["after"] },
       { agents: ["Old shape"], after: [], roles: [] },
       { agents: ["Winslow Homer"], after: [], roles: ["Possibly by"] },
     ]);
     expect(isFillable(production)).toBe(false);
-    expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([
+    expect(contributorSummaries(RECORD, production, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { agents: ["Rembrandt"], after: [], roles: [] },
     ]);
   });
@@ -149,11 +150,11 @@ describe("cells", () => {
         { type: "Dimension", classified_as: [{ id: `${AAT}300055647`, _label: "Width" }] },
       ],
     };
-    expect(dimensionSummaries(record, dimensions, null, LABELS, "en")).toEqual([
+    expect(dimensionSummaries(record, dimensions, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { types: ["Height"], amount: "33.5 cm", parts: ["sheet"] },
       { types: ["Width"], amount: "23.2 cm", parts: [] },
     ]);
-    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, "en")).toEqual([
+    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { types: [], amount: "363 cm", parts: [] },
     ]);
   });
@@ -175,7 +176,9 @@ describe("cells", () => {
       ],
     };
     const identifiers = slot({ id: "x", path: "identified_by[Identifier]", widget: "identifier" });
-    expect(cellTexts(record, identifiers, null, LABELS, "en")).toEqual(["1991.77.3"]);
+    expect(cellTexts(record, identifiers, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
+      "1991.77.3",
+    ]);
   });
 
   it("titles a record by its name and finds the dominant class", () => {
@@ -239,12 +242,15 @@ describe("text columns (issue #204)", () => {
       path: "used_for[Activity]",
       widget: "publication",
     });
-    expect(publicationCell(TEXT, publication, null, LABELS, "en")).toEqual([
+    expect(publicationCell(TEXT, publication, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { publication: true, types: [], agents: ["Rembrandt"], places: ["Amsterdam"], date: "1969" },
       { publication: false, types: ["Editing"], agents: [], places: [], date: null },
     ]);
     const language = slot({ id: "language", path: "language", widget: "language" });
-    expect(languageCell(TEXT, language, null, LABELS, "en")).toEqual(["English", "Latin"]);
+    expect(languageCell(TEXT, language, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
+      "English",
+      "Latin",
+    ]);
     expect(isFillable(language)).toBe(false);
     expect(isFillable(publication)).toBe(false);
   });
@@ -271,10 +277,13 @@ describe("visual item columns (issue #205)", () => {
 
   it("lists what is depicted and each right by its name, else its label", () => {
     const represents = slot({ id: "represents", path: "represents", widget: "entity_ref" });
-    expect(cellTexts(VISUAL, represents, null, LABELS, "en")).toEqual(["Rembrandt", "Woman"]);
+    expect(cellTexts(VISUAL, represents, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
+      "Rembrandt",
+      "Woman",
+    ]);
     expect(isFillable(represents)).toBe(true);
     const rights = slot({ id: "subject_to", path: "subject_to[Right]", widget: "event" });
-    expect(cellTexts(VISUAL, rights, null, LABELS, "en")).toEqual([
+    expect(cellTexts(VISUAL, rights, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       "No Copyright - United States",
       "Copyright of Image",
     ]);
@@ -344,7 +353,7 @@ describe("provenance columns (issue #209)", () => {
       ],
     };
     const part = slot({ id: "part", path: "part", widget: "provenance" });
-    expect(provenanceCell(EVENT, part, null, LABELS, "en")).toEqual([
+    expect(provenanceCell(EVENT, part, null, LABELS, "en", NOTHING_KNOWN)).toEqual([
       { type: "Acquisition", objects: ["Spring"], from: ["Rembrandt"], to: [], amount: null },
       {
         type: "Payment",

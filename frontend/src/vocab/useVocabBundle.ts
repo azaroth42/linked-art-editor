@@ -53,7 +53,7 @@ export interface EntityLabelRouting {
   vocab_ids: readonly string[];
   metatype_uris: readonly string[];
   /** The other addresses of the concept: those stated on the reference, and by its record. */
-  equivalents: readonly string[];
+  equivalents?: readonly string[];
 }
 
 /** Options of {@link routeClassification}. */

@@ -9,6 +9,7 @@ import {
 } from "./classifications.ts";
 import { AAT, BUNDLE, slot } from "./testing.tsx";
 import { findVocabulary, type Reference } from "./vocab.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const PAINTING = `${AAT}300033618`;
 const ARTWORK = `${AAT}300133025`;
@@ -48,12 +49,20 @@ describe("claims (TermSelect)", () => {
   it("claims pinned terms, inline metatypes of a rule, and the rule's classes", () => {
     const work = vocabulary("vocab:type_of_work");
     const material = vocabulary("vocab:material");
-    expect(claims(work, reference(PAINTING))).toBe(true);
-    expect(claims(work, reference(`${AAT}1`, { metatypes: [TYPE_OF_WORK] }))).toBe(true);
-    expect(claims(work, reference(`${AAT}1`))).toBe(false);
-    expect(claims(work, reference(ARTWORK, { metatypes: [TYPE_OF_WORK] }))).toBe(false);
-    expect(claims(material, reference(`${AAT}300012363`, { type: "Material" }))).toBe(true);
-    expect(claims(vocabulary("vocab:work_title_types"), reference(`${AAT}1`))).toBe(false);
+    expect(claims(work, reference(PAINTING), NOTHING_KNOWN)).toBe(true);
+    expect(claims(work, reference(`${AAT}1`, { metatypes: [TYPE_OF_WORK] }), NOTHING_KNOWN)).toBe(
+      true,
+    );
+    expect(claims(work, reference(`${AAT}1`), NOTHING_KNOWN)).toBe(false);
+    expect(claims(work, reference(ARTWORK, { metatypes: [TYPE_OF_WORK] }), NOTHING_KNOWN)).toBe(
+      false,
+    );
+    expect(
+      claims(material, reference(`${AAT}300012363`, { type: "Material" }), NOTHING_KNOWN),
+    ).toBe(true);
+    expect(claims(vocabulary("vocab:work_title_types"), reference(`${AAT}1`), NOTHING_KNOWN)).toBe(
+      false,
+    );
   });
 });
 

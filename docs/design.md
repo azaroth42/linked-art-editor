@@ -95,6 +95,10 @@ Every value of a property is shown, in the record's order, whatever is known abo
 
 A picker shows what the list already has, but disabled and with the reason: "already added", or "already added as preferred terms" when it is there under another address (ADR-0079). It uses `widgets/useAlreadyGiven.ts`; so should any new control that adds to a list.
 
+A concept here that names a well-known one as its `equivalent` is that concept on every screen (ADR-0082, contract 1.19c §3). A select shows the term it stands for, not "Not set": a local "Materials description" is shown as Materials description, a local French as French. The record keeps the local address until another option is chosen; choosing the option already shown writes nothing. A field that recognises a kind (an exhibition, a provenance activity, an EDTF date, a dimension statement, a publication) recognises the local concept too. Compare a reference with a well-known address only through `standsFor`/`isConcept` (`vocab/concepts.ts`), with the `known` of the widget environment; for a term outside the recognised list, `widgets/useKnownAddresses.ts` asks the server. The pickers still list each term once, under its well-known address.
+
+In search, a type, material or language is one facet value whatever address the records use: the local copy and the AAT concept count together, and either finds both. The value shown is the one selected, else the most frequent.
+
 ### The card of a reference
 
 `widgets/ReferenceCardButton.tsx` puts an "About …" button (`CARD_BUTTON`) after a reference; it opens `ReferenceCard.tsx` (`REFERENCE_CARD`): name, class, where it is from, description, dates or what it is under, types, identifiers, its records in AAT, ULAN, TGN, LCSH and LCNAF (`STANDALONE_LINK`, "AAT 300404670"), address, and the way to the whole of it (ADR-0077). Add the button to any new control that shows a chosen entity.

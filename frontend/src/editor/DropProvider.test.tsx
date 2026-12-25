@@ -13,6 +13,7 @@ import { useEditorDrop } from "./dropContext.ts";
 import { DropProvider } from "./DropProvider.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { EXPAND_DELAY } from "./ProfileSectionView.tsx";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const RECORD_CLASS = "HumanMadeObject";
 
@@ -92,6 +93,7 @@ function renderForm(doc: Y.Doc, onAnnounce: (message: string) => void) {
           <DragSource />
           <ProfileRenderer
             profile={PROFILE}
+            known={NOTHING_KNOWN}
             doc={doc}
             origin={ORIGIN}
             disabled={false}

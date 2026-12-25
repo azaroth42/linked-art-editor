@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import type * as Y from "yjs";
 
 import type { ProfileSlot, UiProfile, VocabBundle } from "../api/hooks/editing.ts";
-import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { classificationGroups } from "../widgets/classifications.ts";
 import type { WidgetEnv } from "../widgets/environment.ts";
 import { withEventParts } from "./eventParts.ts";
@@ -63,6 +63,8 @@ export interface ProfileEnvOptions {
   origin: object;
   disabled: boolean;
   bundle: VocabBundle | null;
+  /** What the concept records here state (`useRecognisedConcepts`, read once by the page). */
+  known: EquivalentsOf;
   refLabels: ReadonlyMap<string, string>;
   profileClasses: ReadonlySet<string> | null;
 }
@@ -74,10 +76,10 @@ export function useProfileWidgetEnv({
   origin,
   disabled,
   bundle,
+  known,
   refLabels,
   profileClasses,
 }: ProfileEnvOptions): WidgetEnv {
-  const { known } = useRecognisedConcepts();
   const groups = useMemo(() => classificationGroups(profile, bundle), [profile, bundle]);
   return useMemo<WidgetEnv>(
     () => ({
