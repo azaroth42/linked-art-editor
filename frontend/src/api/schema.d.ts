@@ -1296,7 +1296,8 @@ export interface paths {
         };
         /**
          * Read Import Items
-         * @description A page of an import's items in ``seq`` order, filtered.
+         * @description A page of an import's items in ``seq`` order, filtered. A duplicate candidate has its label
+         *     for the caller, as in any list; the one kept with the batch if it is gone since.
          */
         get: operations["read_import_items_api_batches__batch_id__items_get"];
         put?: never;
@@ -5997,7 +5998,7 @@ export interface operations {
                 /** @description Record classes, comma-separated (default: all). */
                 types?: string | null;
                 limit?: number;
-                /** @description BCP 47 tag tried before Accept-Language. */
+                /** @description BCP 47 tag asked for instead of the caller's own languages. */
                 locale?: string | null;
             };
             header?: never;
@@ -6037,7 +6038,7 @@ export interface operations {
                 /** @description Place name typed; omit to ask only `available`. */
                 q?: string;
                 limit?: number;
-                /** @description BCP 47 tag tried first. */
+                /** @description BCP 47 tag asked for instead of the caller's own languages. */
                 locale?: string | null;
             };
             header?: never;
@@ -6139,7 +6140,7 @@ export interface operations {
             query?: {
                 /** @description Words to find; the last one is a prefix. */
                 q?: string;
-                /** @description BCP 47 tag tried before Accept-Language. */
+                /** @description BCP 47 tag asked for instead of the caller's own languages. */
                 locale?: string | null;
                 /** @description Record classes (any of them). */
                 class?: string[];

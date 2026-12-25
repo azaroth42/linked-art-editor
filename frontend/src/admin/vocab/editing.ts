@@ -3,6 +3,7 @@
  * exchange (`lae.vocab.admin`) and the edits the page makes to them before saving.
  */
 import type { Schemas } from "../../api/client.ts";
+import { matchLabel } from "../../crdt/languageOrder.ts";
 import type { BundleBinding, VocabBundle } from "../../vocab/useVocabBundle.ts";
 
 export type AdminValueSet = Schemas["AdminValueSet"];
@@ -67,10 +68,16 @@ export function editedTerms(valueSet: AdminValueSet): EditedTerm[] {
   return valueSet.terms.map((term) => ({ ...termBody(term), default_label: term.default_label }));
 }
 
-/** The label of a term the page shows: its curated label in `language`, else the bundle's. */
-export function termTitle(term: EditedTerm, language: string): string {
-  const curated = term.label ?? null;
-  return curated?.[language] ?? curated?.[REQUIRED_LANGUAGE] ?? term.default_label;
+/**
+ * The label of a term the page shows, for a reader's `order` of languages: of its curated labels
+ * laid over those of the term itself (`labels`, as the bundle has it), as the editors show it.
+ */
+export function termTitle(
+  term: EditedTerm,
+  order: readonly string[],
+  labels: Readonly<LangMap> = {},
+): string {
+  return matchLabel({ ...labels, ...term.label }, order) ?? term.default_label;
 }
 
 /**

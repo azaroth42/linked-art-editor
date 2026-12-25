@@ -17,8 +17,12 @@ import { EMPTY, PAGE_HEADING, SECONDARY_BUTTON, STANDALONE_LINK, TABLE } from ".
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
+import type { Reader } from "../crdt/displayLabel.ts";
+import { ENGLISH } from "../crdt/languageOrder.ts";
 import { type GridColumnSlot, gridColumnsFor } from "../editor/profileSlots.ts";
 import { SEARCH_PATH } from "../search/searchParams.ts";
+import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
@@ -58,6 +62,8 @@ interface GridRow {
   failed: boolean;
   title: string;
   labels: ReadonlyMap<string, string>;
+  /** What its texts are chosen by. */
+  reader: Reader;
 }
 
 type Dialog =
@@ -83,10 +89,16 @@ function renderCell<C>(content: string | ((context: C) => ReactNode) | undefined
 
 /** A page's record queries as the rows need them (stable: `combine` keeps the identity). */
 function loadedRecords(
-  results: { data?: { jsonld: Json } | undefined; isError: boolean }[],
-): { record: Json | null; failed: boolean }[] {
-  return results.map((result) => ({ record: result.data?.jsonld ?? null, failed: result.isError }));
+  results: { data?: { jsonld: Json; labelLanguage: string } | undefined; isError: boolean }[],
+): { record: Json | null; labelLanguage: string; failed: boolean }[] {
+  return results.map(({ data, isError }) => ({
+    record: data?.jsonld ?? null,
+    labelLanguage: data?.labelLanguage ?? ENGLISH,
+    failed: isError,
+  }));
 }
+
+const NOT_LOADED = { record: null, labelLanguage: ENGLISH, failed: false };
 
 /** The query key of a Grid row's record. */
 export function gridRecordKey(id: string) {
@@ -111,6 +123,8 @@ export function GridView() {
   useDocumentTitle(t("title"));
   const errorMessage = useErrorMessage();
   const language = useLanguage();
+  const order = useLanguageOrder();
+  const { known: concepts, settled } = useRecognisedConcepts();
   const queryClient = useQueryClient();
   const { can } = useAuth();
   const mayPublish = can("publish");
@@ -140,16 +154,19 @@ export function GridView() {
   const rows = useMemo(
     () =>
       pageIds.map((id, index): GridRow => {
-        const { record, failed } = loaded[index] ?? { record: null, failed: false };
+        const { record, labelLanguage, failed } = loaded[index] ?? NOT_LOADED;
+        const reader = { order, labelLanguage, known: concepts };
         return {
           id,
           record,
           failed,
-          title: (record === null ? null : recordTitle(record)) ?? id,
+          // Not before the concepts here are known: it could be another name than the server's.
+          title: (record === null || !settled ? null : recordTitle(record, reader)) ?? id,
           labels: collectReferenceLabels(record),
+          reader,
         };
       }),
-    [pageIds, loaded],
+    [pageIds, loaded, order, concepts, settled],
   );
   const recordClass = dominantClass(
     rows.flatMap((row) => (row.record === null ? [] : [row.record])),
@@ -236,7 +253,7 @@ export function GridView() {
     }
     const values = cellReferences(source.record, slot).map((reference) => ({
       reference,
-      label: referenceLabel(reference, bundle, source.labels, language),
+      label: referenceLabel(reference, bundle, source.labels, order),
     }));
     const targets = new Map<string, string[]>();
     for (const row of rows) {
@@ -316,22 +333,22 @@ export function GridView() {
         if (record === null) {
           return null;
         }
-        const labels = row.original.labels;
+        const { labels, reader } = row.original;
         let texts: string[];
         if (slot.widget === "production") {
-          texts = contributorSummaries(record, slot, bundle, labels, language).map(contributorText);
+          texts = contributorSummaries(record, slot, bundle, labels, reader).map(contributorText);
         } else if (slot.widget === "dimension") {
-          texts = dimensionSummaries(record, slot, bundle, labels, language).map(dimensionText);
+          texts = dimensionSummaries(record, slot, bundle, labels, reader).map(dimensionText);
         } else if (slot.widget === "publication") {
-          texts = publicationCell(record, slot, bundle, labels, language)
+          texts = publicationCell(record, slot, bundle, labels, reader)
             .map(publicationText)
             .filter((text) => text !== "");
         } else if (slot.widget === "provenance") {
-          texts = provenanceCell(record, slot, bundle, labels, language).map(partText);
+          texts = provenanceCell(record, slot, bundle, labels, reader).map(partText);
         } else if (slot.widget === "language") {
-          texts = languageCell(record, slot, bundle, labels, language);
+          texts = languageCell(record, slot, bundle, labels, reader, language);
         } else {
-          texts = cellTexts(record, slot, bundle, labels, language);
+          texts = cellTexts(record, slot, bundle, labels, reader);
         }
         const fillable = mayPublish && isFillable(slot) && cellReferences(record, slot).length > 0;
         const others = fillTargets - (rowSelection[row.original.id] === true ? 1 : 0);
@@ -395,7 +412,7 @@ export function GridView() {
           known.push({
             id: reference.id,
             type: reference.type,
-            label: referenceLabel(reference, bundle, row.labels, language),
+            label: referenceLabel(reference, bundle, row.labels, order),
           });
         }
       }

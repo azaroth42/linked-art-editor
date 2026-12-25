@@ -7,15 +7,21 @@ import { useErrorMessage } from "../../app/useErrorMessage.ts";
 import { GridDialog } from "../../grid/GridDialog.tsx";
 import { ERROR, FIELD, HELP, INPUT, LABEL, SELECT } from "../../widgets/styles.ts";
 
-/** A term the replacement can be. */
-export interface ReplacementTerm {
+/** A term as the dialog shows it. */
+interface ShownTerm {
   uri: string;
   title: string;
 }
 
+/** A term the replacement can be. */
+export interface ReplacementTerm extends ShownTerm {
+  /** What the batch stores as its label: not chosen by the reader's languages, as the title is. */
+  label: string;
+}
+
 interface ReplaceTermDialogProps {
   /** The term to replace. */
-  term: ReplacementTerm;
+  term: ShownTerm;
   /** The Value Set's other terms, offered as the replacement. */
   others: readonly ReplacementTerm[];
   onStaged: (batch: BatchView) => void;
@@ -38,7 +44,7 @@ export function ReplaceTermDialog({ term, others, onStaged, onClose }: ReplaceTe
   const [choice, setChoice] = useState(others[0]?.uri ?? OTHER);
   const [typed, setTyped] = useState("");
   const replacement = choice === OTHER ? typed.trim() : choice;
-  const label = others.find((other) => other.uri === choice)?.title ?? null;
+  const label = others.find((other) => other.uri === choice)?.label ?? null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

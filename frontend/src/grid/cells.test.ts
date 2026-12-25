@@ -15,6 +15,7 @@ import {
   publicationCell,
   recordTitle,
 } from "./cells.ts";
+import { knownFrom, NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { gridPathForSearch, gridSelector } from "./gridParams.ts";
 
 const PAINTING = `${AAT}300033618`;
@@ -37,12 +38,13 @@ const RECORD = {
   dimension: [{ type: "Dimension", value: 363, unit: { id: `${AAT}300379098`, _label: "cm" } }],
 };
 
+const READER = { order: ["en", "und"], labelLanguage: "en", known: NOTHING_KNOWN };
 const LABELS = new Map([[PERSON, "Rembrandt"]]);
 
 describe("cells", () => {
   it("reads each column's values as text", () => {
     const text = (path: string, widget: Parameters<typeof slot>[0]["widget"]) =>
-      cellTexts(RECORD, slot({ id: "x", path, widget }), null, LABELS, "en");
+      cellTexts(RECORD, slot({ id: "x", path, widget }), null, LABELS, READER);
     expect(text("identified_by[Name]", "langtext")).toEqual(["The Night Watch"]);
     expect(text("identified_by[Identifier]", "identifier")).toEqual(["INV-1"]);
     expect(text("classified_as", "classification")).toEqual(["paintings"]);
@@ -113,14 +115,14 @@ describe("cells", () => {
       },
     };
     const production = slot({ id: "production", path: "produced_by", widget: "production" });
-    expect(contributorSummaries(record, production, null, LABELS, "en")).toEqual([
+    expect(contributorSummaries(record, production, null, LABELS, READER)).toEqual([
       { agents: ["Rembrandt"], after: [], roles: ["Artist"] },
       { agents: [], after: ["Winslow Homer"], roles: ["after"] },
       { agents: ["Old shape"], after: [], roles: [] },
       { agents: ["Winslow Homer"], after: [], roles: ["Possibly by"] },
     ]);
     expect(isFillable(production)).toBe(false);
-    expect(contributorSummaries(RECORD, production, null, LABELS, "en")).toEqual([
+    expect(contributorSummaries(RECORD, production, null, LABELS, READER)).toEqual([
       { agents: ["Rembrandt"], after: [], roles: [] },
     ]);
   });
@@ -149,11 +151,11 @@ describe("cells", () => {
         { type: "Dimension", classified_as: [{ id: `${AAT}300055647`, _label: "Width" }] },
       ],
     };
-    expect(dimensionSummaries(record, dimensions, null, LABELS, "en")).toEqual([
+    expect(dimensionSummaries(record, dimensions, null, LABELS, READER)).toEqual([
       { types: ["Height"], amount: "33.5 cm", parts: ["sheet"] },
       { types: ["Width"], amount: "23.2 cm", parts: [] },
     ]);
-    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, "en")).toEqual([
+    expect(dimensionSummaries(RECORD, dimensions, null, LABELS, READER)).toEqual([
       { types: [], amount: "363 cm", parts: [] },
     ]);
   });
@@ -175,12 +177,22 @@ describe("cells", () => {
       ],
     };
     const identifiers = slot({ id: "x", path: "identified_by[Identifier]", widget: "identifier" });
-    expect(cellTexts(record, identifiers, null, LABELS, "en")).toEqual(["1991.77.3"]);
+    expect(cellTexts(record, identifiers, null, LABELS, READER)).toEqual(["1991.77.3"]);
   });
 
   it("titles a record by its name and finds the dominant class", () => {
-    expect(recordTitle(RECORD)).toBe("The Night Watch");
-    expect(recordTitle({ _label: "Only a label" })).toBe("Only a label");
+    expect(recordTitle(RECORD, READER)).toBe("The Night Watch");
+    expect(recordTitle({ _label: "Only a label" }, READER)).toBe("Only a label");
+    const names = [
+      { type: "Name", content: "The Night Watch", language: [{ id: `${AAT}300388277` }] },
+      { type: "Name", content: "La Ronde de nuit", language: [{ id: `${AAT}300388306` }] },
+      { type: "Name", content: "SK-C-5" },
+    ];
+    const inOrder = (...order: string[]) =>
+      recordTitle({ identified_by: names }, { ...READER, order });
+    expect(inOrder("fr", "und", "en")).toBe("La Ronde de nuit");
+    expect(inOrder("de", "und", "en")).toBe("SK-C-5");
+    expect(inOrder("en", "und")).toBe("The Night Watch");
     expect(
       dominantClass([{ type: "Person" }, { type: "HumanMadeObject" }, { type: "HumanMadeObject" }]),
     ).toBe("HumanMadeObject");
@@ -239,14 +251,43 @@ describe("text columns (issue #204)", () => {
       path: "used_for[Activity]",
       widget: "publication",
     });
-    expect(publicationCell(TEXT, publication, null, LABELS, "en")).toEqual([
+    expect(publicationCell(TEXT, publication, null, LABELS, READER)).toEqual([
       { publication: true, types: [], agents: ["Rembrandt"], places: ["Amsterdam"], date: "1969" },
       { publication: false, types: ["Editing"], agents: [], places: [], date: null },
     ]);
     const language = slot({ id: "language", path: "language", widget: "language" });
-    expect(languageCell(TEXT, language, null, LABELS, "en")).toEqual(["English", "Latin"]);
+    expect(languageCell(TEXT, language, null, LABELS, READER, "en")).toEqual(["English", "Latin"]);
     expect(isFillable(language)).toBe(false);
     expect(isFillable(publication)).toBe(false);
+  });
+});
+
+describe("a language column (contract 1.19c §3, place 17)", () => {
+  const language = slot({ id: "language", path: "language", widget: "language" });
+  const cell = (value: unknown, reader = READER, uiLanguage = "en") =>
+    languageCell({ language: [value] }, language, null, LABELS, reader, uiLanguage);
+  const LOCAL = "https://data.test/id/french";
+
+  it("names a language by what its address stands for", () => {
+    expect(cell({ id: "https://vocab.getty.edu/aat/300388306", type: "Language" })).toEqual([
+      "French",
+    ]);
+    const stated = {
+      id: LOCAL,
+      type: "Language",
+      _label: "x",
+      equivalent: [{ id: `${AAT}300388306` }],
+    };
+    expect(cell(stated)).toEqual(["French"]);
+    const known = knownFrom({ [LOCAL]: [`${AAT}300388306`] });
+    expect(cell({ id: LOCAL, type: "Language", _label: "x" }, { ...READER, known })).toEqual([
+      "French",
+    ]);
+    expect(cell({ id: LOCAL, type: "Language", _label: "x" })).toEqual(["x"]);
+  });
+
+  it("writes the name in the language of the interface", () => {
+    expect(cell({ id: `${AAT}300388306`, type: "Language" }, READER, "fr")).toEqual(["français"]);
   });
 });
 
@@ -271,10 +312,10 @@ describe("visual item columns (issue #205)", () => {
 
   it("lists what is depicted and each right by its name, else its label", () => {
     const represents = slot({ id: "represents", path: "represents", widget: "entity_ref" });
-    expect(cellTexts(VISUAL, represents, null, LABELS, "en")).toEqual(["Rembrandt", "Woman"]);
+    expect(cellTexts(VISUAL, represents, null, LABELS, READER)).toEqual(["Rembrandt", "Woman"]);
     expect(isFillable(represents)).toBe(true);
     const rights = slot({ id: "subject_to", path: "subject_to[Right]", widget: "event" });
-    expect(cellTexts(VISUAL, rights, null, LABELS, "en")).toEqual([
+    expect(cellTexts(VISUAL, rights, null, LABELS, READER)).toEqual([
       "No Copyright - United States",
       "Copyright of Image",
     ]);
@@ -344,7 +385,7 @@ describe("provenance columns (issue #209)", () => {
       ],
     };
     const part = slot({ id: "part", path: "part", widget: "provenance" });
-    expect(provenanceCell(EVENT, part, null, LABELS, "en")).toEqual([
+    expect(provenanceCell(EVENT, part, null, LABELS, READER)).toEqual([
       { type: "Acquisition", objects: ["Spring"], from: ["Rembrandt"], to: [], amount: null },
       {
         type: "Payment",

@@ -47,6 +47,7 @@ from lae.labels.extract import (
     iter_names,
     labels_from_names,
 )
+from lae.labels.langtags import primary_language
 from lae.labels.upsert import primary_classification
 from lae.projection import assign_node_iris
 from lae.rdf import ExpansionError, expand_to_ntriples
@@ -171,6 +172,12 @@ def _aat_rank(name: Mapping[str, Any]) -> int:
     )
 
 
+def _for_whole_language(name: NameLabel) -> NameLabel:
+    """``name``, for its languages and for each of them without its region (``en-US``, ``en``)."""
+    tags = (*name.languages, *map(primary_language, name.languages))
+    return name._replace(languages=tuple(dict.fromkeys(tags)))
+
+
 def sidecar_names(record: Mapping[str, Any], dataset_id: str) -> list[NameLabel]:
     """The names of an entity of ``dataset_id``, first choice first, for ``labels_from_names``: the
     one place that knows which of them are primary (contract 1.19c §2.3).
@@ -178,7 +185,8 @@ def sidecar_names(record: Mapping[str, Any], dataset_id: str) -> list[NameLabel]
     - **ULAN, TGN**: those typed ``aat:300404670``, as for records.
     - **AAT** marks that type once per concept, in English, so every term counts, in the order of
       ``_AAT_TERMS``: each language gets its best one, and a concept without a term in the label
-      language the one typed 300404670.
+      language the one typed 300404670. That one also counts for its language without the region:
+      where it is American English, plain English is "grayscale" too, not "greyscale" (#375).
     - **Any other**: every name counts, those typed 300404670 first. GeoNames and Wikidata type
       one name of an entity so, in its own language or in one of many.
 
@@ -190,7 +198,10 @@ def sidecar_names(record: Mapping[str, Any], dataset_id: str) -> list[NameLabel]
         return names
     if dataset_id == "aat":
         ranks = [_aat_rank(node) for node in iter_name_nodes(record)]
-        names = [names[index] for index in sorted(range(len(names)), key=ranks.__getitem__)]
+        names = [
+            names[index] if ranks[index] else _for_whole_language(names[index])
+            for index in sorted(range(len(names)), key=ranks.__getitem__)
+        ]
     else:
         names.sort(key=lambda name: not name.primary)
     return [name._replace(primary=True) for name in names]

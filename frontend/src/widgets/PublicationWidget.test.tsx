@@ -8,6 +8,7 @@ import { stubFetch } from "../api/testing.ts";
 import { hydrate } from "../crdt/hydrate.ts";
 import { recordMap } from "../crdt/project.ts";
 import { stubLocaleFetch } from "../i18n/testing.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { isPublication, publicationSummaries, timespanText } from "./publication.ts";
 import { PublicationWidget } from "./PublicationWidget.tsx";
 import { AAT, BUNDLE, ORIGIN, projected, RECORD_URI, renderWidget, slot } from "./testing.tsx";
@@ -212,6 +213,8 @@ describe("PublicationWidget (issue #204)", () => {
   });
 });
 
+const READER = { order: ["en", "und"], labelLanguage: "en", known: NOTHING_KNOWN };
+
 describe("publication.ts", () => {
   it("knows a publication by its type or the type's equivalent", () => {
     expect(isPublication({ classified_as: [{ id: PUBLISHING }] })).toBe(true);
@@ -242,6 +245,7 @@ describe("publication.ts", () => {
           { classified_as: [{ id: EDITING, _label: "Editing" }] },
         ],
         label,
+        READER,
       ),
     ).toEqual([
       {
@@ -256,14 +260,24 @@ describe("publication.ts", () => {
   });
 
   it("writes a time-span as its name, else its years", () => {
-    expect(timespanText({ identified_by: [{ content: "ca. 1994" }] })).toBe("ca. 1994");
+    const named = {
+      identified_by: [
+        { type: "Name", content: "ca. 1994", language: [{ id: `${AAT}300388277` }] },
+        { type: "Name", content: "vers 1994", language: [{ id: `${AAT}300388306` }] },
+      ],
+    };
+    expect(timespanText(named, READER)).toBe("ca. 1994");
+    expect(timespanText(named, { ...READER, order: ["fr", "und", "en"] })).toBe("vers 1994");
     expect(
-      timespanText({
-        begin_of_the_begin: "1969-01-01T00:00:00Z",
-        end_of_the_end: "1971-12-31T23:59:59Z",
-      }),
+      timespanText(
+        {
+          begin_of_the_begin: "1969-01-01T00:00:00Z",
+          end_of_the_end: "1971-12-31T23:59:59Z",
+        },
+        READER,
+      ),
     ).toBe("1969–1971");
-    expect(timespanText({ begin_of_the_begin: "-0100-01-01T00:00:00Z" })).toBe("-100");
-    expect(timespanText(undefined)).toBeNull();
+    expect(timespanText({ begin_of_the_begin: "-0100-01-01T00:00:00Z" }, READER)).toBe("-100");
+    expect(timespanText(undefined, READER)).toBeNull();
   });
 });

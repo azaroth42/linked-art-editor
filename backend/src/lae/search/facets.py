@@ -58,7 +58,7 @@ from sqlalchemy import Text, any_, bindparam, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lae.api.deps import locale_chain
+from lae.api.deps import locale_chain, locale_chain_or_parameter
 from lae.api.errors import ApiError
 from lae.api.records import RECORD_TYPES
 from lae.app import get_app_settings, get_http_client
@@ -78,7 +78,6 @@ from lae.search.common import (
     UNKNOWN_TYPE,
     class_iris,
     normalize_query,
-    with_locale,
 )
 from lae.search.index import (
     CLASS_FACET,
@@ -869,12 +868,9 @@ async def search_facets(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
     live: Annotated[LiveIndex, Depends(get_live_index)],
-    chain: Annotated[list[str], Depends(locale_chain)],
+    chain: Annotated[list[str], Depends(locale_chain_or_parameter)],
     filters: Annotated[SearchFilters, Depends(request_filters)],
     q: SearchText = "",
-    locale: Annotated[
-        str | None, Query(description="BCP 47 tag tried before Accept-Language.")
-    ] = None,
 ) -> SearchFacets:
     """How many records of the search ``q`` and the filters have each value of each facet.
 
@@ -895,9 +891,7 @@ async def search_facets(
         counts = await _counts(
             live, words, checked, deadline=deadline, gone=request.is_disconnected
         )
-    facets = await _facets(
-        session, counts, filters, checked, with_locale(chain, locale), context_version
-    )
+    facets = await _facets(session, counts, filters, checked, chain, context_version)
     missing = [name for name in FACET_ORDER if name not in counts]
     logger.debug(
         "search_facets",

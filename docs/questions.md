@@ -4418,6 +4418,71 @@ name today against the order of §2.1, and in brackets with PR 2 alone, which ke
 The contract expected 0 changed defaults for ULAN and TGN. They are entities whose English name is
 not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, not an error.
 
+**Implementation notes, PR 4 (the order).** None needs an answer from the owner; items 1 to 5 are
+where the build differs from the contract or the contract is silent. **It must not be deployed
+without PR 2 and PR 3**: the order puts "no language" before English, and in rows stored before
+those two almost every name has no language.
+
+1. *American English in AAT (#375, first item).* The AAT's one preferred term is often tagged
+   `en-US`, and another English term `en`, so a reader of `en` was given the British or the second
+   one ("greyscale"). `sidecar_names` now lets the preferred term count for its language without the
+   region too. This changes stored rows (`labels` only, never `default_label`), so it belongs before
+   the refresh of PR 3 is run. Contract §2.1 fixes `match_label`, which is why it is not done there. Two
+   Primary Names of a *record* tagged `en-US` and `en-GB` still tie for a reader of `en`, and the
+   alphabetically first is shown, as the contract has it.
+2. *`und` matches only itself.* `match_label` let a range match every longer tag, so "no language"
+   also found `und-Latn`. #375's second item, a heading marked as in the language `und`, is fixed in
+   the browser: it has no language.
+3. *`locale` in a request replaces the caller's languages*; it used to be put before them. The
+   contract gives one source at a time. Nothing in the browser sends it.
+4. *The read-only page* (`/id/…`) finds the user by the session only, as its "Edit" link does. A bearer
+   token or `LAE_DEV_USER` counts as an anonymous reader there. For a signed-in reader the page costs
+   the query that finds the user, before `If-None-Match` is looked at.
+5. *`GET /api/search/facets` reads the caller now*, for their list. It stays open to everybody, but
+   a request with an invalid bearer token is refused with 401, as on the other routes.
+6. *Statements on the read-only page*: all are shown. Those under one heading are in the reader's order
+   of languages. All descriptions are under one heading, whichever concept that stands for
+   "description" each is given, and likewise the summaries.
+7. *Import review*: the label of a possible duplicate was kept in the default language when the file
+   was checked. It is now read for the reader; one that is gone since keeps the label it had.
+8. *Replace a term* in the vocabulary manager stores the default label of the new term in the batch,
+   not the name in the language of whoever pressed the button.
+9. *`LABELS_VERSION`* is introduced here for the entity tag, with the value and the text PR 3 has.
+10. *Not in the reader's language*: a `_label` a document itself holds (an unresolved reference, a
+    pin in the workbench, the heading of the provenance panel), and the choices of the diagram, which
+    draws the document. A name chosen when something was linked stays until the page is loaded again.
+11. *For PR 5*: `stored_languages` in `lae.api.deps` and `useStoredLanguages` in
+    `frontend/src/app/useLanguageOrder.ts` return nothing, and are the only two places that must
+    read the list. `test_nobody_has_a_stored_list_yet` is then replaced.
+12. *#375 is in this PR* (items 1 and 2, and contract §2.3). #371 belongs to PR 6, as it says. #376
+    (the term search of a rule-based Value Set reads `labels`) and #379 (the root `_label` of a
+    record published together with a new language) are not touched: each needs a choice first.
+13. *`LABELS_VERSION` stays 2* although item 1 changes what `sidecar_names` gives, because no
+    database has rows written by version 2 yet: PR 3 is not merged or deployed. If `lae relabel` of
+    PR 3 is run on a database before this PR is installed, run a plain `lae relabel` again after
+    it (it always reads the files of AAT); `--if-stale` would not see the difference.
+
+*Measured* on 2026-12-25, the routes this PR changes, `main` (with PR 3) and this branch in turn,
+twice, one `lae api` process each, on a database with 591,439 label rows (30,671 records; AAT, TGN
+and ULAN in part), 1,500 requests of each kind for a browser that asks for `fr-FR, fr, en`, load
+average 6 to 10 (the Mac was shared, a 10M benchmark was running). Milliseconds, p50 / p95:
+
+| | `main` | this branch |
+| :-- | :-- | :-- |
+| Autocomplete, 1 client | 5.1 / 9.0 and 3.1 / 5.5 | 3.5 / 5.6 and 3.3 / 5.0 |
+| Autocomplete, 10 clients | 9.9 / 15.0 and 8.7 / 15.6 | 9.5 / 15.3 and 8.9 / 11.2 |
+| Card, 1 client | 2.8 / 4.5 and 2.0 / 2.5 | 2.1 / 2.9 and 2.1 / 2.9 |
+| Card, 10 clients | 10.5 / 17.7 and 7.9 / 10.3 | 11.1 / 25.5 and 8.9 / 10.7 |
+
+No difference that the runs do not have between themselves. The card reads one statement less
+(the names of the record). **Not measured:** the limit of contract §8 itself (autocomplete p95
+under 100 ms with 100 clients on the test database) and search. The test database belongs to the
+owner's instance and was not to be touched, and slot 380 has no QLever index. With 100 clients
+against the one process here both versions queue alike (p50 165 to 209 ms, p95 1.6 to 2.0 s for
+autocomplete on either), which says nothing about the limit. What this PR adds to a search or to
+autocomplete is the making of the order, in memory, once per request; `GET /api/search/facets`
+alone gains the lookup of the caller (item 5).
+
 ## Issue #374
 
 The reference card linked a record here to the editor ("Open record", which starts a draft) and to

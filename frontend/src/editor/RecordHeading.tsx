@@ -1,10 +1,10 @@
-import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
 import { CLASS_LABEL, PAGE_HEADING, RECORD_ADDRESS } from "../app/styles.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
-import { displayLabel, localeChain } from "../crdt/displayLabel.ts";
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
+import { displayLabel } from "../crdt/displayLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import type { EquivalentsOf } from "../vocab/concepts.ts";
@@ -39,12 +39,12 @@ export function RecordHeading({
 }) {
   const { t } = useTranslation("editor");
   const names = useYPath(doc, "identified_by");
-  const chain = useMemo(() => localeChain(), []);
+  const order = useLanguageOrder(labelLanguage ?? undefined);
   const source =
     doc === null || names.error !== null ? jsonld : { ...jsonld, identified_by: names.json };
   const loaded = jsonld !== null && labelLanguage !== null;
   const label =
-    loaded && source !== null ? displayLabel(source, labelLanguage, chain, known) : null;
+    loaded && source !== null ? displayLabel(source, labelLanguage, order, known) : null;
   const recordClass = typeof jsonld?.type === "string" ? jsonld.type : null;
   const text = label?.text ?? t(loaded ? "page.untitled" : "page.title");
   const className =

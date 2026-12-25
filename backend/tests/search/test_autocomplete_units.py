@@ -21,7 +21,6 @@ from lae.search.common import (
     parent_label,
     query_words,
     rank_key,
-    with_locale,
 )
 from lae.search.facets import FACET_CODES
 
@@ -138,10 +137,3 @@ def test_requested_types() -> None:
         requested_types("Person,Name")
     assert info.value.code == "LAE-SEARCH-002"
     assert info.value.params["type"] == "Name"
-
-
-def test_with_locale() -> None:
-    assert with_locale(["fr", "en"], None) == ["fr", "en"]
-    assert with_locale(["fr", "en"], "de-at") == ["de-AT", "fr", "en"]
-    assert with_locale(["fr", "en"], "en") == ["en", "fr"]
-    assert with_locale(["fr", "en"], "not a tag!") == ["fr", "en"]

@@ -10,7 +10,7 @@ import {
   useExecuteMerge,
   useMergePlan,
 } from "../api/hooks/merge.ts";
-import { fetchEditorRecord } from "../api/hooks/records.ts";
+import { type EditorRecord, fetchEditorRecord } from "../api/hooks/records.ts";
 import { DualPane } from "../app/DualPane.tsx";
 import {
   MESSAGE_ERROR,
@@ -27,8 +27,12 @@ import {
 import { useAuth } from "../app/useAuth.ts";
 import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
+import { displayLabel } from "../crdt/displayLabel.ts";
+import type { JsonObject } from "../crdt/rules.ts";
 import { ConfirmDialog } from "../editor/ConfirmDialog.tsx";
 import { editorPath } from "../editor/links.ts";
+import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
 
 /** Keys of a record that are not properties of the field plan (contract 2.6 §2.2 M1). */
 const ROOT_KEYS = new Set(["@context", "id", "type", "_label"]);
@@ -77,8 +81,17 @@ function samePlan(a: Record<string, FieldChoice>, b: Record<string, FieldChoice>
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
-function label(record: Json, fallback: string): string {
-  return typeof record._label === "string" && record._label !== "" ? record._label : fallback;
+/** Names each record as every other list does; by its id until the concepts here are known. */
+function useRecordName(): (record: EditorRecord | undefined, fallback: string) => string {
+  const order = useLanguageOrder();
+  const { known, settled } = useRecognisedConcepts();
+  return (record, fallback) => {
+    if (record === undefined || !settled) {
+      return fallback;
+    }
+    const jsonld = record.jsonld as JsonObject;
+    return displayLabel(jsonld, record.labelLanguage, order, known)?.text ?? fallback;
+  };
 }
 
 /**
@@ -95,6 +108,7 @@ export function MergeWorkbench() {
   useDocumentTitle(t("merge.title"));
   const { can } = useAuth();
   const errorMessage = useErrorMessage();
+  const recordName = useRecordName();
   const source = useRecordForMerge(sourceId);
   const target = useRecordForMerge(targetId);
   const [choices, setChoices] = useState<Record<string, FieldChoice>>({});
@@ -156,6 +170,7 @@ export function MergeWorkbench() {
             heading={t("merge.source_heading")}
             link={t("merge.open_source")}
             id={sourceId}
+            name={recordName(source.data, sourceId)}
             record={sourceData}
           />
         }
@@ -164,6 +179,7 @@ export function MergeWorkbench() {
             heading={t("merge.target_heading")}
             link={t("merge.open_target")}
             id={targetId}
+            name={recordName(target.data, targetId)}
             record={targetData}
           />
         }
@@ -317,8 +333,8 @@ export function MergeWorkbench() {
         <ConfirmDialog
           title={t("merge.confirm_title")}
           body={t("merge.confirm_body", {
-            source: label(sourceData, sourceId),
-            target: label(targetData, targetId),
+            source: recordName(source.data, sourceId),
+            target: recordName(target.data, targetId),
             count: plan.referrers,
           })}
           confirmLabel={t("merge.confirm")}
@@ -339,18 +355,20 @@ function RecordSummary({
   heading,
   link,
   id,
+  name,
   record,
 }: {
   heading: string;
   link: string;
   id: string;
+  name: string;
   record: Json;
 }) {
   const { t } = useTranslation("editor");
   return (
     <div className="flex flex-col gap-1">
       <h2 className={PANEL_HEADING}>{heading}</h2>
-      <p className="font-serif text-lg leading-snug text-ink">{label(record, id)}</p>
+      <p className="font-serif text-lg leading-snug text-ink">{name}</p>
       <p className="text-sm break-all text-ink-muted">
         {t("merge.record_meta", { type: String(record.type), uri: String(record.id) })}
       </p>

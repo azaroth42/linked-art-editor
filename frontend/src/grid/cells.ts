@@ -8,9 +8,11 @@
  * (`classification`, `entity_ref`) fills down: that is what `POST /api/batches/fill-down` edits.
  */
 import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
+import { displayLabel, nameFrom, type Reader } from "../crdt/displayLabel.ts";
+import { languageTagOf, UNDETERMINED } from "../crdt/langtags.ts";
 import { parsePath, PathSyntaxError } from "../crdt/pathSyntax.ts";
+import type { JsonObject } from "../crdt/rules.ts";
 import { intlLocale } from "../i18n/formatters.ts";
-import { languageName } from "../widgets/languages.ts";
 import { type PartSummary, partSummaries } from "../widgets/provenance.ts";
 import { type PublicationSummary, publicationSummaries } from "../widgets/publication.ts";
 import { type Reference, readReference, referenceLabel } from "../widgets/vocab.ts";
@@ -67,9 +69,14 @@ export function cellReferences(record: Json, slot: ProfileSlot): Reference[] {
     .filter((reference): reference is Reference => reference !== null);
 }
 
-function firstContent(node: Json): string | null {
+/** The text of a node, else its name for `reader`, else its first identifier. */
+function nodeContent(node: Json, reader: Reader): string | null {
   if (typeof node.content === "string") {
     return node.content;
+  }
+  const chosen = nameFrom(node.identified_by, reader);
+  if (chosen !== null) {
+    return chosen;
   }
   for (const name of asArray(node.identified_by)) {
     if (isObject(name) && typeof name.content === "string") {
@@ -83,7 +90,7 @@ function nodeText(
   value: unknown,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): string | null {
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
@@ -91,7 +98,7 @@ function nodeText(
   if (!isObject(value)) {
     return null;
   }
-  const content = firstContent(value);
+  const content = nodeContent(value, reader);
   if (content !== null) {
     return content;
   }
@@ -99,7 +106,7 @@ function nodeText(
     const unit = readReference(value.unit);
     return unit === null
       ? String(value.value)
-      : `${String(value.value)} ${referenceLabel(unit, bundle, labels, language)}`;
+      : `${String(value.value)} ${referenceLabel(unit, bundle, labels, reader.order)}`;
   }
   const begin = value.begin_of_the_begin;
   const end = value.end_of_the_end;
@@ -110,7 +117,7 @@ function nodeText(
     return value._label;
   }
   const reference = readReference(value);
-  return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+  return reference === null ? null : referenceLabel(reference, bundle, labels, reader.order);
 }
 
 /** The texts a cell shows, one per value (empty when the record has none). */
@@ -119,10 +126,10 @@ export function cellTexts(
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): string[] {
   return valuesAt(record, slot.path)
-    .map((value) => nodeText(value, bundle, labels, language))
+    .map((value) => nodeText(value, bundle, labels, reader))
     .filter((text): text is string => text !== null && text !== "");
 }
 
@@ -143,13 +150,13 @@ export function dimensionSummaries(
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): DimensionSummary[] {
-  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, reader);
   return valuesAt(record, slot.path)
     .filter(isObject)
     .flatMap((dimension) => {
-      const amount = nodeText(dimension, bundle, labels, language);
+      const amount = nodeText(dimension, bundle, labels, reader);
       if (typeof dimension.value !== "number" || amount === null) {
         return [];
       }
@@ -176,12 +183,12 @@ function referenceLabels(
   values: unknown,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): string[] {
   return asArray(values)
     .map(readReference)
     .filter((reference): reference is Reference => reference !== null)
-    .map((reference) => referenceLabel(reference, bundle, labels, language));
+    .map((reference) => referenceLabel(reference, bundle, labels, reader.order));
 }
 
 /**
@@ -194,9 +201,9 @@ export function contributorSummaries(
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): ContributorSummary[] {
-  const read = (values: unknown) => referenceLabels(values, bundle, labels, language);
+  const read = (values: unknown) => referenceLabels(values, bundle, labels, reader);
   return valuesAt(record, slot.path)
     .filter(isObject)
     .flatMap((activity) => [
@@ -240,12 +247,16 @@ export function publicationCell(
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): PublicationSummary[] {
-  return publicationSummaries(valuesAt(record, slot.path), (value) => {
-    const reference = readReference(value);
-    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
-  });
+  return publicationSummaries(
+    valuesAt(record, slot.path),
+    (value) => {
+      const reference = readReference(value);
+      return reference === null ? null : referenceLabel(reference, bundle, labels, reader.order);
+    },
+    reader,
+  );
 }
 
 /**
@@ -257,43 +268,43 @@ export function provenanceCell(
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
 ): PartSummary[] {
   return partSummaries(valuesAt(record, slot.path), (value) => {
     const reference = readReference(value);
-    return reference === null ? null : referenceLabel(reference, bundle, labels, language);
+    return reference === null ? null : referenceLabel(reference, bundle, labels, reader.order);
   });
 }
 
 /**
- * The languages of a `language` column's cell (issue #204): an AAT language by its name in the
- * UI language, any other by its label.
+ * The languages of a `language` column's cell (issue #204): a language of the AAT's table, or a
+ * concept here that stands for one, by its name in the UI language; any other by its label.
  */
 export function languageCell(
   record: Json,
   slot: ProfileSlot,
   bundle: VocabBundle | null,
   labels: ReadonlyMap<string, string>,
-  language: string,
+  reader: Reader,
+  uiLanguage: string,
 ): string[] {
-  return valuesAt(record, slot.path)
-    .map(readReference)
-    .filter((reference): reference is Reference => reference !== null)
-    .map(
-      (reference) =>
-        languageName(reference.id, intlLocale(language)) ??
-        referenceLabel(reference, bundle, labels, language),
-    );
+  const names = new Intl.DisplayNames([intlLocale(uiLanguage)], { type: "language" });
+  return valuesAt(record, slot.path).flatMap((value) => {
+    const reference = readReference(value);
+    if (reference === null) {
+      return [];
+    }
+    const tag = languageTagOf(value, reader.known);
+    return tag === UNDETERMINED
+      ? referenceLabel(reference, bundle, labels, reader.order)
+      : (names.of(tag) ?? tag);
+  });
 }
 
-/** The record's own title: its first name's content, else its `_label`, else `null`. */
-export function recordTitle(record: Json): string | null {
-  for (const name of asArray(record.identified_by)) {
-    if (isObject(name) && name.type === "Name" && typeof name.content === "string") {
-      return name.content;
-    }
-  }
-  return typeof record._label === "string" && record._label !== "" ? record._label : null;
+/** The record's title, as in search results and the editor's heading; `null` without one. */
+export function recordTitle(record: Json, reader: Reader): string | null {
+  const { labelLanguage, order, known } = reader;
+  return displayLabel(record as JsonObject, labelLanguage, order, known)?.text ?? null;
 }
 
 /** The class most of `records` have (the first in case of a tie); `null` for none. */

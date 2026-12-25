@@ -61,7 +61,7 @@ export function ValueSetPane({ id, bundle }: { id: string; bundle: VocabBundle |
       </div>
       <BindingList valueSet={valueSet} bundle={bundle} />
       <DefinitionForm valueSet={valueSet} />
-      <TermList valueSet={valueSet} />
+      <TermList valueSet={valueSet} bundle={bundle} />
     </div>
   );
 }

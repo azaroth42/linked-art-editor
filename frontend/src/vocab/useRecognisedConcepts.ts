@@ -35,3 +35,9 @@ export function useRecognisedConcepts(): RecognisedConcepts {
   const known = useMemo(() => (data === undefined ? NOTHING_KNOWN : knownFrom(data.known)), [data]);
   return { known, settled: !isPending };
 }
+
+/** What {@link useRecognisedConcepts} has fetched for the page, without asking for it. */
+export function useKnownConcepts(): EquivalentsOf {
+  const { data } = useQuery({ ...recognisedConceptsQuery, enabled: false });
+  return useMemo(() => (data === undefined ? NOTHING_KNOWN : knownFrom(data.known)), [data]);
+}

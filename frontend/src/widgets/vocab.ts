@@ -1,12 +1,14 @@
 /**
  * Reading the Value Set bundle (`GET /api/vocab/bundle`) and LangMaps for the widgets.
  *
- * A LangMap (`profiles/README.md`) is resolved for the UI language, then its base language, then
- * `en`. A reference is labelled by its own `_label` (unresolved references and references added
+ * A title of the product (a slot, a section, a Value Set: `localized`) is in the UI language, then
+ * its base language, then `en`. A term's label and scope note are texts of a vocabulary: they follow
+ * the reader's order of languages (`termLabel`, `termScopeNote`; `useLanguageOrder`). A reference is labelled by its own `_label` (unresolved references and references added
  * in this session), else the label the server transcluded when the record was loaded, else the
  * label of a Value Set term with that URI, else the URI itself.
  */
 import type { BundleTerm, BundleVocabulary, VocabBundle } from "../api/hooks/editing.ts";
+import { chooseText, matchLabel } from "../crdt/languageOrder.ts";
 import { getBindings, getVocabulary } from "../vocab/useVocabBundle.ts";
 
 export type LangMap = Record<string, string>;
@@ -73,9 +75,14 @@ export function defaultClassification(vocabulary: BundleVocabulary | null): {
   return preferred === undefined ? {} : { classified_as: [{ id: preferred.uri, type: "Type" }] };
 }
 
-/** The label of a Value Set term in `language`. */
-export function termLabel(term: BundleTerm, language: string): string {
-  return localized(term.label, language) || term.default_label;
+/** The label of a Value Set term for a reader's `order` of languages. */
+export function termLabel(term: BundleTerm, order: readonly string[]): string {
+  return matchLabel(term.label, order) ?? term.default_label;
+}
+
+/** The scope note of a term for a reader's `order` of languages; `""` when it has none. */
+export function termScopeNote(term: BundleTerm | null, order: readonly string[]): string {
+  return chooseText(term?.scope_note, order);
 }
 
 /** The term of any Value Set in the bundle whose URI is `uri`. */
@@ -100,6 +107,8 @@ export interface Reference {
   equivalents?: string[];
   /** For a thing described in place, without a `_label`: the text of its first name. */
   embeddedName?: string;
+  /** With it: its names (`identified_by`), to choose the reader's from. */
+  names?: unknown;
 }
 
 function asArray(value: unknown): unknown[] {
@@ -140,7 +149,9 @@ export function readReference(json: unknown): Reference | null {
     reference.equivalents = equivalents;
   }
   const embeddedName = reference.label === null ? firstName(object.identified_by) : undefined;
-  return embeddedName === undefined ? reference : { ...reference, embeddedName };
+  return embeddedName === undefined
+    ? reference
+    : { ...reference, embeddedName, names: object.identified_by };
 }
 
 /** The label to show for `reference` (see the module comment). */
@@ -148,7 +159,7 @@ export function referenceLabel(
   reference: Reference,
   bundle: VocabBundle | null,
   refLabels: ReadonlyMap<string, string>,
-  language: string,
+  order: readonly string[],
 ): string {
   if (reference.label !== null && reference.label !== "") {
     return reference.label;
@@ -158,7 +169,7 @@ export function referenceLabel(
     return loaded;
   }
   const term = findTerm(bundle, reference.id);
-  return term === null ? reference.id : termLabel(term, language);
+  return term === null ? reference.id : termLabel(term, order);
 }
 
 /** The `_label` of every reference in a JSON-LD record, by `id` (the server's transcluded labels). */

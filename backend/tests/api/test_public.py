@@ -19,12 +19,15 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 from uuid_utils.compat import uuid4, uuid7
 
+from lae.api import deps
 from lae.api.public import Representation, entity_tag, if_none_match, negotiate
 from lae.corpus import CORPUS_DIR, corpus_files
 from lae.db.models import RecordStatus
 from lae.ids import NODE_PATH, derived_node_iri
 from tests.api.conftest import (
+    AAT,
     BASE_URI,
+    CONTEXT_URL,
     PROFILE_CONTENT_TYPE,
     a_while_ago,
     corpus_record,
@@ -135,12 +138,12 @@ def test_negotiate(accept: str | None, expected: str) -> None:
 
 def test_entity_tag_and_if_none_match() -> None:
     etag = entity_tag("abc123", Representation.TURTLE)
-    assert etag == 'W/"abc123-ttl"'
-    assert if_none_match('W/"abc123-ttl"', etag)
-    assert if_none_match('"abc123-ttl"', etag)
-    assert if_none_match('"other", W/"abc123-ttl"', etag)
+    assert etag == 'W/"abc123-ttl-l2"'
+    assert if_none_match('W/"abc123-ttl-l2"', etag)
+    assert if_none_match('"abc123-ttl-l2"', etag)
+    assert if_none_match('"other", W/"abc123-ttl-l2"', etag)
     assert if_none_match("*", etag)
-    assert not if_none_match('W/"abc123-jsonld"', etag)
+    assert not if_none_match('W/"abc123-jsonld-l2"', etag)
     assert not if_none_match(None, etag)
     # An etag value that may not stand between quotes is hashed.
     assert entity_tag('a "quoted" tag', Representation.HTML).startswith('W/"')
@@ -324,7 +327,7 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         assert edit in signed_in.text
         assert signed_in.headers["vary"] == "Accept, Accept-Language, Accept-Datetime, Cookie"
         # The two pages have different tags, so a cached anonymous page is not reused.
-        assert signed_in.headers["etag"] == anonymous.headers["etag"][:-1] + '-edit"'
+        assert signed_in.headers["etag"] != anonymous.headers["etag"]
         revalidated = await served.client.get(
             path_of(uri), headers={"If-None-Match": anonymous.headers["etag"]}
         )
@@ -333,9 +336,53 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         # JSON-LD and Turtle do not depend on the session.
         jsonld = await served.client.get(path_of(uri), params={"format": "jsonld"})
         assert jsonld.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
-        assert not jsonld.headers["etag"].endswith('-edit"')
+        assert "-edit" not in jsonld.headers["etag"]
         await served.client.post("/auth/logout")
         assert edit not in (await served.client.get(path_of(uri))).text
+
+
+async def test_a_users_own_languages_choose_the_html_page_only(
+    db_url: str, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.19c §2.1: the page of a signed-in user follows their list, and its tag with it."""
+    names = [
+        {"type": "Name", "content": text, "language": [{"id": f"{AAT}{tag}", "type": "Language"}]}
+        for text, tag in (("Cup", "300388277"), ("Coupe", "300388306"), ("Schale", "300388344"))
+    ]
+    uri = new_uri()
+    data = {"@context": CONTEXT_URL, "id": uri, "type": "HumanMadeObject", "identified_by": names}
+    await insert_record(db_engine, data)
+    own: list[str] = []
+    monkeypatch.setattr(deps, "stored_languages", lambda user: tuple(own) if user else ())
+    idp = FakeOIDCProvider()
+    async with serve_app(db_url, idp, base_uri=BASE_URI) as served:
+
+        async def page(**headers: str) -> httpx.Response:
+            return await served.client.get(
+                path_of(uri), headers={"Accept-Language": "en", **headers}
+            )
+
+        def titled(response: httpx.Response, name: str) -> bool:
+            return f"<title>{name} " in response.text
+
+        own[:] = ["fr"]
+        anonymous = await page()
+        assert titled(anonymous, "Cup")
+        jsonld = await served.client.get(path_of(uri), params={"format": "jsonld"})
+        await login(served.client, idp, unique_subject())
+        french = await page()
+        assert titled(french, "Coupe")
+        tag = {"If-None-Match": french.headers["etag"]}
+        assert (await page(**tag)).status_code == 304
+        own[:] = ["de"]
+        changed = await page(**tag)
+        assert changed.status_code == 200 and titled(changed, "Schale")
+        own[:] = []
+        assert titled(await page(), "Cup")
+        # The public documents are the same for everybody.
+        own[:] = ["fr"]
+        same = await served.client.get(path_of(uri), params={"format": "jsonld"})
+        assert (same.content, same.headers["etag"]) == (jsonld.content, jsonld.headers["etag"])
 
 
 async def test_html_ignores_a_forged_session_cookie(served: Served, db_engine: AsyncEngine) -> None:
@@ -552,7 +599,7 @@ async def test_etag_and_if_none_match(served: Served, db_engine: AsyncEngine) ->
     jsonld = {"Accept": "application/ld+json"}
     first = await served.client.get(path_of(uri), headers=jsonld)
     etag = first.headers["etag"]
-    assert etag == f'W/"{record_etag(data)}-jsonld"'
+    assert etag == f'W/"{record_etag(data)}-jsonld-l2"'
     assert first.headers["last-modified"] == format_datetime(a_while_ago(), usegmt=True)
     assert first.headers["vary"] == "Accept, Accept-Language, Accept-Datetime"
 
@@ -574,7 +621,7 @@ async def test_etag_and_if_none_match(served: Served, db_engine: AsyncEngine) ->
         path_of(uri), headers={"Accept": "text/turtle", "If-None-Match": etag}
     )
     assert turtle.status_code == 200
-    assert turtle.headers["etag"] == f'W/"{record_etag(data)}-ttl"'
+    assert turtle.headers["etag"] == f'W/"{record_etag(data)}-ttl-l2"'
 
 
 async def test_versioned_etag(served: Served, db_engine: AsyncEngine) -> None:

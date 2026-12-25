@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NOTHING_KNOWN } from "../vocab/concepts.ts";
-import { displayLabel, localeChain } from "./displayLabel.ts";
+import { displayLabel, nameFrom } from "./displayLabel.ts";
 import { languageTagOf, languageTagsOf, normalizeTag } from "./langtags.ts";
 import type { JsonObject } from "./rules.ts";
 
@@ -56,6 +56,18 @@ describe("displayLabel", () => {
     }
   });
 
+  it("gives no language for a name that has none", () => {
+    const names = [name("Untagged", null, true), name("Main", "en", true)];
+    expect(label(names, ["fr", "und", "en"])).toEqual({ text: "Untagged", language: null });
+  });
+
+  it("names a thing described in place by the same rule", () => {
+    const reader = { order: ["fr", "und", "en"], labelLanguage: "en", known: NOTHING_KNOWN };
+    expect(nameFrom(night, reader)).toBe("La Ronde de nuit");
+    expect(nameFrom([{ type: "Identifier", content: "1" }], reader)).toBeNull();
+    expect(nameFrom(undefined, reader)).toBeNull();
+  });
+
   it("takes the first name of a language, in document order", () => {
     const names = [name("First", "fr", true), name("Second", "fr", true), name("Third", "fr")];
     expect(label(names, ["fr"])?.text).toBe("First");
@@ -71,14 +83,6 @@ describe("displayLabel", () => {
     expect(label([], ["en"], { _label: " Stored  label " })?.text).toBe("Stored label");
     expect(label([name("  ", "en")], ["en"], { _label: " " })).toBeNull();
     expect(label([], ["en"])).toBeNull();
-  });
-});
-
-describe("localeChain", () => {
-  it("adds the base language as browsers do, and ends with en", () => {
-    expect(localeChain(["fr-CA"])).toEqual(["fr-CA", "fr", "en"]);
-    expect(localeChain(["en-GB", "en-US", "de"])).toEqual(["en-GB", "en-US", "en", "de", "en"]);
-    expect(localeChain([])).toEqual(["en"]);
   });
 });
 

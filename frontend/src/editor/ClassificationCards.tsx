@@ -1,6 +1,7 @@
 import { Fragment, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import { addReference } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { useEntityLabels, useRememberMembership } from "../vocab/useEntityLabels.ts";
@@ -18,7 +19,7 @@ import { SlotFieldset } from "../widgets/SlotFieldset.tsx";
 import { ValueChips } from "../widgets/ValueChips.tsx";
 import { ValueSetPicker } from "../widgets/ValueSetPicker.tsx";
 import { useReferenceNames } from "../widgets/useReferenceNames.ts";
-import { localized, type Reference, termLabel } from "../widgets/vocab.ts";
+import { localized, type Reference, termLabel, termScopeNote } from "../widgets/vocab.ts";
 import { MoreFields } from "./MoreFields.tsx";
 import { inOrder, routeReference, SlotListContext, useCardOrder } from "./valuesFirst.ts";
 
@@ -69,6 +70,7 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
   const language = useLanguage();
+  const languages = useLanguageOrder();
   const { label, help } = useSlotText(slot);
   const { json } = useYPath(env.doc, slot.path, { base });
   // `json` changes whenever the values do.
@@ -108,8 +110,8 @@ export function ClassificationCards({ slot, base, bindingPath }: ClassificationC
     return {
       key: value.key,
       id: value.id,
-      name: term !== null && value.label === null ? termLabel(term, language) : name,
-      scopeNote: localized(term?.scope_note ?? null, language),
+      name: term !== null && value.label === null ? termLabel(term, languages) : name,
+      scopeNote: termScopeNote(term, languages),
       deprecated: term?.deprecated ?? false,
       embedded: status === "embedded",
       note: status === "named" || status === "unsettled" ? null : t(`widgets.reference.${status}`),

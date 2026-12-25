@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useLanguageOrder } from "../app/useLanguageOrder.ts";
 import type { BundleVocabulary } from "../api/hooks/editing.ts";
 import type { YMap } from "../crdt/paths.ts";
 import { useYPath } from "../crdt/useYPath.ts";
 import { STANDARD_TYPE } from "./digitalStandards.ts";
 import { isFirstReference, replaceFirstReference } from "./edits.ts";
-import { useLanguage, useWidgetEnv } from "./environment.ts";
+import { useWidgetEnv } from "./environment.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, HELP, LABEL, SELECT } from "./styles.ts";
 import { UrlReferenceField } from "./UrlReferenceField.tsx";
@@ -37,7 +38,7 @@ interface StandardFieldProps {
 export function StandardField({ name, base, property, vocabulary }: StandardFieldProps) {
   const { t } = useTranslation("editor");
   const env = useWidgetEnv();
-  const language = useLanguage();
+  const order = useLanguageOrder();
   const id = useId();
   const helpId = useId();
   const { json } = useYPath(env.doc, property, { base });
@@ -92,7 +93,7 @@ export function StandardField({ name, base, property, vocabulary }: StandardFiel
           <option value="">{t("widgets.term.none")}</option>
           {terms.map((term) => (
             <option key={term.uri} value={term.uri}>
-              {termLabel(term, language)}
+              {termLabel(term, order)}
             </option>
           ))}
           <option value={OTHER}>{t("widgets.digital_object.conforms_to_other")}</option>

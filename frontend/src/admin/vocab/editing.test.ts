@@ -100,9 +100,15 @@ describe("LangMap edits", () => {
       deprecated: false,
       default_label: "From AAT",
     };
-    expect(termTitle(term, "fr")).toBe("Choisi");
-    expect(termTitle(term, "de")).toBe("Curated");
-    expect(termTitle({ ...term, label: null }, "fr")).toBe("From AAT");
+    const french = ["fr", "und", "en"];
+    expect(termTitle(term, french)).toBe("Choisi");
+    expect(termTitle(term, ["de", "und", "en"])).toBe("Curated");
+    expect(termTitle({ ...term, label: null }, french)).toBe("From AAT");
+    // The bundle's labels count in the same order; a curated one replaces its language's.
+    const bundled = { fr: "De l'AAT", de: "Aus dem AAT" };
+    expect(termTitle({ ...term, label: null }, french, bundled)).toBe("De l'AAT");
+    expect(termTitle(term, french, bundled)).toBe("Choisi");
+    expect(termTitle(term, ["de", "und", "en"], bundled)).toBe("Aus dem AAT");
   });
 });
 
