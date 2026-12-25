@@ -9,6 +9,7 @@ import type { ProfileSlot, UiProfile } from "../api/hooks/editing.ts";
 import { type Handler, stubFetch } from "../api/testing.ts";
 import { hydrate } from "../crdt/hydrate.ts";
 import { addNode, addReference } from "../crdt/paths.ts";
+import { recordMap } from "../crdt/project.ts";
 import { AAT, BUNDLE, draft, ORIGIN, RECORD_URI, renderWidget, slot } from "../widgets/testing.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { slotHasValue } from "./valuesFirst.ts";
@@ -232,15 +233,120 @@ describe("the slots of a section", () => {
     const user = userEvent.setup();
     const doc = draft({ current_owner: [{ id: "https://example.org/a", type: "Group" }] });
     renderWidget(form(profile({ more: [PLACE, OWNER, KEEPER] }, ["more"]), doc), doc);
-    await user.click(await screen.findByRole("button", { name: "Add details" }));
+    await user.click(await screen.findByRole("button", { name: "Add details (1 with a value)" }));
     await waitFor(() => expect(slotsShown()).toEqual(["owner", "--", "place", "keeper"]));
     act(() => {
       addReference(doc, "current_custodian", "https://example.org/b", { type: "Group" });
     });
     expect(slotsShown()).toEqual(["owner", "--", "place", "keeper"]);
     await user.click(screen.getByRole("button", { name: "Hide details" }));
-    await user.click(screen.getByRole("button", { name: "Add details" }));
+    await user.click(screen.getByRole("button", { name: "Add details (2 with values)" }));
     await waitFor(() => expect(slotsShown()).toEqual(["owner", "keeper", "--", "place"]));
+  });
+});
+
+describe("the count on Add details (issue #373)", () => {
+  const REF = { id: "https://example.org/a", type: "Group" };
+  const GENDER_LIKE = slot({
+    id: "style",
+    label: { en: "Style" },
+    path: "classified_as",
+    widget: "classification",
+    value_set: "vocab:style",
+    advanced: true,
+  });
+
+  /** The accessible names of the buttons that open or close details, in DOM order. */
+  const buttons = () =>
+    screen.getAllByRole("button", { name: /details/ }).map((button) => button.textContent);
+
+  it("is not there when nothing behind the button holds a value", async () => {
+    stubFetch({});
+    const doc = draft({ identified_by: [{ type: "Name", content: "A vase" }] });
+    renderWidget(form(profile({ naming: [NAMES], more: [PLACE, OWNER] }, ["more"]), doc), doc);
+    expect(await screen.findByRole("button", { name: "Add details" })).toBeTruthy();
+    expect(buttons()).toEqual(["Add details"]);
+  });
+
+  it("counts fields, not values, for each section, also in a read-only draft", async () => {
+    stubFetch({});
+    const doc = draft({
+      current_owner: [REF, { id: "https://example.org/b", type: "Group" }],
+      identified_by: [
+        { type: "Name", content: "A vase" },
+        { type: "Identifier", content: "1.2" },
+      ],
+    });
+    const uiProfile = profile({ holding: [PLACE, OWNER, KEEPER], naming: [NAMES, IDENTIFIERS] }, [
+      "holding",
+      "naming",
+    ]);
+    renderWidget(form(uiProfile, doc, true, true), doc);
+    expect(
+      await screen.findByRole("button", { name: "Add details (1 with a value)" }),
+    ).toBeTruthy();
+    expect(buttons()).toEqual(["Add details (1 with a value)", "Add details (2 with values)"]);
+  });
+
+  it("follows the document, a collaborator's change included, and opens nothing", async () => {
+    stubFetch({});
+    const user = userEvent.setup();
+    const doc = draft();
+    renderWidget(form(profile({ more: [PLACE, OWNER, KEEPER] }, ["more"]), doc), doc);
+    const button = await screen.findByRole("button", { name: "Add details" });
+
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+    addReference(other, "current_custodian", REF.id, { type: "Group" });
+    act(() => Y.applyUpdate(doc, Y.encodeStateAsUpdate(other), REMOTE));
+    expect(buttons()).toEqual(["Add details (1 with a value)"]);
+    act(() => {
+      addReference(doc, "current_owner", REF.id, { type: "Group" });
+    });
+    expect(buttons()).toEqual(["Add details (2 with values)"]);
+    expect(screen.getByRole("button", { name: "Add details (2 with values)" })).toBe(button);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    act(() => {
+      recordMap(doc).forEach((_value, key) => {
+        if (key.includes("current_")) {
+          recordMap(doc).delete(key);
+        }
+      });
+    });
+    expect(buttons()).toEqual(["Add details"]);
+
+    await user.click(button);
+    expect(await screen.findByRole("button", { name: "Hide details" })).toBe(button);
+  });
+
+  it("counts an advanced classification by its own values, once their facts are here", async () => {
+    // As a person's Gender: hidden, on a path whose other values are shown above the button.
+    const answers: ((response: Response) => void)[] = [];
+    stubFetch({
+      [FACTS]: () =>
+        new Promise<Response>((resolve) => {
+          answers.push(resolve);
+        }),
+    });
+    const uiProfile = profile({ Classifications: [TYPE_OF_WORK, GENDER_LIKE] });
+    const doc = draft({ classified_as: [JOURNALS, PAINTING] });
+    renderWidget(form(uiProfile, doc), doc);
+    await screen.findByRole("button", { name: "Add details" });
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    const answerAll = () => answers.splice(0).forEach((answer) => answer(Response.json([])));
+    answerAll();
+    await screen.findByRole("group", { name: "Other classifications" });
+    expect(buttons()).toEqual(["Add details"]);
+
+    act(() => {
+      addReference(doc, "classified_as", BAROQUE.id, { type: "Type" });
+    });
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    expect(buttons()).toEqual(["Add details"]);
+    answerAll();
+    expect(
+      await screen.findByRole("button", { name: "Add details (1 with a value)" }),
+    ).toBeTruthy();
   });
 });
 
