@@ -14,10 +14,10 @@
     "status": "Status"
   },
   "facet_value": "{label} ({count, number})",
-  "has_iiif_yes": "Has a representation",
+  "has_iiif_yes": "Has an image",
   "status": {
     "draft": "Has a draft",
-    "qa": "Has QA findings"
+    "qa": "Has findings"
   },
   "facets_loading": "Counting…",
   "facets_missing": "Some counts took too long.",

@@ -144,3 +144,21 @@ export function slotForDiagnostic(
   }
   return slotForSteps(profile, steps);
 }
+
+/**
+ * The name the draft gives the reference a diagnostic points at (`_label` of the object at the
+ * JSON Pointer `path` in `document`), or `null`. A reference picked in this session carries its
+ * name; one that was loaded with the record does not (the server adds those when it answers).
+ */
+export function nameAt(document: unknown, path: string): string | null {
+  let current: unknown = document;
+  for (const token of pointerTokens(path)) {
+    if (Array.isArray(current)) {
+      current = /^(0|[1-9]\d*)$/.test(token) ? (current as unknown[])[Number(token)] : undefined;
+    } else {
+      current = isObject(current) ? current[token] : undefined;
+    }
+  }
+  const label = isObject(current) ? current._label : undefined;
+  return typeof label === "string" && label !== "" ? label : null;
+}

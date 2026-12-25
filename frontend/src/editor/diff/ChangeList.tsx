@@ -120,11 +120,6 @@ export function ChangeList({ changes, recordUri, profile }: ChangeListProps) {
             <span className="text-ink">
               {t("diff.in_field", { field: label ?? change.path, change: describe(change) })}
             </span>
-            {label !== null && (
-              <code dir="ltr" className="text-xs break-all text-ink-muted">
-                {change.path}
-              </code>
-            )}
           </li>
         );
       })}

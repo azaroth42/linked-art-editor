@@ -73,7 +73,7 @@ function ValidationCell({ draft }: { draft: DraftSummary }) {
 }
 
 function DraftRow({ draft }: { draft: DraftSummary }) {
-  const { t } = useTranslation(["common", "errors"]);
+  const { t } = useTranslation(["common", "errors", "editor"]);
   const errorMessage = useErrorMessage();
   const { formatDate, formatList } = useFormatters();
   const extend = useExtendDraft();
@@ -88,7 +88,9 @@ function DraftRow({ draft }: { draft: DraftSummary }) {
         <Link to={`/edit/${draft.record_id}`} className={STANDALONE_LINK}>
           {draft.label}
         </Link>
-        <span className="block font-normal text-ink-muted">{draft.type}</span>
+        <span className="block font-normal text-ink-muted">
+          {t(`editor:classes.${draft.type}`, { defaultValue: draft.type })}
+        </span>
       </th>
       <td>{people.length > 0 ? formatList(people) : t("common:inbox.no_contributors")}</td>
       <td>
@@ -140,7 +142,9 @@ function DraftRow({ draft }: { draft: DraftSummary }) {
  * Discard.
  */
 export function ReviewInbox() {
-  const { t } = useTranslation(["common", "errors"]);
+  // `editor` holds the names of the classes the rows show: loaded with the page, so that a row
+  // does not suspend the page when it appears (issue #258).
+  const { t } = useTranslation(["common", "errors", "editor"]);
   useDocumentTitle(t("common:inbox.title"));
   const errorMessage = useErrorMessage();
   const formId = useId();

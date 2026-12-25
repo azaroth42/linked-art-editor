@@ -108,7 +108,7 @@ export function gridRecordKey(id: string) {
  * checked and published in turn, with a report per row).
  */
 export function GridView() {
-  const { t } = useTranslation("grid");
+  const { t } = useTranslation(["grid", "editor"]);
   useDocumentTitle(t("title"));
   const errorMessage = useErrorMessage();
   const language = useLanguage();
@@ -294,7 +294,11 @@ export function GridView() {
             recordClass !== null &&
             row.original.record.type !== recordClass && (
               <span className={HELP}>
-                {t("row.other_class", { class: String(row.original.record.type) })}
+                {t("row.other_class", {
+                  class: t(`editor:classes.${String(row.original.record.type)}`, {
+                    defaultValue: String(row.original.record.type),
+                  }),
+                })}
               </span>
             )}
           {mayEdit && row.original.record !== null && (

@@ -28,7 +28,7 @@ import {
   type LocatedDiagnostic,
   useDiagnosticMessage,
 } from "./validation/DiagnosticList.tsx";
-import { slotForDiagnostic } from "./validation/locate.ts";
+import { nameAt, slotForDiagnostic } from "./validation/locate.ts";
 
 /** A diagnostic of a record of the bundle; `recordId` `null` is the record being published. */
 export interface BundleDiagnostic {
@@ -223,6 +223,9 @@ export function PublishDialog({
   const violations = all.filter((item) => item.diagnostic.severity === "violation");
   const warnings = all.filter((item) => item.diagnostic.severity === "warning");
   const unaccepted = warnings.filter((item) => !accepted.has(warningKey(item)));
+  /** The name the checked draft gives what a finding of this record points at. */
+  const nameOf = ({ recordId: owner, diagnostic }: BundleDiagnostic): string | null =>
+    owner === null ? nameAt(document, diagnostic.path) : null;
   const located = (items: BundleDiagnostic[]): LocatedDiagnostic[] =>
     items.map(({ recordId: owner, diagnostic }) => ({
       diagnostic,
@@ -231,6 +234,7 @@ export function PublishDialog({
         owner === null && profile !== null
           ? slotForDiagnostic(profile, document, diagnostic)
           : null,
+      name: nameOf({ recordId: owner, diagnostic }),
     }));
 
   const submit = () => {
@@ -373,7 +377,9 @@ export function PublishDialog({
                       />
                       <span>
                         {item.recordId === null
-                          ? t("editor:publish.accept", { message: message(item.diagnostic) })
+                          ? t("editor:publish.accept", {
+                              message: message(item.diagnostic, nameOf(item)),
+                            })
                           : t("editor:publish.accept_other", {
                               message: message(item.diagnostic),
                               id: item.recordId,

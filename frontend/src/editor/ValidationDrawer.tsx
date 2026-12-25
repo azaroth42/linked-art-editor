@@ -13,7 +13,7 @@ import { useYPath } from "../crdt/useYPath.ts";
 import { hasProvenanceType, PROVENANCE_ACTIVITY } from "../widgets/provenance.ts";
 import { HELP } from "../widgets/styles.ts";
 import { DiagnosticList, type LocatedDiagnostic } from "./validation/DiagnosticList.tsx";
-import { slotForDiagnostic } from "./validation/locate.ts";
+import { nameAt, slotForDiagnostic } from "./validation/locate.ts";
 import { checkSchema, compileSchemaCheck, type SchemaCheck } from "./validation/schemaCheck.ts";
 
 /** The browser's schema check runs this long after the last change (milliseconds). */
@@ -79,6 +79,7 @@ export function mergeFindings(
         diagnostic,
         slot: profile === null ? null : slotForDiagnostic(profile, findings.document, diagnostic),
         recordId: null,
+        name: nameAt(findings.document, diagnostic.path),
         order: located.length,
       });
     }
@@ -110,7 +111,7 @@ export function mergeFindings(
       seen.add(key);
       return true;
     })
-    .map(({ diagnostic, slot, recordId }) => ({ diagnostic, slot, recordId }));
+    .map(({ diagnostic, slot, recordId, name }) => ({ diagnostic, slot, recordId, name }));
 }
 
 type Live = { findings: Findings } | { error: string } | null;

@@ -55,3 +55,6 @@ export function isMissingRootLabel(diagnostic: {
     missing[0] === "_label"
   );
 }
+
+/** A term used where the field's list of terms does not have it (`lae.vocab`, enforcement). */
+export const TERM_NOT_OFFERED = "LAE-VOCAB-002";

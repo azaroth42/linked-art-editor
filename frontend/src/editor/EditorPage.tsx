@@ -59,6 +59,7 @@ import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { UrlDropZone } from "./UrlDropZone.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
+import { ReferenceNamesContext } from "./validation/DiagnosticList.tsx";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
 
@@ -503,17 +504,19 @@ export function EditorPage() {
                       {t("areas.checks")}
                     </h2>
                     {mayEdit && (
-                      <ValidationDrawer
-                        recordId={id}
-                        recordClass={recordClass}
-                        doc={doc}
-                        labelLanguage={labelLanguage}
-                        known={known}
-                        profile={profile.data ?? null}
-                        ready={live.synced}
-                        onJump={jump}
-                        onAnnounce={setAnnouncement}
-                      />
+                      <ReferenceNamesContext.Provider value={refLabels}>
+                        <ValidationDrawer
+                          recordId={id}
+                          recordClass={recordClass}
+                          doc={doc}
+                          labelLanguage={labelLanguage}
+                          known={known}
+                          profile={profile.data ?? null}
+                          ready={live.synced}
+                          onJump={jump}
+                          onAnnounce={setAnnouncement}
+                        />
+                      </ReferenceNamesContext.Provider>
                     )}
                     <RecordDiagram
                       recordId={id}
@@ -615,19 +618,21 @@ export function EditorPage() {
                 )}
               </section>
               {publishing && (
-                <PublishDialog
-                  recordId={id}
-                  recordUri={recordUri}
-                  profile={profile.data ?? null}
-                  snapshot={snapshot}
-                  whenSaved={whenSaved}
-                  onClose={closePublish}
-                  onPublished={onPublished}
-                  onJump={(slotId) => {
-                    setPublishing(false);
-                    jump(slotId);
-                  }}
-                />
+                <ReferenceNamesContext.Provider value={refLabels}>
+                  <PublishDialog
+                    recordId={id}
+                    recordUri={recordUri}
+                    profile={profile.data ?? null}
+                    snapshot={snapshot}
+                    whenSaved={whenSaved}
+                    onClose={closePublish}
+                    onPublished={onPublished}
+                    onJump={(slotId) => {
+                      setPublishing(false);
+                      jump(slotId);
+                    }}
+                  />
+                </ReferenceNamesContext.Provider>
               )}
             </>
           )}

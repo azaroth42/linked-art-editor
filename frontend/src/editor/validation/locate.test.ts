@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { messageParams } from "./messages.ts";
-import { pointerSteps, pointerTokens, slotForDiagnostic, slotForSteps } from "./locate.ts";
+import { nameAt, pointerSteps, pointerTokens, slotForDiagnostic, slotForSteps } from "./locate.ts";
 import { finding, PROFILE } from "./testing.ts";
 
 const URI = "https://data.test/id/1";
@@ -89,5 +89,29 @@ describe("messageParams", () => {
     expect(
       messageParams({ missing: ["_label", "type"], count: 3, value: { a: 1 }, text: "x" }, "en"),
     ).toEqual({ missing: "_label and type", count: 3, value: '{"a":1}', text: "x" });
+  });
+});
+
+describe("nameAt", () => {
+  const document = {
+    classified_as: [
+      { id: "https://data.test/id/a", type: "Type", _label: "Given name" },
+      { id: "https://data.test/id/b", type: "Type" },
+    ],
+    "a/b": { _label: "Escaped" },
+  };
+
+  it("is the name the draft gives the reference a pointer names", () => {
+    expect(nameAt(document, "/classified_as/0")).toBe("Given name");
+    expect(nameAt(document, "/a~1b")).toBe("Escaped");
+  });
+
+  it("is nothing where the draft has no name, or nothing at all", () => {
+    expect(nameAt(document, "/classified_as/1")).toBeNull();
+    expect(nameAt(document, "/classified_as/7")).toBeNull();
+    expect(nameAt(document, "/classified_as/0/_label")).toBeNull();
+    expect(nameAt(document, "/classified_as")).toBeNull();
+    expect(nameAt(document, "")).toBeNull();
+    expect(nameAt(null, "/classified_as/0")).toBeNull();
   });
 });
