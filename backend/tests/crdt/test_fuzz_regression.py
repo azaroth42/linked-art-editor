@@ -27,6 +27,7 @@ from lae.crdt.rooms import (
 )
 from lae.labels.derive import with_derived_label
 from lae.projection import project
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import (
     apply_case,
     copy_of,
@@ -66,7 +67,7 @@ def snapshot_of(state: bytes, *updates: bytes) -> dict[str, Any]:
     doc = copy_of(state)
     for update in updates:
         doc.apply_update(update)
-    return with_derived_label(project(doc), "en")
+    return with_derived_label(project(doc), "en", NOTHING_KNOWN)
 
 
 def classify(update: bytes) -> str:
@@ -110,7 +111,7 @@ async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: Asy
     expected = snapshot_of(BASE)
     async with InMemoryRoomManager(sessions_of(db_engine)) as manager:
         room = await manager.open(record_id)
-        assert room.snapshot().jsonld == expected
+        assert room.snapshot(NOTHING_KNOWN).jsonld == expected
         for number, case in enumerate(REFUSED, start=1):
             refusal = vetted(case["update"])
             if refusal == "invalid":
@@ -128,7 +129,7 @@ async def test_every_fuzz_update_that_broke_projection_is_refused(db_engine: Asy
             assert not room.closed
             assert await manager.get(record_id) is room
             if number % 25 == 0 or number == len(REFUSED):
-                assert room.snapshot().jsonld == expected
+                assert room.snapshot(NOTHING_KNOWN).jsonld == expected
         row = await draft_row(db_engine, record_id)
         assert row is not None and row.last_update_id == 0
         await crash(manager)

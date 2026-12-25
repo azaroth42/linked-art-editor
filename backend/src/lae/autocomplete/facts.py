@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, Final, NamedTuple
 
 from lae.autocomplete.fold import MAX_KEY_CHARS, MAX_NAME_CHARS, fold_words, name_key
-from lae.labels.extract import iter_names
+from lae.labels.extract import iter_name_nodes
 
 CLASS_CODES: Final[dict[str, int]] = {
     "HumanMadeObject": 1,
@@ -117,7 +117,7 @@ def search_names(jsonld: Mapping[str, Any]) -> tuple[str, ...]:
 
     Never its URI, which ``entity_labels.default_label`` falls back to.
     """
-    names = [name.content for name in iter_names(jsonld)]
+    names = [name["content"] for name in iter_name_nodes(jsonld)]
     label = jsonld.get("_label")
     if isinstance(label, str):
         names.append(label)

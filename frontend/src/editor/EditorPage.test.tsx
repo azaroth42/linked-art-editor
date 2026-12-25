@@ -92,6 +92,7 @@ function renderEditor(
   labelLanguage: string,
   document: JsonObject = RECORD,
   live: Partial<RecordDoc> = {},
+  recognised: () => Response | Promise<Response> = () => Response.json({ known: {} }),
 ) {
   const doc = hydrate(document);
   mocked.live = { ...liveDraft(doc), ...live };
@@ -102,6 +103,7 @@ function renderEditor(
       Response.json(project(doc), {
         headers: { "X-Draft-Epoch": "3", "X-Label-Language": labelLanguage },
       }),
+    "GET /api/vocab/recognised-concepts": recognised,
     "GET /api/profiles/HumanMadeObject": () => Response.json(PROFILE),
     "GET /api/profiles/schema/HumanMadeObject": () =>
       Response.json(servedSchema("HumanMadeObject")),
@@ -164,6 +166,43 @@ describe("EditorPage", () => {
     expect(await rawLabel()).toBe("The Night Watch");
     await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
     expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
+  });
+});
+
+describe("EditorPage with concepts that are records here (contract 1.19c)", () => {
+  const PREFERRED = "https://data.test/id/preferred-terms";
+  const LOCAL = {
+    ...RECORD,
+    identified_by: [
+      { type: "Name", content: "Nachtwacht" },
+      {
+        type: "Name",
+        content: "The Night Watch",
+        classified_as: [{ id: PREFERRED, type: "Type" }],
+      },
+    ],
+  };
+
+  it("derives nothing before it knows them, then the label the server gives", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    renderEditor("en", LOCAL, {}, () => waiting);
+    await screen.findByRole("heading", { level: 1, name: "Edit record" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole("button", { name: "Show JSON-LD" })).toBeNull();
+    expect(mocked.checked).toEqual([]);
+    answer(Response.json({ known: { [PREFERRED]: [PRIMARY_NAME] } }));
+    await screen.findByRole("heading", { level: 1, name: "The Night Watch, Human-Made Object" });
+    expect(await rawLabel()).toBe("The Night Watch");
+    await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
+    expect(mocked.checked.every((document) => document._label === "The Night Watch")).toBe(true);
+  });
+
+  it("opens without them when they cannot be read", async () => {
+    renderEditor("en", LOCAL, {}, () => new Response(null, { status: 503 }));
+    expect(await rawLabel()).toBe("Nachtwacht");
   });
 });
 

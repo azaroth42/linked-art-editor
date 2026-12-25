@@ -13,12 +13,13 @@
    gives the same triples every time and the N-Quads of two loads compare.
 4. **Expand** with ``lae.rdf.expand_to_ntriples``, the production expansion (``LAE-SIDECAR-012``
    when it refuses), and put every triple in the version's graph.
-5. **Labels** (``lae.labels.extract.labels_from_record``): one label per BCP 47 tag from the
-   ``identified_by`` Names (a Name's language through its ``notation``, else the AAT language
-   table; ``und`` when it has none). The default label follows the installation's label
-   language, else the dataset's own language (``lae.labels.defaults``, ADR-0038); only a record
-   none of whose Names is in either falls back to its primary name, and one without Names to its
-   ``_label``.
+5. **Labels** (``lae.labels.extract.labels_from_names`` of ``sidecar_names``): one label per BCP
+   47 tag from the ``identified_by`` Names (a Name's languages through their ``notation``, else
+   the AAT language table; ``und`` when it has none). The default label follows the
+   installation's label language, else the dataset's own language (``lae.labels.defaults``,
+   ADR-0038); only a record none of whose Names is in either falls back to its primary name, and
+   one without Names to its ``_label``. An AAT concept without a term in the label language is
+   labelled by its term typed 300404670.
 6. **Metatypes** (``lae.vocab.metatypes.inline_metatypes``): the record's own, when it is a
    concept, and those it states inline on the concepts it references, which ``ingest`` adds to
    those concepts' rows (ADR-0032).
@@ -30,7 +31,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final, NamedTuple
 
 import orjson
@@ -39,7 +40,13 @@ from lae.autocomplete.facts import EntityFacts, facts_of
 from lae.bootstrap.export import class_iri
 from lae.bootstrap.sanitize import clean_ids
 from lae.labels.defaults import SOURCE_LANGUAGES, default_label_from_labels
-from lae.labels.extract import labels_from_record
+from lae.labels.extract import (
+    PRIMARY_NAME_AAT_ID,
+    NameLabel,
+    iter_name_nodes,
+    iter_names,
+    labels_from_names,
+)
 from lae.labels.upsert import primary_classification
 from lae.projection import assign_node_iris
 from lae.rdf import ExpansionError, expand_to_ntriples
@@ -50,6 +57,7 @@ from lae.sidecar.datasets import (
     NOT_A_RECORD,
     UNKNOWN_CLASS,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN, concept_key, stands_for
 from lae.vocab.metatypes import inline_metatypes
 
 NODE_NAMESPACE: Final = uuid.UUID("0b6f1c55-8e0e-5b4d-9a57-1ae5ec4a0014")
@@ -136,8 +144,66 @@ def as_quad(line: str, graph: str) -> str:
     return f"{index_line(line)[:-2]} <{graph}> ."
 
 
+_AAT_TERMS: Final = tuple(
+    frozenset({concept_key(uri)})
+    for uri in (
+        f"aat:{PRIMARY_NAME_AAT_ID}",
+        "http://vocab.getty.edu/term/type/Descriptor",
+        "http://vocab.getty.edu/term/type/AlternateDescriptor",
+    )
+)
+"""The types of an AAT term, best first."""
+
+
+def _aat_rank(name: Mapping[str, Any]) -> int:
+    types = name.get("classified_as")
+    given = [entry for entry in (types if isinstance(types, list) else [types]) if entry]
+    return next(
+        (
+            rank
+            for rank, wanted in enumerate(_AAT_TERMS)
+            if any(
+                isinstance(entry, Mapping) and stands_for(entry, wanted, NOTHING_KNOWN)
+                for entry in given
+            )
+        ),
+        len(_AAT_TERMS),
+    )
+
+
+def sidecar_names(record: Mapping[str, Any], dataset_id: str) -> list[NameLabel]:
+    """The names of an entity of ``dataset_id``, first choice first, for ``labels_from_names``: the
+    one place that knows which of them are primary (contract 1.19c §2.3).
+
+    - **ULAN, TGN**: those typed ``aat:300404670``, as for records.
+    - **AAT** marks that type once per concept, in English, so every term counts, in the order of
+      ``_AAT_TERMS``: each language gets its best one, and a concept without a term in the label
+      language the one typed 300404670.
+    - **Any other**: every name counts, those typed 300404670 first. GeoNames and Wikidata type
+      one name of an entity so, in its own language or in one of many.
+
+    Nothing of what the records here state is looked up: an authority names its types and
+    languages by their own addresses.
+    """
+    names = list(iter_names(record, NOTHING_KNOWN))
+    if dataset_id in ("ulan", "tgn"):
+        return names
+    if dataset_id == "aat":
+        ranks = [_aat_rank(node) for node in iter_name_nodes(record)]
+        names = [names[index] for index in sorted(range(len(names)), key=ranks.__getitem__)]
+    else:
+        names.sort(key=lambda name: not name.primary)
+    return [name._replace(primary=True) for name in names]
+
+
 def default_label(labels: dict[str, str], fallback: str, dataset_id: str, language: str) -> str:
-    """The row's default label: in ``language``, else the dataset's language, else ``fallback``."""
+    """The row's default label: in ``language``, else the dataset's language, else ``fallback``.
+
+    For AAT, ``fallback`` is the answer already: the best term in ``language``, else the one typed
+    300404670 (``sidecar_names``).
+    """
+    if dataset_id == "aat":
+        return fallback
     found = default_label_from_labels(labels, language, SOURCE_LANGUAGES.get(dataset_id))
     return found or fallback
 
@@ -164,7 +230,7 @@ def build_entity(
         lines = expand_to_ntriples(stored, context_version, record_uri=uri)
     except ExpansionError as error:
         return EXPANSION_FAILED, [f"{type(error).__name__}: {error}"[:500]]
-    labels, fallback = labels_from_record(stored, label_language)
+    labels, fallback = labels_from_names(sidecar_names(stored, dataset_id), stored, label_language)
     pairs = sorted(
         (concept, metatype)
         for concept, metatypes in inline_metatypes(record).items()

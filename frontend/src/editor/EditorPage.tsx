@@ -58,6 +58,7 @@ import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { UrlDropZone } from "./UrlDropZone.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
+import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
 
@@ -131,8 +132,12 @@ export function EditorPage() {
     user: user === null ? null : { id: user.id, displayName: user.display_name },
   });
   const jsonld = record.data?.jsonld;
-  /** The installation's label language, as the server sent it with this record (Step 1.19a). */
-  const labelLanguage = record.data?.labelLanguage ?? null;
+  const { known, settled } = useRecognisedConcepts();
+  /**
+   * The installation's label language, as the server sent it with this record (Step 1.19a); not
+   * before `known` is there, without which a label may be another than the server's.
+   */
+  const labelLanguage = settled ? (record.data?.labelLanguage ?? null) : null;
   const recordClass = typeof jsonld?.type === "string" ? jsonld.type : null;
   const recordUri = typeof jsonld?.id === "string" ? jsonld.id : "";
   const profile = useProfile(recordClass);
@@ -199,11 +204,11 @@ export function EditorPage() {
   );
   const snapshot = useCallback((): JsonObject => {
     try {
-      return doc === null || labelLanguage === null ? {} : projectDraft(doc, labelLanguage);
+      return doc === null || labelLanguage === null ? {} : projectDraft(doc, labelLanguage, known);
     } catch {
       return {};
     }
-  }, [doc, labelLanguage]);
+  }, [doc, labelLanguage, known]);
 
   const session = live.session;
   const whenSaved = useCallback(
@@ -324,6 +329,7 @@ export function EditorPage() {
             jsonld={deleted ? null : (jsonld ?? null)}
             doc={!deleted && live.synced ? doc : null}
             labelLanguage={labelLanguage}
+            known={known}
           />
           {!deleted && live.session !== null && (
             <button
@@ -502,6 +508,7 @@ export function EditorPage() {
                         recordClass={recordClass}
                         doc={doc}
                         labelLanguage={labelLanguage}
+                        known={known}
                         profile={profile.data ?? null}
                         ready={live.synced}
                         onJump={jump}
@@ -512,6 +519,7 @@ export function EditorPage() {
                       recordId={id}
                       doc={doc}
                       labelLanguage={labelLanguage}
+                      known={known}
                       ready={live.synced}
                       profile={profile.data ?? null}
                       onJump={jump}
@@ -550,6 +558,7 @@ export function EditorPage() {
                   doc={doc}
                   id={INSPECTOR_ID}
                   labelLanguage={labelLanguage}
+                  known={known}
                   origin={canEdit && live.synced ? live.session.localOrigin : null}
                 />
               )}

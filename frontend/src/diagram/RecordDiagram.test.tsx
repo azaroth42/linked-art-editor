@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubLocaleFetch } from "../i18n/testing.ts";
@@ -9,6 +10,7 @@ import { PROFILE } from "../editor/validation/testing.ts";
 import { draft, renderWidget } from "../widgets/testing.tsx";
 import { DIAGRAM_DELAY, RecordDiagram } from "./RecordDiagram.tsx";
 import type { SvgText } from "./renderMermaid.ts";
+import { type EquivalentsOf, knownFrom, NOTHING_KNOWN } from "../vocab/concepts.ts";
 
 const ID = "0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
 const LANGUAGE = "en";
@@ -54,6 +56,7 @@ function renderDiagram(doc = draft({ identified_by: [{ type: "Name", content: "A
       recordId={ID}
       doc={doc}
       labelLanguage={LANGUAGE}
+      known={NOTHING_KNOWN}
       ready
       profile={PROFILE}
       onJump={onJump}
@@ -212,6 +215,41 @@ describe("RecordDiagram", () => {
     expect(text).toContain("<title>Diagram of A vase</title>");
     expect(text).toContain("<desc>Conceptual view: 1 node and 0 links");
     click.mockRestore();
+  });
+
+  it("draws the draft again when the recognised concepts change (contract 1.19c)", async () => {
+    const preferred = "https://data.test/id/preferred-terms";
+    const doc = draft({
+      identified_by: [
+        { type: "Name", content: "Plain" },
+        { type: "Name", content: "Main", classified_as: [{ id: preferred, type: "Type" }] },
+      ],
+    });
+    let learn = (): void => undefined;
+    function Diagram() {
+      const [known, setKnown] = useState<EquivalentsOf>(() => NOTHING_KNOWN);
+      learn = () => {
+        setKnown(() => knownFrom({ [preferred]: ["http://vocab.getty.edu/aat/300404670"] }));
+      };
+      return (
+        <RecordDiagram
+          recordId={ID}
+          doc={doc}
+          labelLanguage={LANGUAGE}
+          known={known}
+          ready
+          profile={PROFILE}
+          onJump={vi.fn()}
+        />
+      );
+    }
+    renderWidget(<Diagram />, doc);
+    await openDrawer();
+    await waitFor(() => expect(lastText()).toContain('n1["HumanMadeObject<br/>Plain"]'));
+    act(() => {
+      learn();
+    });
+    await waitFor(() => expect(lastText()).toContain('n1["HumanMadeObject<br/>Main"]'));
   });
 });
 

@@ -8,6 +8,7 @@ import { projectDraft } from "../crdt/derivedLabel.ts";
 import type { JsonObject } from "../crdt/rules.ts";
 import { focusSlotFrame } from "../editor/slotFocus.ts";
 import { pointerSteps, slotForSteps } from "../editor/validation/locate.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { HELP, PILL } from "../widgets/styles.ts";
 import { DiagramTable } from "./DiagramTable.tsx";
 import { renderMermaid, svgFile } from "./renderMermaid.ts";
@@ -27,9 +28,9 @@ const MODES: readonly DiagramMode[] = ["conceptual", "full"];
 const VIEWS: readonly View[] = ["diagram", "table"];
 
 /** The projected draft, or `null` when it cannot be projected right now. */
-function snapshot(doc: Y.Doc, labelLanguage: string): JsonObject | null {
+function snapshot(doc: Y.Doc, labelLanguage: string, known: EquivalentsOf): JsonObject | null {
   try {
-    return projectDraft(doc, labelLanguage);
+    return projectDraft(doc, labelLanguage, known);
   } catch {
     return null;
   }
@@ -47,6 +48,8 @@ interface RecordDiagramProps {
   doc: Y.Doc;
   /** The record's label language: the diagram shows the draft as `projectDraft` does. */
   labelLanguage: string;
+  /** What the concept records here state (`useRecognisedConcepts`). */
+  known: EquivalentsOf;
   /** The draft is loaded (synced): before that the document is empty. */
   ready: boolean;
   profile: UiProfile | null;
@@ -75,6 +78,7 @@ export function RecordDiagram({
   recordId,
   doc,
   labelLanguage,
+  known,
   ready,
   profile,
   onJump,
@@ -98,14 +102,14 @@ export function RecordDiagram({
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
-    setDocument(snapshot(doc, labelLanguage));
+    setDocument(snapshot(doc, labelLanguage, known));
     const onUpdate = () => {
       if (timer !== null) {
         clearTimeout(timer);
       }
       timer = setTimeout(() => {
         timer = null;
-        setDocument(snapshot(doc, labelLanguage));
+        setDocument(snapshot(doc, labelLanguage, known));
       }, DIAGRAM_DELAY);
     };
     doc.on("update", onUpdate);
@@ -115,7 +119,7 @@ export function RecordDiagram({
         clearTimeout(timer);
       }
     };
-  }, [open, ready, doc, labelLanguage]);
+  }, [open, ready, doc, labelLanguage, known]);
 
   const model = useMemo<DiagramModel | null>(
     () => (document_ === null ? null : buildDiagram(document_, mode)),

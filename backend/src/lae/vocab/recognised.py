@@ -16,15 +16,25 @@ take their constants from here.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Final
 
 import asyncpg
 import orjson
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from lae.autocomplete.store import driver_connection
 from lae.labels.extract import PRIMARY_NAME_AAT_ID
 from lae.labels.langtags import AAT_LANGUAGE_TAGS
-from lae.vocab.equivalents import Equivalents, concept_key, naming_sql, spellings
+from lae.vocab.equivalents import (
+    Equivalents,
+    concept_key,
+    naming_sql,
+    spellings,
+    with_stated_equivalents,
+)
 
 AAT: Final = "http://vocab.getty.edu/aat/"
 
@@ -92,10 +102,7 @@ class RecognisedConcepts:
 
 
 async def load_recognised(conn: asyncpg.Connection) -> RecognisedConcepts:
-    """Read them from PostgreSQL, in one query.
-
-    A caller with an ``AsyncSession`` passes ``lae.autocomplete.store.driver_connection(session)``.
-    """
+    """Read them from PostgreSQL, in one query (``recognised_in`` for an ``AsyncSession``)."""
     known: dict[str, frozenset[str]] = {}
     for row in await conn.fetch(_NAMING, _SPELLINGS):
         stated: list[Any] = orjson.loads(row["named"])
@@ -106,3 +113,15 @@ async def load_recognised(conn: asyncpg.Connection) -> RecognisedConcepts:
             if others := named - {uri}:
                 known[uri] = known.get(uri, frozenset()) | others
     return RecognisedConcepts(known)
+
+
+async def recognised_in(session: AsyncSession, documents: Iterable[Any] = ()) -> Equivalents:
+    """What ``load_recognised`` finds in the transaction of ``session``, for the functions that
+    take ``known``. The concept records among ``documents``, which the caller is about to write,
+    count as they will be, not as they are."""
+    conn = await driver_connection(session)
+    try:
+        known = (await load_recognised(conn)).known
+    except asyncpg.PostgresError as error:  # raised as the session's own are
+        raise DBAPIError("lae.vocab.recognised.load_recognised", None, error) from error
+    return {**known, **with_stated_equivalents({}, documents)}

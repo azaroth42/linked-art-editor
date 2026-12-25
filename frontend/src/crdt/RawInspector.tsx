@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 
 import { CARD, PANEL_HEADING, SECONDARY_BUTTON } from "../app/styles.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { applyJsonEdit, FixedKeyError } from "./applyJson.ts";
 import { projectDraft } from "./derivedLabel.ts";
 import { canonicalJson, isObject, type JsonObject, ProjectionError } from "./rules.ts";
@@ -12,9 +13,9 @@ export const REFRESH_INTERVAL = 1000;
 
 type View = { json: string } | { error: string };
 
-function view(doc: Y.Doc, labelLanguage: string): View {
+function view(doc: Y.Doc, labelLanguage: string, known: EquivalentsOf): View {
   try {
-    return { json: canonicalJson(projectDraft(doc, labelLanguage), 2) };
+    return { json: canonicalJson(projectDraft(doc, labelLanguage, known), 2) };
   } catch (error) {
     if (error instanceof ProjectionError) {
       return { error: error.code };
@@ -46,12 +47,15 @@ export function RawInspector({
   doc,
   id,
   labelLanguage,
+  known,
   origin = null,
 }: {
   doc: Y.Doc;
   id: string;
   /** The record's label language (`EditorRecord.labelLanguage`). */
   labelLanguage: string;
+  /** What the concept records here state (`useRecognisedConcepts`). */
+  known: EquivalentsOf;
   /** `RecordSession.localOrigin` when the user may edit; `null`: read-only. */
   origin?: object | null;
 }) {
@@ -59,7 +63,7 @@ export function RawInspector({
   const editorId = useId();
   const helpId = useId();
   const errorId = useId();
-  const [current, setCurrent] = useState<View>(() => view(doc, labelLanguage));
+  const [current, setCurrent] = useState<View>(() => view(doc, labelLanguage, known));
   const [editing, setEditing] = useState<Editing | null>(null);
 
   useEffect(() => {
@@ -68,14 +72,14 @@ export function RawInspector({
     const refresh = () => {
       timer = null;
       last = Date.now();
-      setCurrent(view(doc, labelLanguage));
+      setCurrent(view(doc, labelLanguage, known));
     };
     const onUpdate = () => {
       if (timer === null) {
         timer = setTimeout(refresh, Math.max(0, REFRESH_INTERVAL - (Date.now() - last)));
       }
     };
-    setCurrent(view(doc, labelLanguage));
+    setCurrent(view(doc, labelLanguage, known));
     doc.on("update", onUpdate);
     return () => {
       doc.off("update", onUpdate);
@@ -83,7 +87,7 @@ export function RawInspector({
         clearTimeout(timer);
       }
     };
-  }, [doc, labelLanguage]);
+  }, [doc, labelLanguage, known]);
 
   // Without the right to edit, an open editor closes.
   useEffect(() => {
@@ -129,7 +133,7 @@ export function RawInspector({
       throw error;
     }
     setEditing(null);
-    setCurrent(view(doc, labelLanguage));
+    setCurrent(view(doc, labelLanguage, known));
   };
 
   let body;
