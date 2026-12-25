@@ -36,6 +36,7 @@ from tests.crdt.helpers import (
     HOSTILE_CLIENT,
     STRING_OK,
     YClient,
+    any_integer,
     assert_one_lineage,
     change,
     crafted_update,
@@ -54,6 +55,7 @@ from tests.crdt.helpers import (
     section,
     settle,
     stored_lineage,
+    subdocument,
     update_count,
     update_rows,
 )
@@ -245,6 +247,61 @@ async def test_a_stored_row_out_of_range_is_left_out_and_the_draft_is_frozen(
 
         await manager.close(record_id, discard=True)
         assert not (await manager.open(record_id)).frozen
+
+
+UNREADABLE_IN_A_BROWSER = {
+    "integer": crafted_update(
+        section(HOSTILE_CLIENT, 0, root_item("dimension", any_integer(2**60 - 2)))
+    ),
+    "subdocument": crafted_update(section(HOSTILE_CLIENT, 0, subdocument(b"\x7e"))),
+}
+"""Issue #364: yrs reads both, Yjs throws."""
+
+
+@pytest.mark.parametrize("shape", UNREADABLE_IN_A_BROWSER)
+async def test_what_a_browser_cannot_read_is_refused(
+    db_url: str, db_engine: AsyncEngine, shape: str
+) -> None:
+    """Through a socket (final 4400) and the RPC (422 ``LAE-CRDT-006``); others notice nothing."""
+    update = UNREADABLE_IN_A_BROWSER[shape]
+    record_id, _ = await create_record(db_engine)
+    _, alice_token = await user_with_token(db_engine, "Editor", "Alice")
+    _, mallory_token = await user_with_token(db_engine, "Collaborator", "Mallory")
+    async with running_server(crdt_settings(db_url)) as server, httpx.AsyncClient() as http:
+        async with YClient(server.ws_url(record_id, token=alice_token, epoch=0)) as alice:
+            await alice.wait_synced()
+            async with YClient(server.ws_url(record_id, token=mallory_token, epoch=0)) as mallory:
+                await mallory.wait_synced()
+                await mallory.send_raw(create_update_message(update))
+                assert await mallory.wait_closed() == (4400, "protocol-error")
+            with pytest.raises(CrdtWsError) as refused:
+                await rpc(server, http).apply_update(record_id, update, None)
+            assert (refused.value.status_code, refused.value.code) == (422, errors.INVALID_UPDATE)
+            add_name("Still editing")(alice.doc)
+            await eventually(
+                lambda: _has_rows(db_engine, record_id, 1), what="alice's edit is stored"
+            )
+            assert alice.close_code is None
+            assert HOSTILE_CLIENT not in decode_state_vector(alice.doc.get_state())
+
+
+@pytest.mark.parametrize("shape", UNREADABLE_IN_A_BROWSER)
+async def test_a_stored_row_a_browser_cannot_read_is_left_out(
+    db_engine: AsyncEngine, logs: list[dict[str, Any]], shape: str
+) -> None:
+    """A row accepted before issue #364 is handled like the rows of issue #345: the draft opens
+    read-only without it. Once compacted, yrs has written the value in a form a browser reads."""
+    update = UNREADABLE_IN_A_BROWSER[shape]
+    edit = change(replica_of(replay([BASE])), add_name("A co-editor's work"))
+    compacted = await create_draft_from_state(db_engine, replay([BASE, update]).get_update())
+    record_id = await create_draft_from_state(db_engine, BASE)
+    await append_rows(db_engine, record_id, update, edit)
+    async with manager_for(db_engine) as manager:
+        room = await manager.open(record_id)
+        assert room.frozen and "A co-editor's work" in names(room.snapshot().jsonld)
+        assert HOSTILE_CLIENT not in decode_state_vector(room.ydoc.get_state())
+        assert len(events(logs, "stored_update_refused")) == 1
+        assert not (await manager.open(compacted)).frozen
 
 
 async def test_work_that_rests_on_a_row_left_out_is_not_shown_either(

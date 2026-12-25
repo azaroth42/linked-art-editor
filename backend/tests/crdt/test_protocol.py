@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pycrdt import Awareness, Doc, Text
+from pycrdt import Awareness, Doc, Map, Text
 
 from lae.crdt import protocol
 from lae.crdt.protocol import (
@@ -32,6 +32,7 @@ from lae.crdt.protocol import (
 from tests.crdt.helpers import (
     HOSTILE_CLIENT,
     STRING_OK,
+    any_integer,
     crafted_update,
     delete_set,
     gc_block,
@@ -39,6 +40,7 @@ from tests.crdt.helpers import (
     root_item,
     section,
     skip_block,
+    subdocument,
     var_string,
     var_uint,
 )
@@ -381,6 +383,60 @@ def test_a_deeply_nested_value_does_not_reach_yrs() -> None:
     with pytest.raises(ProtocolError, match="nested too deep"):
         check_update(one(bytes([0x88, 7, 0, 1]) + NESTED * 200_000 + b"\x7e"))
     check_update(one(bytes([0x88, 7, 0, 1]) + NESTED * MAX_VALUE_DEPTH + b"\x7e"))
+
+
+LARGEST = 2**53 - 1
+"""The largest integer a browser holds exactly (``Number.MAX_SAFE_INTEGER``)."""
+
+
+def test_an_integer_a_browser_cannot_hold_is_not_an_update() -> None:
+    """Issue #364. From 2^60 or so on Yjs throws ``Integer out of Range``; just above 2^53 it
+    rounds, so that the browser and the server would hold different numbers."""
+    for size in (0, 1, 63, 64, 2**31, 2**32, LARGEST - 1, LARGEST):
+        for value in (size, -size):
+            for number in (any_integer(value), b"\x75\x01" + any_integer(value)):
+                check_update(one(root_item("dimension", number)))
+                check_ranges(one(root_item("dimension", number)), written_by_yrs=True)
+    for size in (LARGEST + 1, LARGEST + 2, 2**54, 2**55, 2**60 - 2, 2**62, 2**63 - 1, 2**68):
+        for value in (size, -size):
+            for number in (
+                any_integer(value),
+                b"\x75\x01" + any_integer(value),  # in a list
+                b"\x76\x01" + var_string("k") + any_integer(value),  # in an object
+            ):
+                with pytest.raises(ProtocolError, match="an integer beyond 53 bits") as refused:
+                    check_update(one(root_item("dimension", number)))
+                assert not isinstance(refused.value, ClockRangeError)
+
+
+def test_a_subdocument_has_an_object_as_its_options() -> None:
+    """Issue #364. Yjs throws on ``null`` and ``undefined``, and writes nothing but an object."""
+    for options in (b"\x76\x00", b"\x76\x01" + var_string("gc") + b"\x79"):
+        check_update(one(subdocument(options)))
+    for options in (b"\x7e", b"\x7f", b"\x78", b"\x75\x00", any_integer(5), STRING_OK):
+        with pytest.raises(ProtocolError, match="options of a subdocument"):
+            check_update(one(subdocument(options)))
+    with pytest.raises(ProtocolError, match="truncated"):
+        check_ranges(one(subdocument(b""))[:-1])
+
+
+def test_what_yrs_writes_for_both_shapes_passes() -> None:
+    """The state of a document that holds them already, and the values a ``pycrdt`` client sets:
+    yrs writes large integers as floats and bigints, and options as an object."""
+    crafted = [one(root_item("k", any_integer(v))) for v in (2**53, 2**53 + 1, 2**60 - 2, -(2**62))]
+    for update in [*crafted, one(subdocument(b"\x7e")), one(subdocument(b"\x7f"))]:
+        doc: Doc[Any] = Doc()
+        doc.apply_update(update)
+        check_ranges(doc.get_update(), written_by_yrs=True)
+        check_update(doc.get_update())
+    honest: Doc[Any] = Doc()
+    root = honest.get("record", type=Map)
+    for power in (31, 32, 52, 53, 54, 60, 62):
+        for offset in (-1, 0, 1):
+            root[f"{power} {offset}"] = 2**power + offset
+            root[f"-{power} {offset}"] = -(2**power) - offset
+    root["subdocument"] = Doc()
+    check_update(honest.get_update())
 
 
 YJS_UPDATES = json.loads((Path(__file__).parent / "fixtures" / "yjs_updates.json").read_text())[
