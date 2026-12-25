@@ -659,6 +659,8 @@ async def refresh(
 ) -> int:
     """``refresh_membership`` with QLever when configured; return the member count.
 
+    ``session`` must have nothing uncommitted: it is rolled back before QLever is asked.
+
     Raises ``UnknownVocabularyError``, and ``QLeverError`` if QLever fails.
     """
     before = await session.scalar(
@@ -667,7 +669,7 @@ async def refresh(
         .where(VocabularyMembership.vocabulary_id == vocabulary_id)
     )
     count = await refresh_membership(
-        session, vocabulary_id, qlever=qlever, context_version=context_version
+        session, vocabulary_id, qlever=qlever, context_version=context_version, release=True
     )
     await write_admin_audit(
         session,

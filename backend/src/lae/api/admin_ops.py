@@ -40,6 +40,7 @@ from lae.auth import CurrentUser, require
 from lae.crdt.client import CrdtWsClient, crdt_client
 from lae.crdt.rooms import RoomInfo
 from lae.crdt.system import maintenance_message
+from lae.db.session import get_session, release_connection
 from lae.logging import bind_log_context, get_logger
 from lae.ops import errors
 from lae.ops.daemons import RUN_ACTION, Daemon, DaemonRunner
@@ -167,8 +168,10 @@ async def admin_health(
     ops: Annotated[OpsState, Depends(get_ops_state)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
     daemons: Annotated[DaemonRunner, Depends(get_daemons)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AdminHealth:
     """Every panel of the Health dashboard."""
+    await release_connection(session)  # it authenticated the caller; QLever may be slow
 
     async def postgres() -> Timed:
         return await _timed_component("postgres", check_postgres(engine))
@@ -400,9 +403,11 @@ async def write_setting(
     store: Annotated[SettingsStore, Depends(get_settings_store)],
     ops: Annotated[OpsState, Depends(get_ops_state)],
     crdt: Annotated[CrdtWsClient, Depends(crdt_client)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> SettingWritten:
     """Write one setting (with its version check and audit row); broadcast maintenance changes."""
     bind_log_context(user_id=user.id)
+    await release_connection(session)  # it authenticated the caller; the store has its own
     try:
         written = await store.set(key, body.value, user.id, expected_version=body.version)
     except SettingError as exc:

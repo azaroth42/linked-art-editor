@@ -10,6 +10,9 @@
     "history_link": "Revision history",
     "load_error": "This record cannot be opened right now."
   },
+  "section_nav": {
+    "label": "On this page"
+  },
   "areas": {
     "checks": "Checks and diagram",
     "context": "References and comments",
