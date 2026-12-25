@@ -6,18 +6,20 @@ import { useYPath } from "../crdt/useYPath.ts";
 import { intlLocale } from "../i18n/formatters.ts";
 import { referencesAt, replaceOneReference } from "./edits.ts";
 import { useLanguage, useWidgetEnv } from "./environment.ts";
-import { LANGUAGE_TAGS, LANGUAGE_URIS } from "./languages.ts";
+import { LANGUAGE_URIS } from "./languages.ts";
 import { OtherReferences } from "./OtherReferences.tsx";
 import { FIELD, LABEL, SELECT } from "./styles.ts";
 import { SelectedReference } from "./SelectedReference.tsx";
 import { useAlreadyGiven } from "./useAlreadyGiven.ts";
 import { useReferenceNames } from "./useReferenceNames.ts";
+import { languageOf } from "./vocab.ts";
 
 const LANGUAGE = "language";
 
 /**
  * The language of a text node (`language`, references to AAT language concepts) as a select of
- * BCP-47 tags named with `Intl.DisplayNames`. The select edits the first `language` reference; a
+ * BCP-47 tags named with `Intl.DisplayNames`; a concept here that stands for one is shown as it,
+ * and stays as it is until another is chosen. The select edits the first `language` reference; a
  * language outside the table is shown and kept until another is chosen. Further languages are
  * listed below and stay until they are removed there ({@link OtherReferences}); none of them can
  * be chosen again (`useAlreadyGiven.ts`).
@@ -45,7 +47,8 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
   const nameOf = useReferenceNames(
     useMemo(() => (current === undefined ? [] : [current]), [current]),
   );
-  const tag = current === undefined ? "" : (LANGUAGE_TAGS.get(current.id) ?? current.id);
+  const known = current === undefined ? null : languageOf(current, env.known);
+  const tag = known ?? current?.id ?? "";
 
   const given = useAlreadyGiven(
     LANGUAGE,
@@ -54,6 +57,9 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
   );
 
   const onChange = (value: string) => {
+    if (value === tag) {
+      return; // what is shown already stays as the record has it
+    }
     const uri = LANGUAGE_URIS.get(value);
     const next = uri === undefined ? null : { id: uri, type: "Language" };
     replaceOneReference(env.doc, "language", first?.key, next, { base, origin: env.origin });
@@ -72,7 +78,7 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
         onChange={(event) => onChange(event.target.value)}
       >
         <option value="">{t("widgets.language.none")}</option>
-        {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
+        {current !== undefined && known === null && (
           <option value={current.id}>{nameOf(current).name}</option>
         )}
         {options.map(({ tag: value, name }) => {
@@ -86,16 +92,14 @@ export function LanguageSelect({ label, base }: { label: string; base: YMap | nu
           );
         })}
       </select>
-      {current !== undefined && !LANGUAGE_TAGS.has(current.id) && (
-        <SelectedReference {...nameOf(current)} />
-      )}
+      {current !== undefined && known === null && <SelectedReference {...nameOf(current)} />}
       <OtherReferences
         label={label}
         property={LANGUAGE}
         base={base}
         exclude={({ key }) => key === first?.key}
-        nameFor={({ id: uri }) =>
-          options.find((option) => option.tag === LANGUAGE_TAGS.get(uri))?.name ?? null
+        nameFor={(reference) =>
+          options.find((option) => option.tag === languageOf(reference, env.known))?.name ?? null
         }
       />
     </div>

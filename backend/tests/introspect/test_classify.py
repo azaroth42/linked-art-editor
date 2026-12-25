@@ -19,6 +19,7 @@ from lae.introspect.classify import DIGITAL_IMAGE, WEB_PAGE, Introspection, clas
 from lae.introspect.html import MAX_TAGS, scrape
 from lae.net.egress import Fetched
 from lae.validation import validate_rules, validate_schema
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 FIXTURES = Path(__file__).parent / "fixtures"
 URL = "https://example.org/resource"
@@ -54,8 +55,8 @@ def assert_valid_in_a_record(result: Introspection) -> None:
             record["equivalent"] = [{**fragment, "type": "HumanMadeObject"}]
         else:
             record[target] = [copy.deepcopy(fragment)]
-        assert validate_schema(record) == [], (target, fragment)
-        assert validate_rules(record) == [], (target, fragment)
+        assert validate_schema(record, NOTHING_KNOWN) == [], (target, fragment)
+        assert validate_rules(record, NOTHING_KNOWN) == [], (target, fragment)
         assert "id" not in fragment or target == "equivalent"
         assert "_label" not in str(fragment)
 

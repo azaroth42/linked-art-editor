@@ -19,6 +19,7 @@ import { useDocumentTitle } from "../app/useDocumentTitle.ts";
 import { useErrorMessage } from "../app/useErrorMessage.ts";
 import { type GridColumnSlot, gridColumnsFor } from "../editor/profileSlots.ts";
 import { SEARCH_PATH } from "../search/searchParams.ts";
+import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
 import { useLanguage } from "../widgets/environment.ts";
 import { ERROR, HELP, SMALL_BUTTON } from "../widgets/styles.ts";
@@ -111,6 +112,7 @@ export function GridView() {
   useDocumentTitle(t("title"));
   const errorMessage = useErrorMessage();
   const language = useLanguage();
+  const { known: concepts } = useRecognisedConcepts();
   const queryClient = useQueryClient();
   const { can } = useAuth();
   const mayPublish = can("publish");
@@ -236,7 +238,7 @@ export function GridView() {
     }
     const values = cellReferences(source.record, slot).map((reference) => ({
       reference,
-      label: referenceLabel(reference, bundle, source.labels, language),
+      label: referenceLabel(reference, bundle, source.labels, language, concepts),
     }));
     const targets = new Map<string, string[]>();
     for (const row of rows) {
@@ -319,19 +321,23 @@ export function GridView() {
         const labels = row.original.labels;
         let texts: string[];
         if (slot.widget === "production") {
-          texts = contributorSummaries(record, slot, bundle, labels, language).map(contributorText);
+          texts = contributorSummaries(record, slot, bundle, labels, language, concepts).map(
+            contributorText,
+          );
         } else if (slot.widget === "dimension") {
-          texts = dimensionSummaries(record, slot, bundle, labels, language).map(dimensionText);
+          texts = dimensionSummaries(record, slot, bundle, labels, language, concepts).map(
+            dimensionText,
+          );
         } else if (slot.widget === "publication") {
-          texts = publicationCell(record, slot, bundle, labels, language)
+          texts = publicationCell(record, slot, bundle, labels, language, concepts)
             .map(publicationText)
             .filter((text) => text !== "");
         } else if (slot.widget === "provenance") {
-          texts = provenanceCell(record, slot, bundle, labels, language).map(partText);
+          texts = provenanceCell(record, slot, bundle, labels, language, concepts).map(partText);
         } else if (slot.widget === "language") {
-          texts = languageCell(record, slot, bundle, labels, language);
+          texts = languageCell(record, slot, bundle, labels, language, concepts);
         } else {
-          texts = cellTexts(record, slot, bundle, labels, language);
+          texts = cellTexts(record, slot, bundle, labels, language, concepts);
         }
         const fillable = mayPublish && isFillable(slot) && cellReferences(record, slot).length > 0;
         const others = fillTargets - (rowSelection[row.original.id] === true ? 1 : 0);
@@ -395,7 +401,7 @@ export function GridView() {
           known.push({
             id: reference.id,
             type: reference.type,
-            label: referenceLabel(reference, bundle, row.labels, language),
+            label: referenceLabel(reference, bundle, row.labels, language, concepts),
           });
         }
       }

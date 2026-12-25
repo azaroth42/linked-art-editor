@@ -19,6 +19,7 @@ from lae.validation.schema_map import (
     schema_name_for,
     validator_for,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 # Upstream defect, recorded in profiles/schema/SOURCE.md: provenance.json refers to a definition
 # that core.json does not have. The exact set is asserted so a fix or a new break is noticed.
@@ -96,13 +97,13 @@ def test_mapping_matches_the_schemas_type_constraints() -> None:
     ],
 )
 def test_schema_name_for(record: dict[str, Any], expected: str) -> None:
-    assert schema_name_for(record) == expected
+    assert schema_name_for(record, NOTHING_KNOWN) == expected
 
 
 @pytest.mark.parametrize("record", [{}, {"type": "Name"}, {"type": ["Person"]}])
 def test_schema_name_for_rejects_non_record_types(record: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="not a Linked Art record type"):
-        schema_name_for(record)
+        schema_name_for(record, NOTHING_KNOWN)
 
 
 def test_validator_reports_errors_from_referenced_files(registry: Registry[Any]) -> None:

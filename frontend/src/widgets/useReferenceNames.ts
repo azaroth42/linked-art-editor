@@ -55,7 +55,7 @@ export function useReferenceNames(
   const embedded = (reference: Reference) =>
     recordUri !== "" && isInternalNodeIri(reference.id, recordUri);
   const given = (reference: Reference): string | null => {
-    const label = referenceLabel(reference, env.bundle, env.refLabels, language);
+    const label = referenceLabel(reference, env.bundle, env.refLabels, language, env.known);
     return label === reference.id || label === "" ? null : label;
   };
   const missing = (labels === null ? references : [])

@@ -181,7 +181,7 @@ export function ValidationDrawer({
   const [open, setOpen] = useState(true);
   // A provenance activity has its own schema (`provenance.json`, issue #209).
   const { json: types } = useYPath(doc, "classified_as");
-  const provenance = recordClass === "Activity" && hasProvenanceType(types);
+  const provenance = recordClass === "Activity" && hasProvenanceType(types, known);
   const schema = useRecordSchema(recordClass, provenance ? PROVENANCE_TYPES : NO_TYPES);
   const check = useMemo<SchemaCheck | null>(() => {
     if (schema.data === undefined) {

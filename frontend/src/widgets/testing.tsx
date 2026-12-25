@@ -9,6 +9,7 @@ import type { ProfileSlot, VocabBundle } from "../api/hooks/editing.ts";
 import { hydrate } from "../crdt/hydrate.ts";
 import { project } from "../crdt/project.ts";
 import { createI18n, DEFAULT_LANGUAGE } from "../i18n/index.ts";
+import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { type WidgetEnv, WidgetEnvContext } from "./environment.ts";
 
 export const RECORD_URI = "https://data.test/id/0192f0c1-7b1e-7c3a-9d2e-5a1b2c3d4e5f";
@@ -137,6 +138,7 @@ export function renderWidget(ui: ReactNode, doc: Y.Doc, env: Partial<WidgetEnv> 
     disabled: false,
     recordClass: "HumanMadeObject",
     bundle: BUNDLE,
+    known: NOTHING_KNOWN,
     refLabels: new Map(),
     classificationGroups: new Map(),
     profileClasses: PROFILE_CLASSES,

@@ -17,6 +17,7 @@ from lae.validation import (
     validate_shacl,
 )
 from lae.validation.expansion import RDF_CODES, RDF_IRI_REPAIRED, iri_repair_warnings
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.validation.conftest import base, found, with_node_iris
 
 CTX = "https://linked.art/ns/v1/linked-art.json"
@@ -51,7 +52,7 @@ def test_an_id_on_an_embedded_name_is_ignored_by_the_schema() -> None:
         "content": "Hacha",
     }
     before = copy.deepcopy(doc)
-    assert validate_schema(doc) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
     assert validate_document(doc).items == []
     assert doc == before
 
@@ -63,19 +64,19 @@ def test_an_id_on_an_embedded_name_is_ignored_by_the_schema() -> None:
 def test_an_id_on_any_embedded_class_is_ignored(pointer: str) -> None:
     """``Name``, ``Identifier``, ``Dimension``, ``TimeSpan``: the schema allows ``id`` on none."""
     doc = base("HumanMadeObject", [pointer + "/id", "https://museum.example.org/node/1"])
-    assert validate_schema(doc) == []
-    assert validate_schema(with_node_iris(doc)) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
+    assert validate_schema(with_node_iris(doc), NOTHING_KNOWN) == []
     assert validate_document(doc).ok
 
 
 def test_a_reference_keeps_its_id() -> None:
     doc = base()
     del doc["made_of"][0]["id"]
-    assert [item.code for item in validate_schema(doc)] == ["LAE-SCHEMA-required"]
+    assert [item.code for item in validate_schema(doc, NOTHING_KNOWN)] == ["LAE-SCHEMA-required"]
     # A reference is not turned into an embedded node by what else it carries (ADR-0021).
     doc = base()
     doc["part_of"]["identified_by"] = [{"type": "Name", "content": "x"}]
-    (item,) = validate_schema(doc)
+    (item,) = validate_schema(doc, NOTHING_KNOWN)
     assert (item.code, item.path, item.params["extra"]) == (
         "LAE-SCHEMA-additionalProperties",
         "/part_of",
@@ -90,9 +91,9 @@ def test_a_reference_with_equivalent_keeps_the_id_the_schema_requires() -> None:
     doc["shows"] = [
         {"id": "https://museum.example.org/image/1", "type": "VisualItem", "equivalent": same}
     ]
-    assert validate_schema(doc) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
     del doc["shows"][0]["id"]
-    assert [(item.code, item.path) for item in validate_schema(doc)] == [
+    assert [(item.code, item.path) for item in validate_schema(doc, NOTHING_KNOWN)] == [
         ("LAE-SCHEMA-required", "/shows/0")
     ]
 
@@ -120,7 +121,7 @@ def test_an_id_on_a_statement_or_an_embedded_work_is_ignored() -> None:
             ],
         }
     ]
-    assert validate_schema(doc) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
 
 
 def test_an_id_on_a_name_inside_a_concept_reference_is_ignored() -> None:
@@ -139,22 +140,25 @@ def test_an_id_on_a_name_inside_a_concept_reference_is_ignored() -> None:
             ],
         }
     ]
-    assert validate_schema(doc) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
     del doc["classified_as"][0]["classified_as"][0]["id"]
-    assert validate_schema(doc) != []
+    assert validate_schema(doc, NOTHING_KNOWN) != []
 
 
 def test_an_error_inside_an_embedded_node_with_an_id_keeps_its_path() -> None:
     doc = base("HumanMadeObject", ["/identified_by/1/id", "https://museum.example.org/name/1"])
     doc["identified_by"][1]["content"] = 7
-    causes = [item.params.get("cause") for item in validate_schema(doc)]
+    causes = [item.params.get("cause") for item in validate_schema(doc, NOTHING_KNOWN)]
     assert causes == [{"code": "LAE-SCHEMA-type", "path": "/identified_by/1/content"}]
 
 
 def test_the_corpus_names_with_their_own_ids_no_longer_fail_for_them() -> None:
     """The three files of Step 1.9, item 2 fail for other reasons only (KNOWN_FAILURES.md)."""
     remaining = {
-        name: [(item.code, item.path) for item in validate_schema(load_record(CORPUS_DIR / name))]
+        name: [
+            (item.code, item.path)
+            for item in validate_schema(load_record(CORPUS_DIR / name), NOTHING_KNOWN)
+        ]
         for name in (
             "linkedart/object-3.json",
             "linkedart/object-nightwatch-43.json",
@@ -242,7 +246,9 @@ def test_a_repeated_pinned_context_does_not_stop_shacl(nested: Any) -> None:
     assert validate_document(doc).items == []
     # SHACL alone, on a document whose root declares no context (the schema requires one).
     del doc["@context"]
-    assert validate_shacl(with_node_iris(doc), doc["id"], {}, context_version=1) == []
+    assert (
+        validate_shacl(with_node_iris(doc), doc["id"], {}, NOTHING_KNOWN, context_version=1) == []
+    )
 
 
 def test_another_nested_context_is_an_expansion_violation() -> None:
@@ -257,8 +263,8 @@ def test_the_schema_ignores_a_repeated_pinned_context_where_it_allows_none(neste
     doc["identified_by"][0]["@context"] = nested
     doc["made_of"][0]["@context"] = nested
     before = copy.deepcopy(doc)
-    assert validate_schema(doc) == []
-    assert validate_schema(doc, context_version=1) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
+    assert validate_schema(doc, NOTHING_KNOWN, context_version=1) == []
     assert validate_document(doc).items == validate_document(base()).items
     assert doc == before
 
@@ -269,12 +275,12 @@ def test_the_schema_ignores_a_repeated_pinned_context_where_it_allows_none(neste
 def test_the_schema_still_reports_any_other_nested_context(nested: Any) -> None:
     doc = base()
     doc["identified_by"][0]["@context"] = nested
-    (item,) = validate_schema(doc)
+    (item,) = validate_schema(doc, NOTHING_KNOWN)
     assert item.path == "/identified_by/0"
     assert not validate_document(doc).ok
     doc = base()
     doc["made_of"][0]["@context"] = nested
-    (item,) = validate_schema(doc)
+    (item,) = validate_schema(doc, NOTHING_KNOWN)
     assert (item.code, item.path) == ("LAE-SCHEMA-additionalProperties", "/made_of/0")
 
 
@@ -282,7 +288,7 @@ def test_a_record_uri_that_needs_encoding_is_refused_at_its_id() -> None:
     """The ``uri`` format lets it through; the record URI is never repaired, so RDF refuses it."""
     doc = base()
     doc["id"] = doc["id"] + " 1"
-    assert validate_schema(doc) == []
+    assert validate_schema(doc, NOTHING_KNOWN) == []
     assert found(validate_document(doc).items) == [("LAE-RDF-003", "violation", "/id")]
 
 
@@ -309,7 +315,7 @@ def test_lux_records_validate_without_an_engine_failure() -> None:
     publishable (one of them, a ``Period`` whose ``equivalent`` is a ``Period``, since ADR-0030
     §6); none makes expansion or pyshacl fail (the BCE tetradrachm crashed the Spike S4
     harness, whose shapes compared ``xsd:dateTime`` literals; the pipeline compares dates in
-    Python).
+    Python). None lacks a Primary Name: LUX's own concept for it names AAT's inline (#368).
     """
     paths = sorted(LUX_DIR.glob("*.json"))
     if not paths:
@@ -337,6 +343,5 @@ def test_lux_records_validate_without_an_engine_failure() -> None:
         "LAE-RULE-006": 2,
         "LAE-SCHEMA-additionalProperties": 2,
         "LAE-SCHEMA-anyOf": 2,
-        "LAE-SHACL-002": 3,
         "LAE-SHACL-014": 1,
     }

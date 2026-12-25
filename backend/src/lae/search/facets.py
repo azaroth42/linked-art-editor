@@ -24,6 +24,10 @@ count is worth less than a page, so it has limits of its own:
   with what is there. Facets that are late or failed are named in ``missing``;
 - a count is kept for ``CACHE_TTL_S`` for every caller (it may be a minute old, B47).
 
+**Concepts.** A selected type, material or language finds every address of the same concept, and
+values that are one concept are one value (``lae.search.concepts``). PostgreSQL says which, before
+and after QLever is asked.
+
 **Status** (signed-in callers only; never for anonymous ones, conventions §9): ``draft`` (the
 record has a live draft, ``crdt_drafts``) and ``qa`` (it has an open or claimed ``qa_findings``
 row). It comes from PostgreSQL and is applied to the QLever page afterwards: its counts are those
@@ -79,6 +83,13 @@ from lae.search.common import (
     class_iris,
     normalize_query,
     with_locale,
+)
+from lae.search.concepts import (
+    CONCEPT_FACETS,
+    SameConcepts,
+    expanded_filters,
+    load_same_concepts,
+    merged_values,
 )
 from lae.search.index import (
     CLASS_FACET,
@@ -707,9 +718,10 @@ async def search_records(
     uris: list[str] = []
     total = 0
     if words or not q:
+        asked = await expanded_filters(session, checked)
         await release_connection(session)  # not held while QLever works (issue #303)
         uris, total = await _page_and_total(
-            live, words, checked, page, shared=user is None, gone=request.is_disconnected
+            live, words, asked, page, shared=user is None, gone=request.is_disconnected
         )
     hits = await _hits(session, uris, chain, with_status=user is not None)
     facets = [] if user is None else [_status_facet(hits, checked.status)]
@@ -793,36 +805,15 @@ async def _counts(
     return found
 
 
-def _facet(
-    name: str,
-    rows: Iterable[Mapping[str, Any]],
-    selected: Iterable[str],
-    labels: Mapping[str, str],
-    class_names: Mapping[str, str],
-) -> Facet:
-    chosen = set(selected)
-    values = []
+def _counted(name: str, rows: Iterable[Mapping[str, Any]]) -> list[tuple[str, int]]:
+    """``(value, count)`` of each row of a count, in its order; ``has_iiif``'s value is ``true``."""
+    found = []
     for row in rows:
+        value = "true" if name == HAS_IIIF_FACET else row.get("facet")
         count = row.get("count")
-        if not isinstance(count, int) or count <= 0:
-            continue
-        if name == HAS_IIIF_FACET:
-            values.append(FacetValue(value="true", label=None, count=count, selected=bool(chosen)))
-            continue
-        value = row.get("facet")
-        if not isinstance(value, str):
-            continue
-        if name == CLASS_FACET:
-            klass = class_names.get(value)
-            if klass is not None:
-                values.append(
-                    FacetValue(value=klass, label=None, count=count, selected=klass in chosen)
-                )
-            continue
-        values.append(
-            FacetValue(value=value, label=labels.get(value), count=count, selected=value in chosen)
-        )
-    return Facet(name=name, values=values)
+        if isinstance(value, str) and isinstance(count, int) and count > 0:
+            found.append((value, count))
+    return found
 
 
 async def _facets(
@@ -833,27 +824,48 @@ async def _facets(
     chain: Sequence[str],
     context_version: int,
 ) -> list[Facet]:
-    """``counts`` as facets, in ``FACET_ORDER``, with the labels of their values."""
+    """``counts`` as facets, in ``FACET_ORDER``, one value per concept, with the labels of the
+    values. ``checked`` are the filters as selected."""
     class_names = {iri: name for name, iri in class_iris(context_version).items()}
-    values = {
-        row["facet"]
-        for name in REFERENCE_FACETS
-        for row in counts.get(name, [])
-        if isinstance(row.get("facet"), str)
+    counted = {name: _counted(name, rows) for name, rows in counts.items()}
+    concepts = {
+        value
+        for name in CONCEPT_FACETS
+        if counted.get(name)
+        for value in (*(value for value, _ in counted[name]), *checked.references(name))
     }
-    labels = await resolve_labels(values, chain, session)
-    facets = []
-    for name in FACET_ORDER:
-        if name not in counts:
-            continue
-        if name == CLASS_FACET:
-            selected: Sequence[str] = filters.classes
-        elif name == HAS_IIIF_FACET:
-            selected = ["true"] if checked.has_iiif else []
-        else:
-            selected = checked.references(name)
-        facets.append(_facet(name, counts[name], selected, labels, class_names))
-    return facets
+    same = await load_same_concepts(session, concepts) if concepts else SameConcepts()
+    for name in CONCEPT_FACETS:
+        if name in counted:
+            counted[name] = merged_values(dict(counted[name]), checked.references(name), same)
+    counted[CLASS_FACET] = [
+        (class_names[value], count)
+        for value, count in counted.get(CLASS_FACET, ())
+        if value in class_names
+    ]
+    shown = {value for name in REFERENCE_FACETS for value, _ in counted.get(name, ())}
+    labels = await resolve_labels(shown, chain, session)
+    selected: dict[str, Sequence[str]] = {
+        CLASS_FACET: filters.classes,
+        HAS_IIIF_FACET: ["true"] if checked.has_iiif else [],
+        **{name: checked.references(name) for name in REFERENCE_FACETS},
+    }
+    return [
+        Facet(
+            name=name,
+            values=[
+                FacetValue(
+                    value=value,
+                    label=labels.get(value) if name in REFERENCE_FACETS else None,
+                    count=count,
+                    selected=value in selected[name],
+                )
+                for value, count in counted[name]
+            ],
+        )
+        for name in FACET_ORDER
+        if name in counts
+    ]
 
 
 @router.get(
@@ -891,10 +903,9 @@ async def search_facets(
     words = search_words(q)
     counts: dict[str, Rows] = {name: [] for name in FACET_ORDER}
     if words or not q:
+        asked = await expanded_filters(session, checked)
         await release_connection(session)  # not held while QLever works (issue #303)
-        counts = await _counts(
-            live, words, checked, deadline=deadline, gone=request.is_disconnected
-        )
+        counts = await _counts(live, words, asked, deadline=deadline, gone=request.is_disconnected)
     facets = await _facets(
         session, counts, filters, checked, with_locale(chain, locale), context_version
     )

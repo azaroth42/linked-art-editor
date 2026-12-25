@@ -33,7 +33,8 @@ the bundle's terms, in their order.
 **Entity label facts.** ``entity_label_facts`` answers ``GET /api/vocab/entity-labels?uri=``: for
 each URI with an ``entity_labels`` row, its class, its label in the caller's locale chain, its
 ``vocab_ids``, its ``metatype_uris`` (Step 2.3, ADR-0041) and its ``equivalents`` (ADR-0079: a
-picker does not add a concept a list already has under another address). The editor routes each
+picker does not add a concept a list already has under another address). The first two are those of
+every address the entity stands for (``lae.vocab.facts``). The editor routes each
 ``classified_as`` value to the card of the Value Set that contains it with these facts (spec
 §7.2, "Bidirectional Routing"), the same facts Step 2.2's validation claims values with.
 """
@@ -62,7 +63,7 @@ from lae.db.models import (
     VocabularyTerm,
 )
 from lae.labels.transclude import match_label, resolve_label
-from lae.vocab.equivalents import load_equivalents
+from lae.vocab.facts import load_address_facts
 from lae.vocab.loader import RULE_KEYS
 from lae.vocab.membership import UnknownVocabularyError
 
@@ -153,9 +154,11 @@ class EntityLabelFacts(BaseModel):
     label: str
     """In the caller's locale chain."""
     vocab_ids: list[str]
-    """The Value Sets the entity is a member of (``entity_labels.vocab_ids``)."""
+    """The Value Sets that have the entity, under any address it stands for
+    (``entity_labels.vocab_ids``)."""
     metatype_uris: list[str]
-    """Its metatypes (``entity_labels.metatype_uris``: harvested and inline, ADR-0032)."""
+    """Its metatypes (``entity_labels.metatype_uris``: harvested and inline, ADR-0032) under any of
+    its addresses, with the other addresses each metatype stands for."""
     equivalents: list[str] = Field(default_factory=list)
     """The other addresses of the same concept that its record here gives (ADR-0079)."""
 
@@ -517,31 +520,24 @@ async def search_terms(
 async def entity_label_facts(
     session: AsyncSession, uris: Sequence[str], chain: Sequence[str]
 ) -> list[EntityLabelFacts]:
-    """The facts of each of ``uris`` with an ``entity_labels`` row, in URI order (two queries)."""
+    """The facts of each of ``uris`` with an ``entity_labels`` row, in URI order (four queries)."""
     wanted = sorted(set(uris))
     if not wanted:
         return []
     rows = await session.execute(
-        select(
-            EntityLabel.uri,
-            EntityLabel.type,
-            EntityLabel.labels,
-            EntityLabel.default_label,
-            EntityLabel.vocab_ids,
-            EntityLabel.metatype_uris,
-        )
+        select(EntityLabel.uri, EntityLabel.type, EntityLabel.labels, EntityLabel.default_label)
         .where(EntityLabel.uri == any_(bindparam("uris", wanted, type_=ARRAY(Text))))
         .order_by(EntityLabel.uri.collate("C"))
     )
-    equivalents = await load_equivalents(session, wanted)
+    facts = await load_address_facts(session, wanted)
     return [
         EntityLabelFacts(
             uri=row.uri,
             type=row.type,
             label=resolve_label(row.labels, row.default_label, chain),
-            vocab_ids=list(row.vocab_ids),
-            metatype_uris=list(row.metatype_uris),
-            equivalents=sorted(equivalents.get(row.uri, ())),
+            vocab_ids=sorted(facts.vocab_ids_of({"id": row.uri})),
+            metatype_uris=sorted(facts.metatypes_of({"id": row.uri})),
+            equivalents=sorted(facts.known.get(row.uri, ())),
         )
         for row in rows
     ]

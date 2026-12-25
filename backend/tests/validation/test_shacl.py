@@ -24,6 +24,7 @@ from lae.validation.shacl import (
     shapes_graph,
     validate_shacl,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.validation.conftest import SHAPE_CASES, apply, base, found, with_node_iris
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"
@@ -46,7 +47,7 @@ PREFIXES = """
 
 
 def run(doc: dict[str, Any], referenced_types: dict[str, str] | None = None) -> list[Any]:
-    return validate_shacl(with_node_iris(doc), doc["id"], referenced_types or {})
+    return validate_shacl(with_node_iris(doc), doc["id"], referenced_types or {}, NOTHING_KNOWN)
 
 
 # --- shapes ---------------------------------------------------------------------------------
@@ -502,7 +503,7 @@ def test_a_typed_pointer_to_an_internal_node_is_not_the_node() -> None:
     index = build_index(doc, doc["id"])
     assert index.path_of(production) == "/produced_by"
     doc["produced_by"]["carried_out_by"] = [{"id": "https://example.org/place/1", "type": "Place"}]
-    assert found(validate_shacl(doc, doc["id"], {})) == [
+    assert found(validate_shacl(doc, doc["id"], {}, NOTHING_KNOWN)) == [
         ("LAE-SHACL-005", "violation", "/produced_by/carried_out_by/0")
     ]
 
@@ -514,7 +515,7 @@ def test_a_reference_that_is_not_an_iri_under_an_undefined_property_is_inert() -
         {"id": "not an <iri>", "type": "Type"},
         {"id": "also\u00a0not", "type": "Type"},
     ]
-    assert validate_shacl(doc, doc["id"], {"not an <iri>": "Material"}) == []
+    assert validate_shacl(doc, doc["id"], {"not an <iri>": "Material"}, NOTHING_KNOWN) == []
 
 
 def test_paths_through_embedded_nodes_with_their_own_ids() -> None:
@@ -581,12 +582,12 @@ def test_a_focus_node_in_the_record_namespace_is_never_dropped() -> None:
     del index.nodes[dimension]
     triples = shacl.expand_or_diagnose(doc, doc["id"], 1)[0]
     assert triples is not None
-    items = shacl.run_shapes(triples, index, {}, 1, doc["id"])
+    items = shacl.run_shapes(triples, index, {}, NOTHING_KNOWN, 1, doc["id"])
     assert found(items) == [("LAE-SHACL-007", "violation", "")]
     assert "/node/" not in items[0].model_dump_json()
 
     index.reference_types[dimension] = {"Dimension"}
-    assert shacl.run_shapes(triples, index, {}, 1, doc["id"]) == []
+    assert shacl.run_shapes(triples, index, {}, NOTHING_KNOWN, 1, doc["id"]) == []
 
 
 def test_nested_parts_are_followed() -> None:
@@ -622,7 +623,7 @@ def test_predicate_keys_follow_the_type_scoped_context() -> None:
 
 def test_a_record_that_cannot_be_expanded_gives_an_rdf_violation() -> None:
     doc = base()  # no internal node IRIs: its embedded nodes are blank nodes
-    (item,) = validate_shacl(doc, doc["id"], {})
+    (item,) = validate_shacl(doc, doc["id"], {}, NOTHING_KNOWN)
     assert (item.code, item.severity, item.path) == ("LAE-RDF-001", "violation", "")
     assert "blank node" in item.params["detail"]
 

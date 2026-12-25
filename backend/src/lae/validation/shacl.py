@@ -16,6 +16,11 @@ concept that ``lae bootstrap aat-labels`` seeds) also has the class a reference 
 when that is one of ``Type``'s subclasses (``Material``, ``Language``, ``MeasurementUnit``,
 ``Currency``), and a reference of one of those classes is a ``Type`` as well.
 
+**What a type stands for.** Shapes name AAT concepts (Primary Name). So a node that is classified
+as a concept here also gets a ``crm:P2_has_type`` to each AAT address the concept stands for
+(``lae.vocab.equivalents``; ``type_equivalent_lines``), in this graph only: published triples say
+what was entered (contract 1.19c §3, places 6 and 33).
+
 **Diagnostics.** For each ``sh:ValidationResult``, one per place it is found (see Paths):
 ``code`` from the ``lae:code`` of the result's ``sh:sourceShape``,
 ``severity`` from ``sh:resultSeverity`` (never from pyshacl's ``conforms``,
@@ -76,6 +81,8 @@ from lae.rdf.expand import LA_EQUIVALENT, rdf_triples, repair_iri
 from lae.settings import get_settings
 from lae.validation.diagnostics import Diagnostic, Severity, child, diagnostic, ordered
 from lae.validation.expansion import expand_or_diagnose
+from lae.vocab.equivalents import Equivalents, addresses, concept_key, stated_equivalents
+from lae.vocab.recognised import AAT
 
 SHAPES_DIR: Final = Path(__file__).resolve().parents[4] / "profiles" / "shapes"
 SH: Final = Namespace("http://www.w3.org/ns/shacl#")
@@ -244,6 +251,10 @@ def _run_shapes(shapes: Graph) -> RunShapes:
 _TYPE_INFIX: Final = f" <{_RDF_TYPE}> <"
 _TYPE_PREDICATE: Final = _TYPE_INFIX[1:]
 _EQUIVALENT_PREDICATE: Final = f"<{LA_EQUIVALENT}> <"
+_HAS_TYPE_PREDICATE: Final = "<http://www.cidoc-crm.org/cidoc-crm/P2_has_type> <"
+CRM_TYPE: Final = "http://www.cidoc-crm.org/cidoc-crm/E55_Type"
+_AAT_KEY: Final = concept_key(AAT)
+_AAT_CONCEPT: Final = re.compile(re.escape(_AAT_KEY) + "[0-9]+")
 
 
 def _iri_object(line: str, predicate: str) -> tuple[str, str] | None:
@@ -415,6 +426,8 @@ class NodeIndex:
     """Subject IRI (record URI, internal or derived node IRI) -> the node."""
     reference_types: dict[str, set[str]] = field(default_factory=dict)
     """Referenced URI -> every ``type`` the references to it declare (empty if none does)."""
+    reference_equivalents: dict[str, list[str]] = field(default_factory=dict)
+    """Referenced URI -> the ``equivalent`` ids the references to it state, if any."""
 
     def path_of(self, iri: str) -> str | None:
         """Return the JSON Pointer of the node with this subject IRI, if it is in the record."""
@@ -459,6 +472,8 @@ def _index(original: Any, stripped: Any, path: str, record_uri: str, index: Node
         owned = identifier == record_uri or is_internal_node_iri(identifier, record_uri)
         if not owned and identifier == _identifier(original):
             index.reference_types.setdefault(identifier, set()).update(_types(original))
+            if stated := list(stated_equivalents(original)):
+                index.reference_equivalents.setdefault(identifier, []).extend(stated)
             return
         known = index.nodes.get(identifier)
         if identifier != record_uri and (known is None or len(stripped) > len(known.obj)):
@@ -520,6 +535,31 @@ def reference_type_triples(
             if iri is not None:
                 lines.add(f"<{subject}> <{_RDF_TYPE}> <{iri}> .")
     return lines
+
+
+def type_equivalent_lines(lines: Collection[str], index: NodeIndex, known: Equivalents) -> set[str]:
+    """For each ``crm:P2_has_type`` to a concept, the N-Triples lines of one more to each AAT
+    address the concept stands for, and of that address's class (module docstring)."""
+    others: dict[str, list[str]] = {}
+    for uri in index.reference_types:
+        stated = [{"id": one} for one in index.reference_equivalents.get(uri, ())]
+        found = {
+            AAT + key.removeprefix(_AAT_KEY)
+            for key in addresses({"id": uri, "equivalent": stated}, known)
+            if _AAT_CONCEPT.fullmatch(key)
+        } - {uri}
+        if found and (written := repair_iri(uri)) is not None:
+            others[written] = sorted(found)
+    extra: set[str] = set()
+    if others:
+        for line in lines:
+            typed = _iri_object(line, _HAS_TYPE_PREDICATE)
+            if typed is not None:
+                subject, rest = typed
+                for address in others.get(rest[: rest.find(">")], ()):
+                    extra.add(f"{subject} {_HAS_TYPE_PREDICATE}{address}> .")
+                    extra.add(f"<{address}>{_TYPE_INFIX}{CRM_TYPE}> .")
+    return extra
 
 
 def _store(lines: set[str] | frozenset[str]) -> ox.Store:
@@ -758,6 +798,7 @@ def run_shapes(
     triples: frozenset[str],
     index: NodeIndex,
     referenced_types: Mapping[str, str],
+    known: Equivalents,
     context_version: int,
     record_uri: str,
 ) -> list[Diagnostic]:
@@ -766,6 +807,7 @@ def run_shapes(
     run = _run_shapes(shapes)
     lines = triples | reference_type_triples(index, referenced_types, context_version)
     lines |= own_id_type_lines(lines)
+    lines |= type_equivalent_lines(lines, index, known)
     store = _store(lines | union_type_lines(lines, run.union_types))
     # pyshacl takes a pyoxigraph Store as the data graph (S4 §2.1); its annotations do not say so.
     _, report, _ = pyshacl.validate(
@@ -785,15 +827,16 @@ def validate_shacl(
     jsonld: dict[str, Any],
     record_uri: str,
     referenced_types: Mapping[str, str],
+    known: Equivalents,
     *,
     context_version: int | None = None,
 ) -> list[Diagnostic]:
     """Return the SHACL diagnostics of a record that passed JSON Schema.
 
     ``jsonld`` carries its internal node IRIs; ``referenced_types`` maps referenced URIs to
-    their class name (``entity_labels.type``). A record that cannot be expanded yields the
-    ``LAE-RDF-*`` violation for the reason, and a failure inside pyshacl yields
-    ``LAE-SHACL-000``: neither raises. Exceeding ``SHACL_BUDGET_SECONDS`` is logged, not an
+    their class name (``entity_labels.type``), ``known`` to their equivalents. A record that cannot
+    be expanded yields the ``LAE-RDF-*`` violation for the reason, and a failure inside pyshacl
+    yields ``LAE-SHACL-000``: neither raises. Exceeding ``SHACL_BUDGET_SECONDS`` is logged, not an
     error.
     """
     version = get_settings().context_version if context_version is None else context_version
@@ -808,7 +851,7 @@ def validate_shacl(
         return failures
     try:
         index = build_index(jsonld, record_uri, context_version=version)
-        found = run_shapes(triples, index, referenced_types, version, record_uri)
+        found = run_shapes(triples, index, referenced_types, known, version, record_uri)
     except Exception as error:
         logger.exception("shacl_validation_failed", record_uri=record_uri)
         return [diagnostic(SHACL_ENGINE_FAILURE, "", "violation", {"detail": repr(error)})]

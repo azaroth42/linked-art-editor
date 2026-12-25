@@ -27,6 +27,7 @@ from lae.validation.vocab_rules import (
     paths_overlap,
     validate_vocab,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.loader import VOCAB_DIR, ImportSummary, read_vocab_dir
 from lae.vocab.membership import refresh_membership
 from lae.vocab.service import BundleRule, BundleVocabulary, VocabBundle
@@ -216,7 +217,7 @@ def test_class_filters_select_the_values() -> None:
         {"type": "Identifier", "content": "y", "classified_as": [ref(UNKNOWN)]}
     )
     rules = compile_bindings(person_bundle())
-    paths = [item.path for item in validate_vocab(document, rules, {}, {})]
+    paths = [item.path for item in validate_vocab(document, rules, {}, {}, NOTHING_KNOWN)]
     assert paths == ["/identified_by/0/part/0/classified_as/0"]
 
 
@@ -305,7 +306,9 @@ def test_a_type_on_made_of_is_flagged() -> None:
     assert found == [material_finding("violation", MATERIAL_TYPE)]
     # The JSON Schema already refuses a reference typed `Type` on made_of; the rule flags it too.
     rules = compile_bindings(bundle)
-    typed = validate_vocab(object_with(material(MATERIAL_TYPE, "Type")), rules, {}, {})
+    typed = validate_vocab(
+        object_with(material(MATERIAL_TYPE, "Type")), rules, {}, {}, NOTHING_KNOWN
+    )
     assert [(item.path, item.severity) for item in typed] == [("/made_of/0", "violation")]
 
 
@@ -380,7 +383,7 @@ def test_paths_with_different_class_filters_do_not_overlap() -> None:
     )
     assert [rule.single_binding for rule in compile_bindings(bundle)] == [True, True]
     document = object_with(material(UNKNOWN), material(MATERIAL_TYPE, "Type"))
-    found = validate_vocab(document, compile_bindings(bundle), {}, {})
+    found = validate_vocab(document, compile_bindings(bundle), {}, {}, NOTHING_KNOWN)
     assert [(item.path, item.severity, item.params["path"]) for item in found] == [
         ("/made_of/0", "violation", "made_of[Material]"),
         ("/made_of/1", "info", "made_of[Type]"),
@@ -543,7 +546,7 @@ def findings(
 ) -> list[tuple[str, str, str, str]]:
     """``(code, path, severity, vocabulary_id)`` of the seed registry's diagnostics."""
     rules = compile_bindings(seed_bundle())
-    found = validate_vocab(document, rules, members or {}, metatypes or {})
+    found = validate_vocab(document, rules, members or {}, metatypes or {}, NOTHING_KNOWN)
     return [(i.code, i.path, i.severity, i.params["vocabulary_id"]) for i in found]
 
 
@@ -559,9 +562,9 @@ def test_issue_213_single_bindings_flag_a_value_outside_the_set(
     rules = compile_bindings(bundle)
     for term_ in vocabulary.terms:
         member, _ = at_path(record_class, path, ref(term_.uri))
-        assert validate_vocab(member, rules, {}, {}) == []
+        assert validate_vocab(member, rules, {}, {}, NOTHING_KNOWN) == []
     outside, pointer = at_path(record_class, path, ref(UNKNOWN))
-    found = validate_vocab(outside, rules, {}, {})
+    found = validate_vocab(outside, rules, {}, {}, NOTHING_KNOWN)
     params = {"vocabulary_id": vocabulary_id, "uri": UNKNOWN, "path": path}
     assert [(i.code, i.path, i.severity, i.params) for i in found] == [
         (VOCAB_NOT_IN_VALUE_SET, pointer, "warning", params)
@@ -575,7 +578,7 @@ def test_issue_213_digital_types_are_the_linked_art_digital_types() -> None:
     # A web page typed on an image's digital object is in the set: the set does not say which
     # slot a term belongs to.
     image, _ = at_path("HumanMadeObject", DIGITAL_PATHS[0], ref(f"{AAT}300264578"))
-    assert validate_vocab(image, compile_bindings(bundle), {}, {}) == []
+    assert validate_vocab(image, compile_bindings(bundle), {}, {}, NOTHING_KNOWN) == []
 
 
 def test_a_nationality_on_a_group_is_not_flagged() -> None:
@@ -634,26 +637,28 @@ def test_issue_236_an_off_list_role_is_only_information(record_class: str, path:
     rules = compile_bindings(bundle)
     for term_ in roles.terms:
         member, _ = at_path(record_class, path, ref(term_.uri))
-        assert validate_vocab(member, rules, {}, {}) == []
+        assert validate_vocab(member, rules, {}, {}, NOTHING_KNOWN) == []
     outside, pointer = at_path(record_class, path, ref(UNKNOWN))
     params = {"vocabulary_id": "vocab:production_roles", "uri": UNKNOWN, "path": path}
     assert [
-        (i.code, i.path, i.severity, i.params) for i in validate_vocab(outside, rules, {}, {})
+        (i.code, i.path, i.severity, i.params)
+        for i in validate_vocab(outside, rules, {}, {}, NOTHING_KNOWN)
     ] == [(VOCAB_NOT_IN_VALUE_SET, pointer, "info", params)]
 
 
 def test_issue_236_the_corpus_gets_no_warning_from_the_roles() -> None:
     """Every production and creation part of the golden corpus (linked.art, YCBA, YUAG, LUX):
-    the AAT roles of the docs and of YUAG are in the set; YCBA's and LUX's own role concepts are
-    reported as information, never as a warning."""
+    the AAT roles of the docs and of YUAG are in the set, and LUX's own role concepts stand for
+    them through their inline ``equivalent`` (issue #368); YCBA's own are reported as
+    information, never as a warning."""
     rules = compile_bindings(seed_bundle())
     severities: dict[str, set[str]] = {}
     for path, record in iter_corpus():
-        for item in validate_vocab(record, rules, {}, {}):
+        for item in validate_vocab(record, rules, {}, {}, NOTHING_KNOWN):
             if item.params["vocabulary_id"] == "vocab:production_roles":
                 severities.setdefault(item.severity, set()).add(path.parent.name)
     assert set(severities) == {"info"}
-    assert severities["info"] == {"institutional", "lux"}
+    assert severities["info"] == {"institutional"}
     roles = next(v for v in seed_bundle().vocabularies if v.id == "vocab:production_roles")
     uris = {term_.uri for term_ in roles.terms}
     # The roles of the linked.art examples and the AAT roles of the institutional records.
@@ -672,12 +677,13 @@ def test_issue_240_an_off_list_part_measured_is_only_information() -> None:
     rules = compile_bindings(bundle)
     for term_ in parts.terms:
         member, _ = at_path("HumanMadeObject", ISSUE_240_PART_PATH, ref(term_.uri))
-        assert validate_vocab(member, rules, {}, {}) == []
+        assert validate_vocab(member, rules, {}, {}, NOTHING_KNOWN) == []
     outside, pointer = at_path("HumanMadeObject", ISSUE_240_PART_PATH, ref(UNKNOWN))
     assert pointer == "/dimension/0/assigned_by/0/classified_as/0"
     params = {"vocabulary_id": "vocab:dimension_parts", "uri": UNKNOWN, "path": ISSUE_240_PART_PATH}
     assert [
-        (i.code, i.path, i.severity, i.params) for i in validate_vocab(outside, rules, {}, {})
+        (i.code, i.path, i.severity, i.params)
+        for i in validate_vocab(outside, rules, {}, {}, NOTHING_KNOWN)
     ] == [(VOCAB_NOT_IN_VALUE_SET, pointer, "info", params)]
     # The terms of the linked.art docs: Frame, and the parts of objects that are measured.
     uris = {term_.uri for term_ in parts.terms}
@@ -692,7 +698,7 @@ def test_issue_240_the_corpus_gets_no_warning_from_the_parts() -> None:
     rules = compile_bindings(seed_bundle())
     severities: dict[str, set[str]] = {}
     for path, record in iter_corpus():
-        for item in validate_vocab(record, rules, {}, {}):
+        for item in validate_vocab(record, rules, {}, {}, NOTHING_KNOWN):
             if item.params["vocabulary_id"] == "vocab:dimension_parts":
                 severities.setdefault(item.severity, set()).add(path.parent.name)
     assert set(severities) == {"info"}
@@ -702,11 +708,11 @@ def test_issue_240_the_corpus_gets_no_warning_from_the_parts() -> None:
 def test_other_classes_and_values_without_an_id_are_not_checked() -> None:
     rules = compile_bindings(person_bundle())
     group = {"type": "Group", "classified_as": [ref(UNKNOWN, GENDER)]}
-    assert validate_vocab(group, rules, {}, {UNKNOWN: {GENDER}}) == []
+    assert validate_vocab(group, rules, {}, {UNKNOWN: {GENDER}}, NOTHING_KNOWN) == []
     blank = {"type": "Person", "classified_as": [{"type": "Type", "_label": "no id"}, "text"]}
-    assert validate_vocab(blank, rules, {}, {}) == []
+    assert validate_vocab(blank, rules, {}, {}, NOTHING_KNOWN) == []
     single = {"type": "Person", "classified_as": {"id": UNKNOWN, "type": "Type"}}
-    found = validate_vocab(single, rules, {}, {UNKNOWN: {GENDER}})
+    found = validate_vocab(single, rules, {}, {UNKNOWN: {GENDER}}, NOTHING_KNOWN)
     assert [(item.path, item.severity) for item in found] == [("/classified_as", "violation")]
 
 

@@ -29,6 +29,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from lae.vocab.equivalents import NOTHING_KNOWN
+
 try:
     from lae.corpus import CORPUS_DIR, corpus_files, load_record
     from lae.projection.hydrate import assign_node_iris
@@ -54,11 +56,11 @@ def measure(runs: int) -> dict[str, Any]:
         uri = doc.get("id") if isinstance(doc.get("id"), str) else ""
         hydrated = assign_node_iris(doc, uri) if uri else doc
         pipeline = validate_document(doc)
-        shacl = validate_shacl(hydrated, uri, {})
+        shacl = validate_shacl(hydrated, uri, {}, NOTHING_KNOWN)
         times = []
         for _ in range(runs):
             started = time.perf_counter()
-            validate_shacl(hydrated, uri, {})
+            validate_shacl(hydrated, uri, {}, NOTHING_KNOWN)
             times.append(time.perf_counter() - started)
         records[name] = {
             "bytes": path.stat().st_size,

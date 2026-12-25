@@ -7,7 +7,8 @@
  * publications, what a new one starts as, and what a Grid cell shows of each.
  */
 import type { JsonObject } from "../crdt/rules.ts";
-import { isOfKind, isTypeOf, newActivity, PUBLICATION_KIND, PUBLISHING } from "./activityKinds.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
+import { isOfKind, newActivity, PUBLICATION_KIND, PUBLISHING } from "./activityKinds.ts";
 
 export { PUBLISHING };
 
@@ -26,15 +27,15 @@ function isObject(value: unknown): value is Json {
 
 /**
  * Whether a type (a `classified_as` value) is Publishing: aat:300054686 itself, or a concept
- * that names it as an `equivalent` (LUX's own Publishing concept does).
+ * that stands for it (LUX's own Publishing concept does).
  */
-export function isPublishingType(type: unknown): boolean {
-  return isTypeOf(type, PUBLISHING);
+export function isPublishingType(type: unknown, known: EquivalentsOf): boolean {
+  return isConcept(type, PUBLISHING, known);
 }
 
 /** Whether an activity (its JSON) is a publication: one of its types is Publishing. */
-export function isPublication(activity: unknown): boolean {
-  return isOfKind(activity, PUBLICATION_KIND);
+export function isPublication(activity: unknown, known: EquivalentsOf): boolean {
+  return isOfKind(activity, PUBLICATION_KIND, known);
 }
 
 /** What "Add publication" adds: an `Activity` classified as Publishing, in one write. */
@@ -93,14 +94,15 @@ export function timespanText(timespan: unknown): string | null {
 export function publicationSummaries(
   activities: readonly unknown[],
   label: (reference: unknown) => string | null,
+  known: EquivalentsOf,
 ): PublicationSummary[] {
   const labels = (values: unknown) =>
     asArray(values)
       .map(label)
       .filter((text): text is string => text !== null && text !== "");
   return activities.filter(isObject).map((activity) => ({
-    publication: isPublication(activity),
-    types: labels(asArray(activity.classified_as).filter((type) => !isPublishingType(type))),
+    publication: isPublication(activity, known),
+    types: labels(asArray(activity.classified_as).filter((type) => !isPublishingType(type, known))),
     agents: labels(activity.carried_out_by),
     places: labels(activity.took_place_at),
     date: timespanText(activity.timespan),

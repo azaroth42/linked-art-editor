@@ -219,7 +219,8 @@ async def test_the_addresses_of_the_same_concept(stored: AsyncSession) -> None:
     assert found == {
         secure: named_by,
         f"{ex}english-2": (named_by - {f"{ex}english-2"}) | {ENGLISH},
-        f"{ex}chain": {f"{ex}english"},
+        # An address it names is a record here: that record's other addresses are the same record.
+        f"{ex}chain": {f"{ex}english", "https://lux.test/english"},
     }
     assert await load_same(stored, []) == {}
     with pytest.raises(ValueError, match="at most"):

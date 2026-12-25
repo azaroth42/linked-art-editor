@@ -8,8 +8,9 @@ diagnostics on top of this module.
 
 The mapping follows the ``type`` constraint of each entry-point schema. ``Activity`` is the one
 type shared by two schemas: a provenance activity (``classified_as`` AAT 300055863, as the Linked
-Art API's provenance endpoint requires) uses ``provenance.json``; every other ``Activity`` uses
-``event.json``. That is why the lookup takes the whole record, not only its ``type``.
+Art API's provenance endpoint requires, or a concept that stands for it: ``lae.vocab.equivalents``)
+uses ``provenance.json``; every other ``Activity`` uses ``event.json``. That is why the lookup takes
+the whole record, not only its ``type``, and what is ``known`` of its types.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 from lae.vocab import recognised
+from lae.vocab.equivalents import Equivalents, concept_key, stands_for
 
 SCHEMA_DIR: Final = Path(__file__).resolve().parents[4] / "profiles" / "schema"
 SCHEMA_BASE_URI: Final = "https://linked.art/api/1.0/schema/"
@@ -58,22 +60,28 @@ RECORD_TYPES: Final = frozenset(SCHEMA_BY_TYPE)
 """Every Linked Art class that can be the ``type`` of a top-level record."""
 
 
-def is_provenance_activity(record: Mapping[str, Any]) -> bool:
+_PROVENANCE: Final = frozenset({concept_key(PROVENANCE_ACTIVITY)})
+
+
+def is_provenance_activity(record: Mapping[str, Any], known: Equivalents) -> bool:
     """Return True if the record is an ``Activity`` classified as a provenance activity."""
     classes = record.get("classified_as")
     return (
         record.get("type") == "Activity"
         and isinstance(classes, list)
-        and any(isinstance(c, Mapping) and c.get("id") == PROVENANCE_ACTIVITY for c in classes)
+        and any(
+            isinstance(c, Mapping) and stands_for(c, _PROVENANCE, known) is not None
+            for c in classes
+        )
     )
 
 
-def schema_name_for(record: Mapping[str, Any]) -> str:
+def schema_name_for(record: Mapping[str, Any], known: Equivalents) -> str:
     """Return the entry-point schema file name (e.g. ``object.json``) for a record."""
     record_type = record.get("type")
     if not isinstance(record_type, str) or record_type not in SCHEMA_BY_TYPE:
         raise ValueError(f"not a Linked Art record type: {record_type!r}")
-    if is_provenance_activity(record):
+    if is_provenance_activity(record, known):
         return PROVENANCE_SCHEMA
     return SCHEMA_BY_TYPE[record_type]
 

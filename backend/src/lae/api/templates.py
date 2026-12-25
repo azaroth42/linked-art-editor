@@ -48,10 +48,12 @@ from lae.curation.clone import clone_content, clone_minter, unique_identifier_ty
 from lae.db.models import RecordStatus
 from lae.db.session import get_session
 from lae.ids import new_uuid7, record_uri
+from lae.labels.refs import reference_ids
 from lae.logging import bind_log_context, get_logger
 from lae.ops.maintenance import MaintenanceGate
 from lae.profiles.templates import Template, instantiate, load_templates
 from lae.settings import Settings
+from lae.vocab.equivalents import load_equivalents
 
 UNKNOWN_TEMPLATE: Final = "LAE-TPL-001"
 """404: no starter template has this name; param ``name``."""
@@ -207,6 +209,7 @@ async def clone_record(
         source.data,
         source.uri,
         await unique_identifier_types(session),
+        await load_equivalents(session, reference_ids(source.data)),
         clone_minter(clone_uri),
     )
     created = await create_draft_record(

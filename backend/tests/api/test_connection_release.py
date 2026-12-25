@@ -141,7 +141,14 @@ async def test_no_connection_is_held_while_qlever_answers(
 
     async def ask() -> httpx.Response:
         if what == "selection":
-            body = {"selector": {"search": {"q": "linnell"}}}
+            body = {
+                "selector": {
+                    "search": {
+                        "q": "linnell",
+                        "facet.classified_as": ["http://vocab.getty.edu/aat/300033618"],
+                    }
+                }
+            }
             return await small.client.post(path, json=body, headers=headers)
         return await small.client.get(path, headers=headers)
 

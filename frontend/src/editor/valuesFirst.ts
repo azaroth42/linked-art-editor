@@ -99,7 +99,7 @@ export function useCardOrder(fields: readonly Field[], pending: boolean): FieldO
 
 /** The Value Set whose card shows `reference` at `path`, or `null` ("Other classifications"). */
 export function routeReference(
-  env: Pick<WidgetEnv, "bundle" | "recordClass">,
+  env: Pick<WidgetEnv, "bundle" | "known" | "recordClass">,
   labels: EntityLabels,
   path: string,
   group: ClassificationGroup,
@@ -111,7 +111,14 @@ export function routeReference(
     reference.id,
     {
       vocab_ids: facts?.vocab_ids ?? [],
-      metatype_uris: [...(facts?.metatype_uris ?? []), ...reference.metatypes],
+      metatype_uris: [
+        ...(facts?.metatype_uris ?? []),
+        ...reference.metatypes.flatMap((uri) => [uri, ...env.known(uri)]),
+      ],
+      equivalents: [
+        ...(reference.equivalents ?? []),
+        ...(facts?.equivalents ?? env.known(reference.id)),
+      ],
     },
     { path, candidates: group.vocabularies.map((card) => card.id) },
   );

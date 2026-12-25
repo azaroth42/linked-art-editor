@@ -138,7 +138,7 @@ def _build(
 ) -> PreparedRecord | Failure:
     document, source_uri = parsed.document, parsed.source_uri
     try:
-        schema_name_for(document)
+        schema_name_for(document, known)
     except ValueError as error:
         return Failure(STAGE, parsed.source, UNKNOWN_TYPE, source_uri, [str(error)])
     record_id = local_record_id(source_uri, base_uri)
@@ -160,7 +160,7 @@ def _build(
     except ExpansionError as error:
         detail = f"{type(error).__name__}: {error}"
         return Failure(STAGE, parsed.source, EXPANSION_FAILED, source_uri, [detail])
-    findings = schema_findings(validate_schema(stored, uri, context_version=context_version))
+    findings = schema_findings(validate_schema(stored, known, uri, context_version=context_version))
     # The source _label is stored as given (ADR-0030); only the entity_labels row follows the
     # label language (Step 1.19a).
     labels, default_label = labels_from_record(stored, label_language, known)

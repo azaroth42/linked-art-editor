@@ -204,7 +204,9 @@ def test_a_schema_failure_is_loaded_and_flagged() -> None:
     assert params["diagnostics"][0]["params"]["validator_value"] == "array"
     # The findings are exactly what validation says about the stored record.
     stored = json.loads(record.data)
-    assert [d.code for d in validate_schema(stored, record.uri)] == ["LAE-SCHEMA-type"]
+    assert [d.code for d in validate_schema(stored, NOTHING_KNOWN, record.uri)] == [
+        "LAE-SCHEMA-type"
+    ]
     assert expand_to_ntriples(stored, 1, record_uri=record.uri)
 
 

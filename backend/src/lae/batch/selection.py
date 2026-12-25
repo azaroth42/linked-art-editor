@@ -8,7 +8,8 @@ A selector names exactly one of:
   §3.2 steps S1-S6), and staging keeps those whose current data has the Set in ``member_of``.
 - ``search``: a search of the workbench, with the parameters of ``GET /api/search`` (``q``,
   ``class``, ``facet.*``); every published record QLever finds for it, as the search pages
-  would list them (``lae.search.index``). Like the search itself, it needs an index with the
+  would list them (``lae.search.index``), a type, material or language under every address of the
+  same concept (``lae.search.concepts``). Like the search itself, it needs an index with the
   search triples of this code (``search_index_outdated`` otherwise).
 - ``ids``: records named by id.
 - ``uses``: every record that refers to one of the batch's old URIs (``list_uri_referrers``);
@@ -38,6 +39,7 @@ from lae.db.models import Record
 from lae.db.session import release_connection
 from lae.logging import get_logger
 from lae.search.common import QLEVER_QUERY_TIMEOUT_S, active_record_ids, normalize_query
+from lae.search.concepts import expanded_filters
 from lae.search.facets import checked_filters
 from lae.search.index import SearchFilters, search_words, selection_query
 from lae.settings import Settings
@@ -132,15 +134,17 @@ async def _referring(
     return tuple(sorted(found.records))
 
 
-def build_selection_query(
-    search: SearchSelector, context_version: int, limit: int
-) -> tuple[str, bool]:
-    """The SPARQL of a search selector (``?s``, ascending, ``LIMIT limit + 1``), and whether
-    its words matched nothing (``q`` without searchable words: no query to run)."""
+async def build_selection_query(
+    session: AsyncSession, search: SearchSelector, context_version: int, limit: int
+) -> str | None:
+    """The SPARQL of a search selector (``?s``, ascending, ``LIMIT limit + 1``); ``None`` if its
+    words match nothing (``q`` without searchable words: no query to run)."""
     q = normalize_query(search.q)
     checked = checked_filters(search.filters(), context_version)
     words = search_words(q)
-    return selection_query(words, checked, limit), bool(q) and not words
+    if q and not words:
+        return None
+    return selection_query(words, await expanded_filters(session, checked), limit)
 
 
 async def _searched(
@@ -161,10 +165,10 @@ async def _searched(
     if qlever is None or found is None:
         raise errors.selection_unavailable("qlever_not_configured")
     client, generation = found
-    sparql, nothing = build_selection_query(search, settings.context_version, limit)
-    if nothing:
+    sparql = await build_selection_query(session, search, settings.context_version, limit)
+    if sparql is None:
         return ()
-    await release_connection(session)  # not held while QLever works; only the index was read
+    await release_connection(session)  # not held while QLever works; nothing was written
     try:
         if not await qlever.search_versions.is_current(client, generation):
             raise errors.selection_unavailable("search_index_outdated")

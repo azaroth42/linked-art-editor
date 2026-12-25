@@ -4,10 +4,12 @@
  * A LangMap (`profiles/README.md`) is resolved for the UI language, then its base language, then
  * `en`. A reference is labelled by its own `_label` (unresolved references and references added
  * in this session), else the label the server transcluded when the record was loaded, else the
- * label of a Value Set term with that URI, else the URI itself.
+ * label of the Value Set term it stands for (`concepts.ts`), else the URI itself.
  */
 import type { BundleTerm, BundleVocabulary, VocabBundle } from "../api/hooks/editing.ts";
-import { getBindings, getVocabulary } from "../vocab/useVocabBundle.ts";
+import { TAG_OF } from "../crdt/langtags.ts";
+import { type EquivalentsOf, keysOf, statedEquivalents } from "../vocab/concepts.ts";
+import { getBindings, getVocabulary, termWithKey } from "../vocab/useVocabBundle.ts";
 
 export type LangMap = Record<string, string>;
 
@@ -78,12 +80,18 @@ export function termLabel(term: BundleTerm, language: string): string {
   return localized(term.label, language) || term.default_label;
 }
 
-/** The term of any Value Set in the bundle whose URI is `uri`. */
-export function findTerm(bundle: VocabBundle | null, uri: string): BundleTerm | null {
-  for (const vocabulary of bundle?.vocabularies ?? []) {
-    const term = vocabulary.terms.find((candidate) => candidate.uri === uri);
-    if (term !== undefined) {
-      return term;
+/** The term of any Value Set in the bundle that a reference stands for: by its own address first. */
+export function findTerm(
+  bundle: VocabBundle | null,
+  { id, equivalents = [] }: Pick<Reference, "id" | "equivalents">,
+  known: EquivalentsOf,
+): BundleTerm | null {
+  for (const key of keysOf(id, equivalents, known)) {
+    for (const vocabulary of bundle?.vocabularies ?? []) {
+      const term = termWithKey(vocabulary, [key]);
+      if (term !== null) {
+        return term;
+      }
     }
   }
   return null;
@@ -94,7 +102,10 @@ export interface Reference {
   id: string;
   type: string | null;
   label: string | null;
-  /** `id`s of the reference's own `classified_as` (inline metatypes, ADR-0032). */
+  /**
+   * The addresses of the reference's own `classified_as` (inline metatypes, ADR-0032): the `id`
+   * of each, and the `equivalent`s it states.
+   */
   metatypes: string[];
   /** `id`s of the `equivalent` the reference itself states, if any. */
   equivalents?: string[];
@@ -129,18 +140,31 @@ export function readReference(json: unknown): Reference | null {
     id: object.id,
     type: typeof object.type === "string" ? object.type : null,
     label: typeof object._label === "string" ? object._label : null,
-    metatypes: asArray(object.classified_as)
-      .map((entry) => readReference(entry)?.id)
-      .filter((id): id is string => id !== undefined),
+    metatypes: asArray(object.classified_as).flatMap((entry) => {
+      const metatype = readReference(entry);
+      return metatype === null ? [] : [metatype.id, ...(metatype.equivalents ?? [])];
+    }),
   };
-  const equivalents = asArray(object.equivalent)
-    .map((entry) => (entry as { id?: unknown } | null)?.id)
-    .filter((id): id is string => typeof id === "string");
+  const equivalents = statedEquivalents(object);
   if (equivalents.length > 0) {
     reference.equivalents = equivalents;
   }
   const embeddedName = reference.label === null ? firstName(object.identified_by) : undefined;
   return embeddedName === undefined ? reference : { ...reference, embeddedName };
+}
+
+/** The BCP-47 tag of the AAT language that `reference` stands for, or `null`. */
+export function languageOf(
+  { id, equivalents = [] }: Reference,
+  known: EquivalentsOf,
+): string | null {
+  for (const key of keysOf(id, equivalents, known)) {
+    const tag = TAG_OF.get(key);
+    if (tag !== undefined) {
+      return tag;
+    }
+  }
+  return null;
 }
 
 /** The label to show for `reference` (see the module comment). */
@@ -149,6 +173,7 @@ export function referenceLabel(
   bundle: VocabBundle | null,
   refLabels: ReadonlyMap<string, string>,
   language: string,
+  known: EquivalentsOf,
 ): string {
   if (reference.label !== null && reference.label !== "") {
     return reference.label;
@@ -157,7 +182,7 @@ export function referenceLabel(
   if (loaded !== undefined) {
     return loaded;
   }
-  const term = findTerm(bundle, reference.id);
+  const term = findTerm(bundle, reference, known);
   return term === null ? reference.id : termLabel(term, language);
 }
 

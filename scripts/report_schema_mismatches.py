@@ -38,6 +38,7 @@ from lae.validation.schema_map import (  # noqa: E402
     schema_name_for,
     validator_for,
 )
+from lae.vocab.equivalents import NOTHING_KNOWN
 
 CORPUS = REPO / "tests" / "corpus"
 SUBSETS = ("linkedart", "institutional", "lux")
@@ -236,7 +237,7 @@ def main() -> int:
         # ignored, and so is a nested repeat of the pinned ``@context`` (ADR-0028). What the
         # first hides from the lists below is reported on its own.
         record = strip_embedded_ids(strip_nested_contexts(as_stored), as_stored.get("id", ""))
-        schema = schema_name_for(record)
+        schema = schema_name_for(record, NOTHING_KNOWN)
         validator = validator_for(schema, registry)
         for where, node_type in ignored_ids_of(as_stored, record):
             ignored_ids.append((path.relative_to(REPO).as_posix(), where, node_type))

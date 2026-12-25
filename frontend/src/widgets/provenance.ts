@@ -18,6 +18,7 @@
  * widget edits, with which fields, what a new one starts as, and what a Grid cell shows.
  */
 import type { JsonObject } from "../crdt/rules.ts";
+import { type EquivalentsOf, isConcept } from "../vocab/concepts.ts";
 import type { EventField } from "./events.ts";
 import { AAT } from "./languages.ts";
 
@@ -73,17 +74,17 @@ export function isPartClass(type: unknown): type is PartClass {
 }
 
 /** Whether a record (its JSON) is a provenance event: an `Activity` typed Provenance Activity. */
-export function isProvenanceActivity(record: unknown): boolean {
+export function isProvenanceActivity(record: unknown, known: EquivalentsOf): boolean {
   return (
     isObject(record) &&
     record.type === "Activity" &&
-    asArray(record.classified_as).some((type) => isObject(type) && type.id === PROVENANCE_ACTIVITY)
+    hasProvenanceType(asArray(record.classified_as), known)
   );
 }
 
-/** Whether a list of `classified_as` values includes Provenance Activity. */
-export function hasProvenanceType(types: readonly unknown[]): boolean {
-  return types.some((type) => isObject(type) && type.id === PROVENANCE_ACTIVITY);
+/** Whether a list of `classified_as` values includes Provenance Activity, or one that stands for it. */
+export function hasProvenanceType(types: readonly unknown[], known: EquivalentsOf): boolean {
+  return types.some((type) => isConcept(type, PROVENANCE_ACTIVITY, known));
 }
 
 /** What an add button adds: an empty part of that class, in one write. */

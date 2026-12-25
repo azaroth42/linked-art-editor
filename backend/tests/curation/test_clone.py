@@ -12,6 +12,7 @@ from lae.corpus import CORPUS_DIR, load_record
 from lae.curation.clone import clone_content, clone_minter, is_unique_identifier
 from lae.ids import NODE_PATH, record_uri
 from lae.projection import assign_node_iris
+from lae.vocab.equivalents import NOTHING_KNOWN, concept_key
 
 BASE = "https://data.test/id/"
 AAT = "http://vocab.getty.edu/aat/"
@@ -19,6 +20,7 @@ ACCESSION = f"{AAT}300312355"
 SYSTEM_NUMBER = f"{AAT}300435704"
 LOCAL_NUMBER = f"{AAT}300404621"
 UNIQUE = frozenset({ACCESSION, SYSTEM_NUMBER})
+KEYS = frozenset(map(concept_key, UNIQUE))
 LUX_ACCESSION = "https://lux.collections.yale.edu/data/concept/3d9696be-0b9a-4a3d-b380-7584fbf96ac7"
 
 
@@ -77,7 +79,7 @@ def test_a_clone_shares_no_node_iri_and_keeps_no_unique_identifier() -> None:
     data, uri = source_record()
     before = copy.deepcopy(data)
     clone_uri = record_uri(uuid7(), base_uri=BASE)
-    content = clone_content(data, uri, UNIQUE, clone_minter(clone_uri))
+    content = clone_content(data, uri, UNIQUE, NOTHING_KNOWN, clone_minter(clone_uri))
     assert data == before  # the source is not changed
 
     assert set(content) == {"_label", "identified_by", "part", "member_of"}
@@ -96,26 +98,32 @@ def test_a_clone_shares_no_node_iri_and_keeps_no_unique_identifier() -> None:
 
 def test_every_node_gets_its_own_new_iri() -> None:
     data, uri = source_record()
-    content = clone_content(data, uri, UNIQUE, clone_minter(record_uri(uuid7(), base_uri=BASE)))
+    content = clone_content(
+        data, uri, UNIQUE, NOTHING_KNOWN, clone_minter(record_uri(uuid7(), base_uri=BASE))
+    )
     ids = [entry["id"] for entry in content["identified_by"]]
     assert len(set(ids)) == len(ids)
 
 
 def test_without_unique_types_every_identifier_is_kept() -> None:
     data, uri = source_record()
-    content = clone_content(data, uri, (), clone_minter(record_uri(uuid7(), base_uri=BASE)))
+    content = clone_content(
+        data, uri, (), NOTHING_KNOWN, clone_minter(record_uri(uuid7(), base_uri=BASE))
+    )
     assert len(content["identified_by"]) == len(data["identified_by"])
 
 
 def test_is_unique_identifier() -> None:
-    assert is_unique_identifier(identifier("1", ACCESSION), UNIQUE)
-    assert not is_unique_identifier(identifier("1", LOCAL_NUMBER), UNIQUE)
-    assert not is_unique_identifier({**identifier("1", ACCESSION), "type": "Name"}, UNIQUE)
+    assert is_unique_identifier(identifier("1", ACCESSION), KEYS, NOTHING_KNOWN)
+    assert not is_unique_identifier(identifier("1", LOCAL_NUMBER), KEYS, NOTHING_KNOWN)
+    assert not is_unique_identifier(
+        {**identifier("1", ACCESSION), "type": "Name"}, KEYS, NOTHING_KNOWN
+    )
     single = {"type": "Identifier", "classified_as": {"id": ACCESSION, "type": "Type"}}
-    assert is_unique_identifier(single, UNIQUE)
-    assert not is_unique_identifier({"type": "Identifier", "content": "1"}, UNIQUE)
-    assert not is_unique_identifier("text", UNIQUE)
-    assert not is_unique_identifier(identifier("1", ACCESSION), frozenset())
+    assert is_unique_identifier(single, KEYS, NOTHING_KNOWN)
+    assert not is_unique_identifier({"type": "Identifier", "content": "1"}, KEYS, NOTHING_KNOWN)
+    assert not is_unique_identifier("text", KEYS, NOTHING_KNOWN)
+    assert not is_unique_identifier(identifier("1", ACCESSION), frozenset(), NOTHING_KNOWN)
 
 
 def test_a_lux_record_loses_its_accession_and_system_numbers() -> None:
@@ -123,7 +131,9 @@ def test_a_lux_record_loses_its_accession_and_system_numbers() -> None:
     ``equivalent`` to the AAT types; its other identifiers stay."""
     data = load_record(CORPUS_DIR / "lux/object-6a76f826-54e7-4b94-8fee-f043b29bb2b8.json")
     uri = data["id"]
-    content = clone_content(data, uri, UNIQUE, clone_minter(record_uri(uuid7(), base_uri=BASE)))
+    content = clone_content(
+        data, uri, UNIQUE, NOTHING_KNOWN, clone_minter(record_uri(uuid7(), base_uri=BASE))
+    )
     kept = [e["content"] for e in content["identified_by"] if e["type"] == "Identifier"]
     assert kept == ["F463", "JH1575"]
     assert "equivalent" not in content
