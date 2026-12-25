@@ -100,6 +100,7 @@ from lae.labels.defaults import LOCAL_SOURCE
 from lae.rdf import EXPANDER_VERSION
 from lae.settings import Settings
 from lae.vocab.metatypes import harvest_all_metatypes
+from lae.vocab.recognised import load_recognised
 
 DEFAULT_BATCH: Final = 10_000
 DEFAULT_STREAMS: Final = 4
@@ -314,7 +315,9 @@ def load_batch(items: list[SourceItem]) -> LoadedBatch:
     loaded: set[str] = worker.run(_loaded(worker.conn, [p.source_uri for p in parsed]))
     new, known = _split_new(parsed, loaded)
     failures.extend(_duplicate(p.source, p.source_uri) for p in known)
-    prepared = build_batch(new, worker.base_uri, worker.context_version, worker.label_language)
+    prepared = build_batch(
+        new, worker.base_uri, worker.context_version, worker.label_language, worker.known
+    )
     failures.extend(prepared.failures)
     records, repeats = _first_of_each(prepared.records)
     started = time.perf_counter()
@@ -408,6 +411,7 @@ async def load(
         await acquire_load_lock(conn)
         draft_epoch = await has_column(conn, "records", DRAFT_EPOCH_COLUMN)
         since = await _rewrite_since(conn)
+        recognised = await load_recognised(conn)
         run_id = new_uuid7()
         loop = asyncio.get_running_loop()
         context = multiprocessing.get_context("spawn")
@@ -425,6 +429,7 @@ async def load(
                     settings.base_uri,
                     settings.context_version,
                     settings.label_language,
+                    recognised.known,
                     draft_epoch,
                     run_id,
                     context.Semaphore(streams),

@@ -111,6 +111,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Name",
    "language": "en",
    "name": "the English primary name wins over an earlier French one",
@@ -190,6 +191,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Nom",
    "language": "en",
    "name": "any primary name beats a plain name",
@@ -243,6 +245,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Spelled",
    "language": "en",
    "name": "Primary Name spelled http://vocab.getty.edu/aat/",
@@ -296,6 +299,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Spelled",
    "language": "en",
    "name": "Primary Name spelled https://vocab.getty.edu/aat/",
@@ -349,6 +353,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Spelled",
    "language": "en",
    "name": "Primary Name spelled aat:",
@@ -398,6 +403,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Single",
    "language": "en",
    "name": "a single classification object counts",
@@ -454,6 +460,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "First",
    "language": "en",
    "name": "another classification is not Primary Name",
@@ -524,6 +531,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Erste",
    "language": "en",
    "name": "the first name when none is primary",
@@ -565,6 +573,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Vase",
    "language": "en",
    "name": "an identifier before the name does not count",
@@ -583,6 +592,7 @@
     "id": "https://example.org/object/1",
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "no identified_by, a _label of its own",
@@ -599,6 +609,7 @@
     "id": "https://example.org/object/1",
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "no identified_by and no _label",
@@ -639,6 +650,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "only identifiers",
@@ -671,6 +683,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a blank content",
@@ -701,6 +714,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a whitespace-only content",
@@ -741,6 +755,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a content that is a number",
@@ -778,6 +793,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a content that is null",
@@ -813,6 +829,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a Name without content",
@@ -865,6 +882,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Third",
    "language": "en",
    "name": "a lower-case type and a missing type",
@@ -919,6 +937,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Usable",
    "language": "en",
    "name": "malformed items before a usable name",
@@ -982,6 +1001,7 @@
     },
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Single",
    "language": "en",
    "name": "identified_by is a single Name object",
@@ -1007,6 +1027,7 @@
     "identified_by": "Not a name",
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "identified_by is a string",
@@ -1060,6 +1081,7 @@
     },
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "en",
    "name": "a name of an embedded node does not count",
@@ -1155,6 +1177,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "notation en",
@@ -1255,6 +1278,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "notation en-GB",
@@ -1355,6 +1379,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "notation eng",
@@ -1453,6 +1478,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "English id spelled http://vocab.getty.edu/aat/",
@@ -1546,6 +1572,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "English id spelled https://vocab.getty.edu/aat/",
@@ -1639,6 +1666,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "English id spelled aat:",
@@ -1734,6 +1762,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "a malformed notation falls back to the id",
@@ -1833,6 +1862,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "en",
    "name": "a notation that is not a string",
@@ -1933,6 +1963,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "a French notation with the English id",
@@ -1941,7 +1972,7 @@
   {
    "derived": {
     "@context": "https://linked.art/ns/v1/linked-art.json",
-    "_label": "French primary",
+    "_label": "Tested",
     "id": "https://example.org/object/1",
     "identified_by": [
      {
@@ -2034,15 +2065,16 @@
     ],
     "type": "HumanMadeObject"
    },
-   "label": "French primary",
+   "known": {},
+   "label": "Tested",
    "language": "en",
-   "name": "only the first language entry is read",
+   "name": "every language entry counts",
    "schema": []
   },
   {
    "derived": {
     "@context": "https://linked.art/ns/v1/linked-art.json",
-    "_label": "French primary",
+    "_label": "Tested",
     "id": "https://example.org/object/1",
     "identified_by": [
      {
@@ -2129,9 +2161,10 @@
     ],
     "type": "HumanMadeObject"
    },
-   "label": "French primary",
+   "known": {},
+   "label": "Tested",
    "language": "en",
-   "name": "a first language entry that is not an object",
+   "name": "a language entry that is not an object is passed over",
    "schema": [
     {
      "code": "LAE-SCHEMA-anyOf",
@@ -2227,6 +2260,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "an id with a non-digit local part",
@@ -2320,6 +2354,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "an id with non-ASCII digits",
@@ -2413,6 +2448,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "a non-AAT language id",
@@ -2506,6 +2542,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "an AAT id outside the table",
@@ -2599,6 +2636,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "French primary",
    "language": "en",
    "name": "a language entry without id or notation",
@@ -2635,6 +2673,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "AB C",
    "language": "en",
    "name": "every whitespace code point, collapsed",
@@ -2666,6 +2705,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "﻿A ​ B​",
    "language": "en",
    "name": "U+FEFF and U+200B are kept",
@@ -2697,6 +2737,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Café ÉTÉ 🎨",
    "language": "en",
    "name": "no Unicode normalization or case folding",
@@ -2728,6 +2769,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
    "language": "en",
    "name": "no truncation",
@@ -2760,6 +2802,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "New title",
    "language": "en",
    "name": "a stale _label is replaced",
@@ -2792,6 +2835,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Same",
    "language": "en",
    "name": "an equal _label is kept as it is",
@@ -2827,6 +2871,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Title",
    "language": "en",
    "name": "a _label that is not a string",
@@ -2956,6 +3001,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English title",
    "language": "en",
    "name": "three primary names under en",
@@ -3085,6 +3131,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Titre français",
    "language": "fr",
    "name": "three primary names under fr",
@@ -3214,6 +3261,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Deutscher Titel",
    "language": "de",
    "name": "three primary names under de",
@@ -3343,6 +3391,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English title",
    "language": "it",
    "name": "three primary names under it",
@@ -3472,6 +3521,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Français",
    "language": "fr",
    "name": "only AAT ids spelled http://vocab.getty.edu/aat/, French",
@@ -3601,6 +3651,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Deutsch",
    "language": "de",
    "name": "only AAT ids spelled http://vocab.getty.edu/aat/, German",
@@ -3730,6 +3781,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Français",
    "language": "fr",
    "name": "only AAT ids spelled https://vocab.getty.edu/aat/, French",
@@ -3859,6 +3911,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Deutsch",
    "language": "de",
    "name": "only AAT ids spelled https://vocab.getty.edu/aat/, German",
@@ -3988,6 +4041,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Français",
    "language": "fr",
    "name": "only AAT ids spelled aat:, French",
@@ -4117,6 +4171,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Deutsch",
    "language": "de",
    "name": "only AAT ids spelled aat:, German",
@@ -4212,6 +4267,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation 'fr'",
@@ -4307,6 +4363,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation 'FR'",
@@ -4402,6 +4459,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation 'fr-CA'",
@@ -4497,6 +4555,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation 'fra'",
@@ -4592,6 +4651,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation 'fre'",
@@ -4687,6 +4747,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "French notation '\\xa0fr\\xa0'",
@@ -4782,6 +4843,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Tested",
    "language": "fr",
    "name": "a notation padded with U+001C and U+0085 is stripped",
@@ -4877,6 +4939,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English",
    "language": "fr",
    "name": "a notation padded with U+FEFF is malformed: the id decides",
@@ -4972,6 +5035,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English",
    "language": "fr",
    "name": "notation 'en' with the French id is not French",
@@ -5067,6 +5131,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English",
    "language": "fr",
    "name": "notation 'english' with the French id is not French",
@@ -5200,6 +5265,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Deu",
    "language": "de",
    "name": "German notations deu and ger",
@@ -5288,6 +5354,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English",
    "language": "fr",
    "name": "no name in the label language: the first primary name",
@@ -5353,6 +5420,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "First",
    "language": "de",
    "name": "no name in the label language and no primary name: the first name",
@@ -5432,6 +5500,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "English",
    "language": "fr",
    "name": "a plain name in the label language does not beat a primary name",
@@ -5525,6 +5594,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "Premier",
    "language": "fr",
    "name": "two primary names in the label language: the first",
@@ -5557,6 +5627,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": null,
    "language": "fr",
    "name": "no usable name under fr keeps the _label",
@@ -5676,6 +5747,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "First primary",
    "language": "EN",
    "name": "the unvalidated language 'EN' matches nothing",
@@ -5804,6 +5876,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "First primary",
    "language": "en-GB",
    "name": "the unvalidated language 'en-GB' matches nothing",
@@ -5932,6 +6005,7 @@
     ],
     "type": "HumanMadeObject"
    },
+   "known": {},
    "label": "First primary",
    "language": "",
    "name": "the unvalidated language '' matches nothing",
@@ -5945,6 +6019,759 @@
      "path": "/identified_by/2"
     }
    ]
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Told here",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {
+    "https://example.org/concept/english": [
+     "http://vocab.getty.edu/aat/300388277",
+     "https://www.wikidata.org/entity/Q1860"
+    ],
+    "https://example.org/concept/french": [
+     "aat:300388306"
+    ],
+    "https://example.org/concept/primary": [
+     "https://vocab.getty.edu/aat/300404670"
+    ]
+   },
+   "label": "Told here",
+   "language": "en",
+   "name": "a type and a language that are records here",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Main",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {},
+   "label": "Main",
+   "language": "en",
+   "name": "the same records, not known",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Main",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Main",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told here",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000002",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {
+    "https://example.org/concept/english": [
+     "http://vocab.getty.edu/aat/300388277",
+     "https://www.wikidata.org/entity/Q1860"
+    ],
+    "https://example.org/concept/french": [
+     "aat:300388306"
+    ],
+    "https://example.org/concept/primary": [
+     "https://vocab.getty.edu/aat/300404670"
+    ]
+   },
+   "label": "Main",
+   "language": "fr",
+   "name": "the same records under another language",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Told inline",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "equivalent": [
+         {
+          "_label": "Primary Name",
+          "id": "http://vocab.getty.edu/aat/300404670",
+          "type": "Type"
+         }
+        ],
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told inline",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "equivalent": [
+         {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Language"
+         }
+        ],
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "content": "First",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "equivalent": [
+         {
+          "_label": "Primary Name",
+          "id": "http://vocab.getty.edu/aat/300404670",
+          "type": "Type"
+         }
+        ],
+        "id": "https://example.org/concept/primary",
+        "type": "Type"
+       }
+      ],
+      "content": "Told inline",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "equivalent": [
+         {
+          "id": "http://vocab.getty.edu/aat/300388277",
+          "type": "Language"
+         }
+        ],
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {},
+   "label": "Told inline",
+   "language": "en",
+   "name": "a type and a language that state their equivalents",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Other",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Tested",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "language": [
+       {
+        "equivalent": [
+         {
+          "id": "http://vocab.getty.edu/aat/300388344",
+          "type": "Language"
+         }
+        ],
+        "id": "https://example.org/concept/french",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Other",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Tested",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "language": [
+       {
+        "equivalent": [
+         {
+          "id": "http://vocab.getty.edu/aat/300388344",
+          "type": "Language"
+         }
+        ],
+        "id": "https://example.org/concept/french",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Other",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388306",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {
+    "https://example.org/concept/english": [
+     "http://vocab.getty.edu/aat/300388277",
+     "https://www.wikidata.org/entity/Q1860"
+    ],
+    "https://example.org/concept/french": [
+     "aat:300388306"
+    ],
+    "https://example.org/concept/primary": [
+     "https://vocab.getty.edu/aat/300404670"
+    ]
+   },
+   "label": "Other",
+   "language": "fr",
+   "name": "what is stated inline is before what the record says",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Other",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Tested",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "notation": "de",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Other",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388277",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Tested",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "language": [
+       {
+        "id": "https://example.org/concept/english",
+        "notation": "de",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Other",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "http://vocab.getty.edu/aat/300388277",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {
+    "https://example.org/concept/english": [
+     "http://vocab.getty.edu/aat/300388277",
+     "https://www.wikidata.org/entity/Q1860"
+    ],
+    "https://example.org/concept/french": [
+     "aat:300388306"
+    ],
+    "https://example.org/concept/primary": [
+     "https://vocab.getty.edu/aat/300404670"
+    ]
+   },
+   "label": "Other",
+   "language": "en",
+   "name": "a notation is before what the record says",
+   "schema": []
+  },
+  {
+   "derived": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "_label": "Paracryphiaceae",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Angiosperms",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Paracryphiaceae",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "https://example.org/concept/unknown",
+        "type": "Language"
+       },
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       },
+       {
+        "id": "http://vocab.getty.edu/aat/300388344",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "document": {
+    "@context": "https://linked.art/ns/v1/linked-art.json",
+    "id": "https://example.org/object/1",
+    "identified_by": [
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Angiosperms",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000000",
+      "type": "Name"
+     },
+     {
+      "classified_as": [
+       {
+        "_label": "Primary Name",
+        "id": "http://vocab.getty.edu/aat/300404670",
+        "type": "Type"
+       }
+      ],
+      "content": "Paracryphiaceae",
+      "id": "https://example.org/object/1/node/01937a4e-0000-7000-8000-000000000001",
+      "language": [
+       {
+        "id": "https://example.org/concept/unknown",
+        "type": "Language"
+       },
+       {
+        "id": "https://example.org/concept/english",
+        "type": "Language"
+       },
+       {
+        "id": "http://vocab.getty.edu/aat/300388344",
+        "type": "Language"
+       }
+      ],
+      "type": "Name"
+     }
+    ],
+    "type": "HumanMadeObject"
+   },
+   "known": {
+    "https://example.org/concept/english": [
+     "http://vocab.getty.edu/aat/300388277",
+     "https://www.wikidata.org/entity/Q1860"
+    ],
+    "https://example.org/concept/french": [
+     "aat:300388306"
+    ],
+    "https://example.org/concept/primary": [
+     "https://vocab.getty.edu/aat/300404670"
+    ]
+   },
+   "label": "Paracryphiaceae",
+   "language": "de",
+   "name": "a primary name with several languages, one of them known",
+   "schema": []
   }
  ],
  "corpus": {
@@ -6196,30 +7023,30 @@
    "lux/activity-2fcb9f1b-0de3-4bb9-966c-11d160ab00a8.json": "Bronze Age",
    "lux/activity-efeb56f7-9a98-449d-9234-375555814114.json": "Nordic Bronze Age Symposium (13th : 2015 : Gothenburg), creator",
    "lux/concept-2d7ee50e-14c2-4477-b076-e22a3fd600a1.json": "Acrylic paintings (visual works)",
-   "lux/concept-710b7648-91ce-438a-865d-c39588b7e2c8.json": "centimeters",
+   "lux/concept-710b7648-91ce-438a-865d-c39588b7e2c8.json": "Zentimeter",
    "lux/concept-8da5c4f7-2f76-4861-b58e-7f15ffd6ef18.json": "Bronze",
-   "lux/concept-a7a11bba-fd6b-4c35-97d7-3c3e421e95d9.json": "Painters",
+   "lux/concept-a7a11bba-fd6b-4c35-97d7-3c3e421e95d9.json": "Kunstmaler",
    "lux/concept-b3e797cd-7e04-45d5-9c44-64a62d4e95a4.json": "Canadian dollar",
-   "lux/concept-d06d30df-b3fd-4f09-8b15-b1927843b612.json": "Woodcut",
+   "lux/concept-d06d30df-b3fd-4f09-8b15-b1927843b612.json": "Holzschnitt",
    "lux/concept-ddd29579-6862-417a-9ffe-5d0798be7e24.json": "Latin",
-   "lux/concept-e7ac1a41-319a-4e1f-bb30-d12f19a42902.json": "Color woodcuts",
+   "lux/concept-e7ac1a41-319a-4e1f-bb30-d12f19a42902.json": "Farbholzschnitt",
    "lux/concept-f7ef5bb4-e7fb-443d-9c6b-371a23e717ec.json": "preferred terms",
    "lux/concept-f989a0fc-f3dd-4d82-8580-fcc9bcb5be89.json": "Japanese",
    "lux/digital-6302dd42-df1d-5b06-980c-b672bfae6cdc.json": "Hokusai's Great Wave : Biography of a Global Icon",
    "lux/group-41310ca5-8137-45fe-ac2c-a6a04e2235f1.json": "Yale University Art Gallery",
    "lux/group-91803a28-6135-4564-ae16-c6658000d088.json": "Sotheby and Son",
-   "lux/object-6a76f826-54e7-4b94-8fee-f043b29bb2b8.json": "Le café de nuit (The Night Café)",
+   "lux/object-6a76f826-54e7-4b94-8fee-f043b29bb2b8.json": "Das Nachtcafé",
    "lux/object-9e77d0f8-b0ac-402c-bfe3-3b8121ae9f58.json": "Beneath the Waves off Kanagawa (or The Great Wave), from the series Thirty-Six Views of Mount Fuji",
    "lux/object-b7285efb-e100-43e1-ba55-6dde6ea4b556.json": "A noble fragment : being a leaf of the Gutenberg Bible, 1450-1455",
    "lux/object-c1b6648b-caf8-4a1f-b28d-43ce8c83a852.json": "Tetradrachm of Alexander the Great, King of Macedonia from Babylon",
-   "lux/person-07cd63b8-4bd2-460a-b6cb-c8d5bd1d0b4f.json": "Pseudo Aristotle",
+   "lux/person-07cd63b8-4bd2-460a-b6cb-c8d5bd1d0b4f.json": "Aristoteles",
    "lux/person-2107305b-7a4c-4af8-9d02-7a75bb1b2a4e.json": "Rembrandt van Rijn",
-   "lux/person-252d23b3-b84f-4cc5-94ca-9e98928bea48.json": "Hokusai Katsushika",
-   "lux/person-3c22919c-57e0-4cf0-84c3-0b4cd8a78572.json": "Confucius",
+   "lux/person-252d23b3-b84f-4cc5-94ca-9e98928bea48.json": "Katsushika Hokusai",
+   "lux/person-3c22919c-57e0-4cf0-84c3-0b4cd8a78572.json": "Konfuzius",
    "lux/place-1d61ce08-b737-4326-97ba-85e5e6f9cff7.json": "Athens",
    "lux/place-a5b17437-4725-48ec-8a9f-b014e3187b64.json": "New Haven",
    "lux/place-bb47b983-248b-5a9f-93c9-eb400993b94a.json": "Babylon",
-   "lux/place-f10c9789-68d5-4543-a782-82f151babc5a.json": "Kyoto Prefecture",
+   "lux/place-f10c9789-68d5-4543-a782-82f151babc5a.json": "Präfektur Kyoto",
    "lux/place-fff6ea51-e555-4b4e-92b1-8b378d0f913b.json": "Amsterdam",
    "lux/set-703438a0-4a84-4bc8-8c9c-28e8d3e944f8.json": "European Art Collection, Yale University Art Gallery",
    "lux/set-92e30c6b-6b10-46f9-b460-9c2ec2914e16.json": "Elizabethan Club Collection",
@@ -6752,11 +7579,11 @@
    "lux/activity-2fcb9f1b-0de3-4bb9-966c-11d160ab00a8.json": "Bronze Age",
    "lux/activity-efeb56f7-9a98-449d-9234-375555814114.json": "Nordic Bronze Age Symposium (13th : 2015 : Gothenburg), creator",
    "lux/concept-2d7ee50e-14c2-4477-b076-e22a3fd600a1.json": "Acrylic paintings (visual works)",
-   "lux/concept-710b7648-91ce-438a-865d-c39588b7e2c8.json": "centimeters",
+   "lux/concept-710b7648-91ce-438a-865d-c39588b7e2c8.json": "centimètre",
    "lux/concept-8da5c4f7-2f76-4861-b58e-7f15ffd6ef18.json": "Bronze",
-   "lux/concept-a7a11bba-fd6b-4c35-97d7-3c3e421e95d9.json": "Painters",
+   "lux/concept-a7a11bba-fd6b-4c35-97d7-3c3e421e95d9.json": "Peintres",
    "lux/concept-b3e797cd-7e04-45d5-9c44-64a62d4e95a4.json": "Canadian dollar",
-   "lux/concept-d06d30df-b3fd-4f09-8b15-b1927843b612.json": "Woodcut",
+   "lux/concept-d06d30df-b3fd-4f09-8b15-b1927843b612.json": "xilografia",
    "lux/concept-ddd29579-6862-417a-9ffe-5d0798be7e24.json": "Latin",
    "lux/concept-e7ac1a41-319a-4e1f-bb30-d12f19a42902.json": "Color woodcuts",
    "lux/concept-f7ef5bb4-e7fb-443d-9c6b-371a23e717ec.json": "preferred terms",
@@ -6764,18 +7591,18 @@
    "lux/digital-6302dd42-df1d-5b06-980c-b672bfae6cdc.json": "Hokusai's Great Wave : Biography of a Global Icon",
    "lux/group-41310ca5-8137-45fe-ac2c-a6a04e2235f1.json": "Yale University Art Gallery",
    "lux/group-91803a28-6135-4564-ae16-c6658000d088.json": "Sotheby and Son",
-   "lux/object-6a76f826-54e7-4b94-8fee-f043b29bb2b8.json": "Le café de nuit (The Night Café)",
+   "lux/object-6a76f826-54e7-4b94-8fee-f043b29bb2b8.json": "Le Café de nuit",
    "lux/object-9e77d0f8-b0ac-402c-bfe3-3b8121ae9f58.json": "Beneath the Waves off Kanagawa (or The Great Wave), from the series Thirty-Six Views of Mount Fuji",
    "lux/object-b7285efb-e100-43e1-ba55-6dde6ea4b556.json": "A noble fragment : being a leaf of the Gutenberg Bible, 1450-1455",
    "lux/object-c1b6648b-caf8-4a1f-b28d-43ce8c83a852.json": "Tetradrachm of Alexander the Great, King of Macedonia from Babylon",
-   "lux/person-07cd63b8-4bd2-460a-b6cb-c8d5bd1d0b4f.json": "Pseudo Aristotle",
-   "lux/person-2107305b-7a4c-4af8-9d02-7a75bb1b2a4e.json": "Rembrandt van Rijn",
-   "lux/person-252d23b3-b84f-4cc5-94ca-9e98928bea48.json": "Hokusai Katsushika",
+   "lux/person-07cd63b8-4bd2-460a-b6cb-c8d5bd1d0b4f.json": "Aristote",
+   "lux/person-2107305b-7a4c-4af8-9d02-7a75bb1b2a4e.json": "Rembrandt",
+   "lux/person-252d23b3-b84f-4cc5-94ca-9e98928bea48.json": "Katsushika Hokusai",
    "lux/person-3c22919c-57e0-4cf0-84c3-0b4cd8a78572.json": "Confucius",
    "lux/place-1d61ce08-b737-4326-97ba-85e5e6f9cff7.json": "Athens",
    "lux/place-a5b17437-4725-48ec-8a9f-b014e3187b64.json": "New Haven",
    "lux/place-bb47b983-248b-5a9f-93c9-eb400993b94a.json": "Babylon",
-   "lux/place-f10c9789-68d5-4543-a782-82f151babc5a.json": "Kyoto Prefecture",
+   "lux/place-f10c9789-68d5-4543-a782-82f151babc5a.json": "Préfecture de Kyoto",
    "lux/place-fff6ea51-e555-4b4e-92b1-8b378d0f913b.json": "Amsterdam",
    "lux/set-703438a0-4a84-4bc8-8c9c-28e8d3e944f8.json": "European Art Collection, Yale University Art Gallery",
    "lux/set-92e30c6b-6b10-46f9-b460-9c2ec2914e16.json": "Elizabethan Club Collection",

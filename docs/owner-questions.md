@@ -307,15 +307,6 @@ about 170). Two defaults:
 2. A room still reconnects its editors after 5,000 updates (B44). At 500 a second that is every
    10 seconds; with people typing, every few minutes. Default: leave it.
 
-**B51. Drafts that already hold a harmful change** (issue #345, detail: `questions.md`
-"Issue #345"; ADR-0078). The server now refuses changes that made a draft impossible to open. A
-draft that stored one earlier opens read-only, without that change; you publish or discard it. It
-keeps everybody else's work, except work that was built on the harmful change (a value set over
-it, text typed next to it): that is left out as well, and the editor does not say which. The
-alternative is to refuse to open such a draft at all, so that it can only be discarded. If a
-draft cannot be read at all, the editor says so and offers to discard it. No draft like this is
-known to exist. Default: as described (read-only).
-
 **B52. The same classification twice** (issue #359, detail: `questions.md` "Issue #359"; ADR-0079).
 The editor no longer lets one be added, a local copy of an AAT concept included. Three defaults:
 1. Where a repeat comes from elsewhere (an import, the raw JSON-LD, data already loaded), the check
@@ -329,27 +320,12 @@ The editor no longer lets one be added, a local copy of an AAT concept included.
 3. The rule covers types, materials, techniques and languages. Not "broader" and "equivalent", nor
    people and places.
 
-**B55. Values behind "Add details"** (issue #361, detail: `questions.md` "Issue #361"; ADR-0081).
-Fields with a value now come first in each section, but a field behind "Add details" stays there
-even when it holds a value (a person's Gender; the sections Relationships, Events and so on), and
-nothing says so until it is opened. Should such a field be shown when it has a value, or the button
-say how many there are? Default: as before, hidden until opened.
-
-**B56. One language order, and concepts recognised through `equivalent`** (issue #368, detail:
-`questions.md` "Issue #368"; contract 1.19c, ADR-0082; not built yet). Your answers of 2026-12-24
-are the rules. Five details have defaults:
-1. AAT marks one name per concept as preferred, in English. Read strictly, a French user would see
-   "metal presses" although AAT has "presse à métal". Default: in AAT, the best term of each
-   language counts as a Primary Name.
-2. In the loaded LUX data the library heading is also marked as a Primary Name, and has no
-   language. So about 11 % of records show a French or German user "Cechella, Cristiano Dias"
-   in place of the English name (English users: 0.4 %). Default: your order, as given.
-3. Pickers and autocomplete keep listing a local copy of a concept as they do now: not next to the
-   AAT one in a Value Set, but as a result of its own in a search. Default: yes.
-4. In a list a user stores, English counts where they put it ("French, English" prefers English to
-   a text with no language). In a browser's list it is the backstop. Default: yes.
-5. With local concepts recognised, about 6 % of the loaded objects get the check `LAE-SHACL-003`,
-   which was silent before. Default: it stays a warning.
+**B56. Concepts recognised through `equivalent`** (issue #368, detail: `questions.md` "Issue #368";
+contract 1.19c, ADR-0082; not built yet). Items 1, 2 and 4 are answered; two have defaults:
+- Item 3: pickers and autocomplete keep listing a local copy of a concept as they do now: not next
+  to the AAT one in a Value Set, but as a result of its own in a search. Default: yes.
+- Item 5: with local concepts recognised, about 6 % of the loaded objects get the check
+  `LAE-SHACL-003`, which was silent before. Default: it stays a warning.
 
 **B58. A new record starts with an empty name** (issue #383, `ux-audit-2026-12.md` finding 11). A
 new record opens with nothing to type into: the required Title or Name needs "Add to Title" first.

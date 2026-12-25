@@ -376,6 +376,7 @@ async def rewrite_refs(
                 settings.base_uri,
                 settings.context_version,
                 settings.label_language,
+                {},  # known: this stage derives no label (and NOTHING_KNOWN cannot be pickled)
                 draft_epoch,
                 new_uuid7(),
                 context.Semaphore(streams),

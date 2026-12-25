@@ -23,6 +23,7 @@ from lae.rdf import expand_to_ntriples
 from lae.rdf.canonical import XSD, is_canonical_line
 from lae.rdf.index_form import QLEVER_INT_MAX
 from lae.rdf.search_form import SEARCH_GRAPH, SEARCH_NS, search_quads
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.bootstrap.conftest import BASE_URI
 
 CRM = "http://www.cidoc-crm.org/cidoc-crm/"
@@ -35,7 +36,7 @@ def stored_rows() -> list[tuple[str, str, int]]:
     """``(uri, data, context_version)`` of every corpus record the load would store."""
     rows = []
     for item in iter_source(CORPUS_DIR):
-        record, _ = prepare(item, BASE_URI, 1, "en")
+        record, _ = prepare(item, BASE_URI, 1, "en", NOTHING_KNOWN)
         if record is not None:
             rows.append((record.uri, record.data, 1))
     return rows
