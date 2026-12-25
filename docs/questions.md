@@ -4448,8 +4448,10 @@ not primary ("Emilie E.S. Gordenker", now "Gordenker, Emilie E.S."): the rule, n
    (LUX's own concept is shown as the AAT term it names, and the record keeps LUX's address),
    `alreadyGiven` (a local Primary Name is now the select's value, not "already added"; the case is
    kept with a second type), `DimensionWidget` (waits for the server before choosing).
-6. *Places that do not resolve* (28 to 38): their tests are unchanged and pass; a new test shows
-   that validation and the label facts write nothing to `entity_labels` (28, 31).
+6. *Places that do not resolve* (28 to 38): their tests are unchanged and pass. New tests show
+   that validation and the label facts write nothing to `entity_labels` (28, 31), that a term's
+   usage count is of its own address only (30), and that a draft typed by a local Primary Name is
+   projected on a room update as one typed by AAT's (38).
 7. *Validation time* (§9 row 6), `validate` with a session over the 276 records of the test
    corpus loaded into a slot database with the Value Sets and the AAT labels, 5 runs each, `main`
    and this branch in turn, three times (load average 16 to 19): p95 22.75 to 25.75 ms on `main`,

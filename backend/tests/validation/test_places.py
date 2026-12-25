@@ -15,14 +15,17 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.batch.mapping import load_cell_facts
+from lae.crdt.projectable import refusal_reason
 from lae.curation.clone import clone_content
 from lae.db.models import EntityLabel, Record
 from lae.labels.refs import reference_ids
+from lae.projection import hydrate
 from lae.validation import validate
 from lae.validation.engine import ReferenceFacts, _job, load_reference_facts, validate_document
 from lae.validation.repeats import RULE_REPEATED_CONCEPT
 from lae.validation.schema_map import PROVENANCE_SCHEMA, schema_name_for
 from lae.validation.vocab_rules import VOCAB_NOT_IN_VALUE_SET, compile_bindings
+from lae.vocab.admin import term_usage
 from lae.vocab.equivalents import concept_key, load_equivalents, load_same
 from lae.vocab.recognised import AAT, PRIMARY_NAME, PROVENANCE_ACTIVITY
 from lae.vocab.service import entity_label_facts
@@ -344,3 +347,27 @@ async def test_what_is_stored_and_offered_stays_as_stated(db_session: AsyncSessi
     db_session.expire_all()
     row = await db_session.get(EntityLabel, local)
     assert row is not None and (row.vocab_ids, row.metatype_uris) == ([], [])
+
+
+@pytest.mark.usefixtures("registry")
+async def test_the_usage_of_a_term_is_of_its_own_address(db_session: AsyncSession) -> None:
+    """Row 30: the uses of a local copy are not added to the term it names."""
+    local = await copy_of(db_session, FEMALE)
+    for uri, uses in ((FEMALE, 12), (local, 5)):
+        row = await db_session.get(EntityLabel, uri)
+        if row is None:
+            row = EntityLabel(uri=uri, type="Type", labels={}, default_label=uri, source="local")
+            db_session.add(row)
+        row.usage_count = uses
+    await db_session.flush()
+    usage = {term.uri: term.count for term in await term_usage(db_session, "vocab:gender", None)}
+    assert usage[FEMALE] == 12
+    assert local not in usage
+
+
+async def test_a_room_update_looks_up_no_concept(db_session: AsyncSession, written: Any) -> None:
+    """Row 38: a draft whose only name is typed by a local Primary Name can be projected, as one
+    typed by AAT's; ``refusal_reason`` has no session and passes ``NOTHING_KNOWN``."""
+    local = await copy_of(db_session, written(PRIMARY_NAME))
+    for typed in (local, PRIMARY_NAME):
+        assert refusal_reason(hydrate(an_object(name(typed))), "en") is None
