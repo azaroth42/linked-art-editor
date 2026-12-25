@@ -30,5 +30,7 @@ Exact rules: contract 3.7.
 - After a crash a job pauses for up to a minute.
 - A frozen process can still make one change after it lost its lease. The database cannot prevent that; the item is marked, so it is not repeated by a handler that is not safe to repeat.
 - Editors sometimes see an item with an unknown outcome and must look at the draft.
-- Revoking a token also cancels the jobs it started.
+- Revoking a token also cancels the jobs it started. A token that only ran out or was rotated does not: the job keeps the scopes it started with.
+- A job takes at most four fifths of its agent's calls per minute (contract 3.4), and its waiting is not written as a denial.
+- Two jobs may work on one record at once; the room orders them.
 - One agent, acting for one person, runs one job at a time. Large jobs take hours at the starting limits.
