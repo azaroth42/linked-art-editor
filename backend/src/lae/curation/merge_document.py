@@ -65,6 +65,7 @@ from lae.ids import is_internal_node_iri
 from lae.labels.derive import with_derived_label
 from lae.labels.refs import iter_reference_pointers, rewrite_references
 from lae.projection import canonical_json
+from lae.vocab.equivalents import Equivalents
 
 ROOT_KEYS: Final = ("@context", "id", "type", "_label")
 """Top-level keys that are not properties of the field plan."""
@@ -376,10 +377,12 @@ def merge_documents(
     source_aliases: Collection[str],
     source_label: str | None,
     label_language: str,
+    known: Equivalents,
     mint: Callable[[], str],
 ) -> MergedDocument:
     """Return the merged document (steps M1-M8 of the module docstring).
 
+    ``known`` is what the concept records here state (``lae.vocab.recognised``), for the label.
     ``mint`` is ``lambda: node_iri(target_uri)`` in production. Neither input is modified.
     Raises ``FieldPlanError``.
     """
@@ -418,4 +421,4 @@ def merge_documents(
         for pointer, reference in iter_reference_pointers(data)
         if reference["id"] == target_uri
     )
-    return MergedDocument(with_derived_label(data, label_language), self_references)  # M8
+    return MergedDocument(with_derived_label(data, label_language, known), self_references)  # M8

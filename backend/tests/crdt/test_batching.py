@@ -48,6 +48,7 @@ from lae.crdt.rooms import (
 from lae.db.models import CrdtUpdate
 from lae.projection import project
 from lae.projection.project import record_map
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.auth.conftest import create_token, create_user
 from tests.crdt.helpers import (
     YClient,
@@ -824,7 +825,7 @@ async def test_a_publish_waits_for_a_batch_and_sees_it(
         room = await manager.open(record_id)
         appended = GatedAppend(db_engine, monkeypatch, after=1)  # written, not committed
         author = Author(room, "N")
-        checked = room.snapshot()
+        checked = room.snapshot(NOTHING_KNOWN)
         tasks = await enqueue(room, *((u, author.user_id) for u in author.updates(5)))
         await appended.gate.arrived()
         pid: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
@@ -839,7 +840,7 @@ async def test_a_publish_waits_for_a_batch_and_sees_it(
         publishing = asyncio.create_task(unchanged())
         await waits_for_a_lock(db_engine, await pid)
         assert not publishing.done()
-        assert room.snapshot() == checked
+        assert room.snapshot(NOTHING_KNOWN) == checked
         appended.gate.proceed.set()
         assert await publishing is False
         await outcomes(tasks)
@@ -857,7 +858,7 @@ async def test_a_snapshot_names_its_content_at_any_point(db_engine: AsyncEngine)
 
         async def sample() -> None:
             while not done:  # at every turn of the event loop
-                snapshot = room.snapshot()
+                snapshot = room.snapshot(NOTHING_KNOWN)
                 shown = len(names(snapshot.jsonld))
                 seen.setdefault(snapshot.last_update_id, set()).add(shown)
                 await asyncio.sleep(0)

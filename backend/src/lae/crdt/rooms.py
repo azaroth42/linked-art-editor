@@ -220,6 +220,8 @@ from lae.db.models import RecordStatus
 from lae.labels.derive import DEFAULT_LABEL_LANGUAGE
 from lae.logging import get_logger
 from lae.projection import ProjectionError, hydrate, project
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 RETIRE_ROWS: Final = 5_000
 """Rows in a compactable room's lineage before it retires with 1012 (invariant 11; owner B44)."""
@@ -745,10 +747,13 @@ class Room(YRoom):
 
     # -- reading -----------------------------------------------------------------------------
 
-    def snapshot(self) -> Snapshot:
-        """Project the draft as it is now, with its derived root ``_label`` (Step 1.19a)."""
+    def snapshot(self, known: Equivalents) -> Snapshot:
+        """Project the draft as it is now, with its derived root ``_label`` (Step 1.19a).
+
+        ``known`` is what the concept records here state; the caller has loaded it, as nothing
+        is awaited here."""
         with panics_raised():
-            jsonld = draft_jsonld(self.ydoc, self.label_language)
+            jsonld = draft_jsonld(self.ydoc, self.label_language, known)
         return Snapshot(
             record_id=self.record_id,
             jsonld=jsonld,
@@ -2182,8 +2187,10 @@ class InMemoryRoomManager:
 
     async def snapshot(self, record_id: UUID) -> Snapshot:
         """Project the record's draft, loading the room if needed; never creates a draft."""
+        async with self._sessions() as session:  # before the room: nothing is awaited after it
+            known = await recognised_in(session)
         room = await self.open(record_id, create=False)
-        return room.snapshot()
+        return room.snapshot(known)
 
     async def close(
         self,

@@ -27,6 +27,7 @@ from lae.autocomplete.store import driver_connection, write_entity
 from lae.db.models import EntityLabel, EntityLabelStatus, Record
 from lae.labels.defaults import LOCAL_SOURCE
 from lae.labels.extract import labels_from_record
+from lae.vocab.equivalents import Equivalents
 from lae.vocab.metatypes import harvest_record_metatypes
 
 
@@ -42,15 +43,16 @@ def primary_classification(jsonld: Mapping[str, Any]) -> str | None:
 
 
 async def upsert_entity_labels_for_record(
-    session: AsyncSession, record: Record, label_language: str
+    session: AsyncSession, record: Record, label_language: str, known: Equivalents
 ) -> None:
     """Insert or update the ``entity_labels`` row of ``record`` from its published JSON-LD, write
     its names for autocomplete, then harvest the metatypes it states inline.
 
     ``label_language`` is ``Settings.label_language``: the default label prefers a primary name
-    in it (``lae.labels.extract.labels_from_record``, Step 1.19a).
+    in it (``lae.labels.extract.labels_from_record``, Step 1.19a). ``known`` is what the concept
+    records here state (``lae.vocab.recognised``), loaded once by the caller for all it writes.
     """
-    labels, default_label = labels_from_record(record.data, label_language)
+    labels, default_label = labels_from_record(record.data, label_language, known)
     values: dict[str, Any] = {
         "type": record.type,
         "labels": labels,

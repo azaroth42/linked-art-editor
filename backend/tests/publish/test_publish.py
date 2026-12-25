@@ -39,6 +39,7 @@ from lae.publish import errors, service
 from lae.publish.service import publish as publish_service
 from lae.rdf import EXPANDER_VERSION, diff_triples, expand_to_ntriples
 from lae.validation import validate_document
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.api.conftest import insert_record, titled_record
 from tests.publish.conftest import (
     AAT,
@@ -239,7 +240,7 @@ async def test_corpus_records_publish_end_to_end(
         ), name
         # Nothing of the source record is lost: the public form is the template again, with
         # the root _label derived from its names (Step 1.19a).
-        original = with_derived_label({**template, "id": uri}, "en")
+        original = with_derived_label({**template, "id": uri}, "en", NOTHING_KNOWN)
         assert _without_reference_labels(strip_internal_iris(data, uri)) == (
             _without_reference_labels(strip_internal_iris(original, template["id"]))
         ), name
@@ -338,6 +339,7 @@ async def test_references_inside_the_bundle_lose_their_labels_whatever_the_order
                 ],
             },
             label_language="en",
+            known=NOTHING_KNOWN,
         ),
     )
 

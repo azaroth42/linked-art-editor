@@ -6,6 +6,7 @@ import { ApiError } from "../api/client.ts";
 import type { UiProfile } from "../api/hooks/editing.ts";
 import { type Diagnostic, useRecordSchema, validateDraft } from "../api/hooks/publishing.ts";
 import { SECONDARY_BUTTON, TOOL_PART, TOOL_PART_HEADING } from "../app/styles.ts";
+import type { EquivalentsOf } from "../vocab/concepts.ts";
 import { projectDraft } from "../crdt/derivedLabel.ts";
 import { type JsonObject, ProjectionError } from "../crdt/rules.ts";
 import { useYPath } from "../crdt/useYPath.ts";
@@ -114,9 +115,14 @@ export function mergeFindings(
 
 type Live = { findings: Findings } | { error: string } | null;
 
-function checkNow(doc: Y.Doc, check: SchemaCheck, labelLanguage: string): Live {
+function checkNow(
+  doc: Y.Doc,
+  check: SchemaCheck,
+  labelLanguage: string,
+  known: EquivalentsOf,
+): Live {
   try {
-    const document = projectDraft(doc, labelLanguage);
+    const document = projectDraft(doc, labelLanguage, known);
     return { findings: { items: checkSchema(check, document), document } };
   } catch (error) {
     if (error instanceof ProjectionError) {
@@ -135,6 +141,8 @@ interface ValidationDrawerProps {
    * root `_label` derived in it (`projectDraft`), as the server's snapshot is.
    */
   labelLanguage: string;
+  /** What the concept records here state (`useRecognisedConcepts`). */
+  known: EquivalentsOf;
   profile: UiProfile | null;
   /** The draft is loaded (synced): before that the document is empty. */
   ready: boolean;
@@ -161,6 +169,7 @@ export function ValidationDrawer({
   recordClass,
   doc,
   labelLanguage,
+  known,
   profile,
   ready,
   onJump,
@@ -196,7 +205,7 @@ export function ValidationDrawer({
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (check !== null) {
-      setLive(checkNow(doc, check, labelLanguage));
+      setLive(checkNow(doc, check, labelLanguage, known));
     }
     const onUpdate = () => {
       setStale(true);
@@ -208,7 +217,7 @@ export function ValidationDrawer({
       }
       timer = setTimeout(() => {
         timer = null;
-        setLive(checkNow(doc, check, labelLanguage));
+        setLive(checkNow(doc, check, labelLanguage, known));
       }, LIVE_CHECK_DELAY);
     };
     doc.on("update", onUpdate);
@@ -218,14 +227,14 @@ export function ValidationDrawer({
         clearTimeout(timer);
       }
     };
-  }, [doc, check, ready, labelLanguage]);
+  }, [doc, check, ready, labelLanguage, known]);
 
   const validate = async () => {
     setPending(true);
     setFailure(null);
     let document: JsonObject;
     try {
-      document = projectDraft(doc, labelLanguage);
+      document = projectDraft(doc, labelLanguage, known);
     } catch {
       document = {};
     }

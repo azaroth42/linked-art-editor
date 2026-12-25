@@ -13,6 +13,7 @@ from lae.bootstrap.common import asyncpg_dsn
 from lae.corpus import iter_corpus
 from lae.db.models import Record, RecordStatus
 from lae.labels.upsert import upsert_entity_labels_for_record
+from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.metatypes import (
     CONCEPT_PATH,
     METATYPE_PATH,
@@ -148,7 +149,7 @@ async def test_publishing_a_record_harvests_its_metatypes(
     data = person_with(concept(dutch, NATIONALITY), uri=record_uri)
     record = Record(id=uuid7(), uri=record_uri, type="Person", data=data)
     async with AsyncSession(db_engine) as session:
-        await upsert_entity_labels_for_record(session, record, "en")
+        await upsert_entity_labels_for_record(session, record, "en", NOTHING_KNOWN)
         await session.commit()
     row = await labels.get(dutch)
     assert row is not None and row.metatype_uris == [NATIONALITY]
@@ -159,7 +160,7 @@ async def test_publishing_a_record_harvests_its_metatypes(
     own = {"id": concept_uri, "type": "Type", "classified_as": [{"id": OCCUPATION}]}
     async with AsyncSession(db_engine) as session:
         await upsert_entity_labels_for_record(
-            session, Record(id=uuid7(), uri=concept_uri, type="Type", data=own), "en"
+            session, Record(id=uuid7(), uri=concept_uri, type="Type", data=own), "en", NOTHING_KNOWN
         )
         await session.commit()
     own_row = await labels.get(concept_uri)

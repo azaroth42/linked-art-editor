@@ -23,6 +23,7 @@ from lae.crdt.server import create_crdt_app
 from lae.labels.derive import with_derived_label
 from lae.projection import ops
 from lae.publish import errors, service
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.api.conftest import (
     AAT,
     BASE_URI,
@@ -332,7 +333,7 @@ async def test_revert_gives_the_revision_with_its_derived_label(
     (label,) = await revert_and_compare(1, 1)
     assert (label["old"], label["new"]) == ("Bulk-loaded label", "Bulk title")
     snapshot = await network.rooms.snapshot(record_id)
-    assert snapshot.jsonld == with_derived_label(loaded, "en")
+    assert snapshot.jsonld == with_derived_label(loaded, "en", NOTHING_KNOWN)
     assert snapshot.jsonld["_label"] == "Bulk title"
 
     # Publish (version 2 stores the derived label; version 1 is back-filled as loaded), edit
@@ -371,7 +372,9 @@ async def test_revert_to_a_revision_with_a_stale_label(
     )
     assert response.status_code == 200, response.text
     snapshot = await network.rooms.snapshot(id_of(uri))
-    assert snapshot.jsonld == with_derived_label(v2, "en") == {**v2, "_label": "Second"}
+    assert (
+        snapshot.jsonld == with_derived_label(v2, "en", NOTHING_KNOWN) == {**v2, "_label": "Second"}
+    )
 
 
 # --- 18a-18d: the label language ---------------------------------------------------------------

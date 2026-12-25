@@ -18,6 +18,7 @@ from lae.labels.derive import with_derived_label
 from lae.projection import hydrate, project
 from lae.projection.project import record_map
 from lae.projection.rules import entry_key
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import apply_case, load_fuzz_fixture
 
 
@@ -114,7 +115,7 @@ def test_refusal_reason_bounds_the_depth() -> None:
     limit = sys.getrecursionlimit()
     deepest = nested(MAX_DOCUMENT_DEPTH)
     assert refusal_reason(deepest, "en") is None
-    jsonld = with_derived_label(project(deepest), "en")
+    jsonld = with_derived_label(project(deepest), "en", NOTHING_KNOWN)
     assert json_depth(jsonld) == MAX_DOCUMENT_DEPTH
     snapshot = Snapshot(
         record_id=uuid4(),
@@ -150,7 +151,7 @@ def test_refusal_reason_and_snapshot_agree() -> None:
     for case in fixture["cases"]:
         doc, _applied = apply_case(fixture["base"], case["update"])
         try:
-            jsonld = with_derived_label(project(doc), "en")
+            jsonld = with_derived_label(project(doc), "en", NOTHING_KNOWN)
         except Exception:
             snapshots = False
         else:

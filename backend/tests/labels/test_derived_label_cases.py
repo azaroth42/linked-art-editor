@@ -3,9 +3,10 @@
 The editor derives a draft's root ``_label`` in the browser (``frontend/src/crdt/derivedLabel.ts``)
 exactly as ``lae.labels.derive`` does on the server. ``data/derived_label_cases.json`` holds:
 
-- ``cases``: hand-made documents, each with the label language it is derived under, the
-  ``label`` (``derive_label``), the ``derived`` document (``with_derived_label``) and the
-  ``schema`` verdict of ``lae.validation.schema.validate_schema`` on it, in the form of
+- ``cases``: hand-made documents, each with the label language it is derived under, what
+  the concept records state (``known``), the ``label`` (``derive_label``), the ``derived``
+  document (``with_derived_label``) and the ``schema`` verdict of
+  ``lae.validation.schema.validate_schema`` on it, in the form of
   ``tests/validation/data/schema_browser_cases.json``;
 - ``corpus``: ``derive_label`` of every corpus record under ``en``, ``fr`` and ``de``;
 - ``languages``: the two tables the mirror needs, ``AAT_LANGUAGE_TAGS`` and ``ISO_639_2_TO_1``.
@@ -26,6 +27,7 @@ from lae.corpus import CORPUS_DIR, iter_corpus
 from lae.labels.derive import derive_label, with_derived_label
 from lae.labels.langtags import AAT_LANGUAGE_TAGS, ISO_639_2_TO_1
 from lae.projection import assign_node_iris
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.validation.test_schema_browser_cases import _verdict
 
 FIXTURE: Final = Path(__file__).parent / "data" / "derived_label_cases.json"
@@ -38,6 +40,7 @@ PRIMARY: Final = {"id": AAT + "300404670", "type": "Type", "_label": "Primary Na
 ENGLISH: Final = "300388277"
 FRENCH: Final = "300388306"
 GERMAN: Final = "300388344"
+HERE: Final = "https://example.org/concept/"
 
 WHITESPACE: Final = "".join(
     [chr(c) for c in range(0x09, 0x0E)]
@@ -49,6 +52,7 @@ WHITESPACE: Final = "".join(
 """The 29 code points of Python's whitespace."""
 
 Document = dict[str, Any]
+Known = dict[str, list[str]]
 
 
 def lang(concept: str | None = None, notation: Any = None) -> Document:
@@ -96,13 +100,13 @@ THREE_PRIMARIES: Final = (
 )
 
 
-def _cases() -> list[tuple[str, str, Document]]:
-    """``(name, language, document)``: every branch of test_derive.py's tests 1-4 under ``en``
-    and of its tests 5a under ``fr`` or ``de``."""
-    cases: list[tuple[str, str, Document]] = []
+def _cases() -> list[tuple[str, str, Document, Known]]:
+    """``(name, language, document, known)``: every branch of test_derive.py's tests 1-4 under
+    ``en`` and of its tests 5a under ``fr`` or ``de``; then the recognised concepts."""
+    cases: list[tuple[str, str, Document, Known]] = []
 
-    def add(case: str, language: str, document: Document) -> None:
-        cases.append((case, language, document))
+    def add(case: str, language: str, document: Document, known: Known | None = None) -> None:
+        cases.append((case, language, document, known or {}))
 
     # 1. Selection.
     add(
@@ -206,8 +210,8 @@ def _cases() -> list[tuple[str, str, Document]]:
     english_or_not("a malformed notation falls back to the id", lang(AAT + ENGLISH, "not a tag"))
     english_or_not("a notation that is not a string", lang(AAT + ENGLISH, ["en"]))
     english_or_not("a French notation with the English id", lang(AAT + ENGLISH, "fr"))
-    english_or_not("only the first language entry is read", [FR, EN])
-    english_or_not("a first language entry that is not an object", ["en", EN])
+    english_or_not("every language entry counts", [FR, EN])
+    english_or_not("a language entry that is not an object is passed over", ["en", EN])
     english_or_not("an id with a non-digit local part", lang(AAT + ENGLISH + "x"))
     english_or_not("an id with non-ASCII digits", lang(AAT + "３００３８８２７７"))
     english_or_not("a non-AAT language id", lang("https://example.org/english"))
@@ -264,7 +268,7 @@ def _cases() -> list[tuple[str, str, Document]]:
             name("English", primary=True, language=EN),
             name("Tested", primary=True, language=lang(AAT + GERMAN, notation)),
         )
-        assert derive_label(padded, "fr") == expected, case
+        assert derive_label(padded, "fr", NOTHING_KNOWN) == expected, case
         add(case, "fr", padded)
     for notation in ("en", "english"):
         add(
@@ -318,12 +322,69 @@ def _cases() -> list[tuple[str, str, Document]]:
                 name("English", primary=True, language=lang(notation="en-GB")),
             ),
         )
+
+    # 6. Concepts recognised through ``equivalent`` (contract 1.19c), stated inline or by a record.
+    local_primary = {"id": HERE + "primary", "type": "Type"}
+    local_english = lang(HERE + "english")
+    here = {
+        HERE + "primary": ["https://vocab.getty.edu/aat/300404670"],
+        HERE + "english": [AAT + ENGLISH, "https://www.wikidata.org/entity/Q1860"],
+        HERE + "french": ["aat:" + FRENCH],
+    }
+    by_record = doc(
+        name("First"),
+        name("Main", primary=True, language=FR),
+        name("Told here", classified_as=[local_primary], language=[local_english]),
+    )
+    add("a type and a language that are records here", "en", by_record, here)
+    add("the same records, not known", "en", by_record)
+    add("the same records under another language", "fr", by_record, here)
+    inline = doc(
+        name("First"),
+        name(
+            "Told inline",
+            classified_as=[{**local_primary, "equivalent": [PRIMARY]}],
+            language=[{**local_english, "equivalent": [EN]}],
+        ),
+    )
+    add("a type and a language that state their equivalents", "en", inline)
+    add(
+        "what is stated inline is before what the record says",
+        "fr",
+        doc(
+            name("Tested", primary=True, language={**lang(HERE + "french"), "equivalent": [DE]}),
+            name("Other", primary=True, language=FR),
+        ),
+        here,
+    )
+    add(
+        "a notation is before what the record says",
+        "en",
+        doc(
+            name("Tested", primary=True, language=lang(HERE + "english", "de")),
+            name("Other", primary=True, language=EN),
+        ),
+        here,
+    )
+    add(
+        "a primary name with several languages, one of them known",
+        "de",
+        doc(
+            name("Angiosperms", primary=True),
+            name(
+                "Paracryphiaceae",
+                primary=True,
+                language=[lang(HERE + "unknown"), lang(HERE + "english"), DE],
+            ),
+        ),
+        here,
+    )
     return cases
 
 
 FIXTURE_CASES: Final = [
-    {"name": case, "language": language, "document": document}
-    for case, language, document in _cases()
+    {"name": case, "language": language, "document": document, "known": known}
+    for case, language, document, known in _cases()
 ]
 """The hand-made cases, also used by ``test_derive.py``."""
 
@@ -333,13 +394,14 @@ def build() -> dict[str, Any]:
     cases = []
     for case in FIXTURE_CASES:
         document = copy.deepcopy(case["document"])
-        derived = with_derived_label(document, case["language"])
+        derived = with_derived_label(document, case["language"], case["known"])
         cases.append(
             {
                 "name": case["name"],
                 "language": case["language"],
                 "document": document,
-                "label": derive_label(document, case["language"]),
+                "known": case["known"],
+                "label": derive_label(document, case["language"], case["known"]),
                 "derived": derived,
                 "schema": _verdict(derived),
             }
@@ -348,7 +410,7 @@ def build() -> dict[str, Any]:
     for path, record in iter_corpus():
         key = path.relative_to(CORPUS_DIR).as_posix()
         for language in CORPUS_LANGUAGES:
-            corpus[language][key] = derive_label(record, language)
+            corpus[language][key] = derive_label(record, language, NOTHING_KNOWN)
     return {
         "description": __doc__.split("\n\n")[0] if __doc__ else "",
         "cases": cases,

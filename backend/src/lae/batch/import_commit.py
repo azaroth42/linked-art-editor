@@ -127,6 +127,8 @@ from lae.rdf import ExpansionError
 from lae.settings import Settings
 from lae.sync.active import IndexClients
 from lae.validation.expansion import expansion_diagnostic
+from lae.vocab.equivalents import Equivalents
+from lae.vocab.recognised import recognised_in
 
 IMPORT_ALIAS_SOURCE: Final = "import"
 """``record_aliases.source`` of the source URIs an import keeps (deleted by its revert)."""
@@ -476,6 +478,7 @@ async def _write_unit(
     user: CurrentUser,
     batch_id: UUID,
     settings: Settings,
+    recognised: Equivalents,
 ) -> dict[int, RowOutcome]:
     """§3.5 item 28: the unit's records, revisions, events, aliases and labels (in the caller's
     savepoint); raises ``_UnitRefused`` when the unit cannot be written."""
@@ -560,7 +563,7 @@ async def _write_unit(
             )
             raise _UnitRefused({member.seq: taken})
     for record in written:
-        await upsert_entity_labels_for_record(session, record, settings.label_language)
+        await upsert_entity_labels_for_record(session, record, settings.label_language, recognised)
     return {
         member.seq: RowOutcome(
             record_id=member.record_id,
@@ -658,6 +661,19 @@ async def _write_chunk(
     drafts: dict[UUID, _Draft] = await _lock_drafts(  # L2
         session, [item.candidate.record_id for item in updates]
     )
+    # Once for the chunk, whose own concepts count, for the labels of all it writes.
+    recognised = await recognised_in(
+        session,
+        [
+            *(item.candidate.document.jsonld for item in updates),
+            *(
+                checked.document.jsonld
+                for unit in units
+                for checked in unit.checked.values()
+                if checked.document is not None
+            ),
+        ],
+    )
     for item in updates:
         seq, candidate = item.entry.seq, item.candidate
         draft = drafts.get(candidate.record_id)
@@ -679,6 +695,7 @@ async def _write_chunk(
             batch_id=batch_id,
             revert=False,
             settings=settings,
+            recognised=recognised,
         )
         done.outcomes[seq] = _with_seq(outcome, seq)
         if outcome.version_after is not None and draft is not None:
@@ -688,7 +705,12 @@ async def _write_chunk(
         savepoint = await session.begin_nested()
         try:
             written = await _write_unit(
-                session, unit, user=user, batch_id=batch_id, settings=settings
+                session,
+                unit,
+                user=user,
+                batch_id=batch_id,
+                settings=settings,
+                recognised=recognised,
             )
         except _UnitRefused as refusal:
             await savepoint.rollback()
@@ -1148,6 +1170,7 @@ async def _revert_chunk(
         done.outcomes.update(
             await _tombstone_unit(session, unit, records, user=user, batch_id=batch_id)
         )
+    recognised = await recognised_in(session, [item.document.jsonld for item in updates])
     for candidate in updates:
         entry = plan.updates[candidate.record_id]
         draft = drafts.get(candidate.record_id)
@@ -1162,7 +1185,14 @@ async def _revert_chunk(
             continue
         record = records[candidate.record_id]
         outcome = await _write_version(
-            session, record, candidate, user=user, batch_id=batch_id, revert=True, settings=settings
+            session,
+            record,
+            candidate,
+            user=user,
+            batch_id=batch_id,
+            revert=True,
+            settings=settings,
+            recognised=recognised,
         )
         done.outcomes[entry.seq] = _with_seq(outcome, entry.seq)
         if outcome.version_after is not None and draft is not None:

@@ -31,6 +31,7 @@ try:
     from lae.labels.upsert import upsert_entity_labels_for_record
     from lae.projection import assign_node_iris
     from lae.settings import Settings, get_settings
+    from lae.vocab.recognised import recognised_in
 except ModuleNotFoundError as exc:  # pragma: no cover - wrong interpreter
     raise SystemExit(
         f"{exc}. Run with the backend environment: "
@@ -43,7 +44,9 @@ PUBLISHED_VERSION = 1
 def prepared(data: dict[str, Any], settings: Settings) -> Record:
     """The ``records`` row of one input record; raise ``ValueError`` if its id is not local."""
     uri = data.get("id")
-    record_id = record_id_from_uri(uri, base_uri=settings.base_uri) if isinstance(uri, str) else None
+    record_id = (
+        record_id_from_uri(uri, base_uri=settings.base_uri) if isinstance(uri, str) else None
+    )
     if record_id is None or record_uri(record_id, base_uri=settings.base_uri) != uri:
         raise ValueError(f"{uri!r} is not a record URI under {settings.base_uri}")
     stored = assign_node_iris(data, uri)
@@ -65,6 +68,7 @@ async def seed(records: list[dict[str, Any]], settings: Settings) -> int:
     engine = create_async_engine(settings.database_url)
     try:
         async with AsyncSession(engine) as session, session.begin():
+            known = await recognised_in(session, [row.data for row in rows])
             for row in rows:
                 values = {
                     "uri": row.uri,
@@ -80,7 +84,7 @@ async def seed(records: list[dict[str, Any]], settings: Settings) -> int:
                 await session.execute(
                     statement.on_conflict_do_update(index_elements=[Record.id], set_=values)
                 )
-                await upsert_entity_labels_for_record(session, row, settings.label_language)
+                await upsert_entity_labels_for_record(session, row, settings.label_language, known)
     finally:
         await engine.dispose()
     return len(rows)

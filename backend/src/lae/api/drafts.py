@@ -82,6 +82,8 @@ from lae.logging import bind_log_context, get_logger
 from lae.ops.maintenance import get_settings_store
 from lae.settings import Settings
 from lae.settings_store import SettingsStore
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
+from lae.vocab.recognised import recognised_in
 
 logger = get_logger(__name__)
 
@@ -249,11 +251,12 @@ def _label(
     chain: Sequence[str],
     uri: str,
     label_language: str,
+    known: Equivalents,
 ) -> str:
     if labels is None or default_label is None:
         if data is None:
             return uri
-        labels, default_label = labels_from_record(data, label_language)
+        labels, default_label = labels_from_record(data, label_language, known)
     return resolve_label(labels, default_label, chain)
 
 
@@ -298,6 +301,8 @@ async def load_drafts(
     rows = (await session.execute(statement)).all()
     users = await _contributors(session, {user for row in rows for user in row.contributors})
     ttl = timedelta(days=ttl_days)
+    unpublished = any(row.labels is None for row in rows)
+    known = await recognised_in(session) if unpublished else NOTHING_KNOWN
     drafts = []
     for row in rows:
         drafts.append(
@@ -306,7 +311,13 @@ async def load_drafts(
                 uri=row.uri,
                 type=row.type,
                 label=_label(
-                    row.labels, row.default_label, row.data, chain, row.uri, label_language
+                    row.labels,
+                    row.default_label,
+                    row.data,
+                    chain,
+                    row.uri,
+                    label_language,
+                    known,
                 ),
                 version=row.version,
                 draft_epoch=row.draft_epoch,

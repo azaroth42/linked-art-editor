@@ -31,6 +31,7 @@ from lae.ids import is_internal_node_iri, node_iri
 from lae.labels.refs import iter_references
 from lae.projection import assign_node_iris, hydrate
 from lae.validation import validate_document
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
 from tests.api.conftest import new_uri
 from tests.merge.conftest import (
     CONTEXT,
@@ -75,7 +76,35 @@ def merged_of(
         source_label=label,
         label_language="en",
         mint=lambda: node_iri(TARGET),
+        known=NOTHING_KNOWN,
     )
+
+
+def test_the_merged_label_counts_the_concepts_here() -> None:
+    """A type that is a record here is Primary Name for the merged ``_label`` (contract 1.19c)."""
+    primary = "https://data.test/id/0190e8a0-0000-7000-8000-0000000000aa"
+    names = [
+        {"type": "Name", "content": "Plain"},
+        {"type": "Name", "content": "Main", "classified_as": [{"id": primary, "type": "Type"}]},
+    ]
+
+    def label(known: Equivalents) -> Any:
+        merged = merge_documents(
+            doc(SOURCE),
+            doc(TARGET, identified_by=names),
+            None,
+            source_uri=SOURCE,
+            target_uri=TARGET,
+            source_aliases=[],
+            source_label=None,
+            label_language="en",
+            known=known,
+            mint=lambda: node_iri(TARGET),
+        )
+        return merged.data["_label"]
+
+    assert label({primary: frozenset({f"{AAT}300404670"})}) == "Main"
+    assert label(NOTHING_KNOWN) == "Plain"
 
 
 # -- 7: M1-M8 -----------------------------------------------------------------------------------
@@ -218,6 +247,7 @@ def test_merged_document_rules() -> None:
         source_label=None,
         label_language="en",
         mint=lambda: node_iri(TARGET),
+        known=NOTHING_KNOWN,
     ).data
     assert scalar["content"] == "target"
     assert {"id": SOURCE, "type": "Person"} in scalar["equivalent"]  # no _label without one
@@ -294,6 +324,7 @@ def test_merging_corpus_pairs_gives_valid_hydratable_documents(
         source_label=source.get("_label") if isinstance(source.get("_label"), str) else None,
         label_language="en",
         mint=lambda: node_iri(target_uri),
+        known=NOTHING_KNOWN,
     )
     known = _violations(source, source_uri) | _violations(target, target_uri)
     assert _violations(result.data, target_uri) <= known
