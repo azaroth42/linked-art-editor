@@ -19,6 +19,7 @@ from lae.api.entities import (
     thumbnail_of,
 )
 from lae.db.models import Record, RecordAlias, RecordStatus
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.api.conftest import AAT, CONTEXT_URL, auth_headers, id_of, insert_record, new_uri
 from tests.auth.conftest import Served
 from tests.search.conftest import put_label
@@ -98,7 +99,8 @@ async def test_a_record_here(
             {"id": "https://example.org/unnamed", "type": "Type"},
         ],
         identified_by=[
-            {"type": "Name", "content": "Rembrandt"},
+            {"type": "Name", "content": "Rembrandt", "language": [ENGLISH]},
+            {"type": "Name", "content": "Rembrandt (peintre)", "language": [FRENCH]},
             {
                 "type": "Identifier",
                 "content": "500011051",
@@ -243,13 +245,14 @@ async def test_internal_addresses_are_not_given_out(
 
 def test_only_a_description_is_a_description() -> None:
     credit = statement("Gift of a friend")
-    assert description_of([credit], ["en"]) is None
-    assert description_of("not a list", ["en"]) is None
+    assert description_of([credit], ["en"], NOTHING_KNOWN) is None
+    assert description_of("not a list", ["en"], NOTHING_KNOWN) is None
     lux_type = {"id": "https://data.test/id/1", "equivalent": [DESCRIPTION]}
-    assert description_of([credit, statement("A cup.", lux_type)], ["en"]) == "A cup."
+    statements = [credit, statement("A cup.", lux_type)]
+    assert description_of(statements, ["en"], NOTHING_KNOWN) == "A cup."
     german = {"type": "Language", "notation": "de"}
     only_german = [statement("Eine Schale.", DESCRIPTION, language=german)]
-    assert description_of(only_german, ["en"]) == "Eine Schale."
+    assert description_of(only_german, ["en"], NOTHING_KNOWN) == "Eine Schale."
 
 
 def test_an_image_is_a_thumbnail_of_a_iiif_service_or_none() -> None:
@@ -265,7 +268,7 @@ def test_an_image_is_a_thumbnail_of_a_iiif_service_or_none() -> None:
     assert thumbnail_of([]) is None
 
 
-async def test_it_reads_in_two_statements(
+async def test_it_reads_labels_in_two_statements(
     served: Served, db_engine: AsyncEngine, viewer: dict[str, str]
 ) -> None:
     """The entity, and the labels of what it names; whatever else runs is authentication."""
@@ -316,11 +319,11 @@ def name(content: str, language: str | None = None, *, primary: bool = False) ->
 
 FR, EN, DE = "300388306", "300388277", "300388344"
 NAMES = [
-    name("Wissen", DE),
+    name("Wissen", DE, primary=True),
     name("Knowing", EN),
     name("Knowledge", EN, primary=True),
-    name("Savoir", FR),
-    name("1234"),
+    name("Savoir", FR, primary=True),
+    name("1234", primary=True),
 ]
 
 
@@ -380,6 +383,35 @@ async def test_names_are_in_the_users_language(
     assert found["context"] == label
 
 
+async def test_a_primary_name_is_shown_before_one_in_the_users_language(
+    served: Served, db_engine: AsyncEngine, viewer: dict[str, str]
+) -> None:
+    uri = await named_concept(db_engine, [name("Savoir", FR), name("Knowledge", EN, primary=True)])
+    for asked in ("fr", "en", "ja"):
+        found = await card(served, viewer, uri, **{"Accept-Language": asked})
+        assert found["label"] == "Knowledge"
+
+
+async def test_a_language_and_a_type_that_only_a_record_here_explains(
+    served: Served, db_engine: AsyncEngine, viewer: dict[str, str]
+) -> None:
+    french, primary = new_uri(), new_uri()
+    for uri, address in ((french, FR), (primary, "300404670")):
+        named = {"id": f"https://vocab.getty.edu/aat/{address}", "type": "Type"}
+        data = {"@context": CONTEXT_URL, "id": uri, "type": "Type", "equivalent": [named]}
+        await insert_record(db_engine, data)
+    told = {
+        "type": "Name",
+        "content": "Savoir",
+        "classified_as": [{"id": primary, "type": "Type"}],
+        "language": [{"id": french, "type": "Language"}],
+    }
+    names = [name("Connaissance", FR), told, name("Knowledge", EN, primary=True)]
+    uri = await named_concept(db_engine, names)
+    found = await card(served, viewer, uri, **{"Accept-Language": "fr"})
+    assert found["label"] == "Savoir"
+
+
 @pytest.mark.parametrize(
     ("asked", "label"), [("en", "colour"), ("en-US", "color"), ("fr", "x"), ("nl-BE", "kleur")]
 )
@@ -398,9 +430,9 @@ def test_a_description_follows_the_order_of_languages() -> None:
     french = statement("Une coupe.", DESCRIPTION, language=here)
     english = statement("A cup.", DESCRIPTION)
     chain = card_chain(["fr"])
-    assert description_of([english, untold, french], chain) == "Une coupe."
-    assert description_of([english, untold], chain) == "Untold."
-    assert description_of([english], chain) == "A cup."
+    assert description_of([english, untold, french], chain, NOTHING_KNOWN) == "Une coupe."
+    assert description_of([english, untold], chain, NOTHING_KNOWN) == "Untold."
+    assert description_of([english], chain, NOTHING_KNOWN) == "A cup."
 
 
 GETTY, LOC = "vocab.getty.edu", "id.loc.gov/authorities"

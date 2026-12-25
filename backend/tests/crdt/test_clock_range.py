@@ -32,6 +32,7 @@ from lae.crdt.rooms import (
     replay,
 )
 from lae.projection.project import record_map
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.crdt.helpers import (
     HOSTILE_CLIENT,
     STRING_OK,
@@ -234,7 +235,7 @@ async def test_a_stored_row_out_of_range_is_left_out_and_the_draft_is_frozen(
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
         assert room.frozen
-        jsonld = room.snapshot().jsonld
+        jsonld = room.snapshot(NOTHING_KNOWN).jsonld
         assert "A co-editor's work" in names(jsonld) and jsonld["dimension"] == "ok"
         room.ydoc.get_update()
         with pytest.raises(FrozenDraftError):
@@ -327,7 +328,7 @@ async def test_work_that_rests_on_a_row_left_out_is_not_shown_either(
         assert room.frozen
         for doc in (room.ydoc, replay([room.ydoc.get_update()])):
             assert "dimension" not in record_map(doc)
-        jsonld = room.snapshot().jsonld
+        jsonld = room.snapshot(NOTHING_KNOWN).jsonld
         assert "dimension" not in jsonld and "A co-editor's work" in names(jsonld)
         await manager.close(record_id, discard=False)
         assert await update_rows(db_engine, record_id) == [HIGH, on_top, on_that, apart]
@@ -355,7 +356,7 @@ async def test_a_draft_whose_state_yrs_wrote_with_an_empty_string_is_not_frozen(
             await manager.apply_update(
                 record_id, change(replica_of(room.ydoc), add_name("Still editable")), None
             )
-        assert names(room.snapshot().jsonld).count("Still editable") == 2
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld).count("Still editable") == 2
         # Not ``assert_one_lineage``: its canonical form refuses the empty string as well.
         stored = replay(await stored_lineage(db_engine, record_id))
         for doc in (stored, room._shadow):
@@ -382,7 +383,7 @@ async def test_a_state_out_of_range_that_yrs_still_reads_opens_frozen(
     async with manager_for(db_engine) as manager:
         room = await manager.open(record_id)
         assert room.frozen
-        assert names(room.snapshot().jsonld)
+        assert names(room.snapshot(NOTHING_KNOWN).jsonld)
 
 
 async def test_an_unreadable_draft_is_an_error_and_discarding_it_the_remedy(

@@ -13,6 +13,8 @@ from uuid import UUID
 
 import asyncpg
 
+from lae.vocab.equivalents import Equivalents
+
 
 class Worker:
     """What one worker process keeps between batches."""
@@ -23,6 +25,8 @@ class Worker:
     context_version: int
     label_language: str
     """``Settings.label_language``: the language of the ``entity_labels`` default labels."""
+    known: Equivalents
+    """The records that stood for a language or Primary Name when the stage started."""
     draft_epoch: bool
     """Whether ``records.draft_epoch`` exists (Step 1.8)."""
     run_id: UUID
@@ -43,6 +47,7 @@ def init_worker(
     base_uri: str,
     context_version: int,
     label_language: str,
+    known: Equivalents,
     draft_epoch: bool,
     run_id: UUID,
     write_slots: Semaphore,
@@ -55,6 +60,7 @@ def init_worker(
     worker.base_uri = base_uri
     worker.context_version = context_version
     worker.label_language = label_language
+    worker.known = known
     worker.draft_epoch = draft_epoch
     worker.run_id = run_id
     worker.write_slots = write_slots

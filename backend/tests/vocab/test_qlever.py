@@ -36,6 +36,7 @@ from lae.rdf import expand_to_ntriples
 from lae.settings import Settings
 from lae.sync.qlever_client import QLeverClient
 from lae.vocab.admin import term_usage
+from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.membership import refresh_membership
 from lae.vocab.usage import refresh_usage_counts
 from tests.vocab.conftest import NATIONALITY, OCCUPATION, Labels
@@ -191,7 +192,10 @@ async def concept_rows(indexed: Indexed, db_engine: AsyncEngine, labels: Labels)
         # Publishing the person harvests the Dutch metatype it states inline (ADR-0032).
         person = indexed.person
         await upsert_entity_labels_for_record(
-            session, Record(id=uuid7(), uri=person["id"], type="Person", data=person), "en"
+            session,
+            Record(id=uuid7(), uri=person["id"], type="Person", data=person),
+            "en",
+            NOTHING_KNOWN,
         )
         local = {
             "id": indexed.local_nationality,
@@ -200,7 +204,10 @@ async def concept_rows(indexed: Indexed, db_engine: AsyncEngine, labels: Labels)
             "classified_as": [{"id": NATIONALITY, "type": "Type"}],
         }
         await upsert_entity_labels_for_record(
-            session, Record(id=uuid7(), uri=local["id"], type="Type", data=local), "en"
+            session,
+            Record(id=uuid7(), uri=local["id"], type="Type", data=local),
+            "en",
+            NOTHING_KNOWN,
         )
         await session.commit()
     return labels

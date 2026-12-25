@@ -19,6 +19,7 @@ from lae.labels.extract import labels_from_record
 from lae.labels.relabel import relabel
 from lae.projection import strip_internal_iris
 from lae.settings import Settings
+from lae.vocab.equivalents import NOTHING_KNOWN
 from tests.bootstrap.conftest import (
     BROWN_TEA_POT,
     NIGHT_WATCH,
@@ -80,8 +81,8 @@ async def test_the_load_computes_default_labels_in_the_label_language(
         # records.data is the same under both languages, the source _label kept in both.
         assert en_data == fr_data, name
         assert en_data.get("_label") == original.get("_label"), name
-        assert en_default == labels_from_record(original, "en")[1], name
-        assert fr_default == labels_from_record(original, "fr")[1], name
+        assert en_default == labels_from_record(original, "en", NOTHING_KNOWN)[1], name
+        assert fr_default == labels_from_record(original, "fr", NOTHING_KNOWN)[1], name
         if en_default != fr_default:
             differing.add(name)
     # Only where a French primary name exists.
@@ -190,3 +191,63 @@ async def test_an_aat_row_with_a_label_in_the_label_language_gets_it(
     english = await relabel(bootstrap_settings.database_url, "en", retry_pause=0)
     assert english["changed"] == {"aat": 1}
     assert (await aat_rows(bootstrap_settings))[f"{AAT}300033618"][1] == "paintings"
+
+
+async def test_a_load_counts_the_concepts_that_were_here_when_it_started(
+    bootstrap_settings: Settings, tmp_path: Path
+) -> None:
+    """A type and a language loaded before are Primary Name and French for the names of a later
+    load, at the addresses their source gave them (contract 1.19c §2.3, note 11)."""
+    primary, french = "https://source.test/type/preferred", "https://source.test/language/fr"
+    context = corpus(MONA_LISA)["@context"]
+    concepts = [
+        {
+            "@context": context,
+            "id": primary,
+            "type": "Type",
+            "_label": "Preferred terms",
+            "equivalent": [{"id": f"{AAT}300404670", "type": "Type"}],
+        },
+        {
+            "@context": context,
+            "id": french,
+            "type": "Language",
+            "_label": "Français",
+            "equivalent": [{"id": f"{AAT}300388306", "type": "Language"}],
+        },
+    ]
+    person = {
+        "@context": context,
+        "id": "https://source.test/person/1",
+        "type": "Person",
+        "_label": "Plain",
+        "identified_by": [
+            {"type": "Name", "content": "Plain"},
+            {
+                "type": "Name",
+                "content": "Principal",
+                "classified_as": [{"id": primary, "type": "Type"}],
+                "language": [{"id": french, "type": "Language"}],
+            },
+        ],
+    }
+    await fetch(bootstrap_settings, f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE")
+    for stage, documents in (("first", concepts), ("second", [person])):
+        source = tmp_path / stage
+        source.mkdir()
+        for index, document in enumerate(documents):
+            (source / f"{index}.json").write_text(json.dumps(document))
+        await load(
+            source,
+            settings=bootstrap_settings,
+            report_path=tmp_path / f"{stage}.jsonl",
+            workers=1,
+        )
+    (row,) = await fetch(
+        bootstrap_settings,
+        "SELECT l.labels::text AS labels, l.default_label FROM entity_labels l "
+        "JOIN record_aliases a ON a.alias_uri = $1 JOIN records r ON r.id = a.record_id "
+        "WHERE l.uri = r.uri",
+        person["id"],
+    )
+    assert (json.loads(row["labels"]), row["default_label"]) == ({"fr": "Principal"}, "Principal")

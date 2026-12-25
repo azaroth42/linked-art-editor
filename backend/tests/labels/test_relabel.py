@@ -24,6 +24,7 @@ import lae.labels.relabel as relabel_module
 from lae.bootstrap.common import asyncpg_dsn
 from lae.labels.extract import labels_from_record
 from lae.projection import ops
+from lae.vocab.equivalents import NOTHING_KNOWN
 from lae.vocab.service import registry_version
 from tests.api.conftest import ENGLISH, FRENCH, PRIMARY_NAME
 from tests.auth.conftest import Served
@@ -102,7 +103,7 @@ def bilingual(uri: str, english: str, french: str) -> dict[str, Any]:
 async def put_local(db_url: str, data: dict[str, Any], label_language: str = "en") -> None:
     """A record and its ``entity_labels`` row as publish writes it under ``label_language``."""
     await put_record(db_url, data["id"], data)
-    labels, default_label = labels_from_record(data, label_language)
+    labels, default_label = labels_from_record(data, label_language, NOTHING_KNOWN)
     await put_label(db_url, data["id"], labels, default_label, source="local", type_name="X")
 
 
@@ -251,7 +252,9 @@ async def test_the_default_label_becomes_what_publish_would_write(
         assert len(rows) == local[0]["n"] > 250
         for row in rows:
             data = json.loads(row["data"])
-            assert row["default_label"] == labels_from_record(data, language)[1], data["id"]
+            assert row["default_label"] == labels_from_record(data, language, NOTHING_KNOWN)[1], (
+                data["id"]
+            )
         found = await fetch(
             db_url,
             "SELECT e.default_label FROM record_aliases a JOIN records r ON r.id = a.record_id "

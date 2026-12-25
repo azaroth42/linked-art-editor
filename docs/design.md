@@ -85,7 +85,7 @@ A third tool area, **References and comments**, holds what others say about the 
 
 Every record form starts with the same sections: Names and Identifiers, Statements, Classifications, the event the entity began with, Images and Web Pages; then what is particular to the class, and "Add details" sections last (ADR-0076). On an object, Provenance is the last part of the sheet.
 
-Inside a section, fields that held a value when the record was opened come first, then a quiet "More fields" divider (`editor/MoreFields.tsx`), then the empty ones (ADR-0081). Nothing moves while the record is open.
+Inside a section, fields that held a value when the record was opened come first, then a quiet "More fields" divider (`editor/MoreFields.tsx`), then the empty ones (ADR-0081). Nothing moves while the record is open. Fields behind "Add details" stay hidden when they hold a value; the button says how many do ("Add details (2 with values)"), per section and kept current. Any new button that hides fields should do the same (`useFilledCount` in `editor/valuesFirst.ts`).
 
 In a form, a slot inside a slot has a rule at its start edge; inside an entry there is no further rule or indent, and a nested entry changes from tinted to white. So three levels (Production, a contributor, its attribution) do not become a staircase.
 

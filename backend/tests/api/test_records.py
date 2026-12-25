@@ -23,6 +23,7 @@ from lae.db.models import CrdtDraft, Record, RecordStatus
 from lae.ids import is_internal_node_iri
 from lae.projection import project
 from lae.rdf.context import load_context
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
 from tests.api.conftest import (
     BASE_URI,
     CONTEXT_URL,
@@ -106,11 +107,30 @@ def test_new_record_data_rekeys_nodes_of_the_template_source() -> None:
         "identified_by": [{"id": f"{source}/node/{uuid7()}", "type": "Name", "content": "A"}],
     }
     uri = new_uri()
-    data = new_record_data("Person", uri, 1, template, label_language="en")
+    data = new_record_data("Person", uri, 1, template, label_language="en", known=NOTHING_KNOWN)
     assert data["@context"] == CONTEXT_URL
     assert (data["id"], data["type"]) == (uri, "Person")
     assert data["identified_by"][0]["id"].startswith(node_prefix(uri))
     assert data["identified_by"][0]["content"] == "A"
+
+
+def test_new_record_data_derives_the_label_with_the_concepts_here() -> None:
+    """A type that is a record here is Primary Name for the label of a copy (contract 1.19c)."""
+    primary = new_uri()
+    template = {
+        "identified_by": [
+            {"type": "Name", "content": "Plain"},
+            {"type": "Name", "content": "Main", "classified_as": [{"id": primary, "type": "Type"}]},
+        ]
+    }
+    known = {primary: frozenset({"http://vocab.getty.edu/aat/300404670"})}
+
+    def label(known: Equivalents) -> Any:
+        data = new_record_data("Person", new_uri(), 1, template, label_language="en", known=known)
+        return data["_label"]
+
+    assert label(known) == "Main"
+    assert label(NOTHING_KNOWN) == "Plain"
 
 
 # --- POST /api/records ------------------------------------------------------------------------
