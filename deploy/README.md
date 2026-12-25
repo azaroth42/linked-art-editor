@@ -636,7 +636,7 @@ sudo -u lae sh -c 'set -a && . /etc/lae/lae.env && /opt/lae/backend/.venv/bin/la
 
 Step 3 takes 12 to 16 minutes for 5.3M records with AAT, ULAN and TGN, and 19 to 26 for 10M; step 6
 about one minute; a check of everything 6 to 9 and 10 to 13. These are extrapolated from a run on 0.9M
-records and all three datasets (contract 1.19c §5.2 says how). Expect 11 to 15 GB of write-ahead log. Until
+records and all three datasets (contract 1.19c §5.2 says how). Expect 10 to 15 GB of write-ahead log for 5.3M records. Until
 step 4 people see what they saw before, except that a record may already show its better name. Going back
 to the old version is safe: it reads the new rows. Afterwards `VACUUM (ANALYZE) entity_labels`
 is useful, not necessary: autovacuum does the same.
