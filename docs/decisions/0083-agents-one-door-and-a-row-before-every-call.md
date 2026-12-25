@@ -33,4 +33,6 @@ Exact rules: contract 3.4.
 - One agent's calls are admitted one after the other. That is a limit of several hundred a second, far above any quota.
 - An agent cannot use the REST API even where that would be harmless. What it needs becomes a tool.
 - An AI client that uses a person's own token at `/mcp` is limited, recorded and paused like an agent. A script that uses such a token on the REST API is not: it is the person.
+- A job (contract 3.7) takes at most four fifths of its agent's calls per minute, so the agent can still ask about it, and the job's waiting for a limit or a pause is not written as a denial.
+- The log has no foreign key to `users`, like `admin_audit_log`: its rows outlive the user.
 - A false trip stops an agent until somebody looks. That is the intended side to fail on.
