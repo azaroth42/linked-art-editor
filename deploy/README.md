@@ -638,7 +638,11 @@ Step 3 takes 12 to 16 minutes for 5.3M records with AAT, ULAN and TGN, and 19 to
 about one minute; a check of everything 6 to 9 and 10 to 13. These are extrapolated from a run on 0.9M
 records and all three datasets (contract 1.19c §5.2 says how). Expect 10 to 15 GB of write-ahead log for 5.3M records. Until
 step 4 people see what they saw before, except that a record may already show its better name. Going back
-to the old version is safe: it reads the new rows. Afterwards `VACUUM (ANALYZE) entity_labels`
+to the old version is safe: it reads the new rows. But what it publishes it writes by the old rule,
+and nothing reports that: `sync_state.labels` still names the new one, so `labels` is not `stale`
+and `--if-stale` does nothing. After going back, do steps 3 to 6 again when you install the new
+version again (a plain `lae relabel`, not `--if-stale`). The same holds if step 5 is left out: only a
+check of all rows finds the few records published between steps 3 and 4. Afterwards `VACUUM (ANALYZE) entity_labels`
 is useful, not necessary: autovacuum does the same.
 
 ### Names index of autocomplete

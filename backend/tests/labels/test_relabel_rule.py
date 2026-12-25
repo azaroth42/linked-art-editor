@@ -29,11 +29,13 @@ from lae.bootstrap.common import LOAD_LOCK, asyncpg_dsn
 from lae.db.models import Record
 from lae.labels import jobs
 from lae.labels.check import check
+from lae.labels.extract import LABELS_VERSION, labels_from_record
 from lae.labels.relabel import RELABEL_LOCK, RelabelBusy
 from lae.labels.state import check_labels
 from lae.labels.upsert import upsert_entity_labels_for_record
 from lae.scheduler.jobs import JobContext
 from lae.settings import Settings
+from lae.sidecar.build import entity_labels
 from lae.sidecar.ingest import ingest
 from lae.vocab.recognised import recognised_in
 from tests.labels.relabel_support import (
@@ -300,6 +302,29 @@ CHOIRS: Final = (
 
 def aat(number: int, *names: dict[str, Any]) -> dict[str, Any]:
     return {"id": f"{AAT}{number}", "type": "Type", "identified_by": list(names)}
+
+
+RULE: Final = {
+    2: {
+        "record": ({"en": "Thomas Cole"}, "Thomas Cole"),
+        "aat": ({"en": "fore-choirs", "en-US": "antechoirs", "fr": "avant-chœurs"}, "antechoirs"),
+    },
+}
+"""``LABELS_VERSION`` → what that rule stores for ``cole()`` (``L-EN`` and ``L-PN`` recognised) and
+for the AAT concept ``CHOIRS``."""
+
+
+def test_a_rule_that_stores_other_labels_has_another_version() -> None:
+    """Databases remember the version their rows were written by (``sync_state.labels``). A rule
+    that changes without it leaves them wrong and reported as right: ``/health/ready`` says ok and
+    ``labels_refresh`` does nothing. If this fails, raise ``LABELS_VERSION`` and add the new
+    values under the new number; do not change those of an existing one."""
+    known = {L_EN: frozenset({ENGLISH}), L_PN: frozenset({PRIMARY})}
+    now = {
+        "record": labels_from_record(cole(), "en", known),
+        "aat": entity_labels(aat(2, *CHOIRS), "aat", "en"),
+    }
+    assert RULE.get(LABELS_VERSION) == now
 
 
 async def load_file(

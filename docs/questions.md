@@ -4468,6 +4468,37 @@ where the code does not do what contract §5.1 says word for word; the contract 
 labels that change are 31 %, as contract §0.2 says, not the 5.1 % of PR 2, whose sample was the
 start of the file.
 
+**Review of PR 3 (#380), 2026-12-25.** None needs an answer from the owner.
+
+1. *`LABELS_VERSION` (decision the owner left to the review): it becomes 3 in PR 4 (#391), and stays
+   2 here.* PR 4 changes what an AAT row holds (#375: the term typed 300404670 also counts for its
+   language without the region, so `en` is "antechoirs", not "fore-choirs"). That is a change of
+   the rule, and contract §5.1 says the number changes with it. Keeping 2 would be right only if no
+   database ever had a complete relabel by PR 3 alone; where one had, `/health/ready` would say
+   `ok` and the daily job would do nothing, on AAT rows that are wrong. Raising it costs nothing
+   where there was no such run (no state means stale either way), and where there was, the job
+   reads the files again that night. The test
+   `test_a_rule_that_stores_other_labels_has_another_version` holds what version 2 stores for one
+   record and one AAT concept: it fails in PR 4 until the number is raised and the new values are
+   added under 3.
+2. *Going back and forward again is not noticed.* The old version does not know
+   `sync_state.labels`. What it publishes after a relabel is by the old rule, and the state still
+   says 2. The same for records published between the relabel and the restart if `--since` is
+   forgotten. `deploy/README.md` and contract §5.2 now say that the steps are done again; no code
+   can tell, short of a check of all rows.
+3. *Checked on a copy of `lae_i380`* (591,439 rows, 30,671 records, no live dataset, so the Getty
+   files were not read in this review): a dry run and the run after it reported the same 5,552
+   rows; only `labels` and `default_label` of those rows differed afterwards, no `updated_at`; a
+   check of all rows then found 0, a second run changed 0, `--if-stale` took 0.06 s. A sample of
+   20,000 before the run found 196. Eight changes to the code, one at a time (no margin for
+   `--since`, state written by `--since`, `updated_at` moved, a failed dataset counted complete,
+   and others), each failed a test, except the check of the dataset's version inside each batch:
+   the one at the end of the dataset finds the same load.
+4. *Not changed, to know.* A batch reads 500 whole documents at once, so memory follows the
+   largest records (0.34 GB measured). A sample counts rows it cannot judge (`left_alone`: a row
+   without a record or a file) as checked. `GET /health/ready` reads the concepts on each call.
+   `GET /api/search/facets` answering 401 for a bad bearer token is in PR 4, not here.
+
 ## Issue #374
 
 The reference card linked a record here to the editor ("Open record", which starts a draft) and to
