@@ -4454,6 +4454,34 @@ those two almost every name has no language.
 11. *For PR 5*: `stored_languages` in `lae.api.deps` and `useStoredLanguages` in
     `frontend/src/app/useLanguageOrder.ts` return nothing, and are the only two places that must
     read the list. `test_nobody_has_a_stored_list_yet` is then replaced.
+12. *#375 is in this PR* (items 1 and 2, and contract §2.3). #371 belongs to PR 6, as it says. #376
+    (the term search of a rule-based Value Set reads `labels`) and #379 (the root `_label` of a
+    record published together with a new language) are not touched: each needs a choice first.
+13. *`LABELS_VERSION` stays 2* although item 1 changes what `sidecar_names` gives, because no
+    database has rows written by version 2 yet: PR 3 is not merged or deployed. If `lae relabel` of
+    PR 3 is run on a database before this PR is installed, run a plain `lae relabel` again after
+    it (it always reads the files of AAT); `--if-stale` would not see the difference.
+
+*Measured* on 2026-12-25, the routes this PR changes, `main` (with PR 3) and this branch in turn,
+twice, one `lae api` process each, on a database with 591,439 label rows (30,671 records; AAT, TGN
+and ULAN in part), 1,500 requests of each kind for a browser that asks for `fr-FR, fr, en`, load
+average 6 to 10 (the Mac was shared, a 10M benchmark was running). Milliseconds, p50 / p95:
+
+| | `main` | this branch |
+| :-- | :-- | :-- |
+| Autocomplete, 1 client | 5.1 / 9.0 and 3.1 / 5.5 | 3.5 / 5.6 and 3.3 / 5.0 |
+| Autocomplete, 10 clients | 9.9 / 15.0 and 8.7 / 15.6 | 9.5 / 15.3 and 8.9 / 11.2 |
+| Card, 1 client | 2.8 / 4.5 and 2.0 / 2.5 | 2.1 / 2.9 and 2.1 / 2.9 |
+| Card, 10 clients | 10.5 / 17.7 and 7.9 / 10.3 | 11.1 / 25.5 and 8.9 / 10.7 |
+
+No difference that the runs do not have between themselves. The card reads one statement less
+(the names of the record). **Not measured:** the limit of contract §8 itself (autocomplete p95
+under 100 ms with 100 clients on the test database) and search. The test database belongs to the
+owner's instance and was not to be touched, and slot 380 has no QLever index. With 100 clients
+against the one process here both versions queue alike (p50 165 to 209 ms, p95 1.6 to 2.0 s for
+autocomplete on either), which says nothing about the limit. What this PR adds to a search or to
+autocomplete is the making of the order, in memory, once per request; `GET /api/search/facets`
+alone gains the lookup of the caller (item 5).
 
 ## Issue #374
 
