@@ -901,12 +901,12 @@ async def test_the_concepts_of_a_file_count_for_its_labels(
     """A type of the file is Primary Name by its ``equivalent``: for the label staged and for the
     label stored with it, in one commit."""
     primary, address = src("preferred"), "http://vocab.getty.edu/aat/300404670"
+    key = word()  # a name another test has used is a duplicate, and skipped: the concept's too
     concept = {
-        **person_doc("Preferred terms", primary),
+        **person_doc(f"Preferred terms {key}", primary),
         "type": "Type",
         "equivalent": [{"id": address, "type": "Type", "_label": "preferred terms"}],
     }
-    key = word()  # a name another test has used is a duplicate, and skipped
     names = [
         {"type": "Name", "content": f"{key}, T."},
         {
