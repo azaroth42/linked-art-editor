@@ -13,7 +13,7 @@ from lae.corpus import CORPUS_DIR, corpus_files, load_record
 from lae.reader.i18n import catalogue_for
 from lae.reader.render import render_page
 from lae.reader.view import PageVersion, RecordPage, Section, Value, build_page
-from lae.vocab.equivalents import NOTHING_KNOWN
+from lae.vocab.equivalents import NOTHING_KNOWN, Equivalents
 
 BASE = "https://data.test/id/"
 RECORD_ID = UUID("01937a4e-0000-7000-8000-000000000001")
@@ -109,6 +109,7 @@ def page_of(
     languages: dict[str, str] | None = None,
     version: PageVersion | None = None,
     signed_in: bool = False,
+    known: Equivalents = NOTHING_KNOWN,
 ) -> RecordPage:
     return build_page(
         record,
@@ -122,7 +123,7 @@ def page_of(
         signed_in=signed_in,
         script_src="/reader/assets/reader.js",
         jsonld_type=JSONLD_TYPE,
-        known=NOTHING_KNOWN,
+        known=known,
     )
 
 
@@ -182,6 +183,34 @@ def test_untitled_record() -> None:
     assert page.title == Value("Untitled record")
     assert page.class_label == "Person"
     assert page.sections == ()
+
+
+def test_the_title_and_the_names_are_read_with_the_concepts_here() -> None:
+    """A type and a language that are records here are Primary Name and French, for the title and
+    for the ``lang`` of a name (contract 1.19c)."""
+    primary, french = f"{BASE}preferred-terms", f"{BASE}french"
+    record = {
+        "id": URI,
+        "type": "HumanMadeObject",
+        "identified_by": [
+            {"type": "Name", "content": "Night Watch"},
+            {
+                "type": "Name",
+                "content": "La Ronde de nuit",
+                "classified_as": [ref(primary, "Preferred terms")],
+                "language": [ref(french, "Français", "Language")],
+            },
+        ],
+    }
+    known = {primary: frozenset({f"{AAT}300404670"}), french: frozenset({f"{AAT}300388306"})}
+    assert page_of(record, known=known).title == Value("La Ronde de nuit", "fr")
+    assert page_of(record).title == Value("Night Watch")
+    shown = [
+        value
+        for entry in section(page_of(record, known=known), "names").entries
+        for value in entry.values
+    ]
+    assert Value("La Ronde de nuit", "fr") in shown
 
 
 def test_names_and_identifiers() -> None:
@@ -255,6 +284,65 @@ def test_dimensions_and_statements() -> None:
     assert terms(section(page, "statements")) == {
         "Description": (Value("Ἐπίκτητος ἔγραψεν", "el"),),
     }
+
+
+def test_a_date_is_named_in_the_callers_language() -> None:
+    names = [
+        {"type": "Name", "content": "about 1606", "language": [language("en")]},
+        {"type": "Name", "content": "vers 1606", "language": [language("fr")]},
+    ]
+    born = {"type": "Birth", "timespan": {"type": "TimeSpan", "identified_by": names}}
+    record = {"id": URI, "type": "Person", "born": born}
+    for chain, shown in (
+        (("en", "und"), Value("about 1606", "en")),
+        (("fr", "und", "en"), Value("vers 1606", "fr")),
+        (("de", "und", "en"), Value("about 1606", "en")),
+    ):
+        assert terms(section(page_of(record, chain=chain), "born"))["Date"] == (shown,)
+
+
+def test_descriptions_are_together_in_the_callers_order() -> None:
+    """Contract 1.19c §2.1 and §3, place 3: whatever stands for "description" is one entry, and
+    nothing is hidden for its language."""
+    local = f"{BASE}01937a4e-0000-7000-8000-00000000000a"
+
+    def text(content: str, kind: dict[str, Any], *codes: str) -> dict[str, Any]:
+        node = {"type": "LinguisticObject", "content": content, "classified_as": [kind]}
+        return {**node, "language": [language(code) for code in codes]} if codes else node
+
+    known = {local: (f"{AAT}300435416",)}
+    description = ref(f"{AAT}300435416", "Description")
+    record = {
+        "id": URI,
+        "type": "HumanMadeObject",
+        "referred_to_by": [
+            text("A cup.", description, "en"),
+            text("Κύλιξ", description, "el"),
+            text("Une coupe.", ref(local, "Description (musée)"), "fr"),
+            text("1913", ref(f"https{AAT[4:]}300435416", "Beschreibung")),
+            text("Gift of a friend", ref(f"{AAT}300026687", "Credit Line"), "en"),
+        ],
+    }
+
+    def shown(*chain: str) -> dict[str, list[str]]:
+        found = section(page_of(record, chain=chain, known=known), "statements")
+        return {term: [value.text for value in values] for term, values in terms(found).items()}
+
+    assert shown("fr", "und", "en") == {
+        "Description": ["Une coupe.", "1913", "A cup.", "Κύλιξ"],
+        "Credit Line": ["Gift of a friend"],
+    }
+    assert shown("en", "und")["Description"] == ["A cup.", "1913", "Κύλιξ", "Une coupe."]
+
+
+def test_a_text_in_two_languages_is_marked_as_the_one_asked_for() -> None:
+    kind = ref(f"{AAT}300435416", "Description")
+    node = {"type": "LinguisticObject", "content": "Kylix", "classified_as": [kind]}
+    node["language"] = [language("en"), language("fr")]
+    record = {"id": URI, "type": "HumanMadeObject", "referred_to_by": [node]}
+    for chain, tag in ((("fr", "und", "en"), "fr"), (("en", "und"), "en"), (("el", "und"), "en")):
+        found = terms(section(page_of(record, chain=chain), "statements"))
+        assert found["Description"] == (Value("Kylix", tag),)
 
 
 def test_numbers_follow_the_page_locale(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,12 +19,15 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 from uuid_utils.compat import uuid4, uuid7
 
+from lae.api import deps
 from lae.api.public import Representation, entity_tag, if_none_match, negotiate
 from lae.corpus import CORPUS_DIR, corpus_files
 from lae.db.models import RecordStatus
 from lae.ids import NODE_PATH, derived_node_iri
 from tests.api.conftest import (
+    AAT,
     BASE_URI,
+    CONTEXT_URL,
     PROFILE_CONTENT_TYPE,
     a_while_ago,
     corpus_record,
@@ -336,6 +339,50 @@ async def test_html_edit_link_only_with_a_session(db_url: str, db_engine: AsyncE
         assert "-edit" not in jsonld.headers["etag"]
         await served.client.post("/auth/logout")
         assert edit not in (await served.client.get(path_of(uri))).text
+
+
+async def test_a_users_own_languages_choose_the_html_page_only(
+    db_url: str, db_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 1.19c §2.1: the page of a signed-in user follows their list, and its tag with it."""
+    names = [
+        {"type": "Name", "content": text, "language": [{"id": f"{AAT}{tag}", "type": "Language"}]}
+        for text, tag in (("Cup", "300388277"), ("Coupe", "300388306"), ("Schale", "300388344"))
+    ]
+    uri = new_uri()
+    data = {"@context": CONTEXT_URL, "id": uri, "type": "HumanMadeObject", "identified_by": names}
+    await insert_record(db_engine, data)
+    own: list[str] = []
+    monkeypatch.setattr(deps, "stored_languages", lambda user: tuple(own) if user else ())
+    idp = FakeOIDCProvider()
+    async with serve_app(db_url, idp, base_uri=BASE_URI) as served:
+
+        async def page(**headers: str) -> httpx.Response:
+            return await served.client.get(
+                path_of(uri), headers={"Accept-Language": "en", **headers}
+            )
+
+        def titled(response: httpx.Response, name: str) -> bool:
+            return f"<title>{name} " in response.text
+
+        own[:] = ["fr"]
+        anonymous = await page()
+        assert titled(anonymous, "Cup")
+        jsonld = await served.client.get(path_of(uri), params={"format": "jsonld"})
+        await login(served.client, idp, unique_subject())
+        french = await page()
+        assert titled(french, "Coupe")
+        tag = {"If-None-Match": french.headers["etag"]}
+        assert (await page(**tag)).status_code == 304
+        own[:] = ["de"]
+        changed = await page(**tag)
+        assert changed.status_code == 200 and titled(changed, "Schale")
+        own[:] = []
+        assert titled(await page(), "Cup")
+        # The public documents are the same for everybody.
+        own[:] = ["fr"]
+        same = await served.client.get(path_of(uri), params={"format": "jsonld"})
+        assert (same.content, same.headers["etag"]) == (jsonld.content, jsonld.headers["etag"])
 
 
 async def test_html_ignores_a_forged_session_cookie(served: Served, db_engine: AsyncEngine) -> None:

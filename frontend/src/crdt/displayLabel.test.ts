@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { NOTHING_KNOWN } from "../vocab/concepts.ts";
 import { displayLabel, nameFrom } from "./displayLabel.ts";
-import { languageTagOf, normalizeTag } from "./langtags.ts";
+import { languageTagOf, languageTagsOf, normalizeTag } from "./langtags.ts";
 import type { JsonObject } from "./rules.ts";
 
 const PRIMARY = [{ id: "http://vocab.getty.edu/aat/300404670", type: "Type" }];
@@ -68,6 +68,12 @@ describe("displayLabel", () => {
     expect(nameFrom(undefined, reader)).toBeNull();
   });
 
+  it("takes the first name of a language, in document order", () => {
+    const names = [name("First", "fr", true), name("Second", "fr", true), name("Third", "fr")];
+    expect(label(names, ["fr"])?.text).toBe("First");
+    expect(label(names.slice(2).concat(name("Fourth", "fr")), ["fr"])?.text).toBe("Third");
+  });
+
   it("falls back to the default name, then to the stored label, then to none", () => {
     expect(label([name("Nachtwache", "de")], ["en"])).toEqual({
       text: "Nachtwache",
@@ -87,5 +93,25 @@ describe("normalizeTag", () => {
     expect(normalizeTag("en-x-GB")).toBe("en-x-gb");
     expect(normalizeTag("not a tag")).toBeNull();
     expect(languageTagOf({ id: "http://vocab.getty.edu/aat/300388306" }, NOTHING_KNOWN)).toBe("fr");
+  });
+});
+
+// The same rules as `language_tags` in backend/tests/labels/test_langtags.py.
+describe("languageTagsOf", () => {
+  const unknown = { id: "https://data.test/id/a-language", type: "Language" };
+  const french = { type: "Language", notation: "fr" };
+  const tags = (language: unknown) => languageTagsOf({ type: "Name", language }, NOTHING_KNOWN);
+
+  it("gives every known language once, in order", () => {
+    expect(tags([french, { notation: "en" }, { notation: "FR" }])).toEqual(["fr", "en"]);
+    expect(tags(french)).toEqual(["fr"]);
+  });
+
+  it("gives und only when no language is known", () => {
+    expect(tags([unknown, french, "not an object"])).toEqual(["fr"]);
+    expect(tags([unknown])).toEqual(["und"]);
+    expect(tags([])).toEqual(["und"]);
+    expect(tags(undefined)).toEqual(["und"]);
+    expect(languageTagsOf({ type: "Name" }, NOTHING_KNOWN)).toEqual(["und"]);
   });
 });

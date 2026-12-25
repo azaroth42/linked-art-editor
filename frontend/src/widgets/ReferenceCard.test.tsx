@@ -68,18 +68,18 @@ function concept() {
   });
 }
 
-async function show(handler: Handler = answer) {
+async function show(handler: Handler = answer, permissions?: string[]) {
   const requests = stubFetch({
     [CARD]: handler,
     "GET /api/vocab/entity-labels": () => Response.json([]),
   });
   const doc = concept();
-  renderWidget(<EntityRefAutocomplete slot={BROADER} base={null} />, doc, {
-    refLabels: new Map([
-      [COGNITION, "Cognition"],
-      [BONE, "bone"],
-    ]),
-  });
+  const refLabels = new Map([
+    [COGNITION, "Cognition"],
+    [BONE, "bone"],
+  ]);
+  const field = <EntityRefAutocomplete slot={BROADER} base={null} />;
+  renderWidget(field, doc, { refLabels }, permissions);
   const about = await screen.findByRole("button", { name: "About Cognition" });
   return { doc, about, asked: () => requests.filter((r) => r.url.includes("/entities/card")) };
 }
@@ -87,7 +87,23 @@ async function show(handler: Handler = answer) {
 const hrefs = (card: HTMLElement) =>
   within(card)
     .queryAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("href")]);
+    .map((link) => [
+      link.getAttribute("aria-label") ?? link.textContent,
+      link.getAttribute("href"),
+    ]);
+
+/** The card of the first reference, once `text` is in it, when the server answers `card`. */
+async function cardOf(card: Partial<EntityCard>, text: string, permissions?: string[]) {
+  const user = userEvent.setup();
+  const { about } = await show(() => Response.json({ uri: COGNITION, ...card }), permissions);
+  await user.click(about);
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText(text);
+  return dialog;
+}
+
+const VIEW = ["View record Cognition (opens in a new tab)", `/id/${ID}`];
+const EDIT = ["Edit Cognition (opens in a new tab)", `/edit/${ID}`];
 
 afterEach(() => {
   cleanup();
@@ -95,7 +111,7 @@ afterEach(() => {
 });
 
 describe("the card of a reference", () => {
-  it("shows the details of a record here, with its editor and public pages", async () => {
+  it("shows the details of a record here, with a link to read it and a button to edit it", async () => {
     const user = userEvent.setup();
     const { about } = await show();
     expect(about.getAttribute("aria-expanded")).toBe("false");
@@ -117,10 +133,10 @@ describe("the card of a reference", () => {
     }
     const image = card.querySelector("img");
     expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
-    expect(hrefs(card)).toEqual([
-      ["Open record (opens in a new tab)", `/edit/${ID}`],
-      ["Public page (opens in a new tab)", `/id/${ID}`],
-    ]);
+    expect(hrefs(card)).toEqual([VIEW, EDIT]);
+    // What is seen is part of what is heard (WCAG 2.5.3).
+    expect(within(card).getByText("View record")).toBeTruthy();
+    expect(within(card).getByText("Edit")).toBeTruthy();
     for (const link of within(card).getAllByRole("link")) {
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
       expect(link.getAttribute("target")).toBe("_blank");
@@ -142,6 +158,47 @@ describe("the card of a reference", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(await within(outside).findByText("Not known here")).toBeTruthy();
     expect(hrefs(outside)).toEqual([["Open its web address (opens in a new tab)", OUTSIDE]]);
+  });
+
+  it("offers no editing to a user who may not edit", async () => {
+    const card = await cardOf(CARDS[COGNITION] ?? {}, "Knowledge", []);
+    expect(hrefs(card)).toEqual([VIEW]);
+  });
+
+  it("has no link to read a record that was never published", async () => {
+    const draft = { kind: "draft", type: "Type", label: "Cognition", record_id: ID } as const;
+    const help = "This record has never been published, so there is no page to view yet.";
+    expect(hrefs(await cardOf(draft, help))).toEqual([EDIT]);
+    cleanup();
+    expect(hrefs(await cardOf(draft, help, []))).toEqual([]);
+  });
+
+  it("has no way to a deleted record", async () => {
+    const card = await cardOf({ kind: "deleted", type: "Type" }, "Deleted");
+    expect(hrefs(card)).toEqual([]);
+  });
+
+  it("leads to the record another was merged into, by its name", async () => {
+    const target = "01a2a4c6-8468-720b-abc3-1a1b7c4c4e3d";
+    const card = await cardOf(
+      {
+        uri: `https://data.test/id/${target}`,
+        kind: "record",
+        type: "Type",
+        label: "Knowing",
+        record_id: target,
+      },
+      "This reference uses an earlier address of the record.",
+    );
+    expect(hrefs(card)).toEqual([
+      ["View record Knowing (opens in a new tab)", `/id/${target}`],
+      ["Edit Knowing (opens in a new tab)", `/edit/${target}`],
+    ]);
+  });
+
+  it("offers both for a class without a form, and names a record without a label", async () => {
+    const card = await cardOf({ kind: "record", type: "Language", record_id: ID }, "Language");
+    expect(hrefs(card)).toEqual([VIEW, EDIT]);
   });
 
   it("links to the entity's records in the authorities, and to nothing else", async () => {

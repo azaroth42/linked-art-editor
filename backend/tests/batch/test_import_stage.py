@@ -14,7 +14,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from lae.api.errors import ApiError
@@ -575,6 +575,23 @@ async def test_duplicates_are_exact_label_matches_of_the_same_class(
     assert (items[0]["decision"], items[0]["duplicate_of"]) == ("skip", local)
     assert (items[1]["candidates"], items[1]["decision"]) == ([], "create")
     assert view["import_summary"]["duplicates"] == 1
+
+    # The reader's language (contract 1.19c §2.1); one that is gone keeps the label it had.
+    async with AsyncSession(db_engine) as session:
+        await session.execute(
+            update(EntityLabel)
+            .where(EntityLabel.uri == ulan[5])
+            .values(labels={"en": label, "nl": "Rembrandt Harmensz."})
+        )
+        await session.execute(delete(EntityLabel).where(EntityLabel.uri == ulan[4]))
+        await session.commit()
+    for language, shown in (("nl", "Rembrandt Harmensz."), ("en", label)):
+        page = await curated.client.get(
+            f"/api/batches/{view['id']}/items",
+            headers={**editor.headers, "Accept-Language": language},
+        )
+        labels = {c["uri"]: c["label"] for c in page.json()["items"][0]["candidates"]}
+        assert (labels[ulan[5]], labels[ulan[4]]) == (shown, label.upper())
 
 
 # -- 11 -----------------------------------------------------------------------------------------
