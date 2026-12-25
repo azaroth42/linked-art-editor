@@ -104,8 +104,13 @@ class SystemChannel:
         return delivered
 
     async def close_all(self) -> None:
-        """Close every socket (the process stops); clients reconnect."""
-        for socket in list(self._sockets):
+        """Close every socket (the process stops); clients reconnect. A socket that does not take
+        the close frame within ``SEND_TIMEOUT_SECONDS`` is left to the server."""
+
+        async def close(socket: WebSocket) -> None:
             with contextlib.suppress(Exception):
-                await socket.close(code=CLOSE_GOING_AWAY)
+                async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+                    await socket.close(code=CLOSE_GOING_AWAY)
+
+        await asyncio.gather(*(close(socket) for socket in self._sockets))
         self._sockets.clear()

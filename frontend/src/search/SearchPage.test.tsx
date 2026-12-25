@@ -165,7 +165,7 @@ describe("SearchPage", () => {
     within(types).getByRole("checkbox", { name: "paintings (30)" });
     within(types).getByRole("checkbox", { name: `${DRAWINGS} (1,200)` });
     expect(within(filters).queryByRole("group", { name: "Material" })).toBeNull();
-    within(filters).getByRole("checkbox", { name: "Has a representation (3)" });
+    within(filters).getByRole("checkbox", { name: "Has an image (3)" });
     const status = within(filters).getByRole("group", { name: "Status" });
     expect(within(status).getByText("Counted on this page only.")).toBeDefined();
     expect(
@@ -199,7 +199,7 @@ describe("SearchPage", () => {
     await user.click(within(filters).getByRole("checkbox", { name: "Human-Made Object (40)" }));
     params = new URLSearchParams(router.state.location.search);
     expect(params.getAll("class")).toEqual(["Person"]);
-    await user.click(within(filters).getByRole("checkbox", { name: "Has a representation (3)" }));
+    await user.click(within(filters).getByRole("checkbox", { name: "Has an image (3)" }));
     expect(new URLSearchParams(router.state.location.search).get("facet.has_iiif")).toBe("true");
     await user.click(within(filters).getByRole("checkbox", { name: "Has a draft (1)" }));
     expect(new URLSearchParams(router.state.location.search).get("facet.status")).toBe("draft");
@@ -337,12 +337,10 @@ describe("SearchPage", () => {
     const facets = screen.getByTestId("facets");
     await within(facets).findByText("The filters could not be loaded.");
     screen.getByRole("link", { name: "Night Watch" });
-    within(facets).getByRole("checkbox", { name: "Has a representation" });
+    within(facets).getByRole("checkbox", { name: "Has an image" });
     up = true;
     await user.click(within(facets).getByRole("button", { name: "Try again" }));
-    await user.click(
-      await within(facets).findByRole("checkbox", { name: "Has a representation (3)" }),
-    );
+    await user.click(await within(facets).findByRole("checkbox", { name: "Has an image (3)" }));
     expect(within(facets).queryByText("The filters could not be loaded.")).toBeNull();
     expect(router.state.location.search).toBe("?q=night");
   });

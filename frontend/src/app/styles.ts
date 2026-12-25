@@ -126,6 +126,13 @@ export const MESSAGE_ERROR = `${MESSAGE} border-danger-line bg-danger-tint`;
 export const HEADER_BUTTON =
   "inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-control border border-white/50 px-2.5 py-1 text-sm font-medium text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60";
 
+/**
+ * The one action of the header that starts new work ("New record"): white with Yale Blue text
+ * (12.2:1), so it is found at a glance among the outlined buttons.
+ */
+export const HEADER_PRIMARY_BUTTON =
+  "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-control border border-white bg-white px-2.5 py-1 text-sm font-semibold text-accent hover:bg-accent-tint-strong disabled:cursor-not-allowed disabled:opacity-60";
+
 /** One item of the main navigation; `aria-current="page"` marks the current one. */
 export const NAV_ITEM =
   "inline-flex min-h-8 shrink-0 items-center rounded-control px-2.5 py-1 text-sm font-medium text-white hover:bg-white/15 aria-[current=page]:bg-paper aria-[current=page]:font-semibold aria-[current=page]:text-accent max-lg:focus-visible:-outline-offset-3";

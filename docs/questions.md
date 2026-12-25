@@ -4226,7 +4226,8 @@ owner-questions B51 (answered 2026-12-24: read-only, without the harmful change,
 
 5. **Seen on the way, not changed** (issue #363)**:** `InMemoryRoomManager.stop()` can wait forever if it cancels the
    sweep at the moment the sweep waits for a room's task to end, because `Room.shutdown` swallows
-   the cancellation. The window is short (an idle room evicted during a shutdown).
+   the cancellation. The window is short (an idle room evicted during a shutdown). *Fixed
+   2026-12-24 (ADR-0085); a database that no longer answers cannot hold up a shutdown either.*
 
 6. **Found in review, fixed: a state that yrs wrote was refused at the next load.** A Yjs client
    that inserts inside a surrogate pair (`text.insert(1, "x")` on two emoji) sends updates the
@@ -4244,7 +4245,10 @@ owner-questions B51 (answered 2026-12-24: read-only, without the harmful change,
    both, and Yjs 13.6.33 throws when it applies the update itself. The state yrs then writes holds
    both in a form Yjs reads, so a browser that connects afterwards gets the document. What a
    browser that was connected does with the update it cannot read was not tested. This is the
-   known class of item 4.
+   known class of item 4. *Fixed 2026-12-25: both are refused (`4400`, `LAE-CRDT-006`; contract 1.8b
+   §3 item 14). The test applies what the walk accepts, and the integers it refuses, with the
+   browser's Yjs (`backend/tests/crdt/test_yjs_reads.py`). A stored row with either is left out
+   and the draft opens read-only, like the rows of #345.*
 
 ## Issue #359
 

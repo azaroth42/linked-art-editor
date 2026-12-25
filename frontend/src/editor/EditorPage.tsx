@@ -34,7 +34,7 @@ import {
 } from "../crdt/useRecordDoc.ts";
 import { RecordDiagram } from "../diagram/RecordDiagram.tsx";
 import { useVocabBundle } from "../vocab/useVocabBundle.ts";
-import { collectReferenceLabels } from "../widgets/vocab.ts";
+import { collectReferenceLabels, localized } from "../widgets/vocab.ts";
 import { CommentAnchorContext, type CommentAnchors } from "../widgets/commentAnchor.tsx";
 import { EntityWorkbench } from "../workbench/EntityWorkbench.tsx";
 import { entityFromRecord } from "../workbench/refPayload.ts";
@@ -52,12 +52,14 @@ import { PresenceList } from "./PresenceList.tsx";
 import { ProfileRenderer } from "./ProfileRenderer.tsx";
 import { PublishDialog } from "./PublishDialog.tsx";
 import { RecordHeading } from "./RecordHeading.tsx";
+import { type NavTarget, SectionNav, sectionSelector } from "./SectionNav.tsx";
 import type { SlotFocus, SlotFocusRequest } from "./slotFocus.ts";
 import { StaleEpochDialog } from "./StaleEpochDialog.tsx";
 import { UnprojectableUpdateDialog } from "./UnprojectableUpdateDialog.tsx";
 import { UrlDropZone } from "./UrlDropZone.tsx";
 import { pointerSteps, slotForSteps } from "./validation/locate.ts";
 import { useRecognisedConcepts } from "../vocab/useRecognisedConcepts.ts";
+import { ReferenceNamesContext } from "./validation/DiagnosticList.tsx";
 import { ValidationDrawer } from "./ValidationDrawer.tsx";
 import { WatchButton } from "./WatchButton.tsx";
 
@@ -115,7 +117,7 @@ const KNOWN_CLOSE_CODES = new Set([
 export function EditorPage() {
   // `graph` is the diagram's (`RecordDiagram`), which mounts only once the record has loaded: load
   // it with the page, so that the page does not suspend again then and blank itself (issue #258).
-  const { t } = useTranslation(["editor", "errors", "graph"]);
+  const { t, i18n } = useTranslation(["editor", "errors", "graph"]);
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -287,6 +289,29 @@ export function EditorPage() {
     status = t(live.doc === null ? "connection.connecting" : "connection.offline");
   }
   const ending = endingEpoch !== null && endingEpoch === epoch;
+  const navTargets = useMemo<NavTarget[]>(() => {
+    const sections = profile.data?.sections ?? [];
+    if (sections.length === 0) {
+      return [];
+    }
+    return [
+      { id: "area:checks", label: t("areas.checks"), selector: '[data-testid="checks-area"]' },
+      ...sections.map((section) => ({
+        id: `section:${section.id}`,
+        label: localized(section.label, i18n.language),
+        selector: sectionSelector(section.id),
+      })),
+      ...(recordClass === "HumanMadeObject"
+        ? [
+            {
+              id: "area:provenance",
+              label: t("object_provenance.title"),
+              selector: '[data-testid="object-provenance"]',
+            },
+          ]
+        : []),
+    ];
+  }, [profile.data, recordClass, t, i18n.language]);
 
   return (
     <DropProvider
@@ -319,12 +344,16 @@ export function EditorPage() {
               {t("areas.skip_to_fields")}
             </button>
           )}
-          {!deleted && user !== null && (
-            <div className="flex flex-wrap items-start gap-2">
-              <WatchButton id={id} />
-              {mayEdit && wasPublished && <CreateSimilarButton recordId={id} />}
-            </div>
-          )}
+          <div className="flex flex-wrap items-start gap-2">
+            {!deleted && user !== null && <WatchButton id={id} />}
+            {!deleted && user !== null && mayEdit && wasPublished && (
+              <CreateSimilarButton recordId={id} />
+            )}
+            {/* Up here, not under the form: nobody scrolls twenty screens to find it. */}
+            <Link to={historyPath(id)} className={SECONDARY_BUTTON}>
+              {t("page.history_link")}
+            </Link>
+          </div>
           <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="announcer">
             {announcement}
           </div>
@@ -475,17 +504,19 @@ export function EditorPage() {
                       {t("areas.checks")}
                     </h2>
                     {mayEdit && (
-                      <ValidationDrawer
-                        recordId={id}
-                        recordClass={recordClass}
-                        doc={doc}
-                        labelLanguage={labelLanguage}
-                        known={known}
-                        profile={profile.data ?? null}
-                        ready={live.synced}
-                        onJump={jump}
-                        onAnnounce={setAnnouncement}
-                      />
+                      <ReferenceNamesContext.Provider value={refLabels}>
+                        <ValidationDrawer
+                          recordId={id}
+                          recordClass={recordClass}
+                          doc={doc}
+                          labelLanguage={labelLanguage}
+                          known={known}
+                          profile={profile.data ?? null}
+                          ready={live.synced}
+                          onJump={jump}
+                          onAnnounce={setAnnouncement}
+                        />
+                      </ReferenceNamesContext.Provider>
                     )}
                     <RecordDiagram
                       recordId={id}
@@ -586,25 +617,24 @@ export function EditorPage() {
                 )}
               </section>
               {publishing && (
-                <PublishDialog
-                  recordId={id}
-                  recordUri={recordUri}
-                  profile={profile.data ?? null}
-                  snapshot={snapshot}
-                  whenSaved={whenSaved}
-                  onClose={closePublish}
-                  onPublished={onPublished}
-                  onJump={(slotId) => {
-                    setPublishing(false);
-                    jump(slotId);
-                  }}
-                />
+                <ReferenceNamesContext.Provider value={refLabels}>
+                  <PublishDialog
+                    recordId={id}
+                    recordUri={recordUri}
+                    profile={profile.data ?? null}
+                    snapshot={snapshot}
+                    whenSaved={whenSaved}
+                    onClose={closePublish}
+                    onPublished={onPublished}
+                    onJump={(slotId) => {
+                      setPublishing(false);
+                      jump(slotId);
+                    }}
+                  />
+                </ReferenceNamesContext.Provider>
               )}
             </>
           )}
-          <Link to={historyPath(id)} className={STANDALONE_LINK}>
-            {t("page.history_link")}
-          </Link>
           {((live.closeCode === CLOSE_STALE_EPOCH && !ending && !publishing && !deleted) ||
             superseded) && <StaleEpochDialog onReload={() => globalThis.location.reload()} />}
           {live.closeCode === CLOSE_UNPROJECTABLE_UPDATE && live.session !== null && (
@@ -616,7 +646,18 @@ export function EditorPage() {
             />
           )}
         </div>
-        {userId !== null && mayEdit && !deleted && <EntityWorkbench userId={userId} />}
+        {/* Beside the form, kept in view: the workbench, then the way about the page. */}
+        <div
+          className="flex flex-col gap-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:[&>section]:static"
+          data-testid="editor-aside"
+        >
+          {userId !== null && mayEdit && !deleted && <EntityWorkbench userId={userId} />}
+          {!deleted && live.session !== null && doc !== null && (
+            <div className="max-lg:hidden lg:w-44">
+              <SectionNav targets={navTargets} />
+            </div>
+          )}
+        </div>
       </div>
     </DropProvider>
   );
