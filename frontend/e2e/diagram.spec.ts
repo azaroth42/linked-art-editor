@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, openEditor } from "./editing.ts";
+import { createRecord, openEditor, openTool } from "./editing.ts";
 
 // Step 2.13: the record diagram drawer. Mermaid is loaded only when the drawer opens; the
 // drawing follows the draft, goes to the form, copies as Markdown, downloads as SVG, and has a
@@ -47,6 +47,7 @@ test("the diagram drawer draws the draft safely and follows edits", async ({ pag
   await expect(title(page)).toHaveValue(HOSTILE);
   expect(loaded).toEqual([]); // not loaded with the editor
 
+  await openTool(page, "Checks and diagram");
   await drawer(page).getByRole("button", { name: "Show diagram" }).click();
   const svg = drawn(page);
   await expect(svg).toHaveAttribute("role", "img");
@@ -78,6 +79,7 @@ test("the diagram's table, Markdown and SVG", async ({ page, context, browser })
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const id = await createRecord(browser, "Night Scene");
   await openEditor(page, id);
+  await openTool(page, "Checks and diagram");
   await drawer(page).getByRole("button", { name: "Show diagram" }).click();
   await expect(drawn(page)).toHaveAttribute("role", "img");
 
@@ -139,6 +141,7 @@ test("an arrow's label stands on an opaque box, in the page and in the download"
   const { id } = (await response.json()) as { id: string };
   await context.close();
   await openEditor(page, id);
+  await openTool(page, "Checks and diagram");
   await drawer(page).getByRole("button", { name: "Show diagram" }).click();
   const box = drawn(page).locator("g.edgeLabel rect.background").first();
   await expect(box).toHaveCSS("opacity", "1");

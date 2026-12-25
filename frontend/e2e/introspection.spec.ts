@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { expectNoAxeViolations } from "./axe.ts";
-import { createRecord, openEditor } from "./editing.ts";
+import { createRecord, openEditor, openTool } from "./editing.ts";
 
 // Step 2.12: a link dropped on the record header is looked up by the Resource Introspection
 // Proxy (`POST /api/introspect`) and added, after one choice, as a representation; a IIIF image
@@ -133,18 +133,25 @@ async function representations(page: Page): Promise<Representation[]> {
   return (JSON.parse(text) as { representation?: Representation[] }).representation ?? [];
 }
 
-/** Drop `url` on the header's drop zone as a browser does for a dragged link. */
+/**
+ * Drop `url` as a browser does for a dragged link: on the bar of the record's tools, whose
+ * "Add from a web address" is closed (issue #392). The bar takes the drop and opens the area.
+ */
 async function dropLink(page: Page, url: string): Promise<void> {
-  const zone = page.getByTestId("url-drop-zone");
+  const bar = page.getByTestId("record-tools");
+  const add = bar.getByRole("button", { name: "Add from a web address" });
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("url-drop-zone")).toBeHidden();
   const data = await page.evaluateHandle((link) => {
     const transfer = new DataTransfer();
     transfer.setData("text/uri-list", link);
     transfer.setData("text/plain", link);
     return transfer;
   }, url);
-  await zone.dispatchEvent("dragenter", { dataTransfer: data });
-  await zone.dispatchEvent("dragover", { dataTransfer: data });
-  await zone.dispatchEvent("drop", { dataTransfer: data });
+  await bar.dispatchEvent("dragover", { dataTransfer: data });
+  await bar.dispatchEvent("drop", { dataTransfer: data });
+  await expect(add).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("url-drop-zone")).toBeVisible();
 }
 
 async function createPlace(browser: Browser, name: string): Promise<string> {
@@ -163,7 +170,12 @@ test("a dropped image URL is added as a representation VisualItem", async ({ bro
   const page = await (await browser.newContext()).newPage();
   const asked = await answerIntrospection(page, imageResult(IMAGE_URL));
   await openEditor(page, id);
-  await expect(page.getByRole("heading", { name: "Add from a web address" })).toBeVisible();
+  // Closed until it is used (issue #392): the bar names it.
+  await expect(
+    page
+      .getByRole("group", { name: "Tools" })
+      .getByRole("button", { name: "Add from a web address" }),
+  ).toBeVisible();
 
   await dropLink(page, IMAGE_URL);
   const dialog = page.getByRole("dialog", { name: "Add this link to the record" });
@@ -195,6 +207,7 @@ test("a IIIF image service opens in Canvas Panel and a region is added as an ima
   await openEditor(page, id);
 
   // The keyboard path: type the address instead of dropping it.
+  await openTool(page, "Add from a web address");
   await page.getByRole("textbox", { name: "Web address" }).fill(`${SERVICE}/info.json`);
   await page.getByRole("button", { name: "Look up", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add this link to the record" });

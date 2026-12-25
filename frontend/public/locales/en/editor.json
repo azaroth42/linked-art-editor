@@ -14,6 +14,9 @@
     "label": "On this page"
   },
   "areas": {
+    "tools": "Tools",
+    "errors": "{count, plural, one {# error} other {# errors}}",
+    "warnings": "{count, plural, one {# warning} other {# warnings}}",
     "checks": "Checks and diagram",
     "context": "References and comments",
     "fields": "Entry fields",

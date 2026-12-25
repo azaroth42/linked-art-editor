@@ -151,6 +151,8 @@ interface ValidationDrawerProps {
   onJump: (slotId: string) => void;
   /** Announce a validation summary in the page's live region. */
   onAnnounce: (message: string) => void;
+  /** Told how many errors and warnings are listed, whenever that changes (issue #392). */
+  onCounts?: ((counts: { violations: number; warnings: number }) => void) | null;
 }
 
 /**
@@ -175,6 +177,7 @@ export function ValidationDrawer({
   ready,
   onJump,
   onAnnounce,
+  onCounts = null,
 }: ValidationDrawerProps) {
   const { t } = useTranslation(["editor", "errors"]);
   const headingId = useId();
@@ -265,6 +268,10 @@ export function ValidationDrawer({
   const liveFindings = live !== null && "findings" in live ? live.findings : null;
   const items = mergeFindings(liveFindings, server, profile);
   const counts = countSeverities(items.map((item) => item.diagnostic));
+  const { violations, warnings } = counts;
+  useEffect(() => {
+    onCounts?.({ violations, warnings });
+  }, [onCounts, violations, warnings]);
 
   return (
     <aside aria-labelledby={headingId} className={TOOL_PART} data-testid="validation-drawer">

@@ -153,7 +153,9 @@ describe("EditorPage", () => {
     const doc = renderEditor("fr");
     expect(await rawLabel()).toBe("La Ronde de nuit");
     // The drawer's live check got the same derived document.
-    const drawer = await screen.findByRole("complementary", { name: "Checks" });
+    // The checks run while their area is closed (issue #392): it is rendered, and hidden.
+    expect(screen.queryByRole("complementary", { name: "Checks" })).toBeNull();
+    const drawer = await screen.findByRole("complementary", { name: "Checks", hidden: true });
     await within(drawer).findByText("No structural problems. Validate to run every check.");
     await waitFor(() => expect(mocked.checked.length).toBeGreaterThan(0));
     expect(mocked.checked.every((document) => document._label === "La Ronde de nuit")).toBe(true);

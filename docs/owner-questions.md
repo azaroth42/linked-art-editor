@@ -1,6 +1,6 @@
 # Questions for the owner
 
-Only the questions that still need an answer from you (updated 2026-12-24). Write your answer
+Only the questions that still need an answer from you (updated 2026-12-25). Write your answer
 under an item, or just reply with the item numbers. Answered items leave this file; the record
 of each answer stays in `docs/questions.md`, where the full detail of every item is (named
 "detail" below).
@@ -368,12 +368,6 @@ Inbox as an open draft with "No edits yet" until it expires. Three ways out: (a)
 links to the read-only page and an "Edit" button opens the editor, as the card of a reference now
 does; (b) the Review Inbox leaves out drafts nobody has edited; (c) as now. Default: (c), nothing
 changed.
-
-**B61. The entry fields start below the first screen** (issue #383, finding 13). At 1280 × 900 the
-action bar, Checks and diagram, Add from a web address and References and comments take the first
-830 px; the form begins under them. You approved these areas above the form on 2026-12-24. Should
-each be closed to one line until it is used (the checks opening themselves when there is a
-finding)? Default: as approved, open; "On this page" beside the form now goes to any section.
 
 **B62. Long lists of names** (issue #383, finding 14). A person with 40 names shows 40 full
 entries of 300 px each before anything else on the form. Should an entry of a long list be closed
